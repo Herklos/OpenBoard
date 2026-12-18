@@ -51,9 +51,8 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
@@ -137,7 +136,7 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     assert.match(String(await page.read("location.hash")), new RegExp(epic.id))
     assert.equal(loose.startsWith("T-"), true)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -154,9 +153,8 @@ test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrow
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
@@ -181,7 +179,7 @@ test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrow
       }
     }
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })

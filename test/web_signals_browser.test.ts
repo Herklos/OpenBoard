@@ -67,9 +67,8 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
   board.cancel(dropped.id, "replaced")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
@@ -127,7 +126,7 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
     const overflow = await page.read(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
     assert.equal(overflow, false)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -145,9 +144,8 @@ test("j moves the signal detail and Enter opens the record", { skip: chromeBrows
   board.file({ kind: "idea", title: "Newer signal", domain: "product" }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
@@ -159,7 +157,7 @@ test("j moves the signal detail and Enter opens the record", { skip: chromeBrows
     await page.read(press("Enter"))
     assert.equal(await page.until(`Boolean(document.querySelector(".drawer")) && (document.querySelector("#card-title")?.textContent || "").includes("Older signal")`), true)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -174,9 +172,8 @@ test("a read-only link disables signal triage", { skip: chromeBrowserSkip(findCh
   board.file({ kind: "idea", title: "Read only idea", domain: "product" }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
@@ -189,7 +186,7 @@ test("a read-only link disables signal triage", { skip: chromeBrowserSkip(findCh
     assert.equal(decline, true)
     assert.match(title, /Read-only/)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })

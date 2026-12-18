@@ -55,9 +55,8 @@ test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review,
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     const order = ["needs_you", "draft", "ready", "running", "review", "done"]
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
@@ -78,7 +77,7 @@ test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review,
     const landed = String(await page.read(`document.querySelector(".bcard[aria-current='true']")?.closest("[data-stage]")?.getAttribute("data-stage") || ""`))
     assert.equal(landed, "draft")
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -98,9 +97,8 @@ test("board tab columns, scope, search and contrast at 1280, 820 and 390", { ski
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
@@ -222,7 +220,7 @@ test("board tab columns, scope, search and contrast at 1280, 820 and 390", { ski
     assert.equal(folded, 280)
     assert.equal(bare.kind, "task")
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })

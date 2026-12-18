@@ -48,9 +48,8 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
   writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Ops\n  query: scope=ops&q=deploy\n- name: Road bugs\n  query: scope=bugs&tab=roadmap\n- name: Bugs\n  query: scope=bugs&tab=board\n")
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
@@ -176,7 +175,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     }
     assert.equal(closed, true)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
   const readOnly = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
@@ -240,9 +239,8 @@ test("a saved default view filters the board unless the URL already has a query"
   writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Ops\n  query: scope=ops&q=deploy\n")
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
@@ -294,7 +292,7 @@ test("a saved default view filters the board unless the URL already has a query"
     assert.match(href, /q=deploy/)
     assert.equal(href.includes("scope=bugs"), false)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -310,9 +308,8 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
   writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Build review\n  query: scope=bugs\n")
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
@@ -439,7 +436,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     const overflow = await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`)
     assert.equal(overflow, true)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })

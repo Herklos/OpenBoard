@@ -64,9 +64,8 @@ test("board and task lists open the styled card drawer", async (t) => {
   board.file({ kind: "task", title: "Drawer card", body: "Testing task" }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(chrome)
   try {
-    page = await openChrome(chrome)
     const openCard = async (hash: string, selector: string) => {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}` })
       const until = Date.now() + 20_000
@@ -308,7 +307,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     const reduced = await page.read(contrastOf) as { motion: string }
     assert.equal(reduced.motion, "0s")
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -324,9 +323,8 @@ test("a linked card opens in the same drawer and Back returns to the previous ca
   const task = board.file({ kind: "task", title: "Linked task", cites: [spec.id] }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(chrome)
   try {
-    page = await openChrome(chrome)
     const title = () => page.read(`document.querySelector(".drawer-title")?.textContent ?? ""`)
     const waitTitle = async (expected: string) => {
       const until = Date.now() + 8_000
@@ -346,7 +344,7 @@ test("a linked card opens in the same drawer and Back returns to the previous ca
     await page.read(`history.back(); true`)
     await waitTitle("Linked task")
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })

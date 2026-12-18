@@ -79,9 +79,8 @@ test("roadmap stage bar, to go, picker and show released", { skip: chromeBrowser
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Page.navigate", { url: web.url })
     const booted = Date.now() + 30_000
     while (Date.now() < booted) {
@@ -134,7 +133,7 @@ test("roadmap stage bar, to go, picker and show released", { skip: chromeBrowser
     }
     assert.ok(filtered)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })

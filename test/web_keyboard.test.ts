@@ -74,9 +74,8 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
   board.file({ kind: "task", title: "Export CSV", cites: [spec.id] }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     const contrastOf = `(() => {
       const lum = (rgb) => {
         const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
@@ -222,7 +221,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await page.read(key("?"))
     await ready(page, `Boolean(document.querySelector(".dialog"))`)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -238,9 +237,8 @@ test("narrow board keys stay in the visible column and switch it", { skip: chrom
   board.file({ kind: "task", title: "Gamma ready", workflow: "chore" }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     const column = `(() => {
       const on = document.querySelector(".bcol.is-on, .bcol-fold.is-on")
       const current = document.querySelector(".bcard[aria-current='true']")
@@ -290,7 +288,7 @@ test("narrow board keys stay in the visible column and switch it", { skip: chrom
     assert.equal(state.hidden, false)
     assert.notEqual(state.title, "Gamma ready")
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })

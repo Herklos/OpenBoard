@@ -116,9 +116,8 @@ test("a Review plan button opens the drawer and posts nothing", { skip: chromeBr
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     const inbox = join(project.dir, ".board/inbox")
     const queued = () => existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
@@ -146,7 +145,7 @@ test("a Review plan button opens the drawer and posts nothing", { skip: chromeBr
     await new Promise((resolve) => setTimeout(resolve, 300))
     assert.deepEqual(queued(), [])
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -167,9 +166,8 @@ test("board cards show attention only, one row, and compact density", { skip: ch
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
@@ -305,7 +303,7 @@ test("board cards show attention only, one row, and compact density", { skip: ch
     })()`)
     assert.equal(hidden, "none")
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })

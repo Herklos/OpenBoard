@@ -125,9 +125,8 @@ test("the Home checklist shows 0, 3 and 5 of 5, hides when dismissed, and stays 
   assert.equal(project.cli(["init"]).code, 0)
   writeFileSync(join(project.dir, ".board", "domains", "installed.json"), JSON.stringify({ format: 1, domains: { general: { version: 1, content: "full" } } }))
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     const url = `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home`
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
@@ -220,7 +219,7 @@ test("the Home checklist shows 0, 3 and 5 of 5, hides when dismissed, and stays 
     }
     assert.equal(mode, "hidden")
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -231,9 +230,8 @@ test("Dismiss posts setup_dismiss and New spec opens the composer on spec", { sk
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
     const until = Date.now() + 20_000
     let ready = false
@@ -283,7 +281,7 @@ test("Dismiss posts setup_dismiss and New spec opens the composer on spec", { sk
     const bodies = files.map((name) => readFileSync(join(inbox, name), "utf8"))
     assert.ok(bodies.some((body) => body.includes("setup_dismiss")))
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -307,9 +305,8 @@ test("the new composer keeps fields, focuses the title, and stays open on a 400"
   board.file({ kind: "spec_row", title: "Bound retries" }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/#t=${web.token}`)}`)
     await until(page.read, `document.querySelector("[data-slot='new'] button") && !document.querySelector("[data-slot='new'] button").disabled`)
     await page.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })); true`)
@@ -356,7 +353,7 @@ test("the new composer keeps fields, focuses the title, and stays open on a 400"
     assert.match(String(await page.read(`document.querySelector("[data-composer] [role='alert']").textContent`)), /Could not file: nope/)
     assert.equal(await page.read(`Boolean(document.querySelector("[data-composer]"))`), true)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -376,9 +373,8 @@ test("a feature under an approved spec on the board shows no spec warning", { sk
   board.file({ kind: "spec_row", title: "Draft spec" }, "planner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     const paint = (token: string) => `(() => {
       const probe = document.getElementById("layout-probe")
       probe.style.color = "var(${token})"
@@ -456,7 +452,7 @@ test("a feature under an approved spec on the board shows no spec warning", { sk
     await page.read(`[...document.querySelectorAll("[role='option']")].find((row) => row.textContent.includes("Draft spec")).dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); true`)
     await until(page.read, `document.getElementById("composer-warn")`)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
@@ -467,9 +463,8 @@ test("a read-only link disables New", { skip: chromeBrowserSkip(findChrome(), pr
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
-  let page: Awaited<ReturnType<typeof openChrome>> | undefined
+  const page = await openChrome(browser)
   try {
-    page = await openChrome(browser)
     await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/#t=${web.token}`)}`)
     await until(page.read, `document.querySelector("[data-slot='new'] button")`)
     await until(page.read, `document.querySelector("[data-slot='new'] button").disabled`)
@@ -478,7 +473,7 @@ test("a read-only link disables New", { skip: chromeBrowserSkip(findChrome(), pr
     await new Promise((resolve) => setTimeout(resolve, 300))
     assert.equal(await page.read(`Boolean(document.querySelector("[data-composer]"))`), false)
   } finally {
-    await page?.close()
+    await page.close()
     await web.close()
   }
 })
