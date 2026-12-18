@@ -65,7 +65,7 @@ export function register(op: Ops) {
       raw = data.note
     }
     if (!decision || raw === undefined) continue
-    const note = sanitizeProviderText(raw, decision === "requeue" ? limits.NOTE_MAX : limits.DECISION_NOTE_MAX)
+    const note = decision === "answer" ? raw : sanitizeProviderText(raw, decision === "requeue" ? limits.NOTE_MAX : limits.DECISION_NOTE_MAX)
     if (!note) continue
     const via = typeof data.via === "string" && OWNER_VIAS.has(data.via) ? data.via as OwnerNote["via"] : undefined
     notes.push({ at: event.ts, ...(via ? { via } : {}), decision, note })

@@ -6,9 +6,9 @@ export function routingActionFrom(raw: Record<string, unknown>): { action: strin
   if (!id) return { error: "invalid", field: "id" }
   const source = raw.text !== undefined ? raw.text : raw.answer
   if (typeof source !== "string") return { error: "invalid", field: "text" }
+  if (source.length > limits.SUMMARY_MAX) return { error: "too_large", field: "text", message: `An answer is at most ${limits.SUMMARY_MAX} characters.` }
   const text = source.trim()
   if (!text) return { error: "invalid", field: "text" }
-  if (text.length > limits.SUMMARY_MAX) return { error: "too_large", field: "text", message: `An answer is at most ${limits.SUMMARY_MAX} characters.` }
   const args: Record<string, unknown> = { id, text }
   const refRaw = raw.ref !== undefined ? raw.ref : raw.question
   if (refRaw !== undefined) {

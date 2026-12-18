@@ -1,4 +1,6 @@
+import { stripVTControlCharacters } from "../cause.ts"
 import { BoardError, limits } from "../store/types.ts"
+import { clip } from "../text.ts"
 import { foldQuestions, openQuestions, type QuestionEvent, type QuestionThread } from "./questions.ts"
 
 export const QUESTION_TOPICS = ["product", "technical"] as const
@@ -25,11 +27,13 @@ export function answerQuestion(
   text: unknown,
   opts?: AnswerOpts,
 ): void {
-  if (typeof text !== "string" || !text.trim())
+  if (typeof text !== "string")
+    throw new BoardError("schema_invalid", "An answer needs text.", "Pass a non-empty answer.")
+  if (text.length > limits.SUMMARY_MAX)
+    throw new BoardError("too_large", `An answer is at most ${limits.SUMMARY_MAX} characters.`, `Shorten the answer to ${limits.SUMMARY_MAX} characters or fewer.`)
+  if (!text.trim())
     throw new BoardError("schema_invalid", "An answer needs text.", "Pass a non-empty answer.")
   const note = text.trim()
-  if (note.length > limits.SUMMARY_MAX)
-    throw new BoardError("too_large", `An answer is at most ${limits.SUMMARY_MAX} characters.`, `Shorten the answer to ${limits.SUMMARY_MAX} characters or fewer.`)
   const open = openQuestions(events, record.id)
   let ref = opts?.ref
   if (ref === undefined) {
@@ -51,17 +55,24 @@ export function answerQuestion(
 
 const oneLine = (value: string) => value.replace(/[\r\n\t]+/g, " ").replace(/ +/g, " ").trim()
 
+export function sanitizeAnswerNote(text: string, max: number): string {
+  const normalized = stripVTControlCharacters(text).replace(/\r\n?/g, "\n")
+  const kept = normalized.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => ch === "\n" || ch === "\t" ? ch : "")
+  return clip(kept, max)
+}
+
 export function ownerAnswerText(event: QuestionEvent, threads: readonly QuestionThread[]): string | undefined {
   if (event.type !== "unblock") return
   const answeredBy = typeof event.data.answeredBy === "string" ? event.data.answeredBy : ""
   const routed = typeof event.data.routed === "string" ? event.data.routed : ""
   if (answeredBy !== "owner" && answeredBy !== "planner" && routed !== "planner") return
-  const answer = typeof event.data.answer === "string" ? event.data.answer : typeof event.data.note === "string" ? event.data.note : ""
-  if (!answer) return
+  const raw = typeof event.data.answer === "string" ? event.data.answer : typeof event.data.note === "string" ? event.data.note : ""
+  const answer = sanitizeAnswerNote(raw, limits.DECISION_NOTE_MAX)
+  if (!answer.trim()) return
   const matched = typeof event.data.ref === "number"
     ? threads.filter((item) => item.ref === event.data.ref)
     : threads.filter((item) => item.answerSeq === event.seq)
   const question = matched.map((item) => item.question).filter(Boolean).join("; ") || "question"
   const planner = answeredBy === "planner" || routed === "planner"
-  return `${planner ? "[planner answer, not owner] " : ""}Q: ${oneLine(question)} — A: ${oneLine(answer)}`
+  return clip(`${planner ? "[planner answer, not owner] " : ""}Q: ${oneLine(question)} — A: ${answer}`, limits.DECISION_NOTE_MAX)
 }

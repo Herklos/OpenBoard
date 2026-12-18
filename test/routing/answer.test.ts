@@ -1,6 +1,7 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import test from "node:test"
+import http from "node:http"
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, approvedSpecAndTask, codeOf, tmpBoard, tmpProject } from "../helpers.ts"
@@ -11,6 +12,7 @@ import { runnerNextSessions } from "../../src/runner.ts"
 import { actionFrom } from "../../src/actions.ts"
 import { deposit, drainInbox } from "../../src/inbox.ts"
 import { TOOLS, runTool } from "../../src/tools.ts"
+import { ChatStore } from "../../src/chat.ts"
 import { waitingReason } from "../../src/observe/wait.ts"
 import { openQuestionWarnings } from "../../src/routing/cli.ts"
 import { applyRoutingAction } from "../../src/routing/inbox.ts"
@@ -78,16 +80,18 @@ test("open question blocks claim and runner until answered; ref-scoped answer cl
   assert.equal(blockedAndAsked?.code, "question")
   const [q1, q2] = recBefore.questions
 
-  b.runStamped({ via: "cli" }, () => b.answer(task.id, "Exponential backoff.", { ref: q1!.ref, answeredBy: "owner" }))
+  b.runStamped({ via: "web" }, () => b.answer(task.id, "3 retries.", { ref: q2!.ref, answeredBy: "owner" }))
 
   const recMid = viewsFromBoard(b, { now: new Date(), view: "record", id: task.id }).record as typeof recBefore
-  assert.equal(recMid.questions[0]?.state, "answered")
-  assert.equal(recMid.questions[0]?.answer, "Exponential backoff.")
-  assert.equal(recMid.questions[0]?.answeredBy, "owner")
-  assert.equal(recMid.questions[1]?.state, "open")
+  const mid1 = recMid.questions.find((item) => item.ref === q1!.ref)
+  const mid2 = recMid.questions.find((item) => item.ref === q2!.ref)
+  assert.equal(mid1?.state, "open")
+  assert.equal(mid2?.state, "answered")
+  assert.equal(mid2?.answer, "3 retries.")
+  assert.equal(mid2?.answeredBy, "owner")
   assert.equal(b.eligible("builder").some((r) => r.id === task.id), false)
 
-  b.runStamped({ via: "web" }, () => b.answer(task.id, "3 retries.", { ref: q2!.ref, answeredBy: "owner" }))
+  b.runStamped({ via: "cli" }, () => b.answer(task.id, "Exponential backoff.", { ref: q1!.ref, answeredBy: "owner" }))
 
   assert.equal(b.eligible("builder").some((r) => r.id === task.id), true)
   assert.equal(runnerNextSessions(b, new Date()).next.some((n) => n.record.id === task.id), true)
@@ -96,10 +100,10 @@ test("open question blocks claim and runner until answered; ref-scoped answer cl
   assert.equal(claimed.ok, true)
   const notes = claimed.body.owner_notes as { decision: string; note: string; via?: string }[]
   assert.equal(notes.filter((n) => n.decision === "answer").length, 2)
-  assert.match(notes[0]!.note, /Exponential backoff\./)
-  assert.equal(notes[0]!.via, "cli")
-  assert.match(notes[1]!.note, /3 retries\./)
-  assert.equal(notes[1]!.via, "web")
+  assert.match(notes[0]!.note, /3 retries\./)
+  assert.equal(notes[0]!.via, "web")
+  assert.match(notes[1]!.note, /Exponential backoff\./)
+  assert.equal(notes[1]!.via, "cli")
 
   const got = callTool(b, "board_get", { ...A, session: "s-b2" }, { id: task.id })
   assert.equal(got.ok, true)
@@ -161,6 +165,12 @@ test("CLI openboard answer queues with exit 2 when no server is running, and doc
   const stopped = p.cli(["answer", task.id, "--wait", "0", "--", "- Keep SQLite"])
   assert.equal(stopped.code, 0, stopped.out)
   assert.match(stopped.out, /^queued /)
+  const literal = p.cli(["answer", task.id, "--wait", "--wait", "0"])
+  assert.equal(literal.code, 0, literal.out)
+  assert.match(literal.out, /^queued /)
+  const huge = p.cli(["answer", task.id, "nope", "--wait", "999999999999999999999999999999999"])
+  assert.notEqual(huge.code, 0)
+  assert.match(huge.out, /--wait/)
 })
 
 test("legacy unblock closes every open question; a closed or unknown ref is refused; replay keeps the answer", () => {
@@ -208,11 +218,43 @@ test("multiline question and answer stay separated in owner notes", () => {
   b.claim("builder", A, task.id)
   b.block(A.session, task.id, "question", "First line\nSecond line?")
   b.release(A.session, task.id)
+  const yaml = "a: 1\n  b: 2"
   const open = viewsFromBoard(b, { now: new Date(), view: "record", id: task.id }).record as { questions: { ref: number }[] }
-  b.answer(task.id, "First line\nSecond line", { ref: open.questions[0]!.ref, answeredBy: "owner" })
+  b.answer(task.id, yaml, { ref: open.questions[0]!.ref, answeredBy: "owner" })
   const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")
-  assert.match(note?.note ?? "", /Q: First line Second line\? — A: First line Second line/)
-  assert.doesNotMatch(note?.note ?? "", /lineSecond/)
+  assert.match(note?.note ?? "", /Q: First line Second line\? — A: a: 1\n {2}b: 2/)
+  assert.ok(note?.note.includes(yaml))
+  const who = { ...A, session: "s-b2" }
+  const claimed = callTool(b, "board_claim", who, { role: "builder", prefer: task.id })
+  assert.equal(claimed.ok, true)
+  const claimedNote = (claimed.body.owner_notes as { note: string }[]).find((item) => item.note.includes("a: 1"))
+  assert.ok(claimedNote?.note.includes(yaml))
+  const got = callTool(b, "board_get", who, { id: task.id })
+  assert.equal(got.ok, true)
+  const gotNote = (got.body.owner_notes as { note: string }[]).find((item) => item.note.includes("a: 1"))
+  assert.ok(gotNote?.note.includes(yaml))
+  b.close()
+})
+
+test("raw answer length is checked before trim, and a held card with an open question waits on it", () => {
+  const padded = `${" ".repeat(500)}x`
+  assert.equal(padded.length, 501)
+  const parsed = actionFrom({ action: "answer", id: "T-1", text: padded })
+  assert.equal("error" in parsed && parsed.error, "too_large")
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  assert.equal(codeOf(() => b.answer(task.id, padded)), "too_large")
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "Which backoff?")
+  const held = waitingReason({
+    column: "held", depends: [], gate: { on: true, why: "", usageStopped: false },
+    busy: false, leaseActive: false, triggered: true, id: task.id, events: b.events, heldText: "parked",
+  })
+  assert.equal(held?.kind, "question")
+  assert.equal(held?.code, "question")
+  const chat = new ChatStore(join(t.dir, "b"))
+  assert.equal(codeOf(() => chat.propose(b, { action: "answer", fields: { id: task.id, text: "no" }, title: "Answer", steps: ["Answer it"] }, new Date())), "invalid")
   b.close()
 })
 
@@ -240,6 +282,45 @@ test("open-question warnings skip finished records and a non-positive ref is ref
   assert.equal(bad(-2), "schema_invalid")
   assert.equal(bad("1"), "schema_invalid")
   t.board.close()
+})
+
+test("POST /api/action answer queues a ref-scoped answer and inbox drain applies it", async () => {
+  const { startWeb } = await import("../../src/web/server.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const b = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  const { task } = approvedSpecAndTask({ board: b, dir: p.dir, logPath: p.log, reopen: () => b })
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "SQLite or JSON?")
+  b.release(A.session, task.id)
+  const ref = (viewsFromBoard(b, { now: new Date(), view: "record", id: task.id }).record as { questions: { ref: number }[] }).questions[0]!.ref
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
+  try {
+    const body = JSON.stringify({ action: "answer", id: task.id, text: "Use SQLite.", ref })
+    const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = http.request({
+        hostname: "127.0.0.1", port: web.port, path: "/api/action", method: "POST",
+        headers: {
+          authorization: `Bearer ${web.token}`, origin: `http://127.0.0.1:${web.port}`,
+          "content-type": "application/json", "content-length": String(Buffer.byteLength(body)),
+        },
+      }, (response) => {
+        const chunks: Buffer[] = []
+        response.on("data", (chunk) => chunks.push(chunk))
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+      })
+      req.on("error", reject)
+      req.end(body)
+    })
+    assert.equal(res.status, 202, res.body)
+    const drained = await drainInbox(b, join(p.dir, ".board"))
+    assert.equal(drained.applied, 1)
+    assert.equal(b.eligible("builder").some((r) => r.id === task.id), true)
+    assert.match(b.ownerNotes(task.id).at(-1)?.note ?? "", /Use SQLite\./)
+  } finally {
+    await web.close()
+    b.close()
+  }
 })
 
 test("builder skill instructs block with topic, handoff, and release for questions", () => {

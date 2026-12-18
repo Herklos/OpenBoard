@@ -78,6 +78,7 @@ export class ChatStore {
     if (this.read().turnProposals >= PROPOSALS_PER_TURN)
       throw new BoardError("proposal_limit", "At most 6 changes per message.")
     const { action, fields } = input
+    if (action === "answer") throw invalid()
     const targeted = ["approve", "reject", "requeue", "start"].includes(action)
     const record = targeted && typeof fields.id === "string" && fields.id.trim() ? board.get(fields.id.trim()) : undefined
     const targetHash = record && pendingHash(record)

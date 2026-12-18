@@ -42,7 +42,7 @@ export function waitingReason(input: {
   guard?: { code: string; text: string }
 }): { kind?: string; code: string; text: string; ids?: string[] } | undefined {
   if (input.column !== "queued" && input.column !== "held" && input.column !== "needs_you") return
-  if (input.column === "queued" && input.id && input.events && hasOpenQuestion(input.events, input.id))
+  if (input.id && input.events && hasOpenQuestion(input.events, input.id))
     return { kind: "question", code: "question", text: "Waiting for an answer." }
   if (input.depends.length) return { code: "blocked_by", text: `waiting on ${input.depends.join(", ")}`, ids: input.depends }
   if (input.column === "queued" && input.guard) return { kind: "guard", code: input.guard.code, text: input.guard.text }
