@@ -275,7 +275,7 @@ test("failed fallback counts stay hidden and a loaded zero still says none", () 
   assert.equal(agents.includes("next.builder = global.length"), false)
 })
 
-test("agents fallback counts hide when the models catalog fails and name every role from settings", () => {
+test("agents fallback counts hide when settings fails and still count chains when models fails", () => {
   const settings = {
     values: {
       providers: ["openai/gpt-5", "google/gemini-2.5-pro"],
@@ -283,8 +283,9 @@ test("agents fallback counts hide when the models catalog fails and name every r
     },
     models: { builder: { model: "anthropic/claude-sonnet-4-5" }, reviewer: {} },
   }
-  assert.equal(fallbackCountsFromSources(settings, null), null)
-  assert.equal(fallbackCountsForRows(fallbackCountsFromSources(settings, null)), null)
+  assert.equal(fallbackCountsFromSources(null, { roles: { builder: { providers: ["openai/gpt-5"] } } }), null)
+  assert.deepEqual(fallbackCountsFromSources(settings, null), { builder: 2, reviewer: 1 })
+  assert.deepEqual(fallbackCountsForRows(fallbackCountsFromSources(settings, null)), { builder: 2, reviewer: 1 })
   assert.deepEqual(fallbackCountsFromSources(settings, {}), { builder: 2, reviewer: 1 })
   assert.equal(fallbackCountsFromSources({ values: { providers: ["openai/gpt-5", "google/gemini-2.5-pro"] } }, {}), null)
   assert.deepEqual(fallbackCountsFromSources(

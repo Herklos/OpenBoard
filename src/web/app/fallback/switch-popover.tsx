@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
 import { go } from "../data.ts"
 import { loadFallback, resumeRole, saveFallback, type FallbackSnapshot } from "./api.ts"
-import { buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, familyPill, providerOf, shortModel, switchArrowClaimsKey, switchLoadAlert, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
+import { buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, familyPill, focusCycleItem, providerOf, shortModel, switchArrowClaimsKey, switchLoadAlert, switchNowLine, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
 
 export type SwitchRequest = {
   role: string
@@ -102,7 +102,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     if (event.key !== "Tab") return
     const root = dialogRef.current
     if (!root) return
-    const items = [...root.querySelectorAll<HTMLElement>("input, button, [href], select, textarea")].filter((node) => !node.hasAttribute("disabled"))
+    const items = [...root.querySelectorAll<HTMLElement>("input, button, [href], select, textarea")].filter((node) => focusCycleItem(node))
     if (!items.length) return
     const first = items[0]!
     const last = items.at(-1)!
@@ -176,7 +176,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     cycle(event)
   }
   const activeId = picked ? `${listId}-${picked.replace(/[^a-z0-9]+/gi, "-")}` : ""
-  const now = `stopped on ${request.cause || "idle"}`
+  const now = switchNowLine(request.cause)
   const untilLabel = untilClock(request.until)
   const option = (model: string, disabled: boolean, reason: string | undefined, index: number, warn = false) => {
     const id = `${listId}-${model.replace(/[^a-z0-9]+/gi, "-")}`

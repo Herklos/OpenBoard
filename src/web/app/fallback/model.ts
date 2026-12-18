@@ -63,12 +63,12 @@ export function fallbackCountsFromSources(
   settings: { values?: Record<string, unknown>; models?: Record<string, unknown> } | null,
   models: { roles?: Record<string, { providers?: string[] | null }> } | null,
 ): Record<string, number> | null {
-  if (!settings || models == null) return null
+  if (!settings) return null
   const values = settings.values ?? {}
   const global = Array.isArray(values.providers) ? values.providers.filter((item) => typeof item === "string") : []
   const names = new Set<string>([
     ...Object.keys(settings.models ?? {}),
-    ...Object.keys(models.roles ?? {}),
+    ...Object.keys(models?.roles ?? {}),
   ])
   for (const key of Object.keys(values)) {
     const match = /^roles\.([a-z][a-z0-9_-]*)\./.exec(key)
@@ -78,10 +78,20 @@ export function fallbackCountsFromSources(
   const next: Record<string, number> = {}
   for (const name of names) {
     const own = values[`roles.${name}.providers`]
-    const list = Array.isArray(own) ? own : models.roles?.[name]?.providers ?? global
+    const list = Array.isArray(own) ? own : models?.roles?.[name]?.providers ?? global
     next[name] = Array.isArray(list) ? list.length : global.length
   }
   return next
+}
+
+export function switchNowLine(cause: string | undefined): string {
+  const name = cause || "idle"
+  const tail = idleStop(name) ? ", which doesn't switch models by itself" : ""
+  return `stopped on ${name}${tail}`
+}
+
+export function focusCycleItem(node: { hasAttribute: (name: string) => boolean; getAttribute: (name: string) => string | null; checked?: boolean }): boolean {
+  return !node.hasAttribute("disabled") && (node.getAttribute("type") !== "radio" || node.checked === true)
 }
 
 export function roleAddFieldId(role: string): string {
@@ -204,6 +214,10 @@ export function buildSwitchList(input: SwitchListInput): { rows: SwitchRow[]; cu
 
 const PROVIDER_CAUSES = new Set(["quota", "auth", "provider_error", "model_unavailable"])
 
+function idleStop(cause: string | undefined): boolean {
+  return cause === "idle" || cause === "no_progress"
+}
+
 export function bannerButtonPlan(input: { cause: string; role: string; cardId: string; parked: boolean; roles?: string[] }): { primary: string; secondary: string | null; ghost: string } {
   const resume = (input.roles?.length ?? 0) > 1 ? "Resume all" : `Resume ${input.role}`
   const inspect = input.cardId ? `Inspect ${input.cardId}` : ""
@@ -233,23 +247,27 @@ export function fallbackYamlPreview(input: { providers: string[]; roles?: Record
   return `${lines.join("\n")}\n`
 }
 
+function lastError(text: string, addLink = false): { text: string; addLink: boolean } {
+  return { text: `Last error: ${text}`, addLink }
+}
+
 export function bannerLine2(input: { cause?: string; role: string; provider?: string; model?: string; cardId?: string; fallbackCount?: number; parked?: boolean }): { text: string; addLink: boolean } | null {
   const cause = input.cause
   if (!cause) return null
   const provider = input.provider || providerOf(input.model ?? "") || "provider"
   const short = input.model ? shortModel(input.model) : "model"
-  if ((cause === "idle" || cause === "no_progress") && input.parked) return null
+  if (idleStop(cause) && input.parked) return null
   if (cause === "quota") {
     const none = (input.fallbackCount ?? 0) === 0
     const who = none ? `${input.role} has no fallback models.` : "every fallback failed too."
-    return { text: `Last error: quota. ${provider} is paused and ${who}`, addLink: none }
+    return lastError(`quota. ${provider} is paused and ${who}`, none)
   }
-  if (cause === "auth") return { text: `Last error: auth. ${provider} rejected the login.`, addLink: false }
-  if (cause === "model_unavailable") return { text: `Last error: model_unavailable. opencode doesn't offer ${short}.`, addLink: false }
-  if (cause === "provider_error") return { text: `Last error: provider_error. ${provider} failed.`, addLink: false }
-  if (cause === "idle" || cause === "no_progress") {
+  if (cause === "auth") return lastError(`auth. ${provider} rejected the login.`)
+  if (cause === "model_unavailable") return lastError(`model_unavailable. opencode doesn't offer ${short}.`)
+  if (cause === "provider_error") return lastError(`provider_error. ${provider} failed.`)
+  if (idleStop(cause)) {
     const card = input.cardId ? ` Resuming now would run ${input.cardId} again.` : ""
-    return { text: `Last error: ${cause} on ${short}.${card}`, addLink: false }
+    return lastError(`${cause} on ${short}.${card}`)
   }
   return null
 }
@@ -259,7 +277,7 @@ export function isProviderCause(cause: string | undefined): boolean {
 }
 
 export function switchCauses(cause: string | undefined): boolean {
-  return isProviderCause(cause) || cause === "idle" || cause === "no_progress"
+  return isProviderCause(cause) || idleStop(cause)
 }
 
 export function chainWithPrevious(previous: string, chain: string[], next: string): string[] {
