@@ -42,7 +42,7 @@ export function waitingReason(input: {
   guard?: { code: string; text: string }
 }): { kind?: string; code: string; text: string; ids?: string[] } | undefined {
   const asked = !!(input.id && input.events && hasOpenQuestion(input.events, input.id))
-  if (asked && (input.column === "in_progress" || input.column === "in_review"))
+  if (asked && (input.column === "in_progress" || input.column === "in_review" || input.column === "failed"))
     return { kind: "question", code: "question", text: "Waiting for an answer." }
   if (input.column !== "queued" && input.column !== "held" && input.column !== "needs_you") return
   if (asked) return { kind: "question", code: "question", text: "Waiting for an answer." }

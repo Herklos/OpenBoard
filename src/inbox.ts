@@ -107,13 +107,13 @@ export function serverLikely(boardDir: string, gesture?: "answer"): boolean {
   const path = join(boardDir, "state", "reader.json")
   try { lstatSync(path) } catch { return false }
   if (gesture !== "answer") return true
-  try {
-    const parsed = JSON.parse(readFileSync(path, "utf8"))
-    const pid = parsed?.pid, start = typeof parsed?.start === "string" ? parsed.start : "", observed = typeof pid === "number" ? processStart(pid) : undefined
-    if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0) return processAlive(pid) && (!start || observed === undefined || observed === start)
-    const when = typeof parsed?.next === "string" ? Date.parse(parsed.next) : NaN, seconds = typeof parsed?.seconds === "number" && Number.isFinite(parsed.seconds) ? parsed.seconds : 5
-    return !Number.isFinite(when) || Date.now() <= when + Math.max(5000, 2 * seconds * 1000)
-  } catch { return true }
+  let parsed: unknown
+  try { parsed = JSON.parse(readFileSync(path, "utf8")) } catch { return false }
+  if (!isObject(parsed)) return false
+  const pid = parsed.pid, start = typeof parsed.start === "string" ? parsed.start : "", observed = typeof pid === "number" ? processStart(pid) : undefined
+  if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0) return processAlive(pid) && (!start || observed === undefined || observed === start)
+  const when = typeof parsed.next === "string" ? Date.parse(parsed.next) : NaN, seconds = typeof parsed.seconds === "number" && Number.isFinite(parsed.seconds) ? parsed.seconds : 5
+  return Number.isFinite(when) && Date.now() <= when + Math.max(5000, 2 * seconds * 1000)
 }
 
 export function appliedItemIds(board: Board): Set<string> {

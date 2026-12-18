@@ -164,7 +164,7 @@ test("CLI openboard answer queues with exit 2 when no server is running, and doc
   assert.match(ans.out, /queued in \.board\/inbox\//)
 
   mkdirSync(join(boardDir, "state"), { recursive: true })
-  writeFileSync(join(boardDir, "state/reader.json"), "{\"seconds\":5}\n")
+  writeFileSync(join(boardDir, "state/reader.json"), JSON.stringify({ seconds: 5, next: new Date(Date.now() + 60_000).toISOString() }) + "\n")
   const dashed = p.cli(["answer", "--wait", "0", task.id, "- Keep SQLite"])
   assert.equal(dashed.code, 0, dashed.out)
   assert.match(dashed.out, /^queued /)
@@ -425,16 +425,17 @@ test("answer --wait 0 exits 0 when reader.json next is still ahead and the holde
   assert.match(ans.out, /^queued /)
 })
 
-test("Unicode line and paragraph separators in an answer become newlines", () => {
+test("Unicode line and paragraph separators in an answer stay as submitted", () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   b.claim("builder", A, task.id)
   b.block(A.session, task.id, "question", "Layout?")
   b.release(A.session, task.id)
-  b.answer(task.id, "one\u2028two\u2029three", { answeredBy: "owner" })
+  const submitted = "one\u2028two\u2029three"
+  b.answer(task.id, submitted, { answeredBy: "owner" })
   const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")?.note ?? ""
-  assert.equal(note, "[owner answer] one\ntwo\nthree\n[question] \"Layout?\"")
+  assert.equal(note, `[owner answer] ${submitted}\n[question] "Layout?"`)
   b.close()
 })
 

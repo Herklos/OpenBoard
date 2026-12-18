@@ -28,5 +28,5 @@ export function applyRoutingAction(board: Board, action: string, args: Record<st
   if (ref !== undefined && (typeof ref !== "number" || !Number.isInteger(ref) || ref <= 0)) {
     throw new BoardError("schema_invalid", "ref must be a positive integer.", "Pass a question seq or omit ref.")
   }
-  return board.answer(id, text, { answeredBy: "owner", ...(typeof ref === "number" ? { ref } : {}) })
+  return structuredClone(board.answer(id, text, { answeredBy: "owner", ...(typeof ref === "number" ? { ref } : {}) }))
 }

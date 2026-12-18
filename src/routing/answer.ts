@@ -58,8 +58,8 @@ export function answerQuestion(
 const oneLine = (value: string) => value.replace(/[\r\n\t]+/g, " ").replace(/ +/g, " ").trim()
 
 export function sanitizeAnswerNote(text: string, max: number): string {
-  const normalized = stripVTControlCharacters(text).replace(/\r\n?/g, "\n")
-  const kept = normalized.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => ch === "\n" || ch === "\t" ? ch : ch === "\u2028" || ch === "\u2029" ? "\n" : "")
+  const stripped = stripVTControlCharacters(text)
+  const kept = stripped.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => ch === "\n" || ch === "\r" || ch === "\t" || ch === "\u2028" || ch === "\u2029" ? ch : "")
   return clip(kept, max)
 }
 
