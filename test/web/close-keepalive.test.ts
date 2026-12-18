@@ -11,29 +11,32 @@ test("close() resolves promptly while keep-alive and unfinished connections are 
   assert.equal(project.cli(["init"]).code, 0)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   const agent = new http.Agent({ keepAlive: true, maxSockets: 1 })
-  await new Promise<void>((resolve, reject) => {
-    http.get({ host: "127.0.0.1", port: web.port, path: "/", agent }, (res) => {
-      res.resume()
-      res.on("end", resolve)
-    }).on("error", reject)
-  })
-  const idle = net.connect(web.port, "127.0.0.1")
-  await new Promise<void>((resolve, reject) => { idle.on("connect", resolve); idle.on("error", reject) })
-  const partial = net.connect(web.port, "127.0.0.1")
-  await new Promise<void>((resolve, reject) => { partial.on("connect", resolve); partial.on("error", reject) })
-  partial.write(`GET / HTTP/1.1\r\nHost: 127.0.0.1:${web.port}\r\n`)
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  const started = Date.now()
+  const sockets: net.Socket[] = []
   let timer: NodeJS.Timeout | undefined
-  const closed = await Promise.race([
-    web.close().then(() => true),
-    new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), 2000) }),
-  ])
-  clearTimeout(timer)
-  const elapsed = Date.now() - started
-  agent.destroy()
-  idle.destroy()
-  partial.destroy()
-  await web.close()
-  assert.ok(closed, `close() still pending after ${elapsed} ms`)
+  try {
+    await new Promise<void>((resolve, reject) => {
+      http.get({ host: "127.0.0.1", port: web.port, path: "/", agent }, (res) => {
+        res.resume()
+        res.on("end", resolve)
+      }).on("error", reject)
+    })
+    for (const partial of [false, true]) {
+      const socket = net.connect(web.port, "127.0.0.1")
+      sockets.push(socket)
+      await new Promise<void>((resolve, reject) => { socket.on("connect", resolve); socket.on("error", reject) })
+      if (partial) socket.write(`GET / HTTP/1.1\r\nHost: 127.0.0.1:${web.port}\r\n`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    const started = Date.now()
+    const closed = await Promise.race([
+      web.close().then(() => true),
+      new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), 2000) }),
+    ])
+    assert.ok(closed, `close() still pending after ${Date.now() - started} ms`)
+  } finally {
+    clearTimeout(timer)
+    agent.destroy()
+    for (const socket of sockets) socket.destroy()
+    await web.close()
+  }
 })

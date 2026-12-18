@@ -125,8 +125,9 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  const browser = await openChrome(chrome!)
+  let browser: Awaited<ReturnType<typeof openChrome>> | undefined
   try {
+    browser = await openChrome(chrome!)
     const sizes: { w: number; h: number }[] = []
     for (const width of WIDTHS) {
       await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
@@ -259,7 +260,7 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
       assert.deepEqual(axe, [], theme)
     }
   } finally {
-    await browser.close()
+    await browser?.close()
     await web.close()
   }
 })

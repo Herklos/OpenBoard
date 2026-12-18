@@ -91,27 +91,28 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
   board.file({ kind: "task", title: "Export CSV", cites: [spec.id] }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  const page = await openChrome(browser)
-  const contrastOf = `(() => {
-    const lum = (rgb) => {
-      const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
-      const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
-      return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
-    }
-    const failures = []
-    const nodes = [...document.querySelectorAll(".dialog *")].filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && (child.textContent || "").trim()))
-    for (const node of nodes) {
-      const style = getComputedStyle(node)
-      const fg = lum(style.color)
-      let bgNode = node
-      let bg = getComputedStyle(bgNode).backgroundColor
-      while (bgNode && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) { bgNode = bgNode.parentElement; bg = bgNode ? getComputedStyle(bgNode).backgroundColor : bg }
-      const ratio = (Math.max(fg, lum(bg)) + 0.05) / (Math.min(fg, lum(bg)) + 0.05)
-      if (ratio < 4.5) failures.push((node.textContent || "").trim().slice(0, 40) + " " + ratio.toFixed(2))
-    }
-    return failures
-  })()`
+  let page: Awaited<ReturnType<typeof openChrome>> | undefined
   try {
+    page = await openChrome(browser)
+    const contrastOf = `(() => {
+      const lum = (rgb) => {
+        const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
+        const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+        return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
+      }
+      const failures = []
+      const nodes = [...document.querySelectorAll(".dialog *")].filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && (child.textContent || "").trim()))
+      for (const node of nodes) {
+        const style = getComputedStyle(node)
+        const fg = lum(style.color)
+        let bgNode = node
+        let bg = getComputedStyle(bgNode).backgroundColor
+        while (bgNode && (bg === "rgba(0, 0, 0, 0)" || bg === "transparent")) { bgNode = bgNode.parentElement; bg = bgNode ? getComputedStyle(bgNode).backgroundColor : bg }
+        const ratio = (Math.max(fg, lum(bg)) + 0.05) / (Math.min(fg, lum(bg)) + 0.05)
+        if (ratio < 4.5) failures.push((node.textContent || "").trim().slice(0, 40) + " " + ratio.toFixed(2))
+      }
+      return failures
+    })()`
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
     await ready(page, `document.querySelector("h1")?.textContent?.includes("Home")`)
@@ -238,7 +239,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await page.read(key("?"))
     await ready(page, `Boolean(document.querySelector(".dialog"))`)
   } finally {
-    await page.close()
+    await page?.close()
     await web.close()
   }
 })
@@ -254,19 +255,20 @@ test("narrow board keys stay in the visible column and switch it", { skip: chrom
   board.file({ kind: "task", title: "Gamma ready", workflow: "chore" }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  const page = await openChrome(browser)
-  const column = `(() => {
-    const on = document.querySelector(".bcol.is-on, .bcol-fold.is-on")
-    const current = document.querySelector(".bcard[aria-current='true']")
-    const pressed = document.querySelector("[data-col-switch] [aria-pressed='true']")
-    return {
-      stage: on?.getAttribute("data-stage") ?? "",
-      title: current?.querySelector(".bcard-title")?.textContent?.trim() ?? "",
-      hidden: Boolean(current && getComputedStyle(current.closest(".bcol, .bcol-fold")).display === "none"),
-      pressed: pressed?.getAttribute("data-col") ?? "",
-    }
-  })()`
+  let page: Awaited<ReturnType<typeof openChrome>> | undefined
   try {
+    page = await openChrome(browser)
+    const column = `(() => {
+      const on = document.querySelector(".bcol.is-on, .bcol-fold.is-on")
+      const current = document.querySelector(".bcard[aria-current='true']")
+      const pressed = document.querySelector("[data-col-switch] [aria-pressed='true']")
+      return {
+        stage: on?.getAttribute("data-stage") ?? "",
+        title: current?.querySelector(".bcard-title")?.textContent?.trim() ?? "",
+        hidden: Boolean(current && getComputedStyle(current.closest(".bcol, .bcol-fold")).display === "none"),
+        pressed: pressed?.getAttribute("data-col") ?? "",
+      }
+    })()`
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
     await ready(page, `document.querySelectorAll(".bcard").length >= 3`)
@@ -305,7 +307,7 @@ test("narrow board keys stay in the visible column and switch it", { skip: chrom
     assert.equal(state.hidden, false)
     assert.notEqual(state.title, "Gamma ready")
   } finally {
-    await page.close()
+    await page?.close()
     await web.close()
   }
 })

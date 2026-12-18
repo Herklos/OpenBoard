@@ -222,7 +222,11 @@ type ChromeTarget = { id: string; type: string; webSocketDebuggerUrl?: string }
 export async function chromePageList(port: string): Promise<ChromeTarget[]> {
   const deadline = Date.now() + 10_000
   for (;;) {
-    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as ChromeTarget[]
+    let list: ChromeTarget[] = []
+    try {
+      const remaining = Math.max(1, deadline - Date.now())
+      list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(remaining) })).json() as ChromeTarget[]
+    } catch { /* retry until the deadline */ }
     if (list.some((item) => item.type === "page" && item.webSocketDebuggerUrl) || Date.now() >= deadline) return list
     await new Promise((resolve) => setTimeout(resolve, 50))
   }

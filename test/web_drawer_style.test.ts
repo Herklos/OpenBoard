@@ -80,8 +80,9 @@ test("board and task lists open the styled card drawer", async (t) => {
   board.file({ kind: "task", title: "Drawer card", body: "Testing task" }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  const page = await openChrome(chrome)
+  let page: Awaited<ReturnType<typeof openChrome>> | undefined
   try {
+    page = await openChrome(chrome)
     const openCard = async (hash: string, selector: string) => {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}` })
       const until = Date.now() + 20_000
@@ -323,7 +324,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     const reduced = await page.read(contrastOf) as { motion: string }
     assert.equal(reduced.motion, "0s")
   } finally {
-    await page.close()
+    await page?.close()
     await web.close()
   }
 })
@@ -339,19 +340,20 @@ test("a linked card opens in the same drawer and Back returns to the previous ca
   const task = board.file({ kind: "task", title: "Linked task", cites: [spec.id] }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
-  const page = await openChrome(chrome)
-  const title = () => page.read(`document.querySelector(".drawer-title")?.textContent ?? ""`)
-  const waitTitle = async (expected: string) => {
-    const until = Date.now() + 8_000
-    let text = ""
-    while (Date.now() < until) {
-      text = String(await title())
-      if (text === expected) return
-      await new Promise((resolve) => setTimeout(resolve, 40))
-    }
-    assert.equal(text, expected)
-  }
+  let page: Awaited<ReturnType<typeof openChrome>> | undefined
   try {
+    page = await openChrome(chrome)
+    const title = () => page.read(`document.querySelector(".drawer-title")?.textContent ?? ""`)
+    const waitTitle = async (expected: string) => {
+      const until = Date.now() + 8_000
+      let text = ""
+      while (Date.now() < until) {
+        text = String(await title())
+        if (text === expected) return
+        await new Promise((resolve) => setTimeout(resolve, 40))
+      }
+      assert.equal(text, expected)
+    }
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&card=${encodeURIComponent(task.id)}` })
     await waitTitle("Linked task")
     await page.read(`([...document.querySelectorAll(".lrow")].find((node) => node.textContent.includes(${JSON.stringify(spec.id)})))?.click(); true`)
@@ -360,7 +362,7 @@ test("a linked card opens in the same drawer and Back returns to the previous ca
     await page.read(`history.back(); true`)
     await waitTitle("Linked task")
   } finally {
-    await page.close()
+    await page?.close()
     await web.close()
   }
 })
