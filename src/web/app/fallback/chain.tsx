@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
-import { familyPill, providerOf, shortModel } from "./model.ts"
+import { familyPill, otherFamilySuggestions, providerOf, shortModel } from "./model.ts"
 
 const MODEL_ID = /^[^/\s]+\/\S+$/
 
@@ -59,15 +59,7 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
     const focus = next[index] ? `Remove ${next[index]}` : inputId
     onChange(next, `Removed ${model}.`, focus)
   }
-  const seen = new Set<string>()
-  const chips: string[] = []
-  for (const model of pool) {
-    const family = providerOf(model)
-    if (seen.has(family) || models.includes(model)) continue
-    seen.add(family)
-    chips.push(model)
-    if (chips.length === 3) break
-  }
+  const chips = otherFamilySuggestions(pool, models, families)
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault()

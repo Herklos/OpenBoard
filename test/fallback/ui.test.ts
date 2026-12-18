@@ -6,7 +6,7 @@ import { loadConfig } from "../../src/config.ts"
 import { acquireLock } from "../../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
-import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, effectiveRoleModel, fallbackLinkText, fallbackYamlPreview, familyPill, sameFamilyWarning, switchShownModel, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
+import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, fallbackLinkText, fallbackYamlPreview, familyPill, otherFamilySuggestions, sameFamilyWarning, switchArrowClaimsKey, switchShownModel, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
 import { findChrome, readyTask, tmpProject } from "../helpers.ts"
 import { openChrome } from "../ui/chrome-page.ts"
 
@@ -169,6 +169,44 @@ test("bannerLine2 leaves parked idle and no_progress to the parked note", () => 
   assert.match(still?.text ?? "", /Resuming now would run T-5 again/)
   const quota = bannerLine2({ cause: "quota", role: "builder", provider: "anthropic", cardId: "T-5", parked: true, fallbackCount: 2 })
   assert.match(quota?.text ?? "", /every fallback failed too/)
+})
+
+test("collapsed other models are the first five of the usable-then-disabled list", () => {
+  const catalog = ["a/1", "b/1", "c/1", "d/1", "e/1", "f/1", "paused/one", "paused/two"]
+  const listed = buildSwitchList({
+    role: "builder",
+    current: "a/1",
+    fallbacks: [],
+    catalog,
+    paused: [{ provider: "paused", until: "17:02" }],
+  })
+  const sorted = listed.rows.filter((row) => row.section === "other")
+  assert.deepEqual(sorted.map((row) => row.model), ["b/1", "c/1", "d/1", "e/1", "f/1", "paused/one", "paused/two"])
+  assert.equal(sorted.at(-1)?.disabled, true)
+  const closed = collapsedOtherModels(sorted, false, false)
+  assert.deepEqual(closed.map((row) => row.model), sorted.slice(0, 5).map((row) => row.model))
+  assert.equal(closed.some((row) => row.disabled), false)
+  assert.deepEqual(collapsedOtherModels(sorted, true, false).map((row) => row.model), sorted.map((row) => row.model))
+  assert.deepEqual(collapsedOtherModels(sorted, false, true).map((row) => row.model), sorted.map((row) => row.model))
+})
+
+test("switch arrows move the model only while the filter combobox is focused", () => {
+  assert.equal(switchArrowClaimsKey("ArrowDown", true), true)
+  assert.equal(switchArrowClaimsKey("ArrowUp", true), true)
+  assert.equal(switchArrowClaimsKey("ArrowDown", false), false)
+  assert.equal(switchArrowClaimsKey("ArrowUp", false), false)
+  assert.equal(switchArrowClaimsKey("Enter", true), false)
+})
+
+test("empty-state suggestions dedupe by model family", () => {
+  const rules = [{ contains: "gpt", family: "openai" }, { contains: "gemini", family: "google" }]
+  const chips = otherFamilySuggestions(
+    ["azure/gpt-5", "openai/gpt-5-codex", "google/gemini-2.5-pro", "google/gemini-2.5-flash"],
+    [],
+    rules,
+  )
+  assert.deepEqual(chips, ["azure/gpt-5", "google/gemini-2.5-pro"])
+  assert.deepEqual(otherFamilySuggestions(["openai/gpt-5", "google/gemini-2.5-pro"], ["openai/gpt-5"], rules), ["google/gemini-2.5-pro"])
 })
 
 test("fallbackYamlPreview renders the default chain and a role chain", () => {

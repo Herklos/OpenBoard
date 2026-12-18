@@ -27,6 +27,28 @@ export function familyPill(model: string, families?: SwitchListInput["families"]
   return familyName(model, families).replace(/^unknown:/, unknown)
 }
 
+export function collapsedOtherModels<T>(sorted: T[], expanded: boolean, filtered: boolean): T[] {
+  if (expanded || filtered) return sorted
+  return sorted.slice(0, 5)
+}
+
+export function switchArrowClaimsKey(key: string, onFilter: boolean): boolean {
+  return onFilter && (key === "ArrowDown" || key === "ArrowUp")
+}
+
+export function otherFamilySuggestions(catalog: string[], chosen: string[], families?: SwitchListInput["families"], limit = 3): string[] {
+  const seen = new Set<string>()
+  const chips: string[] = []
+  for (const model of catalog) {
+    const family = familyName(model, families)
+    if (seen.has(family) || chosen.includes(model)) continue
+    seen.add(family)
+    chips.push(model)
+    if (chips.length === limit) break
+  }
+  return chips
+}
+
 export function fallbackLinkText(count: number): string {
   if (count <= 0) return "No fallbacks ›"
   return `+${count} fallback${count === 1 ? "" : "s"} ›`

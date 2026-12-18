@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
 import { go } from "../data.ts"
 import { loadFallback, resumeRole, saveFallback, type FallbackSnapshot } from "./api.ts"
-import { buildSwitchList, chainWithPrevious, effectiveRoleModel, familyPill, providerOf, shortModel, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
+import { buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, familyPill, providerOf, shortModel, switchArrowClaimsKey, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
 
 export type SwitchRequest = {
   role: string
@@ -53,11 +53,8 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     filter,
   })
   const others = listed.rows.filter((row) => row.section === "other")
-  const usableOthers = others.filter((row) => !row.disabled)
-  const blockedOthers = others.filter((row) => row.disabled)
-  const shownUsable = filter.trim() || all ? usableOthers : usableOthers.slice(0, 5)
-  const shownOthers = [...shownUsable, ...blockedOthers]
-  const hidden = usableOthers.length - shownUsable.length
+  const shownOthers = collapsedOtherModels(others, all, Boolean(filter.trim()))
+  const hidden = others.length - shownOthers.length
   const currentPause = paused.find((row) => row.cause !== "auth" && row.provider.toLowerCase() === providerOf(current).toLowerCase())
   const currentRow: SwitchRow | null = current && currentPause && !listed.rows.some((row) => row.model === current)
     ? { model: current, disabled: true, section: "other", reason: `${providerOf(current)} paused until ${untilClock(currentPause.until) || currentPause.until}` }
@@ -153,8 +150,11 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
   }
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); onClose(); return }
-    if (event.key === "ArrowDown") { event.preventDefault(); move(1); return }
-    if (event.key === "ArrowUp") { event.preventDefault(); move(-1); return }
+    if (switchArrowClaimsKey(event.key, event.target === inputRef.current)) {
+      event.preventDefault()
+      move(event.key === "ArrowDown" ? 1 : -1)
+      return
+    }
     if (event.key === "Enter" && (event.target as HTMLElement).tagName !== "BUTTON") { event.preventDefault(); submit() }
     cycle(event)
   }
