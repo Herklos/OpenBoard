@@ -103,7 +103,7 @@ async function openChrome(browser: string) {
 
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 
-test("a Review plan button opens the drawer and posts nothing", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("a Review plan button opens the drawer and posts nothing", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -115,7 +115,7 @@ test("a Review plan button opens the drawer and posts nothing", { skip: chromeBr
   toGate({ board } as never, epic.id)
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     const inbox = join(project.dir, ".board/inbox")
@@ -150,7 +150,7 @@ test("a Review plan button opens the drawer and posts nothing", { skip: chromeBr
   }
 })
 
-test("board cards show attention only, one row, and compact density", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("board cards show attention only, one row, and compact density", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -165,7 +165,7 @@ test("board cards show attention only, one row, and compact density", { skip: ch
   board.requestApproval("s-q", asked.id, summary, { summary: "Which chip stays?", options: [{ id: "keep", label: "Keep", recommended: true }, { id: "drop", label: "Drop" }] })
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })

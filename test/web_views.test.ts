@@ -37,7 +37,7 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
-test("saved views apply, save, stay in this browser, and lock when read-only", { skip: chromeBrowserSkip() }, async () => {
+test("saved views apply, save, stay in this browser, and lock when read-only", { skip: chromeBrowserSkip() }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -47,7 +47,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
   board.close()
   writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Ops\n  query: scope=ops&q=deploy\n- name: Road bugs\n  query: scope=bugs&tab=roadmap\n- name: Bugs\n  query: scope=bugs&tab=board\n")
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
@@ -178,7 +178,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     await page.close()
     await web.close()
   }
-  const readOnly = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
+  const readOnly = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false }); t.after(() => readOnly.close())
   let locked: Awaited<ReturnType<typeof openChrome>> | undefined
   try {
     locked = await openChrome(browser)
@@ -228,7 +228,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
   }
 })
 
-test("a saved default view filters the board unless the URL already has a query", { skip: chromeBrowserSkip() }, async () => {
+test("a saved default view filters the board unless the URL already has a query", { skip: chromeBrowserSkip() }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -238,7 +238,7 @@ test("a saved default view filters the board unless the URL already has a query"
   board.close()
   writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Ops\n  query: scope=ops&q=deploy\n")
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
@@ -297,7 +297,7 @@ test("a saved default view filters the board unless the URL already has a query"
   }
 })
 
-test("view menu groups, edited banner, row actions, done line, axe and 390", { skip: chromeBrowserSkip() }, async () => {
+test("view menu groups, edited banner, row actions, done line, axe and 390", { skip: chromeBrowserSkip() }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -307,7 +307,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
   board.close()
   writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Build review\n  query: scope=bugs\n")
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")

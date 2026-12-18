@@ -68,7 +68,7 @@ function seed(board: Board) {
   return { current, later, shipped }
 }
 
-test("roadmap stage bar, to go, picker and show released", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("roadmap stage bar, to go, picker and show released", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -78,7 +78,7 @@ test("roadmap stage bar, to go, picker and show released", { skip: chromeBrowser
   const seeded = seed(board)
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: web.url })

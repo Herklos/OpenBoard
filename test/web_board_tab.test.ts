@@ -39,7 +39,7 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
-test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review, Done", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review, Done", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -54,7 +54,7 @@ test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review,
   board.requestApproval("s-q", asked.id, "ask", { summary: "Which chip stays?", options: [{ id: "keep", label: "Keep", recommended: true }] })
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     const order = ["needs_you", "draft", "ready", "running", "review", "done"]
@@ -82,7 +82,7 @@ test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review,
   }
 })
 
-test("board tab columns, scope, search and contrast at 1280, 820 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("board tab columns, scope, search and contrast at 1280, 820 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -96,7 +96,7 @@ test("board tab columns, scope, search and contrast at 1280, 820 and 390", { ski
   board.cancel(dropped.id, "nope")
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })

@@ -63,7 +63,7 @@ test("board and task lists open the styled card drawer", async (t) => {
   const board = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
   board.file({ kind: "task", title: "Drawer card", body: "Testing task" }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(chrome)
   try {
     const openCard = async (hash: string, selector: string) => {
@@ -322,7 +322,7 @@ test("a linked card opens in the same drawer and Back returns to the previous ca
   const spec = board.file({ kind: "spec_row", title: "Linked spec" }, "owner")
   const task = board.file({ kind: "task", title: "Linked task", cites: [spec.id] }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(chrome)
   try {
     const title = () => page.read(`document.querySelector(".drawer-title")?.textContent ?? ""`)

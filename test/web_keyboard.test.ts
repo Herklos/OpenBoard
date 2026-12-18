@@ -63,7 +63,7 @@ async function ready(page: { read: (expression: string) => Promise<unknown> }, e
   assert.fail(expression)
 }
 
-test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -73,7 +73,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
   board.file({ kind: "task", title: "Filter chips", cites: [spec.id] }, "owner")
   board.file({ kind: "task", title: "Export CSV", cites: [spec.id] }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     const contrastOf = `(() => {
@@ -226,7 +226,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
   }
 })
 
-test("narrow board keys stay in the visible column and switch it", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("narrow board keys stay in the visible column and switch it", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -236,7 +236,7 @@ test("narrow board keys stay in the visible column and switch it", { skip: chrom
   board.file({ kind: "spec_row", title: "Beta draft" }, "planner")
   board.file({ kind: "task", title: "Gamma ready", workflow: "chore" }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     const column = `(() => {

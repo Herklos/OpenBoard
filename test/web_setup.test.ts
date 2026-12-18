@@ -118,13 +118,13 @@ async function show(page: { send: (method: string, params?: object) => Promise<u
   return view
 }
 
-test("the Home checklist shows 0, 3 and 5 of 5, hides when dismissed, and stays read-only", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the Home checklist shows 0, 3 and 5 of 5, hides when dismissed, and stays read-only", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   writeFileSync(join(project.dir, ".board", "domains", "installed.json"), JSON.stringify({ format: 1, domains: { general: { version: 1, content: "full" } } }))
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     const url = `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home`
@@ -224,12 +224,12 @@ test("the Home checklist shows 0, 3 and 5 of 5, hides when dismissed, and stays 
   }
 })
 
-test("Dismiss posts setup_dismiss and New spec opens the composer on spec", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("Dismiss posts setup_dismiss and New spec opens the composer on spec", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
@@ -295,7 +295,7 @@ async function until(read: (expression: string) => Promise<unknown>, expression:
   assert.fail(expression)
 }
 
-test("the new composer keeps fields, focuses the title, and stays open on a 400", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the new composer keeps fields, focuses the title, and stays open on a 400", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -304,7 +304,7 @@ test("the new composer keeps fields, focuses the title, and stays open on a 400"
   const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
   board.file({ kind: "spec_row", title: "Bound retries" }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/#t=${web.token}`)}`)
@@ -358,7 +358,7 @@ test("the new composer keeps fields, focuses the title, and stays open on a 400"
   }
 })
 
-test("a feature under an approved spec on the board shows no spec warning", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("a feature under an approved spec on the board shows no spec warning", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -372,7 +372,7 @@ test("a feature under an approved spec on the board shows no spec warning", { sk
   board.decide(approved.id, "approve")
   board.file({ kind: "spec_row", title: "Draft spec" }, "planner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     const paint = (token: string) => `(() => {
@@ -457,12 +457,12 @@ test("a feature under an approved spec on the board shows no spec warning", { sk
   }
 })
 
-test("a read-only link disables New", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("a read-only link disables New", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/#t=${web.token}`)}`)

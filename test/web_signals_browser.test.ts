@@ -54,7 +54,7 @@ function inboxActions(dir: string): { action?: string; args?: Record<string, unk
   return names.filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(join(inbox, name), "utf8")) as { action?: string; args?: Record<string, unknown> })
 }
 
-test("signals and decisions screens triage and filter", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async () => {
+test("signals and decisions screens triage and filter", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -66,7 +66,7 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
   const dropped = board.file({ kind: "decision", title: "Drop sync", domain: "engineering" }, "owner")
   board.cancel(dropped.id, "replaced")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
@@ -133,7 +133,7 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
 
 const press = (name: string) => `(() => { const event = new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true }); (document.activeElement || document.body).dispatchEvent(event); return true })()`
 
-test("j moves the signal detail and Enter opens the record", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("j moves the signal detail and Enter opens the record", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -143,7 +143,7 @@ test("j moves the signal detail and Enter opens the record", { skip: chromeBrows
   const older = board.file({ kind: "idea", title: "Older signal", domain: "product" }, "owner")
   board.file({ kind: "idea", title: "Newer signal", domain: "product" }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
@@ -162,7 +162,7 @@ test("j moves the signal detail and Enter opens the record", { skip: chromeBrows
   }
 })
 
-test("a read-only link disables signal triage", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("a read-only link disables signal triage", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -171,7 +171,7 @@ test("a read-only link disables signal triage", { skip: chromeBrowserSkip(findCh
   const board = Board.open(project.log, loadConfig(`${project.dir}/.board`))
   board.file({ kind: "idea", title: "Read only idea", domain: "product" }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })

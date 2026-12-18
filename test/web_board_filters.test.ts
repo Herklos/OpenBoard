@@ -37,7 +37,7 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 
-test("epic menu apply and escape, chips, and the phone filters sheet", { skip: chromeBrowserSkip() }, async () => {
+test("epic menu apply and escape, chips, and the phone filters sheet", { skip: chromeBrowserSkip() }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -50,7 +50,7 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
   const loose = readyTask({ board } as never, "Loose card")
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
@@ -141,7 +141,7 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
   }
 })
 
-test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrowserSkip() }, async () => {
+test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrowserSkip() }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -152,7 +152,7 @@ test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrow
   board.link(readyTask({ board } as never, "Ship the ledger"), { type: "part_of", target: epic.id })
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
