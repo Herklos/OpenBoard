@@ -223,10 +223,13 @@ export async function openChromeSession(url: string, release: () => Promise<void
   const ws = await openChromeSocket(url, release)
   let seq = 0
   let closed = false
-  const pending = new Map<number, { resolve: (message: ChromeReply) => void; reject: (error: Error) => void }>()
+  const pending = new Map<number, { resolve: (message: ChromeReply) => void; reject: (error: Error) => void; method: string; timer: NodeJS.Timeout }>()
   ws.addEventListener("close", () => {
     closed = true
-    for (const item of pending.values()) item.reject(new Error("debugger socket closed"))
+    for (const item of pending.values()) {
+      clearTimeout(item.timer)
+      item.reject(new Error("debugger socket closed"))
+    }
     pending.clear()
   })
   ws.addEventListener("message", (event) => {
@@ -235,7 +238,9 @@ export async function openChromeSession(url: string, release: () => Promise<void
     const item = pending.get(message.id)
     if (!item) return
     pending.delete(message.id)
-    if (message.error) item.reject(new Error(message.error.message ?? "debugger command failed"))
+    clearTimeout(item.timer)
+    if (message.error && item.method === "Runtime.evaluate" && message.error.message?.includes("Execution context was destroyed")) item.resolve({})
+    else if (message.error) item.reject(new Error(message.error.message ?? "debugger command failed"))
     else item.resolve(message)
   })
   const send = (method: string, params?: object) => new Promise<ChromeReply>((resolve, reject) => {
@@ -243,8 +248,13 @@ export async function openChromeSession(url: string, release: () => Promise<void
       reject(new Error("debugger socket closed"))
       return
     }
-    pending.set(++seq, { resolve, reject })
-    ws.send(JSON.stringify({ id: seq, method, params }))
+    const id = ++seq
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new Error("debugger command timed out"))
+    }, 60_000)
+    pending.set(id, { resolve, reject, method, timer })
+    ws.send(JSON.stringify({ id, method, params }))
   })
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
   let timer: NodeJS.Timeout | undefined

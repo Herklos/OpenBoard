@@ -23,11 +23,14 @@ async function openChrome(browser: string) {
   const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
   type Reply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
-  const pending = new Map<number, { resolve: (message: Reply) => void; reject: (error: Error) => void }>()
+  const pending = new Map<number, { resolve: (message: Reply) => void; reject: (error: Error) => void; method: string; timer: NodeJS.Timeout }>()
   let closed = false
   ws.addEventListener("close", () => {
     closed = true
-    for (const done of pending.values()) done.reject(new Error("debugger socket closed"))
+    for (const done of pending.values()) {
+      clearTimeout(done.timer)
+      done.reject(new Error("debugger socket closed"))
+    }
     pending.clear()
     for (const wait of waits) wait.reject(new Error("debugger socket closed"))
     waits.length = 0
@@ -46,17 +49,27 @@ async function openChrome(browser: string) {
       else held.push(message.params)
       return
     }
-    if (typeof message.id === "number" && message.error) pending.get(message.id)?.reject(new Error(message.error.message ?? "debugger command failed"))
-    else if (typeof message.id === "number") pending.get(message.id)?.resolve(message)
-    if (typeof message.id === "number") pending.delete(message.id)
+    const item = typeof message.id === "number" ? pending.get(message.id) : undefined
+    if (item && typeof message.id === "number") {
+      pending.delete(message.id)
+      clearTimeout(item.timer)
+      if (message.error && item.method === "Runtime.evaluate" && message.error.message?.includes("Execution context was destroyed")) item.resolve({})
+      else if (message.error) item.reject(new Error(message.error.message ?? "debugger command failed"))
+      else item.resolve(message)
+    }
   })
   const send = (method: string, params?: object) => new Promise<Reply>((resolve, reject) => {
     if (closed || ws.readyState !== WebSocket.OPEN) {
       reject(new Error("debugger socket closed"))
       return
     }
-    pending.set(++seq, { resolve, reject })
-    ws.send(JSON.stringify({ id: seq, method, params }))
+    const id = ++seq
+    const timer = setTimeout(() => {
+      pending.delete(id)
+      reject(new Error("debugger command timed out"))
+    }, 60_000)
+    pending.set(id, { resolve, reject, method, timer })
+    ws.send(JSON.stringify({ id, method, params }))
   })
   let timer: NodeJS.Timeout | undefined
   try {
