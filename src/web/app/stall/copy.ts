@@ -1,3 +1,4 @@
+import { bannerLine2 } from "../fallback/model.ts"
 import { formatReset, relativeIn } from "./time.ts"
 import type { StallBlocker } from "./types.ts"
 
@@ -100,6 +101,19 @@ function buttons(blocker: StallBlocker, now: Date): { primary?: StripButton; sec
     }
   }
   return {}
+}
+
+export function stallFallbackNote(blocker: StallBlocker): { text: string; addLink: boolean } | null {
+  const role = blocker.roles === "all" ? "" : blocker.roles[0] ?? ""
+  return bannerLine2({
+    cause: blocker.causeKind,
+    role,
+    provider: blocker.provider,
+    model: blocker.lastModel,
+    cardId: blocker.triggerCard?.id,
+    fallbackCount: blocker.fallbackCount ?? blocker.triedFallbacks?.length ?? 0,
+    parked: blocker.triggerCard?.parked,
+  })
 }
 
 export function stallActive(blockers: StallBlocker[], running: number): boolean {

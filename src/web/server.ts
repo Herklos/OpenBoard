@@ -40,9 +40,10 @@ import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./queue.ts"
 import { createClicks, type ClickDone } from "./clicks.ts"
 import { openUrl } from "./open.ts"
-import { modelsOfferedFromEnv } from "../models.ts"
-import { readSettings, setPaused, SettingsError, writeSettings } from "../settings.ts"
-import { fileURLToPath } from "node:url"
+import { shellFrom } from "../fallback/bits.ts"
+import { runnerStall } from "../stall/status.ts"
+import { setPaused, SettingsError, writeSettings } from "../settings.ts"
+import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
@@ -171,6 +172,7 @@ type Snap = {
   views: Record<string, unknown>
   runner: { state: string; why: string }
   error?: string
+  shellStatus?: ReturnType<typeof shellFrom>
 }
 
 const clickReplies = new WeakMap<ServerResponse, (done: ClickDone) => void>()
@@ -329,7 +331,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         views.nextUp = { items: boardNext(board, now) }
         views.setup = setupView(board)
       }
-      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views }
+      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views, shellStatus: shellFrom(runnerStall(board, { now: new Date(), stopFile: opts.stopFile })) }
     } finally { board.close() }
   }
 
@@ -918,11 +920,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const attachment = /^\/api\/attachment\/([^/]+)$/.exec(path)
       if (attachment) return getAttachment(req, res, boardDir, attachment[1]!)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
-      if (path === "/api/settings") {
-        const templates = fileURLToPath(new URL("../../templates", import.meta.url))
-        const offered = modelsOfferedFromEnv(process.env)
-        return json(res, 200, readSettings(root, { templates, offered }))
-      }
+      if (path === "/api/settings") return json(res, 200, settingsPayload(root))
+      if (path === "/api/models") { void modelsPayload(root, process.env).then((body) => json(res, 200, body), () => { if (!res.headersSent) empty(res, 500) }); return }
       if (path === "/api/rules") return json(res, 200, rulesApi(boardDir, logPath, config))
       if (path === "/api/context") return json(res, 200, contextPayload(boardDir, logPath, config))
       if (path === "/api/views") {

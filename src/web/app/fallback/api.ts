@@ -1,0 +1,114 @@
+import { getJson, postAction, token } from "../data.ts"
+
+export type FallbackRole = {
+  name: string
+  model: string
+  family?: string
+  independentOf?: string
+  providers: string[] | null
+}
+
+export type FallbackSnapshot = {
+  version: string
+  path: string
+  versions: Record<string, string>
+  providers: string[]
+  roles: FallbackRole[]
+  catalog: string[] | null
+  families: Record<string, string>
+  familyRules: { contains: string; family: string }[]
+  paused: { provider: string; until: string; cause: string }[]
+  overrides: { role: string; model: string; until: string }[]
+}
+
+type SettingsBody = {
+  version?: string
+  path?: string
+  versions?: Record<string, string>
+  values?: Record<string, unknown>
+  models?: Record<string, { model?: string; family?: string }>
+}
+
+type ModelsBody = {
+  models?: string[] | null
+  families?: Record<string, string>
+  familyRules?: { contains: string; family: string }[]
+  pausedProviders?: { provider: string; until: string; cause: string }[]
+  overrides?: { role: string; model: string; until: string }[]
+  roles?: Record<string, { model?: string; family?: string; independent_of?: string; providers?: string[] }>
+}
+
+function list(value: unknown): string[] | null {
+  if (value == null) return null
+  if (!Array.isArray(value)) return null
+  return value.filter((item): item is string => typeof item === "string")
+}
+
+export async function loadFallback(): Promise<FallbackSnapshot> {
+  const headers = new Headers()
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+  const [settings, models] = await Promise.all([
+    getJson("/api/settings", { headers }) as Promise<SettingsBody>,
+    getJson("/api/models", { headers }).catch(() => ({})) as Promise<ModelsBody>,
+  ])
+  const values = settings.values ?? {}
+  const providers = list(values.providers) ?? []
+  const names = new Set<string>([
+    ...Object.keys(settings.models ?? {}),
+    ...Object.keys(models.roles ?? {}),
+  ])
+  for (const key of Object.keys(values)) {
+    const match = /^roles\.([a-z][a-z0-9_-]*)\./.exec(key)
+    if (match) names.add(match[1]!)
+  }
+  const roles = [...names].map((name) => {
+    const fromModels = models.roles?.[name]
+    const fromSettings = settings.models?.[name]
+    const own = list(values[`roles.${name}.providers`])
+    const independent = fromModels?.independent_of ?? (typeof values[`roles.${name}.independent_of`] === "string" ? String(values[`roles.${name}.independent_of`]) : "")
+    return {
+      name,
+      model: fromModels?.model || fromSettings?.model || "",
+      ...(fromModels?.family || fromSettings?.family ? { family: fromModels?.family || fromSettings?.family } : {}),
+      ...(independent ? { independentOf: independent } : {}),
+      providers: own,
+    }
+  })
+  return {
+    version: settings.version ?? "",
+    path: settings.path ?? ".board/config.yaml",
+    versions: settings.versions ?? {},
+    providers,
+    roles,
+    catalog: Array.isArray(models.models) ? models.models : null,
+    families: models.families ?? {},
+    familyRules: (models.familyRules ?? []).filter((rule) => typeof rule?.contains === "string" && typeof rule?.family === "string"),
+    paused: models.pausedProviders ?? [],
+    overrides: models.overrides ?? [],
+  }
+}
+
+export async function saveFallback(snapshot: FallbackSnapshot, changes: { key: string; value: unknown }[]): Promise<FallbackSnapshot> {
+  const headers = new Headers({ "Content-Type": "application/json" })
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+  const files: Record<string, string> = { ...snapshot.versions }
+  if (snapshot.path && snapshot.version) files[snapshot.path] = snapshot.version
+  const res = await fetch("/api/settings", { method: "PUT", headers, body: JSON.stringify({ files, changes }) })
+  if (!res.ok) {
+    const body = await res.json().catch(() => null) as { error?: string; message?: string } | null
+    const error = new Error(body?.message || body?.error || `settings ${res.status}`) as Error & { code?: string }
+    error.code = body?.error
+    throw error
+  }
+  return loadFallback()
+}
+
+export async function resumeRole(role: string, model?: string): Promise<{ ok: boolean; reason: string; code?: string }> {
+  try {
+    const result = await postAction({ action: "runner_resume", role, ...(model ? { model } : {}) })
+    const ok = result.status === 200 || result.status === 202
+    return { ok, reason: ok ? "" : result.outcome, ...(result.code ? { code: result.code } : {}) }
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : "the board server didn't answer" }
+  }
+}

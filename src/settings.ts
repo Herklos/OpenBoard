@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto"
-import { spawnSync } from "node:child_process"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { isMap, isPair, isScalar, parse, parseDocument, type Document, type Node, type Pair, type YAMLMap } from "yaml"
 import { familyOf, loadConfig, parseRole, type Config, type RoleClass } from "./config.ts"
 import { listDomains } from "./domain.ts"
+import { unified } from "./fallback/diff.ts"
+import { providerProblem } from "./fallback/providers.ts"
 import { writeAtomic } from "./install.ts"
 
 export type Apply = "live" | "restart" | "next_session"
@@ -65,6 +66,7 @@ const readBytes = (path: string) => {
 
 export function applyOf(key: string): Apply | undefined {
   if (RESTART.has(key)) return "restart"
+  if (key === "providers" || /^roles\.[a-z][a-z0-9_-]*\.providers$/.test(key)) return "next_session"
   if (/^models\.[a-z][a-z0-9_-]*$/.test(key)) return "next_session"
   if (/^roles\.[a-z][a-z0-9_-]*\.(check|independent_of|isolation|description|skill|writes)$/.test(key)) return "next_session"
   if (LIVE.includes(key)) return "live"
@@ -108,7 +110,7 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     "usage.warn.cost": absent(warn?.cost),
     "usage.stop.tokens": absent(stop?.tokens),
     "usage.stop.cost": absent(stop?.cost),
-    "families": cfg.families, "attachments.commit": false,
+    "families": cfg.families, "attachments.commit": false, "providers": absent(cfg.providers),
     "server.lock_retry_seconds": cfg.lockRetrySeconds,
   }
   for (const name of LIMIT_CLASSES) {
@@ -122,6 +124,7 @@ function roleFieldDefaults(name: string, className: RoleClass): Record<string, u
   const parsed = parseRole(name, { class: className }) as Record<string, unknown>
   const out: Record<string, unknown> = {}
   for (const field of ROLE_FIELDS) out[`roles.${name}.${field}`] = absent(parsed[field])
+  out[`roles.${name}.providers`] = null
   return out
 }
 
@@ -184,11 +187,11 @@ export function readSettings(root: string, opts: { templates?: string; offered?:
     installable: existsSync(join(opts.templates!, "domains", domain.name, "domain.yaml")),
   })) : []
   const apply: Record<string, Apply> = {}
-  for (const key of [...LIVE, ...RESTART]) apply[key] = applyOf(key)!
+  for (const key of [...LIVE, ...RESTART, "providers"]) apply[key] = applyOf(key)!
   const values: Record<string, unknown> = {}
   if (!problem && text.trim()) {
     const raw = parse(text) ?? {}
-    const consider = [...LIVE, ...RESTART]
+    const consider = [...LIVE, ...RESTART, "providers"]
     const roles = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>).roles : undefined
     if (roles && typeof roles === "object" && !Array.isArray(roles)) {
       for (const name of Object.keys(roles)) {
@@ -199,6 +202,7 @@ export function readSettings(root: string, opts: { templates?: string; offered?:
           : "executor"
         Object.assign(defaults, roleFieldDefaults(name, className))
         for (const field of ROLE_FIELDS) consider.push(`roles.${name}.${field}`)
+        consider.push(`roles.${name}.providers`)
       }
     }
     for (const key of consider) {
@@ -304,7 +308,10 @@ function editConfig(text: string, change: SettingsChange): string {
   const valueNode = found.pair?.value as Node | undefined
   if (valueNode?.range && !formatInline(change.value).includes("\n")) {
     const inline = formatInline(change.value)
-    return text.slice(0, valueNode.range[0]) + inline + text.slice(valueNode.range[1])
+    const start = valueNode.range[0]
+    const end = valueNode.range[1]
+    const needsBreak = text.slice(start, end).includes("\n") && text[end] !== "\n"
+    return text.slice(0, start) + inline + (needsBreak ? "\n" : "") + text.slice(end)
   }
   if (!found.missing.length) throw new SettingsError("settings_invalid", `${change.key} cannot be replaced in place`, { key: change.key })
   const parent = found.parent
@@ -323,19 +330,6 @@ function editModel(text: string, model: string, key: string): string {
   if (!line) throw new SettingsError("settings_invalid", "agent file has no model line", { key })
   const block = fence[0].slice(0, line.index) + `model: ${model}` + fence[0].slice(line.index + line[0].length)
   return text.slice(0, fence.index) + block + text.slice(fence.index + fence[0].length)
-}
-
-function unified(path: string, before: string, after: string): string {
-  if (before === after) return ""
-  const dir = mkdtempSync(join(tmpdir(), "ob-settings-diff-"))
-  const left = join(dir, "a")
-  const right = join(dir, "b")
-  writeFileSync(left, before)
-  writeFileSync(right, after)
-  try {
-    const run = spawnSync("diff", ["-u", "--label", `a/${path}`, "--label", `b/${path}`, left, right], { encoding: "utf8" })
-    return run.stdout ?? ""
-  } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
 function keyFrom(message: string, keys: string[]): string {
@@ -385,6 +379,8 @@ export function writeSettings(root: string, input: SettingsWrite): { files: Sett
   const changes = input.changes ?? []
   for (const change of changes) {
     if (!applyOf(change.key)) throw new SettingsError("settings_readonly", `${change.key} is read-only`, { key: change.key })
+    const problem = providerProblem(change)
+    if (problem) throw new SettingsError("settings_invalid", problem, { key: change.key })
   }
   const touched = new Map<string, SettingsChange[]>()
   for (const change of changes) {

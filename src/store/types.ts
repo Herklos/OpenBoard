@@ -220,6 +220,8 @@ export type RunnerState = {
     last?: { role: string; cause?: Cause }
     tripped?: { day: string; role: string; count: number; ts: string; cause?: Cause }
   }
+  /** Temporary model chosen at resume. `until` empty means it stays until cleared. */
+  overrides?: Record<string, { model: string; until: string; setAt?: string }>
 }
 export type SnapshotState = { records: BoardRecord[]; history: Record<string, History>; logged: Record<string, Lease>; runner: RunnerState }
 export type State = {
@@ -232,7 +234,7 @@ export type State = {
   formatBy?: string
 }
 export const emptyBreaker = (): RunnerState["breaker"] => ({ day: "", starts: 0, exhausted: 0 })
-export const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {}, quiet: {}, resume: {}, worktrees: {}, breaker: emptyBreaker() })
+export const emptyRunner = (): RunnerState => ({ suspended: {}, failures: {}, days: {}, level: {}, retryUntil: {}, probe: {}, quiet: {}, resume: {}, worktrees: {}, breaker: emptyBreaker(), overrides: {} })
 export const emptyState = (): State => ({ records: new Map(), sessions: new Map(), history: new Map(), logged: new Map(), runner: emptyRunner(), format: BOARD_FORMAT })
 export const snapshotSum = (state: SnapshotState) => createHash("sha256").update(canonical(state)).digest("hex")
 export const stepLabel = (entry?: FlowEntry) => entry && ("step" in entry ? entry.step : "gate" in entry ? entry.gate : undefined)

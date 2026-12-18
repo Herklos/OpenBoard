@@ -198,6 +198,7 @@
 @media (max-width: 479px) {
   .stall { grid-template-columns: 18px minmax(0, 1fr); margin: 0 var(--space-2) var(--space-2); padding: var(--space-3); }
   .stall-in, .stall-link, .stall-also { display: none; }
+  .stall-also.stall-fallback { display: block; }
   .stall-icon { align-self: start; margin-top: 1px; }
   .stall-acts { grid-column: 1 / -1; }
   .stall-acts .btn { flex: 1; height: var(--control-h-touch); }

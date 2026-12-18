@@ -1,0 +1,48 @@
+import { dirname } from "node:path"
+import { readAgentModels } from "../agent-models.ts"
+import { familyOf } from "../config.ts"
+import { BoardError, type Board } from "../store.ts"
+
+const MODEL = /^[^/\s]+\/\S+$/
+
+function projectRoot(board: Board): string {
+  return dirname(dirname(dirname(board.logPath)))
+}
+
+function boardNow(board: Board): number {
+  const ts = board.events.at(-1)?.ts
+  const parsed = ts ? Date.parse(ts) : NaN
+  return Number.isNaN(parsed) ? Date.now() : parsed
+}
+
+function effectiveModel(board: Board, role: string): string | undefined {
+  const over = board.runner.overrides?.[role]
+  const at = boardNow(board)
+  if (over?.model && (!over.until || Date.parse(over.until) > at)) return over.model
+  return readAgentModels(projectRoot(board), [role])[role]
+}
+
+const CLEAR = {
+  via: undefined, item: undefined, by: undefined, proposalId: undefined, click: undefined,
+}
+
+export function resumeRole(board: Board, role: string, model: unknown, via: string): void {
+  if (model !== undefined) {
+    if (typeof model !== "string" || !MODEL.test(model))
+      throw new BoardError("schema_invalid", "model must be provider/model.", "Use provider/model, e.g. openai/gpt-5.")
+    const target = board.config.roles[role]?.independent_of
+    const targetModel = target ? effectiveModel(board, target) : undefined
+    if (target && targetModel && familyOf(model, board.config.families) === familyOf(targetModel, board.config.families)) {
+      const family = familyOf(model, board.config.families)
+      throw new BoardError("independence", `${role} must use a different family than ${target} (${family}).`)
+    }
+    if (Object.hasOwn(board.runner.suspended, role)) {
+      const configured = readAgentModels(projectRoot(board), [role])[role]
+      const until = model === configured
+        ? new Date(boardNow(board)).toISOString()
+        : board.runner.suspended[role]?.until ?? ""
+      board.note("runner_model_override", { role, model, until, ...CLEAR })
+    }
+  }
+  board.runnerResume(role, via)
+}

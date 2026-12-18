@@ -215,7 +215,7 @@ function applyRoute(rows: DomainRow[]): void {
   if (nextHash !== location.hash) history.replaceState(null, "", `${location.pathname}${location.search}${nextHash}`)
 }
 
-function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number, quota?: string, blockers: unknown[] = []): void {
+function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number, quota: string | undefined, blockers: unknown[], shell?: { pausedProviders?: StatusInput["pausedProviders"]; overrides?: StatusInput["overrides"] }): void {
   const input: StatusInput = {
     connected: connected.value,
     journalLive: snap.journal === "live",
@@ -226,6 +226,8 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
     blocked,
     blockers,
     ...(quota ? { quota } : {}),
+    ...(shell?.pausedProviders ? { pausedProviders: shell.pausedProviders } : {}),
+    ...(shell?.overrides ? { overrides: shell.overrides } : {}),
   }
   shellStatus.value = input
   const pill = statusPill(input)
@@ -370,9 +372,10 @@ export async function refresh(): Promise<void> {
     const blocked = (needsView.items ?? []).filter((item) => item.waitingReason?.kind === "guard").length
     const quota = liveAgents.value.find((agent) => agent.reason === "quota_paused")?.provider
     const healthBlockers = health?.blockers
-    const blockers = healthBlockers?.length ? healthBlockers : needs.value?.blockers ?? []
+    const shell = (snap as { shellStatus?: { pausedProviders?: StatusInput["pausedProviders"]; overrides?: StatusInput["overrides"]; blockers?: unknown[] } }).shellStatus
+    const blockers = healthBlockers?.length ? healthBlockers : shell?.blockers?.length ? shell.blockers : needs.value?.blockers ?? []
     applyRoute(rows)
-    statusFrom(snap, rejected, running, usage, blocked, quota, blockers)
+    statusFrom(snap, rejected, running, usage, blocked, quota, blockers, shell)
     revision.value += 1
   } catch (error) {
     const before = statusText.value

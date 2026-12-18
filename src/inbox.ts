@@ -23,6 +23,7 @@ import { clip } from "./text.ts"
 import { resolveRelation, specCite } from "./relations.ts"
 import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachments/apply.ts"
 import { applyRoutingAction } from "./routing/inbox.ts"
+import { resumeRole } from "./fallback/resume.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
@@ -444,9 +445,8 @@ export function applyItem(board: Board, item: InboxItem): unknown {
       case "runner_resume": {
         const role = item.args.role
         if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
-        board.runnerResume(role, item.via ?? "cli")
-        result = { resumed: role }
-        break
+        resumeRole(board, role, item.args.model, item.via ?? "cli")
+        result = { resumed: role }; break
       }
       case "setup_dismiss":
         dismissSetup(board)
@@ -554,7 +554,7 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
       const tally = board.runner.breaker
       const breakerBusy = !!tally && (!!tally.tripped || tally.starts > 0 || tally.exhausted > 0)
       if (typeof role === "string" && role && Object.hasOwn(board.runner.suspended, role)) {
-        board.runnerResume(role, item.via ?? "cli")
+        resumeRole(board, role, item.args.model, item.via ?? "cli")
         const result = { resumed: role, ...(cleared ? { clearedStop: true } : {}) }
         board.note("inbox_applied", { item: item.id, action: item.action, result })
         return result
@@ -566,7 +566,7 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
         return result
       }
       if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
-      board.runnerResume(role, item.via ?? "cli")
+      resumeRole(board, role, item.args.model, item.via ?? "cli")
       const result = { resumed: role }
       board.note("inbox_applied", { item: item.id, action: item.action, result })
       return result

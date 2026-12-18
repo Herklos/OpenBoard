@@ -25,9 +25,11 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
   const { board, client, now } = this.deps
   const roleDef = board.config.roles[role]
   const providers = this.providersFor(role)
-  const primary = fallback ? undefined : await this.deps.modelOf?.(role).catch(() => undefined)
-  if (!fallback && providers.length)
-    fallback = { models: [...new Set([primary, ...providers])], tried: [], counted: false, preferId, skill, probe }
+  const pinned = activeOverride(board.runner.overrides?.[role], now().getTime())
+  const configured = fallback ? undefined : await this.deps.modelOf?.(role).catch(() => undefined)
+  const primary = pinned?.model ?? configured
+  if (!fallback && (providers.length || pinned))
+    fallback = { models: [...new Set([pinned?.model, configured, ...providers])], tried: [], counted: false, preferId, skill, probe }
   const verifierTarget = fallback && roleDef?.independent_of
     ? board.eligible(role).find((record) => record.run.last && (fallback.card || preferId
       ? record.id === (fallback.card ?? preferId)
@@ -55,6 +57,7 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
     if (previous && roleDef?.independent_of && (!model || !verifierTarget?.run.last
       || verifierTarget.run.last.family === familyOf(model, board.config.families))) continue
     if (previous) override = candidate
+    else if (pinned && model === pinned.model && candidate) override = candidate
     if (previous && override) {
       const from = fallback.tried.at(-1) ?? primary ?? "the configured model"
       board.note("runner_fallback", { role, message: `${role}: ${from} failed (${previous.kind}), using ${model}` })
@@ -145,6 +148,11 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
     else await this.stop(id, session, "start_failed", cause, undefined, probe !== undefined)
     return false
   }
+}
+function activeOverride(row: { model: string; until: string } | undefined, nowMs: number): { model: string; until: string } | undefined {
+  if (!row?.model) return
+  if (row.until && Date.parse(row.until) <= nowMs) return
+  return row
 }
 export function providersFor(this: Runner, role: string): string[] {
   const { config } = this.deps.board

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { needSection } from "../../src/web/app/model.ts"
 import { agentPill } from "../../src/web/app/states.ts"
-import { rankBlockers, resumeRoleBodies, stallStrip } from "../../src/web/app/stall/copy.ts"
+import { rankBlockers, resumeRoleBodies, stallFallbackNote, stallStrip } from "../../src/web/app/stall/copy.ts"
 import { readyMark } from "../../src/web/app/stall/ready.ts"
 import { stuckFace, stuckPill } from "../../src/web/app/stall/face.ts"
 import { stuckOrder } from "../../src/web/app/stall/order.ts"
@@ -143,6 +143,9 @@ test("stall strip leads with the outcome and picks Inspect when the trigger is n
   assert.equal(parked?.primary?.label, "Resume builder")
   assert.equal(parked?.secondary?.label, "Inspect T-5")
   assert.match(parked?.note ?? "", /parked in Needs me/)
+  assert.equal(stallFallbackNote({ ...open, causeKind: "idle", lastModel: "anthropic/claude-sonnet-4-5", triggerCard: { ...open.triggerCard!, parked: true } }), null)
+  const retry = stallFallbackNote({ ...open, causeKind: "idle", lastModel: "anthropic/claude-sonnet-4-5" })
+  assert.match(retry?.text ?? "", /Resuming now would run T-5 again/)
 
   const daily = stallStrip([{
     reason: "daily_limit",

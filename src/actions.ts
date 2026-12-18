@@ -271,6 +271,11 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     if (role === null) return { error: "invalid" }
     const args: Record<string, unknown> = {}
     if (role) args.role = role
+    if (raw.model !== undefined) {
+      const model = plain("model")
+      if (!model || !/^[^/\s]+\/\S+$/.test(model)) return { error: "schema_invalid", message: "model must be provider/model." }
+      args.model = model
+    }
     return { action, args }
   }
   return { error: "unknown_action" }

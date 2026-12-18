@@ -54,7 +54,19 @@ export function actionCopy(action: string, state: "queued" | "stalled"): { label
   return { label: `${verb} queued`, detail: "Waiting for the board server." }
 }
 
-export type StatusInput = { connected: boolean; journalLive: boolean; runnerOn: boolean; usage: boolean; rejected: number; running: number; blocked?: number; quota?: string; blockers?: unknown[] }
+export type StatusInput = {
+  connected: boolean
+  journalLive: boolean
+  runnerOn: boolean
+  usage: boolean
+  rejected: number
+  running: number
+  blocked?: number
+  quota?: string
+  blockers?: unknown[]
+  pausedProviders?: { provider: string; until: string; cause: string }[]
+  overrides?: { role: string; model: string; until: string }[]
+}
 
 export type AgentPill = {
   kind: string
@@ -125,6 +137,13 @@ export function agentPill(input: Omit<StatusInput, "blockers"> & { failures?: nu
     return pill("failed", label, String(input.failures), "danger", "fail", `${label}. Open agents`)
   }
   if ((input.blocked ?? 0) > 0) return pill("waiting", base.text, String(input.blocked), "warn", "limit", `${base.text}. Open agents`)
+  const override = input.overrides?.find((row) => row.model)
+  if (override && input.running === 0) {
+    const short = override.model.slice(override.model.indexOf("/") + 1)
+    const when = override.until ? formatReset(override.until) : ""
+    const label = when ? `${override.role} on ${short} · until ${when}` : `${override.role} on ${short}`
+    return pill("override", label, "", "muted", "clock", `${label}. Open agents`)
+  }
   return pill("idle", "Idle", "", "muted", "ring")
 }
 

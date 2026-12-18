@@ -1,0 +1,177 @@
+export type SwitchRow = {
+  model: string
+  disabled: boolean
+  reason?: string
+  section: "fallback" | "other"
+}
+
+export type SwitchListInput = {
+  role: string
+  current: string
+  fallbacks: string[]
+  catalog: string[]
+  paused?: { provider: string; until: string; cause?: string }[]
+  authFailed?: string[]
+  independentOf?: { role: string; model: string }
+  families?: Record<string, string> | { contains: string; family: string }[]
+  filter?: string
+}
+
+const MODEL_ID = /^[^/\s]+\/\S+$/
+
+export function providerOf(model: string): string {
+  return model.split("/")[0] ?? model
+}
+
+export function familyName(model: string, families?: Record<string, string> | { contains: string; family: string }[]): string {
+  if (Array.isArray(families)) {
+    const m = model.toLowerCase()
+    for (const rule of families) if (m.includes(rule.contains)) return rule.family
+    return `unknown:${m.split("/")[0] || m}`
+  }
+  const known = families?.[model]
+  if (known) return known
+  const provider = (model.split("/")[0] || model).toLowerCase()
+  return `unknown:${provider}`
+}
+
+export function sameFamilyWarning(model: string, otherRole: string, otherModel: string, families?: Record<string, string> | { contains: string; family: string }[]): string {
+  if (!otherModel) return ""
+  const family = familyName(model, families)
+  if (familyName(otherModel, families) !== family) return ""
+  return `Same family as ${otherRole} (${family}): skipped on cards ${otherRole} made with it.`
+}
+
+export function shortModel(model: string): string {
+  const cut = model.indexOf("/")
+  return cut < 0 ? model : model.slice(cut + 1)
+}
+
+export function untilClock(until: string | undefined): string {
+  if (!until) return ""
+  if (/^\d{1,2}:\d{2}$/.test(until)) return until.padStart(5, "0")
+  const parsed = Date.parse(until)
+  if (!Number.isFinite(parsed)) return until
+  const date = new Date(parsed)
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+}
+
+export function effectiveRoleModel(
+  role: string,
+  roles: { name: string; model: string }[],
+  overrides: { role: string; model: string }[],
+): string {
+  const live = overrides.find((row) => row.role === role && row.model)
+  if (live) return live.model
+  return roles.find((row) => row.name === role)?.model ?? ""
+}
+
+export function triedMeta(at: string | undefined): string {
+  const clock = untilClock(at)
+  return clock ? `tried ${clock} · failed` : "tried · failed"
+}
+
+function disableReason(model: string, input: SwitchListInput): string | undefined {
+  const provider = providerOf(model)
+  const paused = (input.paused ?? []).find((row) => row.provider.toLowerCase() === provider.toLowerCase())
+  if (paused) return `${provider} paused until ${untilClock(paused.until) || paused.until}`
+  if ((input.authFailed ?? []).some((name) => name.toLowerCase() === provider.toLowerCase())) return `${provider} login failed`
+  const other = input.independentOf
+  if (other) {
+    const family = familyName(model, input.families)
+    if (familyName(other.model, input.families) === family)
+      return `Same family as ${other.role} (${family}): can't review its cards`
+  }
+  return undefined
+}
+
+export function buildSwitchList(input: SwitchListInput): { rows: SwitchRow[]; custom?: { model: string; reason: string; disabled?: boolean } } {
+  const filter = (input.filter ?? "").trim().toLowerCase()
+  const hit = (model: string) => !filter || model.toLowerCase().includes(filter)
+  const seen = new Set<string>()
+  const take = (model: string, section: SwitchRow["section"], into: SwitchRow[]) => {
+    if (!model || model === input.current || seen.has(model) || !hit(model)) return
+    seen.add(model)
+    const reason = disableReason(model, input)
+    into.push({ model, disabled: Boolean(reason), section, ...(reason ? { reason } : {}) })
+  }
+  const fallbacks: SwitchRow[] = []
+  const others: SwitchRow[] = []
+  for (const model of input.fallbacks) take(model, "fallback", fallbacks)
+  for (const model of input.catalog) take(model, "other", others)
+  const usable = (rows: SwitchRow[]) => rows.filter((row) => !row.disabled)
+  const blocked = (rows: SwitchRow[]) => rows.filter((row) => row.disabled)
+  const rows = [...usable(fallbacks), ...usable(others), ...blocked(fallbacks), ...blocked(others)]
+  const typed = (input.filter ?? "").trim()
+  const known = new Set([input.current, ...input.fallbacks, ...input.catalog])
+  const customBlock = MODEL_ID.test(typed) ? disableReason(typed, input) : undefined
+  const custom = MODEL_ID.test(typed) && !known.has(typed)
+    ? { model: typed, reason: customBlock ?? "Not in opencode models: it may fail with model_unavailable.", ...(customBlock ? { disabled: true } : {}) }
+    : undefined
+  return { ...(custom ? { custom } : {}), rows }
+}
+
+const PROVIDER_CAUSES = new Set(["quota", "auth", "provider_error", "model_unavailable"])
+
+export function bannerButtonPlan(input: { cause: string; role: string; cardId: string; parked: boolean }): { primary: string; secondary: string | null; ghost: string } {
+  const resume = `Resume ${input.role}`
+  const inspect = `Inspect ${input.cardId}`
+  const swap = "Switch model ▾"
+  if (PROVIDER_CAUSES.has(input.cause)) return { primary: swap, secondary: null, ghost: resume }
+  if (input.parked) return { primary: resume, secondary: swap, ghost: inspect }
+  return { primary: inspect, secondary: swap, ghost: resume }
+}
+
+export function fallbackYamlPreview(input: { providers: string[]; roles?: Record<string, string[] | null | undefined> }): string {
+  const lines: string[] = []
+  if (input.providers.length) {
+    lines.push("providers:")
+    for (const model of input.providers) lines.push(`  - ${model}`)
+  } else lines.push("providers: []")
+  const roles = Object.entries(input.roles ?? {}).filter((entry): entry is [string, string[]] => Array.isArray(entry[1]))
+  if (roles.length) {
+    lines.push("roles:")
+    for (const [role, models] of roles) {
+      lines.push(`  ${role}:`)
+      if (models.length) {
+        lines.push("    providers:")
+        for (const model of models) lines.push(`      - ${model}`)
+      } else lines.push("    providers: []")
+    }
+  }
+  return `${lines.join("\n")}\n`
+}
+
+export function bannerLine2(input: { cause?: string; role: string; provider?: string; model?: string; cardId?: string; fallbackCount?: number; parked?: boolean }): { text: string; addLink: boolean } | null {
+  const cause = input.cause
+  if (!cause) return null
+  const provider = input.provider || providerOf(input.model ?? "") || "provider"
+  const short = input.model ? shortModel(input.model) : "model"
+  if ((cause === "idle" || cause === "no_progress") && input.parked) return null
+  if (cause === "quota") {
+    const none = (input.fallbackCount ?? 0) === 0
+    const who = none ? `${input.role} has no fallback models.` : "every fallback failed too."
+    return { text: `Last error: quota. ${provider} is paused and ${who}`, addLink: none }
+  }
+  if (cause === "auth") return { text: `Last error: auth. ${provider} rejected the login.`, addLink: false }
+  if (cause === "model_unavailable") return { text: `Last error: model_unavailable. opencode doesn't offer ${short}.`, addLink: false }
+  if (cause === "provider_error") return { text: `Last error: provider_error. ${provider} failed.`, addLink: false }
+  if (cause === "idle" || cause === "no_progress") {
+    const card = input.cardId ? ` Resuming now would run ${input.cardId} again.` : ""
+    return { text: `Last error: ${cause} on ${short}.${card}`, addLink: false }
+  }
+  return null
+}
+
+export function isProviderCause(cause: string | undefined): boolean {
+  return Boolean(cause && PROVIDER_CAUSES.has(cause))
+}
+
+export function switchCauses(cause: string | undefined): boolean {
+  return isProviderCause(cause) || cause === "idle" || cause === "no_progress"
+}
+
+export function chainWithPrevious(previous: string, chain: string[], next: string): string[] {
+  const rest = chain.filter((model) => model !== previous && model !== next)
+  return [previous, ...rest].filter((model) => model && model !== next)
+}
