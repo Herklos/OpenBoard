@@ -41,6 +41,9 @@ export function stuckOrder(items: NeedRow[], blockers: StallBlocker[]): StuckRow
     if (!trigger) continue
     const card = stuck.find((item) => idOf(item) === trigger.id)
     if (card) take(card, blocker.reason)
+    else if (!items.some((item) => idOf(item) === trigger.id)) {
+      take({ id: trigger.id, title: trigger.title, trigger }, blocker.reason)
+    }
   }
   const rest = stuck.filter((item) => !used.has(idOf(item)))
   rest.sort((a, b) => String(b.sinceUtc ?? "").localeCompare(String(a.sinceUtc ?? "")))

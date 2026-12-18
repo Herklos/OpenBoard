@@ -4,6 +4,7 @@ import { decidePayload, type Seen } from "../model.ts"
 import { toast } from "../ui/toast.tsx"
 import { say } from "../ui/use-action.tsx"
 import { deliverStall } from "./act.ts"
+import { loopPauseLabel } from "./face.ts"
 import { formatReset } from "./time.ts"
 import type { ParkedInfo } from "./types.ts"
 
@@ -86,7 +87,7 @@ export function ParkCallout({ id, parked, role, limit, record }: { id: string; p
   const copyCli = () => { void navigator.clipboard?.writeText(`openboard requeue ${id}`) }
   return (
     <div class="callout callout-warn park" role="note">
-      <span class="callout-title"><CirclePause size={16} aria-hidden="true" /><strong>Paused after {n} identical failures</strong></span>
+      <span class="callout-title"><CirclePause size={16} aria-hidden="true" /><strong>{loopPauseLabel(parked.attempts, n)}</strong></span>
       <p>The runner stopped retrying {id} so other Ready cards can run. Each attempt ended with the same error.</p>
       <div class="park-errhead"><span>Error · same in all {n} attempts</span><button type="button" class="btn btn-ghost" onClick={copy}>Copy</button></div>
       <pre class="park-err">{parked.error}</pre>

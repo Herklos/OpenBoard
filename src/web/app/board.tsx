@@ -6,6 +6,7 @@ import { cardCost, cardFooter, cardReason, cardTap, oneTapPayload, progressLabel
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { readBoardQuery, withBoardQuery, type BoardQuery } from "./route.ts"
 import { EmptyState } from "./states.tsx"
+import { loopPauseLabel } from "./stall/face.ts"
 import { ParkActs } from "./stall/parked.tsx"
 import { formatReset } from "./stall/time.ts"
 import { readyMark, type ReadyStall } from "./stall/ready.ts"
@@ -357,7 +358,7 @@ function CardView({ card }: { card: Card }) {
         <div class="bcard-attn" data-attention>
           {(AttnIcon ? <AttnIcon size={16} aria-hidden="true" /> : <CirclePause size={16} aria-hidden="true" />)}
           <div class="attn-copy">
-            <p class="attn-label">{card.parked?.reason === "loop_guard" && card.parked.attempts ? `Paused after ${card.parked.attempts} failures` : attn ? ATTN_LABEL[attn.tone] : "Paused"}</p>
+            <p class="attn-label">{card.parked?.reason === "loop_guard" && card.parked.attempts ? loopPauseLabel(card.parked.attempts, card.parked.attempts, false) : attn ? ATTN_LABEL[attn.tone] : "Paused"}</p>
             {card.parked?.reason === "loop_guard" && card.parked.error ? <p class="attn-err">{card.parked.error.split("\n")[0]}</p> : <p>{cardReason(card.id, attn?.text ?? "")}</p>}
           </div>
           {card.parked?.reason === "loop_guard" ? <ParkActs id={card.id} record={card} /> : attn?.action || attn?.moreOptions ? (

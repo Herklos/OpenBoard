@@ -1,6 +1,6 @@
 import type { NeedRow } from "../model.ts"
 import { formatReset } from "./time.ts"
-import type { StallBlocker } from "./types.ts"
+import type { StallBlocker, StallTrigger } from "./types.ts"
 
 export type StuckFace = {
   chip: string
@@ -31,6 +31,18 @@ function roleOf(id: string): string {
   return id.startsWith("runner:") ? id.slice("runner:".length) : ""
 }
 
+function joinedTrigger(item: NeedRow): StallTrigger | null {
+  const trigger = item.trigger
+  if (!trigger || typeof trigger !== "object") return null
+  const row = trigger as StallTrigger
+  return typeof row.id === "string" && row.id ? row : null
+}
+
+export function loopPauseLabel(attempts: number | undefined, n: number, identical = true): string {
+  if (attempts === 1) return "Paused again after the same failure"
+  return `Paused after ${n} ${identical ? "identical " : ""}failures`
+}
+
 export function stuckPill(face: StuckFace): string {
   return face.tone === "info" ? "pill pill-info" : "pill pill-warn"
 }
@@ -45,13 +57,25 @@ export function stuckFace(item: NeedRow, blockers: StallBlocker[], now = new Dat
     return {
       chip: id,
       title: String(item.title ?? id),
-      pill: `Paused after ${n} identical failures`,
+      pill: loopPauseLabel(loop.attempts, n),
       tone: "warn",
       line: `${role} · ${n} sessions`,
       ...(error ? { error } : {}),
       hint: LOOP_HINT,
       loop: true,
       actions: [],
+    }
+  }
+  const joined = joinedTrigger(item)
+  if (joined) {
+    return {
+      chip: joined.id,
+      title: joined.title || String(item.title ?? joined.id),
+      pill: "Triggered stall",
+      tone: "warn",
+      line: "",
+      ...(joined.error ? { error: joined.error } : {}),
+      actions: [{ id: "inspect_card", label: `Inspect ${joined.id}` }],
     }
   }
   const role = roleOf(id)

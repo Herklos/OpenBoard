@@ -108,6 +108,7 @@ function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { ite
       ?? blockers.find((row) => row.reason === "usage_stopped" && id === "runner:usage")
       ?? blockers.find((row) => row.reason === "paused" && id === "runner:paused")
       ?? blockers.find((row) => row.reason === "suspended" && row.roles !== "all" && row.roles.includes(role))
+      ?? blockers.find((row) => row.triggerCard?.id === id)
     const one = blocker && blocker.reason === "suspended" && blocker.roles !== "all" ? { ...blocker, roles: [role] } : blocker
     return <StuckNeed item={item} face={face} causedBy={causedBy} blocker={one} onOpen={face.loop ? () => { openId.value = id } : undefined} />
   }

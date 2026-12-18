@@ -139,8 +139,8 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
       }
     })()`) as { first: string; joined: boolean; ids: string[]; rejectedAfter: boolean }
     assert.match(needs.first, /Stuck now/)
-    assert.equal(needs.joined, false)
-    assert.equal(needs.ids.includes(ready), false)
+    assert.equal(needs.joined, true)
+    assert.equal(needs.ids.includes(ready), true)
     assert.equal(needs.ids.includes(parked), true)
     assert.equal(needs.rejectedAfter, true)
 

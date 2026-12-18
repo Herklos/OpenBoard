@@ -46,11 +46,13 @@ export function StallStrip() {
     const id = window.setTimeout(() => setPhase("idle"), 4000)
     return () => window.clearTimeout(id)
   }, [phase, running])
-  if (offline.value || statusKind.value === "stopped" || running > 0) return null
+  if (offline.value || statusKind.value === "stopped") return null
   const blockers = asBlockers(needs.value.blockers)
   const model = stallStrip(blockers, new Date())
   void tick
-  if (!raised && (!stallActive(blockers, running) || !model)) return null
+  const holdResolved = phase === "resolved" || Boolean(raised)
+  if (!holdResolved && running > 0) return null
+  if (!holdResolved && (!stallActive(blockers, running) || !model)) return null
   const blocker = rankBlockers(blockers)[0]
   const trigger = blocker?.triggerCard
   const press = (id: string, label: string) => {

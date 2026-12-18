@@ -140,15 +140,17 @@ export function PendingAction({ action, state, onCancel }: { action: string; sta
   )
 }
 
-const PILLS = [
-  statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 2 }),
-  statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0 }),
-  statusPill({ connected: true, journalLive: true, runnerOn: false, usage: false, rejected: 0, running: 0 }),
-  statusPill({ connected: true, journalLive: true, runnerOn: false, usage: true, rejected: 0, running: 0 }),
-  statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 2, running: 0 }),
-  statusPill({ connected: true, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }),
-  statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }),
-]
+const PILLS = ([
+  [1, 1, 1, 0, 0, 2],
+  [1, 1, 1, 0, 0, 0],
+  [1, 1, 0, 0, 0, 0],
+  [1, 1, 0, 1, 0, 0],
+  [1, 1, 1, 0, 2, 0],
+  [1, 0, 0, 0, 0, 0],
+  [0, 0, 0, 0, 0, 0],
+] as const).map(([connected, journalLive, runnerOn, usage, rejected, running]) => statusPill({
+  connected: !!connected, journalLive: !!journalLive, runnerOn: !!runnerOn, usage: !!usage, rejected, running,
+}))
 
 export function StatesSheet() {
   return (

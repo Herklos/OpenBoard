@@ -299,5 +299,7 @@ test("stuckOrder ranks blockers before placing rows", () => {
     [{ id: "runner:builder", kind: "runner" }],
     [{ reason: "suspended", roles: ["builder"], readyBlockedCount: 1, triggerCard: { id: "T-5", title: "Push", error: "git", parked: false }, actions: [] }],
   )
-  assert.deepEqual(unparked.map((row) => row.item.id), ["runner:builder"])
+  assert.deepEqual(unparked.map((row) => row.item.id), ["runner:builder", "T-5"])
+  assert.equal(unparked[1]?.causedBy, "suspended")
+  assert.equal((unparked[1]?.item as { trigger?: { error?: string } }).trigger?.error, "git")
 })
