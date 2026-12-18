@@ -1,7 +1,7 @@
 import { rankBlockers } from "./copy.ts"
 import type { StallBlocker } from "./types.ts"
 
-export type ReadyStall = { text: string; aria: string; partial: boolean }
+export type ReadyStall = { text: string; aria: string; partial: boolean; tone: "info" | "warn" }
 
 type ReadyBlocker = { reason?: string; roles?: string[] | "all"; readyBlockedCount?: number }
 
@@ -27,17 +27,17 @@ export function readyMark(stall: { stalled?: boolean; paused?: boolean; runningC
   const running = stall.runningCount ?? 0
   const cards = count === 1 ? "1 Ready card" : `${count} Ready cards`
   if (running > 0) {
-    return { text: `${count} can't start`, aria: `${count} Ready cards can't start: ${partialWhy(stall.blockers)}. Show why`, partial: true }
+    return { text: `${count} can't start`, aria: `${count} Ready cards can't start: ${partialWhy(stall.blockers)}. Show why`, partial: true, tone: "warn" }
   }
   if (stall.paused && !stall.blockers?.some((row) => row.reason === "suspended" || row.reason === "daily_limit" || row.reason === "usage_stopped")) {
-    return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false }
+    return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false, tone: "info" }
   }
   if (stall.paused && stall.blockers?.every((row) => row.reason === "paused")) {
-    return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false }
+    return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false, tone: "info" }
   }
   const pausedOnly = stall.blockers?.length === 1 && stall.blockers[0]?.reason === "paused"
   if (pausedOnly || (stall.paused && stall.stalled && !stall.blockers?.some((row) => row.reason !== "paused"))) {
-    return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false }
+    return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false, tone: "info" }
   }
-  return { text: "Can't start", aria: `Can't start: ${cards} can't start. Show why`, partial: false }
+  return { text: "Can't start", aria: `Can't start: ${cards} can't start. Show why`, partial: false, tone: "warn" }
 }

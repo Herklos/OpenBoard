@@ -48,8 +48,8 @@ const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Anthro
 
 export function needSection(item: NeedRow): SectionId {
   const parked = item.parked
-  if (item.kind === "runner" || item.kind === "daily_limit" || String(item.id ?? "") === "runner:daily_limit") return "stuck"
-  if (parked && typeof parked === "object" && (parked as { reason?: unknown }).reason === "loop_guard") return "stuck"
+  const id = String(item.id ?? "")
+  if (id.startsWith("runner:") || (parked && typeof parked === "object" && (parked as { reason?: unknown }).reason === "loop_guard")) return "stuck"
   if (item.gate === true) return "approval"
   if (item.seen && (item.seen as { phase?: unknown }).phase !== "held" && item.requeueable === true) return "question"
   if (item.requeueable === true || typeof item.blocked === "string") return "blocked"

@@ -63,8 +63,8 @@ test("needs filters keep only kinds that have cards", () => {
   ]
   assert.equal(needSection(items[0]!), "approval")
   assert.equal(needSection(items[1]!), "blocked")
-  assert.equal(needSection(items[2]!), "stuck")
-  assert.deepEqual(kindFilters(items).map((row) => row.id), ["all", "stuck", "approval", "blocked"])
+  assert.equal(needSection(items[2]!), "question")
+  assert.deepEqual(kindFilters(items).map((row) => row.id), ["all", "approval", "blocked", "question"])
   assert.deepEqual(kindFilters(items.slice(0, 1)).map((row) => row.id), ["approval"])
   assert.equal(cardTitle(items[2]!), "OpenAI requests are failing")
   assert.equal(whyText(items[0]!), "approve or reject")

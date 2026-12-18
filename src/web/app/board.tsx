@@ -311,7 +311,7 @@ function ReadyLink({ mark }: { mark: ReadyStall | null }) {
     if (mark.partial) window.dispatchEvent(new Event("openboard-agents"))
     else document.getElementById("stall")?.focus()
   }
-  return <a class="pill pill-warn stall-mark" href="#stall" aria-label={mark.aria} onClick={open}>{mark.text}</a>
+  return <a class={`pill pill-${mark.tone} stall-mark`} href="#stall" aria-label={mark.aria} onClick={open}>{mark.text}</a>
 }
 
 function CardView({ card }: { card: Card }) {

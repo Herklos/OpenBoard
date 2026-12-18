@@ -8,15 +8,15 @@ function idOf(item: NeedRow): string {
   return String(item.id ?? "")
 }
 
-function runnerId(blocker: StallBlocker): string {
-  if (blocker.reason === "daily_limit") return "runner:daily_limit"
+function runnerIds(blocker: StallBlocker): string[] {
+  if (blocker.reason === "daily_limit") return ["runner:daily_limit"]
   if (blocker.reason === "suspended") {
-    const role = blocker.roles === "all" ? "" : blocker.roles[0] ?? ""
-    return role ? `runner:${role}` : ""
+    if (blocker.roles === "all") return []
+    return blocker.roles.filter(Boolean).map((role) => `runner:${role}`)
   }
-  if (blocker.reason === "paused") return "runner:paused"
-  if (blocker.reason === "usage_stopped") return "runner:usage"
-  return ""
+  if (blocker.reason === "paused") return ["runner:paused"]
+  if (blocker.reason === "usage_stopped") return ["runner:usage"]
+  return []
 }
 
 export function stuckOrder(items: NeedRow[], blockers: StallBlocker[]): StuckRow[] {
@@ -30,11 +30,12 @@ export function stuckOrder(items: NeedRow[], blockers: StallBlocker[]): StuckRow
     out.push({ item, ...(causedBy ? { causedBy } : {}) })
   }
   for (const blocker of rankBlockers(blockers)) {
-    const match = runnerId(blocker)
-    const row = match ? stuck.find((item) => idOf(item) === match) : undefined
-    if (row) take(row)
-    else if (match && (blocker.reason === "paused" || blocker.reason === "usage_stopped" || blocker.reason === "daily_limit" || blocker.reason === "suspended")) {
-      take({ id: match, kind: "runner", title: "", summary: "" })
+    const matches = runnerIds(blocker)
+    const synthesize = blocker.reason === "paused" || blocker.reason === "usage_stopped" || blocker.reason === "daily_limit" || blocker.reason === "suspended"
+    for (const match of matches) {
+      const row = stuck.find((item) => idOf(item) === match)
+      if (row) take(row)
+      else if (synthesize) take({ id: match, kind: "runner", title: "", summary: "" })
     }
     const trigger = blocker.triggerCard
     if (!trigger) continue
