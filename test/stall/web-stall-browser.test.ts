@@ -107,18 +107,20 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
       return {
         tag: pop?.tagName || "",
         role: pop?.getAttribute("role") || "",
-        list: pop?.querySelector(":scope > ul")?.tagName || "",
-        foot: pop?.querySelector(".pop-foot")?.innerText || "",
+        title: pop?.querySelector(".ap-title h2")?.textContent?.trim() || "",
+        meter: pop?.querySelector("[role=meter]")?.getAttribute("role") || "",
+        foot: pop?.querySelector(".ap-strip")?.innerText || "",
         underline: style,
         hash: location.hash,
       }
-    })()`) as { tag: string; role: string; list: string; foot: string; underline: string; hash: string }
+    })()`) as { tag: string; role: string; title: string; meter: string; foot: string; underline: string; hash: string }
     assert.equal(pop.tag, "DIV")
     assert.equal(pop.role, "dialog")
-    assert.equal(pop.list, "UL")
+    assert.ok(pop.title.length > 0)
+    assert.equal(pop.meter, "meter")
     assert.match(pop.foot, /1 rejected inbox file/)
     assert.match(pop.foot, /Needs me/)
-    assert.match(pop.underline, /underline/)
+    assert.doesNotMatch(pop.underline, /underline/)
     assert.equal(pop.hash.includes("/needs"), false)
     const popAxe = await page.read(`axe.run(document.querySelector("[data-agents-pop]"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id))`) as string[]
     assert.equal(popAxe.includes("listitem"), false)
