@@ -137,20 +137,36 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     const base = own ?? snap.providers
     const nextChain = chainWithPrevious(previous, base, picked)
     const snapNow = snap
-    void resumeRole(request.role, picked).then(async (result) => {
-      if (!result.ok) return fail(result.reason, result.code)
+    const prevModel = role?.model ?? ""
+    const prevProviders = role?.providers ?? null
+    void (async () => {
+      let saved: FallbackSnapshot
       try {
-        setSnap(await saveFallback(snapNow, [
+        saved = await saveFallback(snapNow, [
           { key: `models.${request.role}`, value: picked },
           { key: `roles.${request.role}.providers`, value: nextChain },
-        ]))
+        ])
+        setSnap(saved)
       } catch (error) {
         const reason = error as Error & { code?: string }
         return fail(reason.message, reason.code)
       }
+      const result = await resumeRole(request.role, picked)
+      if (!result.ok) {
+        try {
+          setSnap(await saveFallback(saved, [
+            { key: `models.${request.role}`, value: prevModel },
+            { key: `roles.${request.role}.providers`, value: prevProviders },
+          ]))
+        } catch (error) {
+          const reason = error as Error & { code?: string }
+          return fail(reason.message, reason.code)
+        }
+        return fail(result.reason, result.code)
+      }
       if (result.queued) return finish("", true)
       finish(`${request.role} now uses ${shortModel(picked)}.`)
-    })
+    })()
   }
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); onClose(); return }

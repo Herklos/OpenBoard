@@ -193,13 +193,14 @@ export { liveAgents } from "./src/web/app/data.ts"`,
 })
 
 const ui = await import(outfile)
-const calls: { method: string; path: string }[] = []
+const calls: { method: string; path: string; body?: string }[] = []
+let actionStatus = 409
 
 globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   const path = String(input)
   const method = init?.method ?? "GET"
-  calls.push({ method, path })
-  if (path === "/api/action") return new Response(JSON.stringify({ error: "refused", message: "refused" }), { status: 409, headers: { "content-type": "application/json" } })
+  calls.push({ method, path, ...(typeof init?.body === "string" ? { body: init.body } : {}) })
+  if (path === "/api/action") return new Response(JSON.stringify({ error: "refused", message: "refused" }), { status: actionStatus, headers: { "content-type": "application/json" } })
   if (path === "/api/settings" && method === "GET") {
     return new Response(JSON.stringify({
       version: "1",
@@ -217,7 +218,31 @@ function flush(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 40))
 }
 
-test("Make default does not write settings when resume returns not ok", async () => {
+function changesOf(body: string | undefined): { key: string; value: unknown }[] {
+  const parsed = JSON.parse(body ?? "{}") as { changes?: { key: string; value: unknown }[] }
+  return parsed.changes ?? []
+}
+
+let gate: Promise<void> = Promise.resolve()
+
+async function submitMakeDefault(action: number): Promise<{ root: Node; writes: { method: string; body?: string }[] }> {
+  const previous = gate
+  let release: () => void = () => {}
+  gate = new Promise<void>((resolve) => { release = resolve })
+  await previous
+  try {
+    const root = await openMakeDefault(action)
+    const writes = calls
+      .filter((call) => call.method === "PUT" || (call.method === "POST" && call.path === "/api/action"))
+      .map((call) => ({ method: call.method, ...(call.body ? { body: call.body } : {}) }))
+    return { root, writes }
+  } finally {
+    release()
+  }
+}
+
+async function openMakeDefault(action: number): Promise<Node> {
+  actionStatus = action
   const root = (globalThis as { document: DocumentNode }).document.createElement("div")
   ;(globalThis as { document: DocumentNode }).document.body.appendChild(root)
   calls.length = 0
@@ -225,16 +250,36 @@ test("Make default does not write settings when resume returns not ok", async ()
   await flush()
   const save = byAttr(root, "value", "save")[0]
   assert.ok(save)
+  const probe = save as Node & { _listeners?: Record<string, unknown> }
   save.dispatch("input")
   save.dispatch("change")
+  await flush()
   const submit = byAttr(root, "data-switch-submit")[0]
   assert.ok(submit)
-  const before = calls.filter((call) => call.method === "PUT").length
   submit.click()
   await flush()
   await flush()
-  assert.equal(calls.some((call) => call.path === "/api/action" && call.method === "POST"), true)
-  assert.equal(calls.filter((call) => call.method === "PUT").length, before)
+  return root
+}
+
+test("Make default success resumes after save with the configured model", async () => {
+  const { root, writes } = await submitMakeDefault(200)
+  assert.deepEqual(writes.map((call) => call.method), ["PUT", "POST"])
+  const saved = changesOf(writes[0]?.body).find((change) => change.key === "models.builder")
+  const posted = JSON.parse(writes[1]?.body ?? "{}") as { action?: string; model?: string }
+  assert.equal(posted.action, "runner_resume")
+  assert.equal(posted.model, saved?.value)
+  assert.equal(typeof posted.model, "string")
+  assert.doesNotMatch(root.textContent, /Couldn't resume builder/)
+  ui.render(null, root)
+})
+
+test("Make default with failed resume rolls settings back", async () => {
+  const { root, writes } = await submitMakeDefault(409)
+  assert.deepEqual(writes.map((call) => call.method), ["PUT", "POST", "PUT"])
+  const rolled = changesOf(writes[2]?.body)
+  assert.equal(rolled.find((change) => change.key === "models.builder")?.value, "anthropic/claude-sonnet-4-5")
+  assert.equal(rolled.find((change) => change.key === "roles.builder.providers")?.value, null)
   assert.match(root.textContent, /Couldn't resume builder/)
   ui.render(null, root)
 })
