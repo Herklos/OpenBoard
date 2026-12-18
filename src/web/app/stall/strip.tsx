@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { go, needs, offline, openId, shellStatus, statusKind } from "../data.ts"
 import { SwitchPopover, type SwitchRequest } from "../fallback/switch-popover.tsx"
-import { bannerButtonPlan, switchCauses } from "../fallback/model.ts"
+import { bannerButtonPlan, resumeButtonFaces, switchCauses } from "../fallback/model.ts"
 import { runStallAction } from "./act.ts"
 import { rankBlockers, stallActive, stallFallbackNote, stallStrip } from "./copy.ts"
 import { limitRaise } from "./hold.ts"
@@ -42,6 +42,11 @@ function PlannedActs({ plan, pending, onPress, open, setOpen, request, onClose, 
   onDone: (text: string, queued?: boolean) => void
 }) {
   const labels = [plan.primary, plan.secondary, plan.ghost].filter((label): label is string => Boolean(label))
+  const face = (label: string) => {
+    const faces = resumeButtonFaces(label)
+    if (!faces) return label
+    return <><span class="stall-long">{faces.long}</span><span class="stall-short">{faces.short}</span></>
+  }
   return (
     <>
       {labels.map((label) => label.startsWith("Switch model") ? (
@@ -50,7 +55,7 @@ function PlannedActs({ plan, pending, onPress, open, setOpen, request, onClose, 
           {open && request ? <SwitchPopover request={request} onClose={onClose} onDone={onDone} /> : null}
         </span>
       ) : (
-        <button type="button" key={label} class={label === plan.primary ? "btn btn-accent" : "btn btn-ghost"} disabled={pending} onClick={() => onPress(label.startsWith("Inspect") ? "inspect_card" : "resume_role", label)}>{label}</button>
+        <button type="button" key={label} class={label === plan.primary ? "btn btn-accent" : "btn btn-ghost"} disabled={pending} onClick={() => onPress(label.startsWith("Inspect") ? "inspect_card" : "resume_role", label)}>{face(label)}</button>
       ))}
     </>
   )

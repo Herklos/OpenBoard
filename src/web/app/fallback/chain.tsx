@@ -10,11 +10,13 @@ type Props = {
   lead: string
   warnOf?: (model: string) => string
   families?: { contains: string; family: string }[]
+  fieldId?: string
   onChange: (next: string[], announce: string, focus: string) => void
 }
 
-export function FallbackChain({ label, models, catalog, lead, warnOf, families, onChange }: Props) {
-  const inputId = useId()
+export function FallbackChain({ label, models, catalog, lead, warnOf, families, fieldId, onChange }: Props) {
+  const autoId = useId()
+  const inputId = fieldId || autoId
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState("")

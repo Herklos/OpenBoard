@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, agents, getJson, go, home, liveAgents, openId, runner, shellStatus, token } from "./data.ts"
-import { fallbackLinkText, untilClock } from "./fallback/model.ts"
+import { fallbackCountsForRows, fallbackLinkText, untilClock } from "./fallback/model.ts"
 import { activityLines } from "../event-label.ts"
 import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
 import { Card } from "./ui/card.tsx"
@@ -46,9 +46,9 @@ function useFallbackCounts(): Record<string, number> | null {
       }
       if (!names.size) next.builder = global.length
       setCounts(next)
-    }).catch(() => setCounts({}))
+    }).catch(() => undefined)
   }, [])
-  return counts
+  return fallbackCountsForRows(counts)
 }
 
 function FallbackLink({ role, count }: { role: string; count: number }) {

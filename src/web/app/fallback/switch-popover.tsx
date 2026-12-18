@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
 import { go } from "../data.ts"
 import { loadFallback, resumeRole, saveFallback, type FallbackSnapshot } from "./api.ts"
-import { buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, familyPill, providerOf, shortModel, switchArrowClaimsKey, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
+import { buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, familyPill, providerOf, shortModel, switchArrowClaimsKey, switchLoadAlert, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
 
 export type SwitchRequest = {
   role: string
@@ -79,10 +79,10 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
   }, [])
   useEffect(() => {
     let live = true
-    void loadFallback().then((next) => { if (live) setSnap(next) }).catch(() => {})
+    void loadFallback().then((next) => { if (live) setSnap(next) }).catch(() => { if (live) setErr(switchLoadAlert(true)) })
     return () => { live = false }
   }, [])
-  useEffect(() => { inputRef.current?.focus() }, [snap])
+  useEffect(() => { inputRef.current?.focus() }, [snap, err])
   useEffect(() => {
     const onPointer = (event: MouseEvent) => {
       const node = event.target
@@ -158,7 +158,6 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     if (event.key === "Enter" && (event.target as HTMLElement).tagName !== "BUTTON") { event.preventDefault(); submit() }
     cycle(event)
   }
-  if (!snap) return null
   const activeId = picked ? `${listId}-${picked.replace(/[^a-z0-9]+/gi, "-")}` : ""
   const providerCause = request.cause === "quota" || request.cause === "auth" || request.cause === "provider_error" || request.cause === "model_unavailable"
   const now = providerCause ? `stopped on ${request.cause}` : `stopped on ${request.cause || "idle"}, which doesn't switch models by itself`
@@ -248,7 +247,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
           <label><input type="radio" name={`${listId}-scope`} value="until" checked={scope === "until"} onChange={() => setScope("until")} /><span>{untilLabel ? `Until ${untilLabel}` : "Until I change it"}</span><small>Then back to {shortModel(current) || "the current model"}.</small></label>
           <label><input type="radio" name={`${listId}-scope`} value="save" checked={scope === "save"} onChange={() => setScope("save")} /><span>Make default</span><small>Sets {request.role}'s model. {shortModel(current) || "The current model"} becomes its first fallback.</small></label>
         </fieldset>
-        {err ? <p class="sw-err" role="alert">{err} {stale ? <button type="button" class="linkish" onClick={() => { setErr(""); setStale(false); void loadFallback().then(setSnap).catch(() => setErr("Couldn't resume: reload failed.")) }}>Reload</button> : <button type="button" class="linkish" onClick={submit}>Try again</button>}</p> : null}
+        {err ? <p class="sw-err" role="alert">{err} {stale || !snap ? <button type="button" class="linkish" onClick={() => { setErr(""); setStale(false); void loadFallback().then(setSnap).catch(() => setErr(switchLoadAlert(true))) }}>Reload</button> : <button type="button" class="linkish" onClick={submit}>Try again</button>}</p> : null}
         <div class="sw-foot">
           <span class="sw-keys"><kbd>↑↓</kbd> pick <kbd>↵</kbd> resume</span>
           <button type="button" class="btn btn-ghost" onClick={onClose}>Cancel</button>

@@ -3,7 +3,7 @@ import { hashParams } from "../route.ts"
 import { toast } from "../ui/toast.tsx"
 import { loadFallback, saveFallback, type FallbackRole, type FallbackSnapshot } from "./api.ts"
 import { FallbackChain } from "./chain.tsx"
-import { effectiveRoleModel, fallbackYamlPreview, sameFamilyWarning, shortModel } from "./model.ts"
+import { effectiveRoleModel, fallbackYamlPreview, roleAddFieldId, roleDisclosureId, sameFamilyWarning, shortModel } from "./model.ts"
 
 function focusNamed(name: string) {
   const node = document.getElementById(name) ?? document.querySelector(`[aria-label="${CSS.escape(name)}"]`)
@@ -103,7 +103,7 @@ export function FallbackSettingsCard() {
               const summary = role.providers ? `Own chain · ${role.providers.length}` : snap.providers.length ? "Uses default chain" : "Uses default chain (empty)"
               return (
                 <li class="fb-role" key={role.name} data-fallback-role={role.name}>
-                  <button type="button" aria-expanded={expanded ? "true" : "false"} aria-controls={`fallback-role-${role.name}`} onClick={() => setOpen(expanded ? "" : role.name)}>
+                  <button type="button" id={roleDisclosureId(role.name)} aria-expanded={expanded ? "true" : "false"} aria-controls={`fallback-role-${role.name}`} onClick={() => setOpen(expanded ? "" : role.name)}>
                     <b>{role.name}</b>
                     <span class="m" title={role.model}>{shortModel(role.model) || "no model"}</span>
                     <span class="meta">{summary}</span>
@@ -126,17 +126,18 @@ export function FallbackSettingsCard() {
                             lead={`${shortModel(role.model) || role.name} · ${role.name}'s own model`}
                             warnOf={warn(role)}
                             families={snap.familyRules}
+                            fieldId={roleAddFieldId(role.name)}
                             onChange={(next, announce, focusTo) => {
                               const removed = role.providers?.find((model) => !next.includes(model))
                               apply(null, role.name, next, announce, focusTo, removed ? () => apply(null, role.name, role.providers, `Restored ${removed}.`, focusTo) : undefined)
                             }}
                           />
-                          <div><button type="button" class="linkish" onClick={() => apply(null, role.name, null, `${role.name} uses the default chain.`, role.name)}>Use default chain</button> <span class="fb-saved">· removes <code>roles.{role.name}.providers</code></span></div>
+                          <div><button type="button" class="linkish" onClick={() => apply(null, role.name, null, `${role.name} uses the default chain.`, roleDisclosureId(role.name))}>Use default chain</button> <span class="fb-saved">· removes <code>roles.{role.name}.providers</code></span></div>
                         </>
                       ) : (
                         <>
                           <p class="meta">{snap.providers.length ? `Falls back to ${snap.providers.map(shortModel).join(" → ")}.` : "Nothing to fall back to yet."}</p>
-                          <div><button type="button" class="btn btn-secondary" onClick={() => apply(null, role.name, snap.providers.slice(), `${role.name} now has its own chain.`, `fallback-role-${role.name}`)}>Use own chain</button> <span class="fb-saved">starts as a copy of the default chain</span></div>
+                          <div><button type="button" class="btn btn-secondary" onClick={() => apply(null, role.name, snap.providers.slice(), `${role.name} now has its own chain.`, roleAddFieldId(role.name))}>Use own chain</button> <span class="fb-saved">starts as a copy of the default chain</span></div>
                         </>
                       )}
                     </div>

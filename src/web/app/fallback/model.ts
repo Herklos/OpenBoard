@@ -54,6 +54,28 @@ export function fallbackLinkText(count: number): string {
   return `+${count} fallback${count === 1 ? "" : "s"} ›`
 }
 
+export function fallbackCountsForRows(counts: Record<string, number> | null): Record<string, number> | null {
+  if (!counts || !Object.keys(counts).length) return null
+  return counts
+}
+
+export function roleAddFieldId(role: string): string {
+  return `fallback-add-${role}`
+}
+
+export function roleDisclosureId(role: string): string {
+  return `fallback-role-btn-${role}`
+}
+
+export function resumeButtonFaces(label: string): { long: string; short: string } | null {
+  if (!label.startsWith("Resume")) return null
+  return { long: label, short: "Resume" }
+}
+
+export function switchLoadAlert(failed: boolean): string {
+  return failed ? "Couldn't load models." : ""
+}
+
 export function familyName(model: string, families?: Record<string, string> | { contains: string; family: string }[]): string {
   if (Array.isArray(families)) {
     const m = model.toLowerCase()

@@ -6,7 +6,7 @@ import { loadConfig } from "../../src/config.ts"
 import { acquireLock } from "../../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
-import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, fallbackLinkText, fallbackYamlPreview, familyPill, otherFamilySuggestions, sameFamilyWarning, switchArrowClaimsKey, switchShownModel, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
+import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, fallbackCountsForRows, fallbackLinkText, fallbackYamlPreview, familyPill, otherFamilySuggestions, resumeButtonFaces, roleAddFieldId, roleDisclosureId, sameFamilyWarning, switchArrowClaimsKey, switchLoadAlert, switchShownModel, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
 import { findChrome, readyTask, tmpProject } from "../helpers.ts"
 import { openChrome } from "../ui/chrome-page.ts"
 
@@ -221,6 +221,46 @@ test("fallbackYamlPreview renders the default chain and a role chain", () => {
   assert.equal(empty.includes("reviewer:"), false)
 })
 
+test("failed fallback counts stay hidden and a loaded zero still says none", () => {
+  assert.equal(fallbackCountsForRows(null), null)
+  assert.equal(fallbackCountsForRows({}), null)
+  assert.deepEqual(fallbackCountsForRows({ builder: 0 }), { builder: 0 })
+  const agents = readFileSync(new URL("../../src/web/app/agents.tsx", import.meta.url), "utf8")
+  assert.equal(agents.includes("setCounts({})"), false)
+  assert.match(agents, /fallbackCountsForRows/)
+})
+
+test("own-chain focus is the add field and default-chain focus is the disclosure", () => {
+  assert.equal(roleAddFieldId("reviewer"), "fallback-add-reviewer")
+  assert.equal(roleDisclosureId("reviewer"), "fallback-role-btn-reviewer")
+  assert.notEqual(roleAddFieldId("builder"), "fallback-role-builder")
+  const card = readFileSync(new URL("../../src/web/app/fallback/settings-card.tsx", import.meta.url), "utf8")
+  assert.match(card, /roleAddFieldId\(role\.name\)/)
+  assert.match(card, /roleDisclosureId\(role\.name\)/)
+  assert.equal(card.includes("`fallback-role-${role.name}`)>"), false)
+})
+
+test("resume actions keep the full label on desktop and Resume when narrow", () => {
+  assert.deepEqual(resumeButtonFaces("Resume builder"), { long: "Resume builder", short: "Resume" })
+  assert.deepEqual(resumeButtonFaces("Resume all"), { long: "Resume all", short: "Resume" })
+  assert.equal(resumeButtonFaces("Inspect T-5"), null)
+  assert.equal(resumeButtonFaces("Switch model ▾"), null)
+  const strip = readFileSync(new URL("../../src/web/app/stall/strip.tsx", import.meta.url), "utf8")
+  assert.match(strip, /stall-long/)
+  assert.match(strip, /stall-short/)
+  const css = readFileSync(new URL("../../src/web/app/styles/stall.css", import.meta.url), "utf8")
+  assert.match(css, /\.stall-short \{ display: none/)
+  assert.match(css, /max-width: 479px\)[\s\S]*\.stall-long \{ display: none[\s\S]*\.stall-short \{ display: inline/)
+})
+
+test("a failed switch load keeps the dialog and names the error", () => {
+  assert.equal(switchLoadAlert(true), "Couldn't load models.")
+  assert.equal(switchLoadAlert(false), "")
+  const pop = readFileSync(new URL("../../src/web/app/fallback/switch-popover.tsx", import.meta.url), "utf8")
+  assert.equal(/if \(!snap\) return null/.test(pop), false)
+  assert.match(pop, /switchLoadAlert\(true\)/)
+})
+
 function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
   if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
   if (!chrome) return "no Chrome"
@@ -277,7 +317,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.match(banner, /every fallback failed too/)
     assert.doesNotMatch(banner, /has no fallback models/)
     await page.read(`document.querySelector("#stall .stall-acts .btn-accent").click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-switch-model]")`), true)
+    assert.equal(await page.until(`document.querySelector("[data-switch-model] [aria-disabled='true']")`), true)
     const pop = await page.read(`(() => {
       const dialog = document.querySelector("[data-switch-model]")
       const options = [...dialog.querySelectorAll("[role=option]")]
@@ -402,6 +442,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     })()`)
     assert.equal(await page.until(`[...document.querySelectorAll("[data-fallback-settings] button")].some((node) => /Use own chain/.test(node.textContent || ""))`), true)
     await page.read(`(() => { [...document.querySelectorAll("[data-fallback-settings] button")].find((node) => /Use own chain/.test(node.textContent || ""))?.click(); return true })()`)
+    assert.equal(await page.until(`document.activeElement?.id === "fallback-add-reviewer"`), true)
     const copied = await page.read(`[...document.querySelectorAll("[data-fallback-role='reviewer'] [data-model]")].map((node) => node.getAttribute("data-model"))`) as string[]
     assert.deepEqual(copied, left)
     await page.read(`(() => {
@@ -418,6 +459,8 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     const preview = await page.read(`document.querySelector("[data-fallback-yaml]")?.textContent || ""`) as string
     assert.match(preview, /providers:/)
     assert.match(preview, /roles:/)
+    await page.read(`(() => { [...document.querySelectorAll("[data-fallback-role='reviewer'] button")].find((node) => /Use default chain/.test(node.textContent || ""))?.click(); return true })()`)
+    assert.equal(await page.until(`document.activeElement?.id === "fallback-role-btn-reviewer"`), true)
 
     await page.read(`location.hash = "#/agents"; true`)
     assert.equal(await page.until(`document.querySelector("[data-fallback-link]")`), true)
@@ -429,9 +472,20 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     await page.read(`document.querySelector("[data-fallback-link]").click(); true`)
     assert.equal(await page.until(`location.hash.includes("focus=fallbacks") && location.hash.includes("role=builder")`), true)
 
+    await page.read(`document.documentElement.dataset.nav = "old"; true`)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
-    assert.equal(await page.until(`document.querySelector("#stall .stall-acts .btn-accent")?.textContent?.includes("Switch model")`), true)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?reload=1#t=${web.token}` })
+    assert.equal(await page.until(`document.documentElement.dataset.nav !== "old" && document.querySelector("#stall .stall-fallback")`), true)
+    const resumeFace = await page.read(`(() => {
+      const button = [...document.querySelectorAll("#stall .stall-acts button")].find((node) => node.querySelector(".stall-short"))
+      if (!button) return null
+      const long = button.querySelector(".stall-long")
+      const short = button.querySelector(".stall-short")
+      return { text: button.innerText.trim(), long: long ? getComputedStyle(long).display : "", short: short ? getComputedStyle(short).display : "" }
+    })()`) as { text: string; long: string; short: string } | null
+    assert.equal(resumeFace?.text, "Resume")
+    assert.equal(resumeFace?.long, "none")
+    assert.notEqual(resumeFace?.short, "none")
     const fallbackLine = await page.read(`(() => {
       const line = document.querySelector("#stall .stall-fallback")
       if (!line) return { found: false, display: "", text: "" }
@@ -446,7 +500,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.ok(fallbackLine.others.every((display) => display === "none"))
     await page.read(axeSource)
     await page.read(`document.querySelector("#stall .stall-acts .btn-accent").click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-switch-model][aria-modal='true']")`), true)
+    assert.equal(await page.until(`document.querySelector("[data-switch-model][aria-modal='true'] [role=option]")`), true)
     const targets = await page.read(`(() => {
       const sheet = document.querySelector("[data-switch-model]")
       const options = [...sheet.querySelectorAll("[role=option]")].map((node) => node.getBoundingClientRect().height)
@@ -456,6 +510,22 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.ok(targets.options.length > 0 && targets.options.every((height) => height >= 48))
     assert.ok(targets.rest.length > 0 && targets.rest.every((height) => height >= 44))
     await axe("mobile 390")
+    await page.read(`document.querySelector("#switch-model")?.click(); true`)
+    assert.equal(await page.until(`!document.querySelector("[data-switch-model]")`), true)
+    await page.read(`(() => {
+      const orig = window.fetch.bind(window)
+      window.fetch = (input, init) => {
+        const url = String(input && input.url || input)
+        if (url.includes("/api/settings")) return Promise.reject(new Error("down"))
+        return orig(input, init)
+      }
+      document.querySelector("#switch-model").click()
+      return true
+    })()`)
+    assert.equal(await page.until(`document.querySelector("#switch-model")?.getAttribute("aria-expanded") === "true" && document.querySelector("[data-switch-model] [role=alert]")`), true)
+    const failedSwitch = await page.read(`(() => ({ filter: document.activeElement?.getAttribute("placeholder") || "", alert: document.querySelector("[data-switch-model] [role=alert]")?.textContent || "" }))()`) as { filter: string; alert: string }
+    assert.match(failedSwitch.filter, /Filter/)
+    assert.match(failedSwitch.alert, /Couldn't load models/)
   } finally {
     await page.close()
     await web.close()

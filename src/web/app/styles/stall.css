@@ -32,6 +32,7 @@
 .stall-card { color: var(--ink); font: 500 var(--t-meta) var(--font-mono); text-decoration: underline; text-underline-offset: 2px; }
 .stall-card:hover { color: var(--accent); }
 .stall-acts { display: flex; align-items: center; gap: var(--space-2); }
+.stall-short { display: none; }
 .stall-acts .btn { height: 32px; }
 .stall-link { padding: 0 var(--space-2); color: var(--ink-2); font: 500 var(--t-meta) var(--font-sans); white-space: nowrap; }
 .stall-link:hover { color: var(--ink); }
@@ -197,7 +198,8 @@
 /* ---------- Mobile (≤ 479 px) ---------- */
 @media (max-width: 479px) {
   .stall { grid-template-columns: 18px minmax(0, 1fr); margin: 0 var(--space-2) var(--space-2); padding: var(--space-3); }
-  .stall-in, .stall-link, .stall-also { display: none; }
+  .stall-in, .stall-link, .stall-also, .stall-long { display: none; }
+  .stall-short { display: inline; }
   .stall-also.stall-fallback { display: block; }
   .stall-icon { align-self: start; margin-top: 1px; }
   .stall-acts { grid-column: 1 / -1; }
