@@ -29,8 +29,6 @@ async function openChrome(browser: string) {
     closed = true
     for (const done of pending.values()) done.reject(new Error("debugger socket closed"))
     pending.clear()
-    for (const wait of waits) wait.reject(new Error("debugger socket closed"))
-    waits.length = 0
   })
   const held: { requestId: string }[] = []
   const waits: { resolve: (row: { requestId: string }) => void; reject: (error: Error) => void }[] = []
@@ -57,16 +55,23 @@ async function openChrome(browser: string) {
     pending.set(++seq, { resolve, reject })
     ws.send(JSON.stringify({ id: seq, method, params }))
   })
+  let timer: NodeJS.Timeout | undefined
   try {
+    const ready = (async () => {
     await send("Runtime.enable")
     await send("Page.enable")
     await send("DOM.enable")
     await send("Fetch.enable", { patterns: [{ urlPattern: "*api/attachment*", requestStage: "Request" }] })
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+      })()
+      ready.catch(() => undefined)
+      await Promise.race([ready, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("debugger setup timed out")), 10_000) })])
   } catch (error) {
     ws.close()
     await page.close()
     throw error
+  } finally {
+    clearTimeout(timer)
   }
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
   const until = async (expression: string) => {
@@ -77,7 +82,7 @@ async function openChrome(browser: string) {
     }
     return false
   }
-  const paused = () => held.length ? Promise.resolve(held.shift()!) : closed ? Promise.reject(new Error("debugger socket closed")) : new Promise<{ requestId: string }>((resolve, reject) => waits.push({ resolve, reject }))
+  const paused = () => held.length ? Promise.resolve(held.shift()!) : new Promise<{ requestId: string }>((resolve, reject) => waits.push({ resolve, reject }))
   const setFile = async (selector: string, files: string[]) => {
     const root = (await send("DOM.getDocument")).result?.root?.nodeId
     const node = (await send("DOM.querySelector", { nodeId: root, selector })).result?.nodeId

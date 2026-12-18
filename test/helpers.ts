@@ -246,14 +246,21 @@ export async function openChromeSession(url: string, release: () => Promise<void
     ws.send(JSON.stringify({ id: seq, method, params }))
   })
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  let timer: NodeJS.Timeout | undefined
   try {
-    await send("Runtime.enable")
-    await send("Page.enable")
-    for (const [method, params] of setup) await send(method, params)
+    const ready = (async () => {
+        await send("Runtime.enable")
+        await send("Page.enable")
+        for (const [method, params] of setup) await send(method, params)
+      })()
+      ready.catch(() => undefined)
+      await Promise.race([ready, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("debugger setup timed out")), 10_000) })])
   } catch (error) {
     ws.close()
     await release().catch(() => undefined)
     throw error
+  } finally {
+    clearTimeout(timer)
   }
   return { ws, send, read }
 }
