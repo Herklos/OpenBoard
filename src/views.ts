@@ -1468,10 +1468,12 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       ? [...new Set([...inboundOf(index, record.id, "part_of"), ...inboundOf(index, record.id, "targets")])].filter((child) => ["spec", "spec_row"].includes(child.kind)) : []
     const included = record.kind === "release" ? inboundOf(index, record.id, "ships_in").slice(0, BOUNDS.records)
       .map(({ id, title, status }) => ({ id, title, status })) : []
+    const parked = loopGuardInfo(state, record.id)
     out.record = {
       schema: 1,
       id: record.id,
       title: record.title,
+      ...(parked ? { parked } : {}),
       ...cardFields(record, true),
       column: columnOf(record, state.config.roles, now),
       ageSeconds: ageSeconds(sinceUtc, now),

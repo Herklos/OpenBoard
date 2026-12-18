@@ -72,9 +72,10 @@ export function StallStrip() {
   const n = blocker?.readyBlockedCount ?? 0
   const primary = !raised ? model?.primary : undefined
   const secondary = !raised ? model?.secondary : undefined
+  const pausedInfo = !raised && phase !== "resolved" && blocker?.reason === "paused"
   return (
-    <section class="banner banner-warn stall" data-stall={raised ? "daily_limit" : model?.reason} data-phase={phase === "resolved" || raised ? "resolved" : undefined} id="stall" tabIndex={-1} aria-label="Board stalled">
-      <span class="stall-icon" aria-hidden="true">!</span>
+    <section class={pausedInfo ? "banner banner-info stall" : "banner banner-warn stall"} data-stall={raised ? "daily_limit" : model?.reason} data-phase={phase === "resolved" || raised ? "resolved" : undefined} id="stall" tabIndex={-1} aria-label="Board stalled">
+      <span class="stall-icon" aria-hidden="true">{pausedInfo ? "‖" : "!"}</span>
       <div class="stall-copy">
         {raised ? <p><strong>Limit raised to {raised.limit}.</strong> Starting {raised.ready} Ready cards…</p> : phase === "queued" ? <p><strong>Saved offline.</strong> Will send when back online.</p> : phase === "resolved" ? <p><strong>Resumed.</strong> Starting {n} Ready cards…</p> : <p><strong>{model?.lead}</strong> <Cause text={model?.cause ?? ""} card={trigger?.id} /></p>}
         {raised || phase === "resolved" || phase === "queued" ? null : model?.note ? <p class="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}

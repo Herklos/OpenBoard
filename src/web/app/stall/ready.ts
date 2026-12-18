@@ -29,15 +29,8 @@ export function readyMark(stall: { stalled?: boolean; paused?: boolean; runningC
   if (running > 0) {
     return { text: `${count} can't start`, aria: `${count} Ready cards can't start: ${partialWhy(stall.blockers)}. Show why`, partial: true, tone: "warn" }
   }
-  if (stall.paused && !stall.blockers?.some((row) => row.reason === "suspended" || row.reason === "daily_limit" || row.reason === "usage_stopped")) {
-    return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false, tone: "info" }
-  }
-  if (stall.paused && stall.blockers?.every((row) => row.reason === "paused")) {
-    return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false, tone: "info" }
-  }
-  const pausedOnly = stall.blockers?.length === 1 && stall.blockers[0]?.reason === "paused"
-  if (pausedOnly || (stall.paused && stall.stalled && !stall.blockers?.some((row) => row.reason !== "paused"))) {
-    return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false, tone: "info" }
-  }
+  const hard = (row: ReadyBlocker) => row.reason === "suspended" || row.reason === "daily_limit" || row.reason === "usage_stopped"
+  const waiting = Boolean(stall.paused && (!stall.blockers?.some(hard) || stall.blockers?.every((row) => row.reason === "paused") || (stall.blockers?.length === 1 && stall.blockers[0]?.reason === "paused") || (stall.stalled && !stall.blockers?.some((row) => row.reason !== "paused"))))
+  if (waiting) return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false, tone: "info" }
   return { text: "Can't start", aria: `Can't start: ${cards} can't start. Show why`, partial: false, tone: "warn" }
 }

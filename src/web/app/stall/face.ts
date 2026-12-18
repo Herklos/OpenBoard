@@ -73,7 +73,7 @@ export function stuckFace(item: NeedRow, blockers: StallBlocker[], now = new Dat
       title: joined.title || String(item.title ?? joined.id),
       pill: "Triggered stall",
       tone: "warn",
-      line: "",
+      line: `${joined.starts ?? 0} attempts · still Ready`,
       ...(joined.error ? { error: joined.error } : {}),
       actions: [{ id: "inspect_card", label: `Inspect ${joined.id}` }],
     }

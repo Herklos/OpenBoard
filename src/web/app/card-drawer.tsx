@@ -18,8 +18,8 @@ import { AttachSection, type SavedAttachment } from "./attachments/section.tsx"
 import { ParkCallout, type ParkedInfo } from "./stall/parked.tsx"
 import { useRecordReload } from "./attachments/reload.ts"
 
-function parkedInfo(row: Record<string, unknown>, id: string): ParkedInfo | null {
-  const own = row.parked
+function parkedInfo(record: Record<string, unknown>, id: string): ParkedInfo | null {
+  const own = record.parked
   const fromNeeds = (needs.value.items ?? []).find((item) => item.id === id) as { parked?: ParkedInfo } | undefined
   const parked = (own && typeof own === "object" ? own : fromNeeds?.parked) as ParkedInfo | undefined
   if (!parked || parked.reason !== "loop_guard") return null

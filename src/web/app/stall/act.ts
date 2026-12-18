@@ -133,7 +133,7 @@ export async function runStallAction(id: string, blocker: StallBlocker | undefin
     const result = await deliverStall({ action: "runner_resume", role })
     if (result.queued) return { ok: true, reason: "queued" }
     if (result.status !== 202) return { ok: false, reason: result.outcome || "resume failed" }
-    toast(id === "resume_usage" ? "Usage resumed." : "Runner resumed.")
+    if (id !== "resume_usage") toast("Runner resumed.")
     return { ok: true, reason: "" }
   } catch {
     return { ok: false, reason: "" }
