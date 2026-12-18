@@ -217,6 +217,17 @@ export const stylesReadySource = `(async () => {
   return true
 })()`
 
+type ChromeTarget = { id: string; type: string; webSocketDebuggerUrl?: string }
+
+export async function chromePageList(port: string): Promise<ChromeTarget[]> {
+  const deadline = Date.now() + 10_000
+  for (;;) {
+    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as ChromeTarget[]
+    if (list.some((item) => item.type === "page" && item.webSocketDebuggerUrl) || Date.now() >= deadline) return list
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+}
+
 const chromeByKey = new Map<string, { proc: ChildProcess; port: string; profile: string; pages: number }>()
 const chromeAlloc = new Map<string, Promise<unknown>>()
 
@@ -250,7 +261,7 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
       try { rmSync(owned.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
     })
   }
-  const list = await (await fetch(`http://127.0.0.1:${shared.port}/json/list`)).json() as { id: string; type: string; webSocketDebuggerUrl?: string }[]
+  const list = await chromePageList(shared.port)
   const fresh = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl && shared!.pages === 0) ?? list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   let webSocketDebuggerUrl = fresh?.webSocketDebuggerUrl
   let targetId = fresh?.id ?? ""

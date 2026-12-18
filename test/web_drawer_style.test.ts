@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, tmpProject } from "./helpers.ts"
+import { findChrome, tmpProject, chromePageList } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -26,7 +26,7 @@ async function openChrome(browser: string) {
   while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
   const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
   if (!port) { await close(); assert.fail(debug) }
-  const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json() as { type: string; webSocketDebuggerUrl?: string }[]
+  const list = await chromePageList(port)
   const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
   const ws = new WebSocket(target.webSocketDebuggerUrl)
