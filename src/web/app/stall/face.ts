@@ -68,13 +68,15 @@ export function stuckFace(item: NeedRow, blockers: StallBlocker[], now = new Dat
   }
   const joined = joinedTrigger(item)
   if (joined) {
+    const n = joined.starts ?? 0
+    const error = (joined.error ?? "").split("\n")[0]
     return {
       chip: joined.id,
       title: joined.title || String(item.title ?? joined.id),
-      pill: "Triggered stall",
+      pill: "Trigger card",
       tone: "warn",
-      line: `${joined.starts ?? 0} attempts · still Ready`,
-      ...(joined.error ? { error: joined.error } : {}),
+      line: item.reason === "daily_limit" ? `Used ${n} sessions today.` : `Failed ${n} times in a row. Inspect before resuming.`,
+      ...(error ? { error } : {}),
       actions: [{ id: "inspect_card", label: `Inspect ${joined.id}` }],
     }
   }

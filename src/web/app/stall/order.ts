@@ -42,7 +42,7 @@ export function stuckOrder(items: NeedRow[], blockers: StallBlocker[]): StuckRow
     const card = stuck.find((item) => idOf(item) === trigger.id)
     if (card) take(card, blocker.reason)
     else if (!items.some((item) => idOf(item) === trigger.id)) {
-      take({ id: trigger.id, title: trigger.title, trigger }, blocker.reason)
+      take({ id: trigger.id, title: trigger.title, trigger, reason: blocker.reason }, blocker.reason)
     }
   }
   const rest = stuck.filter((item) => !used.has(idOf(item)))

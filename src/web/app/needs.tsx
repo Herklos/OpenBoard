@@ -144,7 +144,9 @@ function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { ite
 
 export function NeedsScreen() {
   const items = (needs.value.items ?? []) as NeedRow[]
-  const filters = kindFilters(items)
+  const blockers = asBlockers(needs.value.blockers)
+  const orderedStuck = stuckOrder(items, blockers)
+  const filters = kindFilters(items).map((row) => row.id === "stuck" ? { ...row, count: orderedStuck.length } : row)
   const [filter, setFilter] = useState("all")
   const [selected, setSelected] = useState<string[]>([])
   const [bar, setBar] = useState("")
@@ -164,8 +166,7 @@ export function NeedsScreen() {
   const active = filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
   const visible = active === "all" ? items : items.filter((item) => needSection(item) === active)
   const sections: SectionId[] = ["approval", "blocked", "question"]
-  const blockers = asBlockers(needs.value.blockers)
-  const stuckRows = (active === "all" || active === "stuck") ? stuckOrder(visible, blockers) : []
+  const stuckRows = (active === "all" || active === "stuck") ? orderedStuck : []
   return (
     <div data-needs-page>
       <header class="page-head">

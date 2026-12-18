@@ -30,7 +30,7 @@ export function readyMark(stall: { stalled?: boolean; paused?: boolean; runningC
     return { text: `${count} can't start`, aria: `${count} Ready cards can't start: ${partialWhy(stall.blockers)}. Show why`, partial: true, tone: "warn" }
   }
   const hard = (row: ReadyBlocker) => row.reason === "suspended" || row.reason === "daily_limit" || row.reason === "usage_stopped"
-  const waiting = Boolean(stall.paused && (!stall.blockers?.some(hard) || stall.blockers?.every((row) => row.reason === "paused") || (stall.blockers?.length === 1 && stall.blockers[0]?.reason === "paused") || (stall.stalled && !stall.blockers?.some((row) => row.reason !== "paused"))))
+  const waiting = Boolean(stall.paused && !stall.blockers?.some(hard))
   if (waiting) return { text: "Waiting", aria: `Waiting: ${cards} are waiting, runner paused. Show why`, partial: false, tone: "info" }
   return { text: "Can't start", aria: `Can't start: ${cards} can't start. Show why`, partial: false, tone: "warn" }
 }

@@ -17,7 +17,7 @@ function Cause({ text, card }: { text: string; card?: string }) {
         if (bit.startsWith("(in ")) return <span class="stall-in" key={index}>{bit}</span>
         if (!card || !bit.includes(card)) return bit
         const [before, after] = bit.split(card)
-        return <span key={index}>{before}<a class="stall-card" href={`#/card/${card}`} onClick={(e) => { e.preventDefault(); onInspect(card) }}>{card}</a>{after}</span>
+        return <span key={index}>{before}<a class="stall-card" href={`#card=${encodeURIComponent(card)}`} onClick={(e) => { e.preventDefault(); onInspect(card) }}>{card}</a>{after}</span>
       })}
     </>
   )
