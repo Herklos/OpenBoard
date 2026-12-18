@@ -12,7 +12,7 @@ export type StuckFace = {
   error?: string
   hint?: string
   loop?: boolean
-  actions: { id: string; label: string }[]
+  actions: { id: string; label: string; aria?: string }[]
 }
 
 type LoopBits = { reason?: string; attempts?: number; sessions?: string[]; error?: string }
@@ -76,7 +76,7 @@ export function stuckFace(item: NeedRow, blockers: StallBlocker[], now = new Dat
       tone: "warn",
       line: sessions ? `${sessions.used} of ${sessions.limit} sessions used today.${hm ? ` Resets at ${hm}.` : ""}` : "Today's session limit is used.",
       ...(heavy ? { meta: `${holding(daily)} · ${heavy}` } : { meta: holding(daily) }),
-      actions: [{ id: "raise_limit", label: "Raise limit" }, { id: "open_agents", label: "Open Agents" }],
+      actions: [{ id: "raise_limit", label: "Raise limit", aria: "Raise limit in Settings" }, { id: "open_agents", label: "Open Agents" }],
     }
   }
   if (id === "runner:usage" || role === "usage") {
@@ -90,7 +90,7 @@ export function stuckFace(item: NeedRow, blockers: StallBlocker[], now = new Dat
       tone: "warn",
       line: `${spent} used today.${hm ? ` Resumes at ${hm}.` : ""}`,
       meta: `${holding(usage)} · running sessions finished`,
-      actions: [{ id: "resume_usage", label: hm ? `Resume until ${hm}` : "Resume until reset" }, { id: "raise_limit", label: "Raise limit" }],
+      actions: [{ id: "resume_usage", label: hm ? `Resume until ${hm}` : "Resume until reset" }, { id: "raise_limit", label: "Raise limit", aria: "Raise limit in Settings" }],
     }
   }
   if (id === "runner:paused" || role === "paused") {

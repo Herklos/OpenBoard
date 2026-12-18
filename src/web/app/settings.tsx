@@ -4,6 +4,7 @@ import { home, token, writeMode } from "./data.ts"
 import { takeFocus } from "./stall/act.ts"
 import { AttachmentsSettings } from "./storage/settings.tsx"
 import { Segmented } from "./ui/segmented.tsx"
+import { toast } from "./ui/toast.tsx"
 
 function stored(key: string): string | null {
   try { return localStorage.getItem(key) } catch { return null }
@@ -59,6 +60,7 @@ function RunnerLimit() {
       const next = await res.json().catch(() => null) as { files?: { version?: string }[] } | null
       const version = next?.files?.[0]?.version
       if (version) setBody({ ...body, version, values: { ...body.values, [key]: value } })
+      if (key === "runner.max_sessions_per_day" && value !== null) toast(`Daily limit set to ${value}.`)
     }).catch(() => {})
   }
   if (!body) return null

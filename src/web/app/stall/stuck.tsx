@@ -29,7 +29,7 @@ export function StuckNeed({ item, face, causedBy, blocker, onOpen }: { item: Nee
       {face.hint ? <p class="need-hint">{face.hint}</p> : null}
       {face.loop ? <ParkActs id={id} record={item} /> : (
         <div class="action-row"><div class="actions">
-          {face.actions.map((action) => <button type="button" class="btn btn-ghost" key={action.id} onClick={() => go(action.id)}>{action.label}</button>)}
+          {face.actions.map((act) => <button type="button" class="btn btn-ghost" key={act.id} aria-label={act.aria} onClick={() => go(act.id)}>{act.label}</button>)}
         </div></div>
       )}
     </article>

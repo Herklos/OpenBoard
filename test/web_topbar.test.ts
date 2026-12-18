@@ -31,8 +31,8 @@ test("agent pill states come from the status inputs", () => {
   assert.equal(limit.mark, "octagon")
 
   const quota = agentPill({ ...live, quota: "openai", back: "14:00" })
-  assert.equal(quota.kind, "limit")
-  assert.match(quota.label, /Daily limit · 14:00/)
+  assert.equal(quota.kind, "suspended")
+  assert.match(quota.label, /openai quota · 14:00/)
 
   const failed = agentPill({ ...live, failures: 1 })
   assert.equal(failed.kind, "failed")

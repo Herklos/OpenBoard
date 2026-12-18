@@ -90,12 +90,16 @@ export function agentPill(input: StatusInput & { failures?: number; back?: strin
     const label = `Usage limit · ${when}`
     return pill("stopped", label, "", "warn", "octagon", `${label}. Stopped at today's usage limit. Open agents`)
   }
-  if ((daily || input.quota) && input.running === 0) {
-    const when = input.back || (daily?.resetsAt ? formatReset(daily.resetsAt) : "")
+  if (daily && input.running === 0) {
+    const when = input.back || (daily.resetsAt ? formatReset(daily.resetsAt) : "")
     const label = when ? `Daily limit · ${when}` : "Daily limit"
-    const sessions = daily?.dailySessions
+    const sessions = daily.dailySessions
     const extra = sessions ? `${sessions.used} of ${sessions.limit} sessions used. ` : ""
     return pill("limit", label, "", "warn", "clock", `${label}. ${extra}Open agents`)
+  }
+  if (input.quota && input.running === 0) {
+    const label = input.back ? `${input.quota} quota · ${input.back}` : `${input.quota} quota`
+    return pill("suspended", label, "", "warn", "hold", `${label}. Open agents`)
   }
   if (suspended.length && input.running === 0) {
     const when = input.back || (suspended[0]?.resetsAt ? formatReset(suspended[0].resetsAt) : "")
