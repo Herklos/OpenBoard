@@ -1,4 +1,4 @@
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import type { Config } from "./config.ts"
 import { acquireLock, holderAdvice, lockedMessage, processCommand, processStart, readLock, type Lock } from "./lock.ts"
@@ -60,6 +60,7 @@ export class Presence {
   private seen?: { pid: number; start: string }
   private failure?: BoardError
   private demoting = false
+  private writerStamp?: { pid: number; start: string }
 
   private readonly opts: PresenceOptions
   private constructor(opts: PresenceOptions) {
@@ -286,13 +287,20 @@ export class Presence {
     const path = this.writerPath()
     if (!path || !owner) return
     mkdirSync(dirname(path), { recursive: true })
-    writeFileSync(path, JSON.stringify({ pid: owner.pid, start: owner.start }) + "\n")
+    const stamp = { pid: owner.pid, start: owner.start }
+    this.writerStamp = stamp
+    writeFileSync(path, JSON.stringify(stamp) + "\n")
   }
 
   private dropWriterFile(): void {
+    const stamp = this.writerStamp
     const path = this.writerPath()
-    if (!path) return
-    try { unlinkSync(path) } catch { /* absent */ }
+    if (!stamp || !path) return
+    try {
+      const body = JSON.parse(readFileSync(path, "utf8")) as { pid?: number; start?: string }
+      if (body.pid !== stamp.pid || body.start !== stamp.start) return
+      unlinkSync(path)
+    } catch { /* absent or replaced */ }
   }
 
   private writeReaderFile(): void {

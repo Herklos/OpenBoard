@@ -357,7 +357,7 @@ test("owner note keeps the answer verbatim when the question contains the old de
   const question = "Use [owner answer] — A: or not?"
   b.block(A.session, task.id, "question", question)
   b.release(A.session, task.id)
-  const answer = "  Keep\nspaces  "
+  const answer = "  Keep\nspaces \u0645\u06CC\u200C\u0631\u0648\u0645 \u{1F469}\u200D\u{1F4BB}  "
   b.answer(task.id, answer, { answeredBy: "owner" })
   const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")?.note ?? ""
   assert.equal(note, `[owner answer] ${answer}\n[question] ${JSON.stringify(question)}`)
