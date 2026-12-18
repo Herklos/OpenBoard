@@ -239,7 +239,7 @@ export async function openChromeSession(url: string, release: () => Promise<void
     if (!item) return
     pending.delete(message.id)
     clearTimeout(item.timer)
-    if (message.error && item.method === "Runtime.evaluate" && message.error.message?.includes("Execution context was destroyed")) item.resolve({})
+    if (message.error && item.method === "Runtime.evaluate" && /Execution context was destroyed|Cannot find default execution context/.test(message.error.message ?? "")) item.resolve({})
     else if (message.error) item.reject(new Error(message.error.message ?? "debugger command failed"))
     else item.resolve(message)
   })
@@ -359,7 +359,14 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
   }
   if (!webSocketDebuggerUrl) {
     if (shared.pages === 0) {
-      shared.proc.kill("SIGTERM")
+      const proc = shared.proc
+      const exited = new Promise<void>((resolve) => { if (proc.exitCode !== null || proc.signalCode !== null) resolve(); else proc.once("exit", () => resolve()) })
+      proc.kill("SIGTERM")
+      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 2_000))])
+      if (proc.exitCode === null && proc.signalCode === null) {
+        proc.kill("SIGKILL")
+        await exited
+      }
       if (chromeByKey.get(key) === shared) chromeByKey.delete(key)
       try { rmSync(shared.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
     }
