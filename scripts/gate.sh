@@ -31,7 +31,7 @@ COUNT_FILE=$(mktemp)
 run_tests() {
   log=$(mktemp)
   rc=0
-  node --test --test-concurrency="${TEST_CONCURRENCY:-4}" --test-reporter=spec "test/**/*.test.ts" >"$log" 2>&1 || rc=$?
+  node --test --test-concurrency="${TEST_CONCURRENCY:-2}" --test-reporter=spec "test/**/*.test.ts" >"$log" 2>&1 || rc=$?
   cat "$log"
   node scripts/test-floor.mjs "$MIN_TESTS" <"$log" >"$COUNT_FILE" || rc=1
   rm -f "$log"
