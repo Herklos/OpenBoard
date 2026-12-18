@@ -377,6 +377,12 @@ test("owner notes keep all six answers given after the last claim", () => {
   const answers = (got.body.owner_notes as { decision: string; note: string }[]).filter((item) => item.decision === "answer")
   assert.equal(answers.length, 6)
   answers.forEach((item, i) => assert.match(item.note, new RegExp(`^\\[owner answer\\] A${i}\\n`)))
+  const claimed = callTool(b, "board_claim", { ...A, session: "s-after" }, { role: "builder", prefer: task.id })
+  assert.equal(claimed.ok, true)
+  const onClaim = (claimed.body.owner_notes as { decision: string; note: string }[]).filter((item) => item.decision === "answer")
+  assert.equal(onClaim.length, 6)
+  onClaim.forEach((item, i) => assert.match(item.note, new RegExp(`^\\[owner answer\\] A${i}\\n`)))
+  assert.equal(b.ownerNotes(task.id).filter((item) => item.decision === "answer").length, 6)
   b.close()
 })
 
@@ -394,15 +400,55 @@ test("awaiting-approval Needs me row reports a question wait", () => {
   b.close()
 })
 
-test("answer --wait 0 exits 2 when reader.json names a dead holder", () => {
+test("answer --wait 0 exits 2 when reader.json next is long past", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", "."]).code, 0)
   const boardDir = join(p.dir, ".board")
   mkdirSync(join(boardDir, "state"), { recursive: true })
-  writeFileSync(join(boardDir, "state/reader.json"), JSON.stringify({ seconds: 5, holder: { pid: 2147483646, start: "0" } }) + "\n")
+  const next = new Date(Date.now() - 120_000).toISOString()
+  writeFileSync(join(boardDir, "state/reader.json"), JSON.stringify({ seconds: 5, next, holder: { pid: 2147483646, start: "0" } }) + "\n")
   const ans = p.cli(["answer", "T-1", "no", "--wait", "0"])
   assert.equal(ans.code, 2, ans.out)
   assert.match(ans.out, /queued in \.board\/inbox\//)
+})
+
+test("answer --wait 0 exits 0 when reader.json next is still ahead and the holder pid is dead", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  mkdirSync(join(boardDir, "state"), { recursive: true })
+  const next = new Date(Date.now() + 60_000).toISOString()
+  writeFileSync(join(boardDir, "state/reader.json"), JSON.stringify({ seconds: 5, next, holder: { pid: 2147483646, start: "0" } }) + "\n")
+  const ans = p.cli(["answer", "T-1", "yes", "--wait", "0"])
+  assert.equal(ans.code, 0, ans.out)
+  assert.match(ans.out, /^queued /)
+})
+
+test("Unicode line and paragraph separators in an answer become newlines", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "Layout?")
+  b.release(A.session, task.id)
+  b.answer(task.id, "one\u2028two\u2029three", { answeredBy: "owner" })
+  const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")?.note ?? ""
+  assert.equal(note, "[owner answer] one\ntwo\nthree\n[question] \"Layout?\"")
+  b.close()
+})
+
+test("an expired lease still reports a question wait on a new Needs me row", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "Ship it?")
+  const expires = Date.parse(b.get(task.id).run.lease?.expiresAt ?? "")
+  const row = (viewsFromBoard(b, { now: new Date(expires + 1), view: "needs" }).needs as { items: { id: string; waitingReason?: { kind?: string; code?: string; text?: string } }[] }).items.find((item) => item.id === task.id)
+  assert.equal(row?.waitingReason?.kind, "question")
+  assert.equal(row?.waitingReason?.code, "question")
+  assert.equal(row?.waitingReason?.text, "Waiting for an answer.")
+  b.close()
 })
 
 test("a stored answer proposal is ignored and confirmation is refused", async () => {

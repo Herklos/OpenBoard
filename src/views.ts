@@ -813,7 +813,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         continue
       }
       const sinceUtc = blocks[0]!.since
-      const question = blocks.some((block) => block.kind === "question") && record.run.phase !== "leased"
+      const question = blocks.some((block) => block.kind === "question") && !(record.run.phase === "leased" && leaseActive(record, now))
       items.push({
         id: record.id, title: record.title, kind: record.kind, ...cardFields(record, true),
         ...(record.body ? { body: record.body } : {}),

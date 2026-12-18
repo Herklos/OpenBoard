@@ -59,7 +59,7 @@ const oneLine = (value: string) => value.replace(/[\r\n\t]+/g, " ").replace(/ +/
 
 export function sanitizeAnswerNote(text: string, max: number): string {
   const normalized = stripVTControlCharacters(text).replace(/\r\n?/g, "\n")
-  const kept = normalized.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => ch === "\n" || ch === "\t" ? ch : "")
+  const kept = normalized.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (ch) => ch === "\n" || ch === "\t" ? ch : ch === "\u2028" || ch === "\u2029" ? "\n" : "")
   return clip(kept, max)
 }
 

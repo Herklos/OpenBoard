@@ -7,7 +7,7 @@ import { applyBranchAction, isChatText } from "./actions.ts"
 import { cardVersion, conflictSentence } from "./card-version.ts"
 import type { Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
-import { processAlive, readLock } from "./lock.ts"
+import { readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
@@ -108,10 +108,11 @@ export function serverLikely(boardDir: string, gesture?: "answer"): boolean {
   try { lstatSync(path) } catch { return false }
   if (gesture !== "answer") return true
   try {
-    const holder = JSON.parse(readFileSync(path, "utf8"))?.holder
-    const pid = holder?.pid
-    if (!Number.isSafeInteger(pid) || pid <= 0) return true
-    return processAlive(pid)
+    const parsed = JSON.parse(readFileSync(path, "utf8"))
+    const when = typeof parsed?.next === "string" ? Date.parse(parsed.next) : NaN
+    if (!Number.isFinite(when)) return true
+    const seconds = typeof parsed.seconds === "number" && Number.isFinite(parsed.seconds) ? parsed.seconds : 5
+    return Date.now() <= when + Math.max(5000, 2 * seconds * 1000)
   } catch { return true }
 }
 

@@ -47,10 +47,13 @@ export function register(op: Ops) {
   const threads = foldQuestions(self.log.events, id)
   let order = 0
   let lastClaim = -1
+  let endedClaim = -1
+  const leaseEnd = ["released", "lease_released", "lease_expired", "advanced", "held", "requeued"]
   for (const event of self.log.events) {
     const here = order++
     const data = event.data
     if (data.id === id && event.type === "claimed") lastClaim = here
+    else if (data.id === id && lastClaim >= 0 && leaseEnd.includes(event.type)) endedClaim = lastClaim
     if (data.id !== id) continue
     let decision: OwnerNote["decision"] | undefined
     let raw: string | undefined
@@ -74,7 +77,7 @@ export function register(op: Ops) {
     const via = typeof data.via === "string" && OWNER_VIAS.has(data.via) ? data.via as OwnerNote["via"] : undefined
     notes.push({ order: here, at: event.ts, ...(via ? { via } : {}), decision, note })
   }
-  const afterClaim = (item: OwnerNote & { order: number }) => item.decision === "answer" && item.order > lastClaim
+  const afterClaim = (item: OwnerNote & { order: number }) => item.decision === "answer" && item.order > endedClaim
   const kept = notes.filter((item) => !afterClaim(item)).slice(-5)
   const answers = notes.filter(afterClaim)
   return [...kept, ...answers].sort((a, b) => a.order - b.order).map(({ order: _order, ...item }) => item)
