@@ -1,4 +1,3 @@
-.agents-pill[data-kind="rejected"] { height: 32px; min-height: 32px; }
 .rejected { --rejected-tap: 32px; display: grid; gap: 12px; margin-block: var(--space-3) var(--space-8); padding: 16px; scroll-margin-top: calc(var(--bar-h) + 16px); container-type: inline-size; }
 .rejected.is-revealed { animation: rejected-reveal 2.4s ease-out; }
 @keyframes rejected-reveal { 0%, 40% { box-shadow: 0 0 0 3px var(--accent); } 100% { box-shadow: 0 0 0 3px transparent; } }
@@ -39,7 +38,6 @@
 }
 @media (pointer: coarse), (max-width: 479px) {
   .rejected { --rejected-tap: 44px; }
-  .agents-pill[data-kind="rejected"],
   .rejected .btn { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {

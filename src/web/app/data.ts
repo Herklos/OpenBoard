@@ -43,7 +43,7 @@ export type HomeView = {
   today?: string
   work?: string
   pulse?: { domains?: { name?: string; waiting?: number }[] }
-  health?: { tag: string; checks: HealthCheck[] }
+  health?: { tag: string; checks: HealthCheck[]; blockers?: unknown[] }
   nextUp?: { items: NextItem[] }
   latestHandoff?: Handoff
   todayFacts?: TodayFacts
@@ -53,6 +53,7 @@ export type NeedsView = {
   ids?: string[]; contextDraft?: { id: string; count: number }; suggestions?: { count: number; refs: string[]; oldest: string | null }
   latestHandoff?: Handoff
   usageStop?: { stopped?: boolean; key?: string; used?: number; limit?: number }
+  blockers?: unknown[]
 }
 export type InboxItem = {
   requestId: string
@@ -214,7 +215,7 @@ function applyRoute(rows: DomainRow[]): void {
   if (nextHash !== location.hash) history.replaceState(null, "", `${location.pathname}${location.search}${nextHash}`)
 }
 
-function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number, quota?: string): void {
+function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: string } }, rejected: number, running: number, usage: boolean, blocked: number, quota?: string, blockers: unknown[] = []): void {
   const input: StatusInput = {
     connected: connected.value,
     journalLive: snap.journal === "live",
@@ -223,6 +224,7 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
     rejected,
     running,
     blocked,
+    blockers,
     ...(quota ? { quota } : {}),
   }
   shellStatus.value = input
@@ -367,8 +369,10 @@ export async function refresh(): Promise<void> {
     const usage = needsView.usageStop?.stopped === true || /usage stop/i.test(snap.runner?.why ?? "")
     const blocked = (needsView.items ?? []).filter((item) => item.waitingReason?.kind === "guard").length
     const quota = liveAgents.value.find((agent) => agent.reason === "quota_paused")?.provider
+    const healthBlockers = health?.blockers
+    const blockers = healthBlockers?.length ? healthBlockers : needs.value?.blockers ?? []
     applyRoute(rows)
-    statusFrom(snap, rejected, running, usage, blocked, quota)
+    statusFrom(snap, rejected, running, usage, blocked, quota, blockers)
     revision.value += 1
   } catch (error) {
     const before = statusText.value

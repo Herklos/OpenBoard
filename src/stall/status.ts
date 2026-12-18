@@ -51,6 +51,7 @@ export type LoopGuard = {
   error: string
   errorCode?: string
   sessions: string[]
+  attemptTimes?: string[]
 }
 
 export type RunnerStall = {
@@ -153,6 +154,7 @@ export function loopGuardInfo(board: StallBoard, cardId: string): LoopGuard | un
   if (!record || record.run.phase !== "held" || !text.startsWith("repeated_failure:")) return
   const parsed = /^repeated_failure:\s*(\S+)\s+\((\d+)x\)\s+—\s+([\s\S]*)$/.exec(text)
   const sessions: string[] = []
+  const attemptTimes: string[] = []
   let first: string | undefined
   let last: string | undefined
   let error = parsed?.[3] ?? text
@@ -167,6 +169,7 @@ export function loopGuardInfo(board: StallBoard, cardId: string): LoopGuard | un
     if (event.type !== "runner_stopped" || data.outcome !== "failed") continue
     const cause = causeOf(data)
     if (typeof data.session === "string") sessions.unshift(data.session)
+    attemptTimes.unshift(event.ts)
     first = event.ts
     last ??= event.ts
     if (newest) continue
@@ -183,6 +186,7 @@ export function loopGuardInfo(board: StallBoard, cardId: string): LoopGuard | un
     error,
     ...(errorCode ? { errorCode } : {}),
     sessions,
+    ...(attemptTimes.length ? { attemptTimes } : {}),
   }
 }
 
@@ -249,7 +253,7 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
   if (usage.stopped && usage.key && typeof usage.used === "number" && typeof usage.limit === "number") {
     const triggerCard = heavy(rowsOf(board).map((row) => row.id))
     push({
-      reason: "usage_stopped", roles: "all", readyBlockedCount: ready.length,
+      reason: "usage_stopped", roles: "all", readyBlockedCount: ready.length, resetsAt,
       usage: { key: usage.key, used: usage.used, limit: usage.limit },
       ...(triggerCard ? { triggerCard } : {}),
       actions: triggerCard ? ["resume_usage", "raise_limit", "inspect_card", "open_agents"] : ["resume_usage", "raise_limit", "open_agents"],

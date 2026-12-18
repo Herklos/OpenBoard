@@ -99,7 +99,7 @@ export function canonicalHash(hash: string, key: string): string {
   if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
   const params = hashParams(hash)
   const next = new URLSearchParams()
-  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released"]) {
+  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released", "focus"]) {
     const value = params.get(name)
     if (value) next.set(name, value)
   }

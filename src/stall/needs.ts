@@ -36,6 +36,19 @@ const age = (since: string, now: Date) => {
   return Number.isFinite(ms) ? Math.max(0, Math.floor((now.getTime() - ms) / 1000)) : 0
 }
 
+function roleHoldsReady(board: NeedBoard, role: string): boolean {
+  // Same cards readyRows counts: owner and interactive roles never hold Ready work.
+  if (role === "owner" || board.config.roles[role]?.mode === "interactive") return false
+  const records = typeof board.records === "function" ? board.records() : board.records
+  for (const record of records) {
+    if (record.run.phase !== "queued") continue
+    const entry = record.flow[record.run.pos]
+    const owner = entry && "step" in entry ? entry.step.split(".")[0] : undefined
+    if (owner === role) return true
+  }
+  return false
+}
+
 function item(id: string, title: string, sinceUtc: string, now: Date, command: string, summary: string | null): RunnerNeed {
   return {
     id, title, kind: "runner", sinceUtc, ageSeconds: age(sinceUtc, now), decision: command || title,
@@ -44,7 +57,8 @@ function item(id: string, title: string, sinceUtc: string, now: Date, command: s
   }
 }
 
-export function runnerNeedItems(board: NeedBoard, now: Date, models: Record<string, string | undefined> | undefined, names?: Set<string>, env: NodeJS.ProcessEnv = process.env): RunnerNeed[] {
+export function runnerNeedItems(board: NeedBoard, now: Date, models: Record<string, string | undefined> | undefined, names?: Set<string>, stopFile = false, env: NodeJS.ProcessEnv = process.env): RunnerNeed[] {
+  const stall = runnerStall(board, { now, stopFile })
   const guidance = providerGuidance(
     Object.entries(models ?? {}).map(([role, model]) => ({ role, model })),
     board.events,
@@ -60,19 +74,28 @@ export function runnerNeedItems(board: NeedBoard, now: Date, models: Record<stri
     items.push(item(`login:${provider.toLowerCase()}`, loginNeededLine(provider, roles), sinceUtc, now, `openboard login ${provider}`, guidanceFor(provider)))
   }
   for (const [role, held] of suspensions) {
-    const authLogin = held.cause?.kind === "auth" && held.cause.provider && !held.reason?.startsWith("Needs you:")
+    const needsYou = Boolean(held.reason?.startsWith("Needs you:"))
+    const authLogin = held.cause?.kind === "auth" && held.cause.provider && !needsYou
     if (authLogin) continue
-    const trigger = runnerStall(board, { now }).suspended.find((row) => row.role === role)?.triggerCard
+    if (!needsYou && !roleHoldsReady(board, role)) continue
+    const trigger = stall.suspended.find((row) => row.role === role)?.triggerCard
     const title = held.reason?.startsWith("Needs you:")
       ? sanitizeProviderText(held.reason, 1000)
       : `${suspensionLine(role, held.failures, held.until, held.cause, true)}${trigger ? ` (card ${trigger})` : ""}`
     const command = held.cause?.kind === "auth" && held.cause.provider ? `openboard login ${held.cause.provider}` : `openboard runner resume ${role}`
     items.push(item(`runner:${role}`, title, held.ts, now, command, null))
   }
-  const stall = runnerStall(board, { now })
-  if (stall.dailyLimit.limit > 0 && stall.dailyLimit.used >= stall.dailyLimit.limit) {
+  if (stall.readyCount > 0 && stall.dailyLimit.limit > 0 && stall.dailyLimit.used >= stall.dailyLimit.limit) {
     const title = `daily_limit: ${stall.dailyLimit.used}/${stall.dailyLimit.limit} sessions, resets ${stall.dailyLimit.resetsAt}. Set runner.max_sessions_per_day or wait for the next UTC day.`
     items.push(item("runner:daily_limit", title, now.toISOString(), now, "", title))
+  }
+  if (stall.readyCount > 0 && stall.usageStopped) {
+    const command = "openboard runner resume usage"
+    items.push(item("runner:usage", command, now.toISOString(), now, command, command))
+  }
+  if (stall.readyCount > 0 && stall.paused) {
+    const command = stall.stopFile ? "remove .board/runner.stop" : "set runner.enabled: true in .board/config.yaml"
+    items.push(item("runner:paused", command, now.toISOString(), now, command, command))
   }
   const tripped = board.runner.breaker?.tripped
   if (tripped && tripped.day === now.toISOString().slice(0, 10)) {

@@ -1,0 +1,177 @@
+/* stall.css: runner stall visibility (board stalled, Agents pill, Needs me "Stuck now", loop-parked cards).
+   Uses only tokens from tokens.css and the existing .banner, .pill, .btn, .callout, .bcard-attn, .need and .agents-pill.
+   No new colours, fonts or dependencies. Import after work.css and rejected.css in app.css. */
+
+/* Visually hidden text uses the existing .vh utility (screens.css). */
+
+/* ---------- 1. Shell stall strip ----------
+   Markup: <section class="banner banner-warn stall" data-stall="daily_limit" id="stall" tabindex="-1" aria-label="Board stalled">
+   It sits in .shell after .bar, in the slot the Offline / No board server / Restart strips use.
+   Only one shell strip shows at a time: Offline > No board server > stall > Restart. */
+.stall {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin: 0 var(--space-3) var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  box-shadow: inset 3px 0 0 var(--warn);
+  font: 400 var(--t-row) var(--font-sans);
+}
+.stall[data-stall="paused"] { background: var(--info-soft); box-shadow: inset 3px 0 0 var(--info); }
+.stall:focus { outline: none; }
+.stall:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.stall-icon { color: var(--warn); }
+.stall[data-stall="paused"] .stall-icon { color: var(--info); }
+.stall-copy { min-width: 0; }
+.stall-copy p { margin: 0; }
+.stall-copy strong { font-weight: 650; }
+.stall-also { margin-top: 2px; color: var(--ink-2); font: 400 var(--t-meta) var(--font-sans); }
+.stall-copy time { font-variant-numeric: tabular-nums; font-weight: 600; }
+.stall-in { color: var(--ink-2); }
+.stall-card { color: var(--ink); font: 500 var(--t-meta) var(--font-mono); text-decoration: underline; text-underline-offset: 2px; }
+.stall-card:hover { color: var(--accent); }
+.stall-acts { display: flex; align-items: center; gap: var(--space-2); }
+.stall-acts .btn { height: 32px; }
+.stall-link { padding: 0 var(--space-2); color: var(--ink-2); font: 500 var(--t-meta) var(--font-sans); white-space: nowrap; }
+.stall-link:hover { color: var(--ink); }
+.stall-err { grid-column: 2 / -1; margin: 0; color: var(--danger); font: 500 var(--t-meta) var(--font-sans); }
+/* Resolved: shown 4 s after Resume / Raise limit succeeds, then the strip unmounts once running > 0 */
+.stall[data-phase="resolved"] { background: var(--ok-soft); box-shadow: inset 3px 0 0 var(--ok); }
+.stall[data-phase="resolved"] .stall-icon { color: var(--ok); }
+
+/* ---------- 2. Ready column marker ----------
+   <a class="pill pill-warn stall-mark" href="#stall">Can't start</a> after the h2 in .bcol-head */
+.bcol-head .stall-mark { margin: 0 auto 0 var(--space-2); text-decoration: none; }
+.bcol-head .stall-mark:hover { box-shadow: inset 0 0 0 1px var(--warn); }
+.col-switch button[data-stalled]::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: var(--r-pill);
+  background: var(--warn);
+  vertical-align: middle;
+}
+
+/* ---------- 3. Agents pill (runner health only) ----------
+   data-kind: running | idle | suspended | limit | paused | stopped | failed | offline | no-server
+   The rejected-inbox kind is retired: delete `.agents-pill[data-kind="rejected"]` from rejected.css. */
+.agents-pill .mark,
+.agents-pill .agents-mark { width: 10px; height: 10px; flex: none; }
+.agents-pill .mark[data-mark="hold"] {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+  background: linear-gradient(var(--warn), var(--warn)) center / 2px 6px no-repeat;
+}
+.agents-pill .mark[data-mark="clock"] {
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px var(--warn);
+  background:
+    linear-gradient(var(--warn), var(--warn)) 50% 2px / 1.5px 3px no-repeat,
+    linear-gradient(var(--warn), var(--warn)) 50% 5px / 3px 1.5px no-repeat;
+}
+.agents-pill .mark[data-mark="pause"] {
+  background:
+    linear-gradient(var(--warn), var(--warn)) left center / 3px 10px no-repeat,
+    linear-gradient(var(--warn), var(--warn)) right center / 3px 10px no-repeat;
+}
+.agents-pill .mark[data-mark="stop"] {
+  background: var(--warn);
+  clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%);
+}
+.agents-glyph { display: inline-flex; flex: none; }
+.agents-pill[data-tone="warn"] .agents-glyph { color: var(--warn); }
+.agents-pill[data-tone="muted"] .agents-glyph { color: var(--ink-3); }
+.agents-until { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+/* running while another role is suspended or at limit: green dot, warn halo, warn border via data-tone */
+.agents-mark[data-degraded] { box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 3.5px var(--warn); }
+/* The count only stands in for the words when they are hidden (≤ 820 px); on desktop the words already say "2 running". */
+.agents-count { display: none; font-variant-numeric: tabular-nums; font-weight: 650; }
+@media (max-width: 820px) { .agents-count { display: inline; } }
+/* Popover additions */
+.agents-pop .pop-block { display: grid; gap: 6px; padding: 8px; border-radius: 6px; background: var(--warn-soft); }
+.agents-pop .pop-block p { margin: 0; font: 400 var(--t-meta) var(--font-sans); color: var(--ink); }
+.agents-pop .pop-block .pop-acts { display: flex; gap: 6px; }
+.agents-pop .pop-block .btn { width: auto; height: 28px; padding: 0 10px; border: 1px solid var(--border); background: var(--surface-1); color: var(--ink); }
+.agents-pop .pop-block .btn:hover { background: var(--surface-3); }
+.agents-pop .pop-foot { margin-top: 4px; padding: 8px 8px 4px; border-top: 1px solid var(--border); color: var(--ink-2); font: 400 var(--t-meta) var(--font-sans); }
+.agents-pop a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.agents-pop .pop-foot a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+/* Needs me badge turns warn while "Stuck now" has rows */
+.needs-badge[data-tone="warn"] { background: var(--warn); color: var(--accent-ink); }
+
+/* ---------- 4. Needs me: "Stuck now" ---------- */
+.need[data-stall] {
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--border));
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+.need[data-stall="runner"] .idchip { background: var(--warn-soft); color: var(--ink); }
+/* A blocker's trigger card sits right under it, indented and joined */
+.need[data-caused-by] { position: relative; margin-top: -4px; margin-left: var(--space-6); }
+.need[data-caused-by]::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--space-4));
+  top: -9px;
+  width: 10px;
+  height: 28px;
+  border: solid var(--border-strong);
+  border-width: 0 0 1.5px 1.5px;
+  border-bottom-left-radius: 6px;
+}
+.need-cause { margin: 0; color: var(--ink-2); font: 400 var(--t-meta) var(--font-sans); }
+.need-err, .park-err {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-control);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: 400 var(--t-meta) var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.need-err { max-height: 56px; overflow: auto; }
+.need-hint { margin: 0; color: var(--ink-2); font: 400 var(--t-meta) var(--font-sans); }
+[data-list] > section > h2 .count { margin-left: 6px; }
+
+/* ---------- 5. Loop-parked card ----------
+   Board card: existing .bcard[data-tone="needs"] + .bcard-attn; the error line is .attn-err.
+   Drawer: .callout.callout-warn.park at the top of .drawer-body. */
+.bcard-attn .attn-err { font: 400 12px/16px var(--font-mono); color: var(--ink); overflow-wrap: anywhere; }
+.bcard [data-act].is-quiet { background: transparent; color: var(--ink-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.park { gap: 10px; align-items: stretch; }
+.park .callout-title { font-weight: 650; }
+.park .callout-title svg { color: var(--warn); }
+.park p { margin: 0; }
+.park-err { max-height: calc(8 * 16px + 18px); overflow: auto; }
+.park-errhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--ink-2); font: 500 var(--t-meta) var(--font-sans); }
+.park-errhead .btn { height: 28px; padding: 0 8px; }
+.park-facts { display: grid; grid-template-columns: 7.5em minmax(0, 1fr); gap: 4px 12px; margin: 0; font: 400 var(--t-meta) var(--font-sans); }
+.park-facts dt { color: var(--ink-2); }
+.park-facts dd { margin: 0; font-variant-numeric: tabular-nums; }
+.park-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.park-acts .need-hint { flex-basis: 100%; }
+.park-tries > summary { cursor: pointer; color: var(--ink-2); font: 500 var(--t-meta) var(--font-sans); }
+.park-tries ol { margin: 6px 0 0; padding-left: 18px; font: 400 var(--t-meta) var(--font-sans); }
+.park-tries li + li { margin-top: 2px; }
+
+/* ---------- Mobile (≤ 479 px) ---------- */
+@media (max-width: 479px) {
+  .stall { grid-template-columns: 18px minmax(0, 1fr); margin: 0 var(--space-2) var(--space-2); padding: var(--space-3); }
+  .stall-in, .stall-link, .stall-also { display: none; }
+  .stall-icon { align-self: start; margin-top: 1px; }
+  .stall-acts { grid-column: 1 / -1; }
+  .stall-acts .btn { flex: 1; height: var(--control-h-touch); }
+  .need[data-caused-by] { margin-left: var(--space-4); }
+  .need[data-caused-by]::before { left: calc(-1 * var(--space-3)); width: 8px; }
+  .park-facts { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .park-facts dd + dt { margin-top: 6px; }
+  .park-acts .btn { flex: 1; }
+}
+@media (pointer: coarse) {
+  .stall-acts .btn, .park-errhead .btn { min-height: var(--control-h-touch); }
+}

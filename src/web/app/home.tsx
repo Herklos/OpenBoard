@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { Check, Copy } from "lucide-preact"
 import { activityEvents, domains, go, home, liveAgents, needs, openId, panel, postAction, setup, setupHold, writeMode } from "./data.ts"
-import { UsageStop } from "./states.tsx"
+
 import { activityLines } from "../event-label.ts"
 import { formatTokenCount } from "../../text.ts"
 import { formatElapsed, handoffFresh, leaseView, pageDate, rememberHandoff, runningEmpty, spendText } from "./present.ts"
@@ -131,7 +131,6 @@ export function HomeScreen() {
   return (
     <div data-home>
       <h1 data-screen-name>Home</h1>
-      {needs.value.usageStop?.stopped ? <UsageStop stop={needs.value.usageStop} /> : null}
       <p class="sub">{pageDate(new Date(now))}</p>
       <SetupChecklist />
       <AskBar />

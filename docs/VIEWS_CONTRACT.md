@@ -17,7 +17,7 @@ Stable names. A test fails if this block and `NAME_LOCK` in `src/views.ts` disag
 ```names
 views: needs, board, agents, failures, roadmap, release, activity, record, domains, records
 columns: queued, in_progress, in_review, needs_you, done, held, failed
-needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands, seen, requeueable, gate, domain, blockers, options, groupKey, sameAs, sameAsHash
+needs: id, title, kind, sinceUtc, ageSeconds, decision, summary, evidence, submitter, reply, commands, seen, requeueable, gate, domain, blockers, options, groupKey, sameAs, sameAsHash, parked
 card: id, title, step, role, tags, openDependsOn, blocked, lease, work
 lease: role, session, expiresAt
 agent: role, class, family, model, state, held, lastExit, consecutiveFailures, startsToday, dailyLimit, roleSessions

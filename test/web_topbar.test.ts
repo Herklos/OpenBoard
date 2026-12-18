@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { agentPill, agentsPopover, limitBack } from "../src/web/app/states.ts"
+import { formatReset } from "../src/web/app/stall/time.ts"
 
 const live = { connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0 }
 
@@ -21,21 +22,21 @@ test("agent pill states come from the status inputs", () => {
   assert.equal(paused.kind, "paused")
   assert.equal(paused.label, "Paused")
   assert.equal(paused.mark, "pause")
-  assert.equal(paused.tone, "warn")
+  assert.equal(paused.tone, "muted")
 
   const limit = agentPill({ ...live, runnerOn: false, usage: true, back: "14:00" })
-  assert.equal(limit.kind, "limit")
-  assert.equal(limit.label, "Limit · back 14:00")
+  assert.equal(limit.kind, "stopped")
+  assert.equal(limit.label, "Usage limit · 14:00")
   assert.equal(limit.tone, "warn")
-  assert.equal(limit.mark, "limit")
+  assert.equal(limit.mark, "octagon")
 
   const quota = agentPill({ ...live, quota: "openai", back: "14:00" })
-  assert.equal(quota.kind, "limit")
-  assert.match(quota.label, /Limit · back 14:00/)
+  assert.equal(quota.kind, "suspended")
+  assert.match(quota.label, /openai quota · 14:00/)
 
   const failed = agentPill({ ...live, failures: 1 })
   assert.equal(failed.kind, "failed")
-  assert.equal(failed.label, "1 failed")
+  assert.equal(failed.label, "1 failed today")
   assert.equal(failed.count, "1")
   assert.equal(failed.tone, "danger")
   assert.equal(failed.mark, "fail")
@@ -47,7 +48,7 @@ test("agent pill states come from the status inputs", () => {
 
 test("limit time is taken from the pause sentence, else midnight for a usage stop", () => {
   assert.equal(limitBack("Paused: openai quota reached. Wait until 14:00, or switch.", false), "14:00")
-  assert.equal(limitBack(undefined, true), "00:00")
+  assert.equal(limitBack(undefined, true), formatReset(undefined))
   assert.equal(limitBack(undefined, false), undefined)
 })
 

@@ -38,7 +38,7 @@ export const COLUMN_LABELS: Record<(typeof COLUMN_IDS)[number], string> = {
   held: "Held",
   failed: "Failed",
 }
-export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate", "domain", "blockers", "options", "groupKey", "sameAs", "sameAsHash"] as const
+export const NEEDS_FIELDS = ["id", "title", "kind", "sinceUtc", "ageSeconds", "decision", "summary", "evidence", "submitter", "reply", "commands", "seen", "requeueable", "gate", "domain", "blockers", "options", "groupKey", "sameAs", "sameAsHash", "parked"] as const
 export const CARD_FIELDS = ["id", "title", "step", "role", "tags", "openDependsOn", "blocked", "lease", "work"] as const
 export const AGENT_FIELDS = ["role", "class", "family", "model", "state", "held", "lastExit", "consecutiveFailures", "startsToday", "dailyLimit", "roleSessions"] as const
 export const DOMAIN_FIELDS = ["name", "title", "icon", "owns", "screens", "default_new", "badge", "workflows"] as const
@@ -812,7 +812,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         ...(parked ? { parked } : {}),
       })
     }
-    for (const row of runnerNeedItems(state, now, opts.models, opts.credentialNames)) items.push(row)
+    for (const row of runnerNeedItems(state, now, opts.models, opts.credentialNames, opts.stopFile === true)) items.push(row)
     for (const record of index.records) {
       const blocks = openWorkBlocks(state.events, record.id)
       if (!blocks.length || record.run.phase === "cancelled" || record.status === "cancelled") continue
@@ -1468,10 +1468,12 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       ? [...new Set([...inboundOf(index, record.id, "part_of"), ...inboundOf(index, record.id, "targets")])].filter((child) => ["spec", "spec_row"].includes(child.kind)) : []
     const included = record.kind === "release" ? inboundOf(index, record.id, "ships_in").slice(0, BOUNDS.records)
       .map(({ id, title, status }) => ({ id, title, status })) : []
+    const parked = loopGuardInfo(state, record.id)
     out.record = {
       schema: 1,
       id: record.id,
       title: record.title,
+      ...(parked ? { parked } : {}),
       ...cardFields(record, true),
       column: columnOf(record, state.config.roles, now),
       ageSeconds: ageSeconds(sinceUtc, now),

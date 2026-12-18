@@ -2,7 +2,7 @@ import { countPhrase, formatCost, formatTokenCount, stepPhrase } from "../../tex
 import { ago, composerKindLabel, needsApplies, noteRequired, searchLoadedLabel } from "../text.ts"
 
 export type NeedRow = Record<string, unknown>
-export type SectionId = "approval" | "blocked" | "question"
+export type SectionId = "stuck" | "approval" | "blocked" | "question"
 export type ActionSpec = { id: string; label: string; filled: boolean; needsNote: boolean; detail?: string }
 export type TimelineEvent = {
   seq: number
@@ -47,6 +47,9 @@ export type Seen = { phase: string; step: string; pendingHash: string }
 const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", xai: "xAI" }
 
 export function needSection(item: NeedRow): SectionId {
+  const parked = item.parked
+  const id = String(item.id ?? "")
+  if (id.startsWith("runner:") || (parked && typeof parked === "object" && (parked as { reason?: unknown }).reason === "loop_guard")) return "stuck"
   if (item.gate === true) return "approval"
   if (item.seen && (item.seen as { phase?: unknown }).phase !== "held" && item.requeueable === true) return "question"
   if (item.requeueable === true || typeof item.blocked === "string") return "blocked"
@@ -54,12 +57,12 @@ export function needSection(item: NeedRow): SectionId {
   return "question"
 }
 
-const SECTION_LABEL: Record<SectionId, string> = { approval: "Approvals", blocked: "Blocked", question: "Questions" }
+const SECTION_LABEL: Record<SectionId, string> = { stuck: "Stuck now", approval: "Approvals", blocked: "Blocked", question: "Questions" }
 
 export function kindFilters(items: NeedRow[]): { id: string; label: string; count: number }[] {
-  const counts: Record<SectionId, number> = { approval: 0, blocked: 0, question: 0 }
+  const counts: Record<SectionId, number> = { stuck: 0, approval: 0, blocked: 0, question: 0 }
   for (const item of items) counts[needSection(item)]++
-  const kinds: { id: string; label: string; count: number }[] = (["approval", "blocked", "question"] as const).filter((id) => counts[id] > 0)
+  const kinds: { id: string; label: string; count: number }[] = (["stuck", "approval", "blocked", "question"] as const).filter((id) => counts[id] > 0)
     .map((id) => ({ id, label: SECTION_LABEL[id], count: counts[id] }))
   if (kinds.length > 1) kinds.unshift({ id: "all", label: "All", count: items.length })
   return kinds
@@ -69,6 +72,7 @@ export function homePill(item: NeedRow): string {
   if (String(item.kind ?? "") === "decision") return "decision"
   const section = needSection(item)
   if (section === "question") return "waiting"
+  if (section === "stuck") return "blocked"
   return section
 }
 
