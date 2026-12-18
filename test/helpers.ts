@@ -300,7 +300,9 @@ type ChromeTarget = { id: string; type: string; webSocketDebuggerUrl?: string }
 export async function stopChrome(proc: ChildProcess) {
   const exited = new Promise<void>((resolve) => { if (proc.exitCode !== null || proc.signalCode !== null) resolve(); else proc.once("exit", () => resolve()) })
   proc.kill("SIGTERM")
-  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 2_000))])
+  let grace: NodeJS.Timeout | undefined
+  await Promise.race([exited, new Promise((resolve) => { grace = setTimeout(resolve, 2_000) })])
+  clearTimeout(grace)
   if (proc.exitCode === null && proc.signalCode === null) {
     proc.kill("SIGKILL")
     await exited
@@ -342,7 +344,8 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
     while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
     const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
     if (!port) {
-      proc.kill("SIGTERM")
+      await stopChrome(proc)
+      try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
       throw new Error(debug || "chrome did not start")
     }
     shared = { proc, port, profile, pages: 0 }
