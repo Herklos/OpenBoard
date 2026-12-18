@@ -8,7 +8,7 @@ import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import { actionFrom } from "../src/actions.ts"
 import { cardCost, cardFooter, cardReason, cardTap, oneTapPayload, progressLabel } from "../src/web/app/card-format.ts"
-import { findChrome, readyTask, tmpProject, toGate, chromePageList, openChromeSession } from "./helpers.ts"
+import { findChrome, readyTask, tmpProject, toGate, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 test("cost uses compact money, a partial mark, a budget and an em dash", () => {
@@ -86,8 +86,7 @@ async function openChrome(browser: string) {
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })
   const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await stopChrome(chrome)
     try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile */ }
   }
   const started = Date.now()

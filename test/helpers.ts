@@ -297,6 +297,16 @@ export async function openChromeSocket(url: string, release: () => Promise<void>
 
 type ChromeTarget = { id: string; type: string; webSocketDebuggerUrl?: string }
 
+export async function stopChrome(proc: ChildProcess) {
+  const exited = new Promise<void>((resolve) => { if (proc.exitCode !== null || proc.signalCode !== null) resolve(); else proc.once("exit", () => resolve()) })
+  proc.kill("SIGTERM")
+  await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 2_000))])
+  if (proc.exitCode === null && proc.signalCode === null) {
+    proc.kill("SIGKILL")
+    await exited
+  }
+}
+
 export async function chromePageList(port: string): Promise<ChromeTarget[]> {
   const deadline = Date.now() + 10_000
   for (;;) {
@@ -359,14 +369,7 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
   }
   if (!webSocketDebuggerUrl) {
     if (shared.pages === 0) {
-      const proc = shared.proc
-      const exited = new Promise<void>((resolve) => { if (proc.exitCode !== null || proc.signalCode !== null) resolve(); else proc.once("exit", () => resolve()) })
-      proc.kill("SIGTERM")
-      await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 2_000))])
-      if (proc.exitCode === null && proc.signalCode === null) {
-        proc.kill("SIGKILL")
-        await exited
-      }
+      await stopChrome(shared.proc)
       if (chromeByKey.get(key) === shared) chromeByKey.delete(key)
       try { rmSync(shared.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
     }
@@ -383,8 +386,7 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
         if (id) await fetch(`http://127.0.0.1:${slot.port}/json/close/${id}`, { signal: AbortSignal.timeout(2_000) }).catch(() => undefined)
         return
       }
-      slot.proc.kill("SIGTERM")
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await stopChrome(slot.proc)
       try { rmSync(slot.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
       if (chromeByKey.get(key) === slot) chromeByKey.delete(key)
     },

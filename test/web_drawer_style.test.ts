@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, tmpProject, chromePageList, openChromeSession } from "./helpers.ts"
+import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -18,8 +18,7 @@ async function openChrome(browser: string) {
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })
   const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await stopChrome(chrome)
     try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
   }
   const started = Date.now()

@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, readyTask, tmpProject, chromePageList, openChromeSession } from "./helpers.ts"
+import { findChrome, readyTask, tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 function chromeBrowserSkip(): string | false {
@@ -22,8 +22,7 @@ async function openChrome(browser: string) {
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })
   const close = async () => {
-    chrome.kill("SIGTERM")
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await stopChrome(chrome)
     try { rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }) } catch { /* profile */ }
   }
   const started = Date.now()
