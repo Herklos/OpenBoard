@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
 import { go } from "../data.ts"
 import { loadFallback, resumeRole, saveFallback, type FallbackSnapshot } from "./api.ts"
-import { buildSwitchList, chainWithPrevious, effectiveRoleModel, providerOf, shortModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
+import { buildSwitchList, chainWithPrevious, effectiveRoleModel, familyPill, providerOf, shortModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
 
 export type SwitchRequest = {
   role: string
@@ -11,7 +11,7 @@ export type SwitchRequest = {
   tried?: { model: string; at: string }[]
 }
 
-type Props = { request: SwitchRequest; onClose: () => void; onDone: (text: string) => void }
+type Props = { request: SwitchRequest; onClose: () => void; onDone: (text: string, queued?: boolean) => void }
 
 function clockOf(iso: string | undefined): string {
   return untilClock(iso) || ""
@@ -120,7 +120,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     setBusy(true)
     setErr("")
     const until = clockOf(request.until)
-    const finish = (text: string) => { setBusy(false); onDone(text) }
+    const finish = (text: string, queued?: boolean) => { setBusy(false); onDone(text, queued) }
     const fail = (reason: string, code?: string) => {
       setBusy(false)
       if (code === "settings_stale") { setStale(true); setErr("Config changed since you opened this. Reload"); return }
@@ -130,6 +130,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     if (scope === "until") {
       void resumeRole(request.role, picked).then((result) => {
         if (!result.ok) return fail(result.reason, result.code)
+        if (result.queued) return finish("", true)
         finish(until ? `Resumed on ${shortModel(picked)} until ${until}.` : `${request.role} now uses ${shortModel(picked)}.`)
       })
       return
@@ -146,6 +147,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
       return resumeRole(request.role, picked)
     }).then((result) => {
       if (!result || !result.ok) return fail(result?.reason || "save failed", result?.code)
+      if (result.queued) return finish("", true)
       finish(`${request.role} now uses ${shortModel(picked)}.`)
     }).catch((error: Error & { code?: string }) => fail(error.message, error.code))
   }
@@ -172,13 +174,13 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
         key={model}
         class="sw-opt"
         aria-selected={picked === model ? "true" : "false"}
-        aria-disabled={disabled ? "true" : "false"}
+        aria-disabled={disabled ? "true" : undefined}
         aria-describedby={meta ? `${id}-w` : undefined}
         onClick={() => { if (!disabled) setSelected(model) }}
       >
         <span class="sw-mark" aria-hidden="true" />
         <span class="sw-id"><span class="p">{providerOf(model)}/</span>{shortModel(model)}</span>
-        {index > 0 ? <span class="sw-n" aria-hidden="true">{index}</span> : <span class="pill pill-neutral">{providerOf(model)}</span>}
+        {index > 0 ? <span class="sw-n" aria-hidden="true">{index}</span> : <span class="pill pill-neutral">{familyPill(model, snap?.familyRules)}</span>}
         {meta ? <span class={warn ? "sw-why warn" : "sw-why"} id={`${id}-w`}>{meta}</span> : null}
       </div>
     )

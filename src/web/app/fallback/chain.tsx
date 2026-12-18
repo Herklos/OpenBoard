@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
-import { providerOf, shortModel } from "./model.ts"
+import { familyPill, providerOf, shortModel } from "./model.ts"
 
 const MODEL_ID = /^[^/\s]+\/\S+$/
 
@@ -9,10 +9,11 @@ type Props = {
   catalog: string[] | null
   lead: string
   warnOf?: (model: string) => string
+  families?: { contains: string; family: string }[]
   onChange: (next: string[], announce: string, focus: string) => void
 }
 
-export function FallbackChain({ label, models, catalog, lead, warnOf, onChange }: Props) {
+export function FallbackChain({ label, models, catalog, lead, warnOf, families, onChange }: Props) {
   const inputId = useId()
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -58,12 +59,12 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, onChange }
     const focus = next[index] ? `Remove ${next[index]}` : inputId
     onChange(next, `Removed ${model}.`, focus)
   }
-  const families = new Set<string>()
+  const seen = new Set<string>()
   const chips: string[] = []
   for (const model of pool) {
     const family = providerOf(model)
-    if (families.has(family) || models.includes(model)) continue
-    families.add(family)
+    if (seen.has(family) || models.includes(model)) continue
+    seen.add(family)
     chips.push(model)
     if (chips.length === 3) break
   }
@@ -97,7 +98,7 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, onChange }
               <li class="fb-row" key={model} data-model={model}>
                 <span class="fb-n" aria-hidden="true">{index + 1}</span>
                 <code class="fb-id"><span class="p">{providerOf(model)}/</span>{shortModel(model)}</code>
-                <span class="pill pill-neutral">{providerOf(model)}</span>
+                <span class="pill pill-neutral">{familyPill(model, families, "?")}</span>
                 <span class="fb-tools">
                   <button type="button" class="btn btn-ghost" aria-label={`Move ${model} up`} disabled={index === 0} onClick={() => move(index, -1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10 8 6l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
                   <button type="button" class="btn btn-ghost" aria-label={`Move ${model} down`} disabled={index === models.length - 1} onClick={() => move(index, 1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
@@ -142,7 +143,7 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, onChange }
             {options.map((model, index) => (
               <div role="option" id={`${listId}-${index}`} class="sw-opt" aria-selected={index === active ? "true" : "false"} onMouseDown={(event) => { event.preventDefault(); add(model) }}>
                 <span class="sw-id"><span class="p">{providerOf(model)}/</span>{shortModel(model)}</span>
-                <span class="pill pill-neutral">{providerOf(model)}</span>
+                <span class="pill pill-neutral">{familyPill(model, families, "?")}</span>
                 {model === custom ? <span class="sw-why warn">Not in opencode models: it may fail with model_unavailable.</span> : null}
               </div>
             ))}

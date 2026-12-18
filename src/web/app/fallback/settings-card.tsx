@@ -90,6 +90,7 @@ export function FallbackSettingsCard() {
             models={snap.providers}
             catalog={snap.catalog}
             lead="Each role's own model · from .opencode/agents/<role>.md"
+            families={snap.familyRules}
             onChange={(next, announce, focusTo) => {
               const removed = snap.providers.find((model) => !next.includes(model))
               apply(next, null, null, announce, focusTo, removed ? () => apply(snap.providers, null, null, `Restored ${removed}.`, focusTo) : undefined)
@@ -124,6 +125,7 @@ export function FallbackSettingsCard() {
                             catalog={snap.catalog}
                             lead={`${shortModel(role.model) || role.name} · ${role.name}'s own model`}
                             warnOf={warn(role)}
+                            families={snap.familyRules}
                             onChange={(next, announce, focusTo) => {
                               const removed = role.providers?.find((model) => !next.includes(model))
                               apply(null, role.name, next, announce, focusTo, removed ? () => apply(null, role.name, role.providers, `Restored ${removed}.`, focusTo) : undefined)

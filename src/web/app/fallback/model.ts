@@ -23,6 +23,15 @@ export function providerOf(model: string): string {
   return model.split("/")[0] ?? model
 }
 
+export function familyPill(model: string, families?: SwitchListInput["families"], unknown = ""): string {
+  return familyName(model, families).replace(/^unknown:/, unknown)
+}
+
+export function fallbackLinkText(count: number): string {
+  if (count <= 0) return "No fallbacks ›"
+  return `+${count} fallback${count === 1 ? "" : "s"} ›`
+}
+
 export function familyName(model: string, families?: Record<string, string> | { contains: string; family: string }[]): string {
   if (Array.isArray(families)) {
     const m = model.toLowerCase()

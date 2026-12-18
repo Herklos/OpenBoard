@@ -39,7 +39,7 @@ function PlannedActs({ plan, pending, onPress, open, setOpen, request, onClose, 
   setOpen: (open: boolean) => void
   request: SwitchRequest | null
   onClose: () => void
-  onDone: (text: string) => void
+  onDone: (text: string, queued?: boolean) => void
 }) {
   const labels = [plan.primary, plan.secondary, plan.ghost].filter((label): label is string => typeof label === "string" && label !== "Inspect ")
   return (
@@ -127,7 +127,7 @@ export function StallStrip() {
         {phase === "error" && !raised ? <p class="stall-err">{err} <button type="button" onClick={() => press(model?.primary?.id ?? "resume_role", "Try again")}>Try again</button></p> : null}
       </div>
       <div class="stall-acts">
-        {planned && !raised && phase !== "resolved" ? <PlannedActs plan={planned} pending={phase === "pending"} onPress={press} open={switchOpen} setOpen={setSwitchOpen} request={request} onClose={closeSwitch} onDone={(text) => { setSwitchOpen(false); setSwitched(text); setPhase("resolved") }} /> : (
+        {planned && !raised && phase !== "resolved" ? <PlannedActs plan={planned} pending={phase === "pending"} onPress={press} open={switchOpen} setOpen={setSwitchOpen} request={request} onClose={closeSwitch} onDone={(text, queued) => { setSwitchOpen(false); if (queued) { setSwitched(""); setPhase("queued"); return } setSwitched(text); setPhase("resolved") }} /> : (
           <>
             {primary ? <button type="button" class="btn btn-accent" aria-label={phase === "pending" ? pending : primary.aria ?? primary.label} disabled={phase === "pending"} onClick={() => press(primary.id, primary.label)}>{labelOf(primary.id, primary.label)}</button> : null}
             {secondary ? <button type="button" class="btn btn-ghost" aria-label={secondary.aria ?? secondary.label} disabled={phase === "pending"} onClick={() => press(secondary.id, secondary.label)}>{labelOf(secondary.id, secondary.label)}</button> : null}

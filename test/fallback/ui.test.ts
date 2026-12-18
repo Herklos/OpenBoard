@@ -6,13 +6,22 @@ import { loadConfig } from "../../src/config.ts"
 import { acquireLock } from "../../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
-import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, effectiveRoleModel, fallbackYamlPreview, sameFamilyWarning, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
+import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, effectiveRoleModel, fallbackLinkText, fallbackYamlPreview, familyPill, sameFamilyWarning, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
 import { findChrome, readyTask, tmpProject } from "../helpers.ts"
 import { openChrome } from "../ui/chrome-page.ts"
 
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 const now = new Date("2026-12-09T12:00:00.000Z")
 const CATALOG = ["anthropic/claude-sonnet-4-5", "anthropic/claude-opus-4-1", "openai/gpt-5", "openai/gpt-5-codex", "google/gemini-2.5-pro", "google/gemini-2.5-flash"]
+
+test("fallback link copy and family pills follow the artifact", () => {
+  assert.equal(fallbackLinkText(0), "No fallbacks ›")
+  assert.equal(fallbackLinkText(1), "+1 fallback ›")
+  assert.equal(fallbackLinkText(2), "+2 fallbacks ›")
+  const rules = [{ contains: "gpt", family: "openai" }]
+  assert.equal(familyPill("azure/gpt-5", rules), "openai")
+  assert.equal(familyPill("custom/local", rules, "?"), "?custom")
+})
 
 test("buildSwitchList orders fallbacks, then other models, then unusable rows", () => {
   const listed = buildSwitchList({
@@ -162,7 +171,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
   const configPath = join(project.dir, ".board/config.yaml")
   writeFileSync(configPath, readFileSync(configPath, "utf8").replace(
     "roles:\n",
-    "providers:\n  - openai/gpt-5-codex\n  - google/gemini-2.5-pro\nroles:\n",
+    "providers:\n  - azure/gpt-5\n  - google/gemini-2.5-pro\nroles:\n",
   ))
   const until = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
   const board = Board.open(project.log, loadConfig(join(project.dir, ".board")), () => now)
@@ -214,19 +223,34 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.equal(pop.disabled, "true")
     assert.match(pop.reason, /paused/)
     assert.ok(pop.count > 1)
-    const popLabel = await page.read(`(() => {
+    const rows = await page.read(`(() => {
+      const dialog = document.querySelector("[data-switch-model]")
+      const options = [...dialog.querySelectorAll("[role=option]")]
+      const azure = options.find((node) => /azure\\/gpt-5/.test(node.textContent || ""))
+      return {
+        enabledDisabled: options.filter((node) => node.getAttribute("aria-disabled") !== "true").some((node) => node.hasAttribute("aria-disabled")),
+        azurePill: [...options].find((node) => node.querySelector(".pill") && /gpt-5(?!-codex)/.test(node.textContent || ""))?.querySelector(".pill")?.textContent?.trim() || "",
+      }
+    })()`) as { enabledDisabled: boolean; azurePill: string }
+    assert.equal(rows.enabledDisabled, false)
+    assert.equal(rows.azurePill, "openai")
+    await page.read(`(() => {
       const dialog = document.querySelector("[data-switch-model]")
       const option = [...dialog.querySelectorAll("[role=option]")].find((node) => node.getAttribute("aria-disabled") !== "true" && /gpt-5-codex/.test(node.textContent || ""))
       option.dispatchEvent(new MouseEvent("click", { bubbles: true }))
       const until = dialog.querySelector("input[value=until], input[type=radio][value=until]")
       if (until) until.click()
-      const submit = dialog.querySelector("[data-switch-submit]")
+      return true
+    })()`)
+    assert.equal(await page.until(`document.querySelector("[data-switch-submit]")?.getAttribute("aria-label") === "Resume on gpt-5-codex. Resume builder on openai/gpt-5-codex"`), true)
+    const popLabel = await page.read(`(() => {
+      const submit = document.querySelector("[data-switch-submit]")
       const label = submit?.getAttribute("aria-label") || ""
       submit?.click()
       return label
     })()`) as string
     assert.equal(popLabel, "Resume on gpt-5-codex. Resume builder on openai/gpt-5-codex")
-    assert.equal(await page.until(`document.querySelector("#stall")?.innerText?.includes("Resumed on")`), true)
+    assert.equal(await page.until(`document.querySelector("#stall")?.innerText?.includes("Saved offline")`), true)
     lock.release()
     const { drainInbox } = await import("../../src/inbox.ts")
     const applied = Board.open(project.log, loadConfig(join(project.dir, ".board")), () => now)
@@ -253,12 +277,13 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.equal(await page.read('!document.querySelector("[data-switch-model]")'), true)
     await page.read('location.hash = "#/"; true')
     assert.equal(await page.until('document.querySelector("#stall .stall-acts .btn-accent")'), true)
-
     await page.read(`location.hash = "#/settings"; true`)
     assert.equal(await page.until(`document.querySelector("[data-fallback-settings]")`), true)
     const settings = await page.read(`document.querySelector("[data-fallback-settings]")?.innerText || ""`) as string
     assert.match(settings, /Default chain/i)
-    assert.match(settings, /openai\/gpt-5-codex/)
+    assert.match(settings, /azure\/gpt-5/)
+    const chainPill = await page.read(`document.querySelector("[data-fallback-settings] [data-model='azure/gpt-5'] .pill")?.textContent?.trim() || ""`) as string
+    assert.equal(chainPill, "openai")
     await page.read(`(() => {
       const card = document.querySelector("[data-fallback-settings]")
       const input = card.querySelector("input[name='add-model'], [data-fallback-add]")
@@ -278,9 +303,10 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
       const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set
       proto.call(input, "openai/gpt-5")
       input.dispatchEvent(new Event("input", { bubbles: true }))
-      card.querySelector("[data-fallback-add-btn]")?.click()
       return true
     })()`)
+    assert.equal(await page.until(`document.querySelector("[data-fallback-settings] input[name='add-model']")?.value === "openai/gpt-5"`), true)
+    await page.read(`document.querySelector("[data-fallback-settings] [data-fallback-add-btn]")?.click(); true`)
     assert.equal(await page.until(`document.querySelector("[data-fallback-settings] [data-model='openai/gpt-5']")`), true)
     const ends = await page.read(`(() => {
       const rows = [...document.querySelectorAll("[data-fallback-settings] .fb-chain .fb-row[data-model]")]
@@ -332,10 +358,10 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     await page.read(`location.hash = "#/agents"; true`)
     assert.equal(await page.until(`document.querySelector("[data-fallback-link]")`), true)
     const link = await page.read(`(() => {
-      const node = document.querySelector("[data-fallback-link]")
+      const node = document.querySelector("[data-agent='builder'] [data-fallback-link]")
       return { text: node?.textContent?.trim() || "", href: node?.getAttribute("href") || "" }
     })()`) as { text: string; href: string }
-    assert.match(link.text, /\+\d+ fallbacks ›/)
+    assert.match(link.text, /^\+\d+ fallbacks ›$/)
     await page.read(`document.querySelector("[data-fallback-link]").click(); true`)
     assert.equal(await page.until(`location.hash.includes("focus=fallbacks") && location.hash.includes("role=builder")`), true)
 

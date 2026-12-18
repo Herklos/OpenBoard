@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, agents, getJson, go, home, liveAgents, openId, runner, shellStatus, token } from "./data.ts"
-import { untilClock } from "./fallback/model.ts"
+import { fallbackLinkText, untilClock } from "./fallback/model.ts"
 import { activityLines } from "../event-label.ts"
 import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
 import { Card } from "./ui/card.tsx"
@@ -53,7 +53,7 @@ function useFallbackCounts(): Record<string, number> | null {
 
 function FallbackLink({ role, count }: { role: string; count: number }) {
   const href = `#/settings?focus=fallbacks&role=${encodeURIComponent(role)}`
-  const text = count > 0 ? `+${count} fallbacks ›` : "Add fallbacks ›"
+  const text = fallbackLinkText(count)
   return <a data-fallback-link href={href} aria-label={count > 0 ? `${count} fallback models for ${role}, edit in Settings` : `Add fallbacks for ${role}`} onClick={(event) => { event.preventDefault(); event.stopPropagation(); go(href) }} onKeyDown={(event) => event.stopPropagation()}>{text}</a>
 }
 
