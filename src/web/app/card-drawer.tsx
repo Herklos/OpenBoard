@@ -15,7 +15,21 @@ import { Button } from "./ui/button.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { applyAttachmentTimeline, sessionOrdinals } from "./attachments/lines.ts"
 import { AttachSection, type SavedAttachment } from "./attachments/section.tsx"
+import { ParkCallout, type ParkedInfo } from "./stall/parked.tsx"
 import { useRecordReload } from "./attachments/reload.ts"
+
+function parkedInfo(row: Record<string, unknown>, id: string): ParkedInfo | null {
+  const own = row.parked
+  const fromNeeds = (needs.value.items ?? []).find((item) => item.id === id) as { parked?: ParkedInfo } | undefined
+  const parked = (own && typeof own === "object" ? own : fromNeeds?.parked) as ParkedInfo | undefined
+  if (!parked || parked.reason !== "loop_guard") return null
+  return parked
+}
+
+function dailyLimit(): number | undefined {
+  const stall = (needs.value as { stall?: { dailyLimit?: { limit?: number } } }).stall
+  return typeof stall?.dailyLimit?.limit === "number" ? stall.dailyLimit.limit : undefined
+}
 
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((row) => row && typeof row === "object") as Record<string, unknown>[] : []
@@ -272,6 +286,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       </div>
       <p class="vh" role="status" aria-live="polite">{gate.live}</p>
       <div class="drawer-body">
+        {phase === "ready" && parkedInfo(row, id) ? <ParkCallout id={id} parked={parkedInfo(row, id)!} role={String(row.owner_role ?? row.role ?? "")} limit={dailyLimit()} /> : null}
         {phase === "loading" && skeleton ? <div class="skeleton" aria-hidden="true"><span /><span /><span /></div> : null}
         {phase === "error" ? <p class="callout">Could not load {id} <Button label="Retry" onClick={() => setAttempt((value) => value + 1)} /></p> : null}
         {phase === "missing" ? <p class="callout">{id} no longer exists <Button label="Close" onClick={close} /></p> : null}

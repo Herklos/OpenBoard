@@ -53,6 +53,7 @@ export type NeedsView = {
   ids?: string[]; contextDraft?: { id: string; count: number }; suggestions?: { count: number; refs: string[]; oldest: string | null }
   latestHandoff?: Handoff
   usageStop?: { stopped?: boolean; key?: string; used?: number; limit?: number }
+  blockers?: unknown[]
 }
 export type InboxItem = {
   requestId: string

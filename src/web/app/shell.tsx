@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Ellipsis, Home, Inbox, Plus, Search as SearchIcon, X } from "lucide-preact"
 import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
 import { bootState, go, home, liveAgents, needs, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
-import { revealRejected } from "./rejected/model.ts"
+import { AgentsPop } from "./stall/agents-pop.tsx"
+import { stallActive } from "./stall/copy.ts"
+import { StallStrip } from "./stall/strip.tsx"
+import { asBlockers } from "./stall/types.ts"
+import { needSection } from "./model.ts"
 import { agentPill, agentsPopover, limitBack } from "./states.ts"
 import { formatElapsed } from "./present.ts"
 import { HomeScreen } from "./home.tsx"
@@ -286,7 +290,15 @@ export function Shell() {
   const settingsOn = routeKey.value === "settings"
   const why = liveAgents.value.find((agent) => agent.reason === "quota_paused")?.why
   const usage = shellStatus.value.usage
-  const pill = agentPill({ ...shellStatus.value, failures: home.value.todayFacts?.failures ?? 0, back: limitBack(why, usage) })
+  const blockers = asBlockers(needs.value.blockers)
+  const readyBlocked = blockers.reduce((sum, row) => Math.max(sum, row.readyBlockedCount), 0)
+  const pill = agentPill({ ...shellStatus.value, failures: home.value.todayFacts?.failures ?? 0, back: limitBack(why, usage), blockers, readyBlocked })
+  const showStall = !offline.value && statusKind.value !== "stopped" && stallActive(blockers, shellStatus.value.running)
+  const needItems = needs.value.items ?? []
+  const stuckNow = needItems.filter((item) => needSection(item as never) === "stuck").length
+  const approvals = needItems.filter((item) => needSection(item as never) === "approval").length
+  const rejectedN = shellStatus.value.rejected
+  const needsName = `: ${stuckNow} stuck now, ${approvals} approvals, ${rejectedN} rejected ${rejectedN === 1 ? "file" : "files"}`
   const facts = home.value.todayFacts
   const rows = liveAgents.value.filter((agent) => agent.state === "running").map((agent) => ({
     role: agent.role,
@@ -311,8 +323,8 @@ export function Shell() {
             <a class="nav-link" href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><span>Board</span></a>
             <a class="nav-link" href="#/needs" data-needs aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}>
               <Inbox size={18} aria-hidden="true" />
-              <span class="needs-label">Needs me</span>{needsDetail ? <span class="vh">{needsDetail}</span> : null}
-              {needsCount.value > 0 ? <span class="needs-badge" aria-hidden="true">{needsCount.value}</span> : null}
+              <span class="needs-label">Needs me</span><span class="vh">{needsName}{needsDetail}</span>
+              {needsCount.value > 0 ? <span class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{needsCount.value}</span> : null}
             </a>
           </nav>
           <span class="screen-title">{routeName.value}</span>
@@ -321,31 +333,22 @@ export function Shell() {
             <span class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></span>
             <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" disabled={!writeMode.value} title={writeMode.value ? newLabel.value : readOnlyReason} onClick={() => { if (writeMode.value) panel.value = "new" }} /></span>
             <span class="slot slot-agents" data-slot="agents">
-              <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.label} title={pill.kind === "rejected" ? undefined : pill.label} aria-haspopup={pill.kind === "rejected" ? undefined : "dialog"} aria-expanded={pill.kind === "rejected" ? undefined : menu === "agents" ? "true" : "false"} aria-current={pill.kind === "rejected" ? undefined : agentsOn ? "page" : undefined} onClick={() => { if (pill.kind === "rejected") { setMenu(""); revealRejected.value += 1; go("#/needs"); return } setMenu(menu === "agents" ? "" : "agents") }}>
+              <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.aria} title={pill.label} aria-haspopup="dialog" aria-expanded={menu === "agents" ? "true" : "false"} aria-current={agentsOn ? "page" : undefined} onClick={() => setMenu(menu === "agents" ? "" : "agents")}>
                 <Bot size={16} aria-hidden="true" />
-                {pill.mark === "pause" ? <Glyph d="M6 4v10M12 4v10" /> : pill.mark === "limit" ? <Glyph d="M9 3.5 15.5 15H2.5zM9 8v3M9 13.2v.4" /> : <span class="agents-mark" data-mark={pill.mark} aria-hidden="true" />}
-                <span class="agents-words">{pill.kind === "rejected" ? pill.label.replace(/, show in Needs me$/, "") : pill.label}</span>
+                {pill.mark === "pause" ? <Glyph d="M6 4v10M12 4v10" /> : pill.mark === "limit" || pill.mark === "clock" ? <Glyph d="M9 3.5 15.5 15H2.5zM9 8v3M9 13.2v.4" /> : <span class="agents-mark" data-mark={pill.mark} data-degraded={pill.degraded ? "" : undefined} aria-hidden="true" />}
+                <span class="agents-words">{pill.label}</span>
                 {pill.count ? <span class="agents-count">{pill.count}</span> : null}
               </button>
-              {menu === "agents" ? (
-                <ul class="menu agents-pop" role="dialog" aria-label="Live sessions" data-agents-pop>
-                  <li><strong>{pop.title}</strong>{pop.detail ? ` ${pop.detail}` : ""}</li>
-                  {pop.rows.map((row) => (
-                    <li key={`${row.role}-${row.card}`}>{row.role}{row.card ? ` · ${row.card}` : ""} {row.title} {row.elapsed}</li>
-                  ))}
-                  {pop.rows.length ? null : <li>No live sessions</li>}
-                  <li><a href="#/agents" onClick={(event) => { event.preventDefault(); setMenu(""); go("#/agents") }}>{pop.all} ›</a></li>
-                  <li><button type="button" onClick={pauseAll}>{pop.pause}</button></li>
-                </ul>
-              ) : null}
+              {menu === "agents" ? <AgentsPop title={pop.title} detail={pop.detail} rows={pop.rows} all={pop.all} pause={pop.pause} rejected={shellStatus.value.rejected} onPause={pauseAll} onClose={() => setMenu("")} /> : null}
             </span>
             <span class="slot slot-wide" data-slot="settings"><button type="button" class="btn btn-ghost btn-icon" aria-label="Settings" title="Settings" aria-current={settingsOn ? "page" : undefined} onClick={() => go("#/settings")}><Gear /></button></span>
           </div>
         </div>
       </header>
-      {restarted.value ? <RestartStrip /> : null}
+      {restarted.value && !showStall ? <RestartStrip /> : null}
       {offline.value ? <OfflineBanner seconds={retryIn.value} /> : null}
       {statusKind.value === "stopped" ? <StoppedBanner /> : null}
+      {showStall ? <StallStrip /> : null}
       <main class="screen" data-dim={offline.value ? "true" : undefined}>
         {bootState.value === "loading" && skeletonOn.value ? <Skeleton /> : null}
         {bootState.value === "error" ? <ViewError status={viewErrorStatus.value} path={viewErrorPath.value} /> : null}
@@ -360,7 +363,7 @@ export function Shell() {
         <a href="#/" aria-current={homeOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
         <a href="#/product/signals" aria-current={productOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/product/signals") }}><Glyph d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z" /><span>Product</span></a>
         <a href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><span>Board</span></a>
-        <a href="#/needs" aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span>{needsDetail ? <span class="vh">{needsDetail}</span> : null}{needsCount.value > 0 ? <span class="needs-badge" aria-hidden="true">{needsCount.value}</span> : null}</a>
+        <a href="#/needs" aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span><span class="vh">{needsName}{needsDetail}</span>{needsCount.value > 0 ? <span class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{needsCount.value}</span> : null}</a>
         <button type="button" aria-label="More" title="More" aria-expanded={menu === "more" ? "true" : "false"} onClick={() => setMenu(menu === "more" ? "" : "more")}><Ellipsis size={18} aria-hidden="true" /><span>More</span></button>
       </nav>
       {menu === "more" ? (

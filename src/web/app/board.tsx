@@ -6,6 +6,7 @@ import { cardCost, cardFooter, cardReason, cardTap, oneTapPayload, progressLabel
 import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { readBoardQuery, withBoardQuery, type BoardQuery } from "./route.ts"
 import { EmptyState } from "./states.tsx"
+import { readyMark, type ReadyStall } from "./stall/ready.tsx"
 import { ActionButton } from "./ui/action-button.tsx"
 import { Drawer } from "./ui/drawer.tsx"
 import { PickList, PickMenu, type PickOption } from "./ui/pick.tsx"
@@ -51,6 +52,7 @@ type Card = {
   cost: { usd: number; partial?: boolean; budgetUsd?: number } | null
   attachments?: number
   version?: number
+  parked?: { reason?: string; attempts?: number; error?: string }
 }
 type Column = { stage: string; cards: Card[] }
 type EpicOption = { id: string; title: string; done: number; total: number; draft: boolean }
@@ -61,6 +63,7 @@ type Payload = {
   total: number
   options?: { epics: EpicOption[]; agents: string[]; types: string[]; noEpic: number }
   done?: { period: "24h" | "7d" | "30d" | "all"; hidden: number; total: number; counts: Record<"24h" | "7d" | "30d" | "all", number> }
+  stall?: { stalled?: boolean; paused?: boolean; runningCount?: number; readyBlockedCount?: number; blockers?: { reason: "suspended" | "daily_limit" | "paused" | "usage_stopped" | "offline"; roles: string[] | "all"; readyBlockedCount: number }[] }
 }
 
 const STAGES: [string, string][] = [["needs_you", "Needs you"], ["draft", "Draft"], ["ready", "Ready"], ["running", "Running"], ["review", "Review"], ["done", "Done"]]
@@ -182,7 +185,10 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
       </div>
       {sheet ? <FilterSheet query={query} epics={epicOptions} agents={agentOptions} types={typeOptions} onClose={() => setSheet(false)} onApply={(next) => { write(next); setSheet(false) }} /> : null}
       <div class="col-switch" data-col-switch role="group" aria-label="Column">
-        {STAGES.map(([id, label]) => <button type="button" data-col={id} aria-pressed={selected === id ? "true" : "false"} onClick={() => setPicked(id)}>{label} {columns.find((column) => column.stage === id)?.cards.length ?? 0}</button>)}
+        {STAGES.map(([id, label]) => {
+          const stalled = id === "ready" && readyMark(payload?.stall)
+          return <button type="button" data-col={id} data-stalled={stalled ? "true" : undefined} aria-pressed={selected === id ? "true" : "false"} onClick={() => setPicked(id)}>{label} {columns.find((column) => column.stage === id)?.cards.length ?? 0}{stalled ? <span class="vh">, can't start</span> : null}</button>
+        })}
       </div>
       {payload && shown + (hidden?.failed ?? 0) + (hidden?.cancelled ?? 0) === 0 ? <EmptyState kind="board" /> : null}
       <div class="board-wrap">
@@ -198,6 +204,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
               <section class={`bcol${on}`} data-stage={column.stage} key={column.stage} aria-label={label}>
                 <div class="bcol-head">
                   <h2>{label} <span class="count">{column.cards.length}</span></h2>
+                  {column.stage === "ready" ? <ReadyLink mark={readyMark(payload?.stall)} /> : null}
                   {summary ? <div class="col-menu"><button type="button" class="btn-icon" data-col-menu aria-haspopup="menu" aria-expanded={colMenu ? "true" : "false"} aria-label="Done column menu" onClick={() => setColMenu((value) => !value)}>⋯</button>
                     {colMenu ? <ul class="menu" role="menu" data-done-menu>
                       <li class="view-kicker" role="none">Done cards shown for</li>
@@ -294,6 +301,16 @@ function DisplayMenu({ density, onDensity }: { density: "comfortable" | "compact
   )
 }
 
+function ReadyLink({ mark }: { mark: ReadyStall | null }) {
+  if (!mark) return null
+  const open = (event: Event) => {
+    event.preventDefault()
+    if (mark.partial) window.dispatchEvent(new Event("openboard-agents"))
+    else document.getElementById("stall")?.focus()
+  }
+  return <a class="pill pill-warn stall-mark" href="#stall" aria-label={mark.aria} onClick={open}>{mark.text}</a>
+}
+
 function CardView({ card }: { card: Card }) {
   const Icon = TYPE_ICON[card.type] ?? Square
   const cost = cardCost(card.cost)
@@ -333,14 +350,14 @@ function CardView({ card }: { card: Card }) {
           {label ? <p class="prog-label">{label}</p> : null}
         </div>
       ) : null}
-      {attn && AttnIcon ? (
+      {(attn && AttnIcon) || card.parked?.reason === "loop_guard" ? (
         <div class="bcard-attn" data-attention>
-          <AttnIcon size={16} aria-hidden="true" />
+          {(AttnIcon ? <AttnIcon size={16} aria-hidden="true" /> : <CirclePause size={16} aria-hidden="true" />)}
           <div class="attn-copy">
-            <p class="attn-label">{ATTN_LABEL[attn.tone]}</p>
-            <p>{cardReason(card.id, attn.text)}</p>
+            <p class="attn-label">{card.parked?.reason === "loop_guard" && card.parked.attempts ? `Paused after ${card.parked.attempts} failures` : attn ? ATTN_LABEL[attn.tone] : "Paused"}</p>
+            {card.parked?.reason === "loop_guard" && card.parked.error ? <p class="attn-err">{card.parked.error.split("\n")[0]}</p> : <p>{cardReason(card.id, attn?.text ?? "")}</p>}
           </div>
-          {attn.action || attn.moreOptions ? (
+          {attn?.action || attn?.moreOptions ? (
             <div class="attn-acts">
               {attn.action && cardTap(attn.action) === "act" ? <ActionButton cardId={card.id} action={attn.action.verb} label={attn.action.label} variant="ghost" baseVersion={card.version} payload={oneTapPayload(card.id, attn.action)} /> : attn.action ? <button type="button" data-act onClick={act}>{attn.action.label}</button> : null}
               {attn.moreOptions ? <button type="button" class="more-opt" data-act onClick={act}>{`or ${attn.moreOptions} other ›`}</button> : null}

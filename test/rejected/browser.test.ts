@@ -83,7 +83,9 @@ test("the rejected card and header pill show details and act on the files", { sk
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
-    assert.equal(await page.until(`document.querySelector("[data-status]")?.getAttribute("aria-label") === "2 rejected inbox files, show in Needs me"`), true)
+    assert.equal(await page.until(`document.querySelector("[data-status]")`), true)
+    const pillLabel = String(await page.read(`document.querySelector("[data-status]")?.getAttribute("aria-label") || ""`))
+    assert.doesNotMatch(pillLabel, /rejected/)
     const before = await page.read(`(() => {
       const card = document.querySelector("[data-rejected-files]")
       const rows = [...document.querySelectorAll("[data-rejected-files] [data-row]")]
@@ -91,8 +93,8 @@ test("the rejected card and header pill show details and act on the files", { sk
       return { onNeeds: location.hash.includes("/needs"), rows: rows.length, details: rows.map((row) => row.querySelector("details")?.open), buttons: rows.map(buttons) }
     })()`) as { onNeeds: boolean; rows: number; details: boolean[]; buttons: { label: string; h: number; described: string }[][] }
     assert.equal(before.onNeeds, false)
-    await page.read(`document.querySelector("[data-status]").click(); true`)
-    assert.equal(await page.until(`location.hash.includes("/needs") && document.activeElement?.tagName === "H2" && document.querySelector("[data-rejected-files].is-revealed") && document.querySelector("[aria-label='Filters']")`), true)
+    await page.read(`location.hash = "#/needs"; true`)
+    assert.equal(await page.until(`location.hash.includes("/needs") && document.querySelector("[data-rejected-files]") && document.querySelector("[aria-label='Filters']")`), true)
     const opened = await page.read(`(() => {
       const rows = [...document.querySelectorAll("[data-rejected-files] [data-row]")]
       const buttons = (row) => [...row.querySelectorAll(".rejected-actions button")].map((button) => ({ label: button.getAttribute("aria-label"), h: Math.round(button.getBoundingClientRect().height), described: Boolean(button.getAttribute("aria-describedby")) }))
@@ -108,6 +110,8 @@ test("the rejected card and header pill show details and act on the files", { sk
         range.selectNodeContents(node)
         return range.getBoundingClientRect()
       }
+      const page = document.querySelector("[data-needs-page]")
+      const list = page?.querySelector("[data-list]")
       const card = document.querySelector("[data-rejected-files]")
       const cardBox = box(card)
       const rows = [...card.querySelectorAll("[data-row]")]
@@ -117,13 +121,20 @@ test("the rejected card and header pill show details and act on the files", { sk
       const nextRow = rows[1]
       const divider = box(nextRow).top
       const next = textBox(nextRow.querySelector(".rejected-what"))
+      const before = card.previousElementSibling
+      const after = card.nextElementSibling
+      const style = getComputedStyle(card)
       return {
-        above: cardBox.top - box(card.previousElementSibling).bottom,
-        below: box(card.nextElementSibling).top - cardBox.bottom,
+        afterList: Boolean(list && (list.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING)),
+        last: page?.lastElementChild === card,
+        above: before ? cardBox.top - box(before).bottom : parseFloat(style.marginTop),
+        below: after ? box(after).top - cardBox.bottom : parseFloat(style.marginBottom),
         ends: Math.abs((cardBox.bottom - last.bottom) - (heading.top - cardBox.top)),
         split: Math.abs((divider - prev.bottom) - (next.top - divider)),
       }
-    })()`) as { above: number; below: number; ends: number; split: number }
+    })()`) as { afterList: boolean; last: boolean; above: number; below: number; ends: number; split: number }
+    assert.equal(space.afterList, true, JSON.stringify(space))
+    assert.equal(space.last, true, JSON.stringify(space))
     assert.ok(space.above >= 12, JSON.stringify(space))
     assert.ok(space.below >= 24, JSON.stringify(space))
     assert.ok(space.ends <= 3, JSON.stringify(space))
@@ -139,7 +150,10 @@ test("the rejected card and header pill show details and act on the files", { sk
     await page.read(`(() => { const row = [...document.querySelectorAll("[data-rejected-files] [data-row]")].find((item) => item.innerText.includes("requeue")); row.querySelector("[aria-label='Dismiss']").click(); return true })()`)
     assert.equal(await page.until(`document.querySelectorAll("[data-rejected-files] [data-row]").length === 1`), true)
     await page.read(`document.querySelector("[data-status]").click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-rejected-files] details")?.open === true`), true)
+    assert.equal(await page.until(`document.querySelector("[data-agents-pop]")`), true)
+    assert.equal(await page.read(`document.querySelector("[data-rejected-files] details")?.open === true`), false)
+    await page.read(`document.querySelector("[data-status]").click(); true`)
+    assert.equal(await page.until(`!document.querySelector("[data-agents-pop]")`), true)
     await page.read(`document.querySelector("[aria-label='Open S-1']").click(); true`)
     assert.equal(await page.until(`document.querySelector(".drawer") && (document.querySelector(".drawer")?.innerText || "").includes("S-1")`), true)
     await page.read(`document.querySelector(".drawer [aria-label='Close (Esc)']")?.click(); true`)

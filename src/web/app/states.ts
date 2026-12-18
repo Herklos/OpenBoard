@@ -1,4 +1,6 @@
 import { formatTokenCount } from "../../text.ts"
+import { formatReset } from "./stall/time.ts"
+import type { StallBlocker } from "./stall/types.ts"
 
 export const SKELETON_AFTER_MS = 300
 
@@ -30,13 +32,14 @@ export const expiredLink = {
   command: "openboard web --open",
 }
 
-export function usageBanner(stop: { key?: string; used?: number; limit?: number }): { title: string; body: string; action: string } {
+export function usageBanner(stop: { key?: string; used?: number; limit?: number; resetsAt?: string }, now = new Date()): { title: string; body: string; action: string } {
   const used = typeof stop.used !== "number" ? "n/a" : stop.key === "cost" ? String(stop.used) : formatTokenCount(stop.used)
   const limit = typeof stop.limit !== "number" ? "n/a" : stop.key === "cost" ? `$${stop.limit}` : formatTokenCount(stop.limit)
+  const when = formatReset(stop.resetsAt, now)
   return {
     title: "Stopped: usage limit",
-    body: `${used} of ${limit} today. Running sessions finish. Resumes at 00:00.`,
-    action: "Resume until 00:00",
+    body: `${used} of ${limit} today. Running sessions finish. Resumes at ${when}.`,
+    action: `Resume until ${when}`,
   }
 }
 
@@ -56,32 +59,69 @@ export type StatusInput = { connected: boolean; journalLive: boolean; runnerOn: 
 export type AgentPill = {
   kind: string
   label: string
+  aria: string
   count: string
   tone: "ok" | "warn" | "danger" | "muted"
-  mark: "dot" | "ring" | "pause" | "limit" | "fail"
+  mark: "dot" | "ring" | "pause" | "limit" | "fail" | "octagon" | "clock" | "hold"
+  degraded?: boolean
 }
 
-export function limitBack(why: string | undefined, usage: boolean): string | undefined {
+export function limitBack(why: string | undefined, usage: boolean, now = new Date()): string | undefined {
   const clock = why ? /Wait until (\d{1,2}:\d{2})/.exec(why)?.[1] : undefined
   if (clock) return clock
-  if (usage) return "00:00"
+  if (usage) return formatReset(undefined, now)
   return undefined
 }
 
-export function agentPill(input: StatusInput & { failures?: number; back?: string }): AgentPill {
+function pill(kind: string, label: string, count: string, tone: AgentPill["tone"], mark: AgentPill["mark"], aria = `${label}. Open agents`, degraded?: boolean): AgentPill {
+  return { kind, label, aria, count, tone, mark, ...(degraded ? { degraded } : {}) }
+}
+
+export function agentPill(input: StatusInput & { failures?: number; back?: string; blockers?: StallBlocker[]; readyBlocked?: number }): AgentPill {
   const base = statusPill(input)
-  if (!input.connected) return { kind: "offline", label: base.text, count: "", tone: "muted", mark: "ring" }
-  if (!input.journalLive) return { kind: "stopped", label: base.text, count: "", tone: "muted", mark: "ring" }
-  if (input.usage || (input.quota && !(input.runnerOn && input.running > 0))) {
-    const back = input.back ?? "00:00"
-    return { kind: "limit", label: `Limit · back ${back}`, count: "", tone: "warn", mark: "limit" }
+  const blockers = input.blockers ?? []
+  const suspended = blockers.filter((row) => row.reason === "suspended")
+  const daily = blockers.find((row) => row.reason === "daily_limit")
+  const roles = [...new Set(suspended.flatMap((row) => row.roles === "all" ? [] : row.roles))]
+  if (!input.connected) return pill("offline", base.text, "", "muted", "ring", base.text)
+  if (!input.journalLive) return pill("no-server", base.text, "", "muted", "ring", base.text)
+  if ((input.usage || blockers.some((row) => row.reason === "usage_stopped")) && input.running === 0) {
+    const when = input.back || formatReset(blockers.find((row) => row.reason === "usage_stopped")?.resetsAt)
+    const label = `Usage limit · ${when}`
+    return pill("stopped", label, "", "warn", "octagon", `${label}. Stopped at today's usage limit. Open agents`)
   }
-  if (input.rejected > 0) return { kind: "rejected", label: `${rejectedFiles(input.rejected)}, show in Needs me`, count: "", tone: "danger", mark: "fail" }
-  if (input.runnerOn && input.running > 0) return { kind: "running", label: `${input.running} running`, count: String(input.running), tone: "ok", mark: "dot" }
-  if ((input.failures ?? 0) > 0) return { kind: "failed", label: `${input.failures} failed`, count: String(input.failures), tone: "danger", mark: "fail" }
-  if (input.runnerOn && (input.blocked ?? 0) > 0) return { kind: "waiting", label: base.text, count: String(input.blocked), tone: "warn", mark: "limit" }
-  if (input.runnerOn) return { kind: "idle", label: "Idle", count: "", tone: "muted", mark: "ring" }
-  return { kind: "paused", label: "Paused", count: "", tone: "warn", mark: "pause" }
+  if ((daily || input.quota) && input.running === 0) {
+    const when = input.back || (daily?.resetsAt ? formatReset(daily.resetsAt) : "")
+    const label = when ? `Daily limit · ${when}` : "Daily limit"
+    const sessions = daily?.dailySessions
+    const extra = sessions ? `${sessions.used} of ${sessions.limit} sessions used. ` : ""
+    return pill("limit", label, "", "warn", "clock", `${label}. ${extra}Open agents`)
+  }
+  if (suspended.length && input.running === 0) {
+    const when = input.back || (suspended[0]?.resetsAt ? formatReset(suspended[0].resetsAt) : "")
+    const who = roles.length === 1 ? `${roles[0]} suspended` : `${roles.length || suspended.length} roles suspended`
+    const label = when ? `${who} · ${when}` : who
+    const ready = input.readyBlocked ?? suspended[0]?.readyBlockedCount ?? 0
+    const cards = ready === 1 ? "1 Ready card can't start" : `${ready} Ready cards can't start`
+    return pill("suspended", label, "", "warn", "hold", `${label}. ${cards}. Open agents`)
+  }
+  if (!input.runnerOn) {
+    const ready = input.readyBlocked ?? 0
+    const aria = ready > 0 ? `Paused. ${ready === 1 ? "1 Ready card is" : `${ready} Ready cards are`} waiting. Open agents` : "Paused. Open agents"
+    return pill("paused", "Paused", "", ready > 0 ? "warn" : "muted", "pause", aria)
+  }
+  if (input.running > 0 && (suspended.length || daily || input.usage)) {
+    const extra = roles[0] ? `${roles[0]} suspended` : daily ? "daily limit" : "usage limit"
+    const label = `${input.running} running · ${extra}`
+    return pill("running", label, String(input.running), "warn", "dot", `${label}. Open agents`, true)
+  }
+  if (input.running > 0) return pill("running", `${input.running} running`, String(input.running), "ok", "dot")
+  if ((input.failures ?? 0) > 0) {
+    const label = `${input.failures} failed today`
+    return pill("failed", label, String(input.failures), "danger", "fail", `${label}. Open agents`)
+  }
+  if ((input.blocked ?? 0) > 0) return pill("waiting", base.text, String(input.blocked), "warn", "limit", `${base.text}. Open agents`)
+  return pill("idle", "Idle", "", "muted", "ring")
 }
 
 export type SessionRow = { role: string; card: string; title: string; elapsed: string }
