@@ -70,7 +70,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
   }, [opt])
   useEffect(() => {
     const node = root.current
-    const focus = node?.querySelector<HTMLElement>(".ap-row") ?? node?.querySelector<HTMLElement>(".pop-acts .btn-accent") ?? node?.querySelector<HTMLElement>(".ap-foot a")
+    const focus = node?.querySelector<HTMLElement>(".ap-row:not(:disabled)") ?? node?.querySelector<HTMLElement>(".pop-acts .btn-accent") ?? node?.querySelector<HTMLElement>(".ap-foot a")
     focus?.focus()
     const onDown = (event: MouseEvent) => {
       const target = event.target
@@ -88,7 +88,10 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
   }, [])
   const goHash = (hash: string) => { onClose(); go(hash) }
   const openCard = (card: string) => { onClose(); openId.value = card }
-  const act = (id: string, row: StallBlocker) => { void runStallAction(id, row, row.triggerCard?.id ?? ""); onClose() }
+  const act = (id: string, row: StallBlocker) => {
+    if (!writeMode.value && id !== "inspect_card" && id !== "open_agents") return
+    void runStallAction(id, row, row.triggerCard?.id ?? ""); onClose()
+  }
   const onPause = () => {
     if (busy || !writeMode.value) return
     setBusy(true)
@@ -126,8 +129,8 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
           <div>
             <p><strong>{block.lead}</strong>{block.rest ? <> <span>{block.rest}</span></> : null}</p>
             {block.primary || block.secondary ? <div class="pop-acts">
-              {block.primary ? <button type="button" class="btn btn-accent" onClick={() => act(block.primary!.id, block.row)}>{block.primary.label}</button> : null}
-              {block.secondary ? <button type="button" class="btn btn-ghost" onClick={() => act(block.secondary!.id, block.row)}>{block.secondary.label}</button> : null}
+              {block.primary ? <button type="button" class="btn btn-accent" aria-disabled={!writeMode.value && block.primary.id !== "inspect_card" && block.primary.id !== "open_agents" || undefined} onClick={() => act(block.primary!.id, block.row)}>{block.primary.label}</button> : null}
+              {block.secondary ? <button type="button" class="btn btn-ghost" aria-disabled={!writeMode.value && block.secondary.id !== "inspect_card" && block.secondary.id !== "open_agents" || undefined} onClick={() => act(block.secondary!.id, block.row)}>{block.secondary.label}</button> : null}
             </div> : null}
           </div>
         </div>
