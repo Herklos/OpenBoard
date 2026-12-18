@@ -128,16 +128,29 @@ export function agentPill(input: Omit<StatusInput, "blockers"> & { failures?: nu
   return pill("idle", "Idle", "", "muted", "ring")
 }
 
-export type SessionRow = { role: string; card: string; title: string; elapsed: string }
+export type SessionRow = { role: string; card: string; title: string; elapsed: string; startedAt?: string }
 
-export function agentsPopover(input: { running: SessionRow[]; sessions?: number; limit?: number }): { title: string; detail: string; rows: SessionRow[]; all: string; pause: string } {
+function popTitle(count: number, pill?: { kind: string; label: string }): string {
+  if (pill?.kind === "paused") return "Paused"
+  if (count > 0) return `${count} running`
+  if (!pill) return "0 running"
+  if (pill.kind === "limit") return "Daily limit reached"
+  if (pill.kind === "idle") return "Idle"
+  return pill.label.split(" · ")[0] || pill.label
+}
+
+export function agentsPopover(input: { running: SessionRow[]; sessions?: number; limit?: number; pill?: { kind: string; label: string } }): { title: string; detail: string; rows: SessionRow[]; all: string; pause: string; used: number; limit: number; paused: boolean } {
   const known = typeof input.sessions === "number" && typeof input.limit === "number" && input.limit > 0
+  const paused = input.pill?.kind === "paused"
   return {
-    title: `${input.running.length} running`,
+    title: popTitle(input.running.length, input.pill),
     detail: known ? `${input.sessions} of ${input.limit} sessions today` : "",
     rows: input.running,
     all: "All agents",
-    pause: "Pause all",
+    pause: paused ? "Resume all" : "Pause all",
+    used: known ? input.sessions ?? 0 : 0,
+    limit: known ? input.limit ?? 0 : 0,
+    paused,
   }
 }
 

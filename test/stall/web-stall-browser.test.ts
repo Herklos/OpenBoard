@@ -107,22 +107,31 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
       return {
         tag: pop?.tagName || "",
         role: pop?.getAttribute("role") || "",
-        list: pop?.querySelector(":scope > ul")?.tagName || "",
-        foot: pop?.querySelector(".pop-foot")?.innerText || "",
+        title: pop?.querySelector(".ap-title h2")?.textContent?.trim() || "",
+        meter: pop?.querySelector("[role=meter]")?.getAttribute("role") || "",
+        foot: pop?.querySelector(".ap-strip")?.innerText || "",
         underline: style,
         hash: location.hash,
       }
-    })()`) as { tag: string; role: string; list: string; foot: string; underline: string; hash: string }
+    })()`) as { tag: string; role: string; title: string; meter: string; foot: string; underline: string; hash: string }
     assert.equal(pop.tag, "DIV")
     assert.equal(pop.role, "dialog")
-    assert.equal(pop.list, "UL")
+    assert.ok(pop.title.length > 0)
+    assert.equal(pop.meter, "meter")
     assert.match(pop.foot, /1 rejected inbox file/)
     assert.match(pop.foot, /Needs me/)
-    assert.match(pop.underline, /underline/)
+    assert.doesNotMatch(pop.underline, /underline/)
     assert.equal(pop.hash.includes("/needs"), false)
     const popAxe = await page.read(`axe.run(document.querySelector("[data-agents-pop]"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id))`) as string[]
     assert.equal(popAxe.includes("listitem"), false)
     assert.equal(popAxe.includes("link-in-text-block"), false)
+
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    assert.equal(await page.until(`!document.querySelector("[data-agents-pop]")`), true)
+    assert.equal(await page.until(`document.activeElement === document.querySelector("[data-status]")`), true)
+    await page.read(`document.querySelector("[data-status]").click(); true`)
+    assert.equal(await page.until(`document.querySelector("[data-agents-pop]")`), true)
 
     await page.read(`location.hash = "#/needs"; true`)
     assert.equal(await page.until(`document.querySelector("[data-needs-page] h2")`), true)
@@ -230,6 +239,17 @@ test("paused stall strip is info and daily_limit stays axe-clean", { skip: skip(
     assert.equal(paused.icon, "‖")
     const pausedAxe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id))`) as string[]
     assert.deepEqual(pausedAxe, [])
+    await page.read(`document.querySelector("[data-status]").click(); true`)
+    assert.equal(await page.until(`document.querySelector("[data-agents-pop]")?.innerText`), true)
+    const pausedPop = await page.read(`(() => {
+      const pop = document.querySelector("[data-agents-pop]")
+      return { foot: pop?.querySelector(".ap-foot button")?.textContent?.trim() || "", blocks: [...(pop?.querySelectorAll(".pop-block") ?? [])].map((node) => node.innerText).join(" | ") }
+    })()`) as { foot: string; blocks: string }
+    assert.equal(pausedPop.foot, "Resume all")
+    assert.doesNotMatch(pausedPop.blocks, /Runner paused/)
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    assert.equal(await page.until(`!document.querySelector("[data-agents-pop]")`), true)
     lock.release()
     const log = EventLog.open(project.log)
     const ts = new Date().toISOString()

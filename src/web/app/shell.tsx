@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Ellipsis, Home, Inbox, Plus, Search as SearchIcon, X } from "lucide-preact"
 import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
-import { bootState, go, home, liveAgents, needs, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
-import { AgentsPop } from "./stall/agents-pop.tsx"
+import { bootState, go, home, liveAgents, needs, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
 import { stallActive } from "./stall/copy.ts"
 import { StallStrip } from "./stall/strip.tsx"
 import { limitRaise } from "./stall/hold.ts"
@@ -11,8 +10,7 @@ import { useStallNarration } from "./stall/live.tsx"
 import { stuckOrder } from "./stall/order.ts"
 import { asBlockers } from "./stall/types.ts"
 import { needSection, type NeedRow } from "./model.ts"
-import { agentPill, agentsPopover, limitBack } from "./states.ts"
-import { formatElapsed } from "./present.ts"
+import { agentPill, limitBack } from "./states.ts"
 import { HomeScreen } from "./home.tsx"
 import { ScreenView } from "./screens.tsx"
 import { Screen } from "./screen.tsx"
@@ -49,6 +47,7 @@ const SettingsScreen = loadScreen(() => import("./settings.tsx").then((mod) => (
 const AgentsScreen = loadScreen(() => import("./agents.tsx").then((mod) => ({ default: mod.AgentsScreen })))
 const Search = loadScreen(() => import("./search.tsx").then((mod) => ({ default: mod.Search })), "quiet")
 const Orchestrator = loadScreen(() => import("./orchestrator.tsx").then((mod) => ({ default: mod.Orchestrator })), "quiet")
+const AgentsPop = loadScreen(() => import("./stall/agents-pop.tsx").then((mod) => ({ default: mod.AgentsPop })), "quiet")
 
 const HINT_KEY = "openboard-list-hint"
 const GO_HASH: Record<string, string> = {
@@ -219,19 +218,21 @@ export function Shell() {
       const meta = event.metaKey || event.ctrlKey
       const metaK = meta && event.key.toLowerCase() === "k"
       if (event.key === "Escape") {
-        if (menuRef.current === "agents") { event.preventDefault(); event.stopPropagation(); setMenu(""); return }
+        if (menuRef.current === "agents" && !panel.value && !openId.value) { event.preventDefault(); event.stopPropagation(); setMenu(""); return }
         setMenu(""); panel.value = ""; if (!event.defaultPrevented) clearList(); return
       }
-      if (menuRef.current === "agents" && event.key === "Tab") {
+      if (menuRef.current === "agents" && event.key === "Tab" && !panel.value) {
         const root = document.querySelector("[data-agents-pop]")
-        const list = [...(root?.querySelectorAll<HTMLElement>("button, a") ?? [])]
-        if (!list.length) { event.preventDefault(); return }
+        const list = [...(root?.querySelectorAll<HTMLElement>("button:not(:disabled), a") ?? [])]
+        if (root && !root.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? list[list.length - 1] : list[0])?.focus(); return }
+        if (!root || !list.length) return
         const first = list[0]!
         const last = list[list.length - 1]!
         if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
       }
       if (metaK) { event.preventDefault(); panel.value = "search"; return }
+      if (menuRef.current === "agents" && !panel.value && !openId.value && document.querySelector("[data-agents-pop]") && !meta && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "j", "k", "n", "N", "/", "a", "d", "c", "A", "D", "C"].includes(event.key)) { event.stopPropagation(); return }
       if (!typing && !openId.value && !meta && !event.altKey && event.key === "?" && finePointer() && (panel.value === "" || panel.value === "help")) {
         event.preventDefault()
         panel.value = panel.value === "help" ? "" : "help"
@@ -273,6 +274,7 @@ export function Shell() {
         return
       }
       if (event.key === "Enter") {
+        if (menuRef.current === "agents" && document.querySelector("[data-agents-pop]")?.contains(document.activeElement)) return
         const row = listRows().find(marked)
         if (!row) return
         event.preventDefault()
@@ -285,8 +287,13 @@ export function Shell() {
         row.click()
       }
     }
+    const guard = (event: KeyboardEvent) => {
+      if (menuRef.current !== "agents" || panel.value || openId.value || event.metaKey || event.ctrlKey || !document.querySelector("[data-agents-pop]")) return
+      if (["a", "d", "c"].includes(event.key.toLowerCase())) event.stopPropagation()
+    }
+    window.addEventListener("keydown", guard, true)
     window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keydown", guard, true) }
   }, [])
   if (bootState.value === "expired") return <ExpiredLink />
   const productOn = routeKey.value.startsWith("product:")
@@ -308,15 +315,6 @@ export function Shell() {
   const approvals = needItems.filter((item) => needSection(item as never) === "approval").length
   const rejectedN = shellStatus.value.rejected
   const needsName = `: ${stuckNow} stuck now, ${approvals} approvals, ${rejectedN} rejected ${rejectedN === 1 ? "file" : "files"}`
-  const facts = home.value.todayFacts
-  const rows = liveAgents.value.filter((agent) => agent.state === "running").map((agent) => ({
-    role: agent.role,
-    card: agent.card?.id ?? "",
-    title: agent.card?.title ?? "",
-    elapsed: agent.startedAt ? formatElapsed(Date.now() - Date.parse(agent.startedAt)) : "",
-  }))
-  const pop = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit })
-  const pauseAll = () => { void postAction({ action: "runner_stop" }); setMenu("") }
   const suggestionCount = needs.value.suggestions?.count ?? 0
   const needsDetail = suggestionCount > 0 ? `: ${(needs.value.items ?? []).length} cards, ${suggestionCount} suggestions` : ""
   return (
@@ -348,7 +346,7 @@ export function Shell() {
                 <span class="agents-words">{pill.label}</span>
                 {pill.count ? <span class="agents-count">{pill.count}</span> : null}
               </button>
-              {menu === "agents" ? <AgentsPop title={pop.title} detail={pop.detail} rows={pop.rows} all={pop.all} pause={pop.pause} rejected={shellStatus.value.rejected} blockers={blockers} onPause={pauseAll} onClose={() => setMenu("")} /> : null}
+              {menu === "agents" ? <AgentsPop pill={pill} onClose={() => setMenu("")} /> : null}
             </span>
             <span class="slot slot-wide" data-slot="settings"><button type="button" class="btn btn-ghost btn-icon" aria-label="Settings" title="Settings" aria-current={settingsOn ? "page" : undefined} onClick={() => go("#/settings")}><Gear /></button></span>
           </div>

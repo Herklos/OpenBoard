@@ -132,20 +132,23 @@ export function stallLiveLine(kind: "start" | "change" | "end", blocker: StallBl
   return `Board stalled. ${cards}: ${shortCause(blocker, now)}`
 }
 
-export function popBlock(blocker: StallBlocker, now = new Date()): { text: string; primary?: StripButton } {
+export function popBlock(blocker: StallBlocker, now = new Date()): { text: string; lead: string; rest: string; primary?: StripButton; secondary?: StripButton; skip?: boolean } {
   const when = blocker.resetsAt ? formatReset(blocker.resetsAt, now) : ""
   const acts = buttons(blocker, now)
+  if (blocker.reason === "paused") return { text: "Runner paused. Nothing starts until you resume it.", lead: "", rest: "", skip: true }
   if (blocker.reason === "daily_limit") {
     const heavy = blocker.triggerCard?.starts ? ` ${blocker.triggerCard.id} used ${blocker.triggerCard.starts}.` : ""
-    return { text: `Daily limit reached.${when ? ` Resets at ${when}.` : ""}${heavy}`, primary: acts.primary }
+    const rest = `${when ? `Resets at ${when}.` : ""}${heavy}`.trim()
+    return { text: `Daily limit reached.${rest ? ` ${rest}` : ""}`, lead: "Daily limit reached.", rest, ...acts }
   }
   if (blocker.reason === "usage_stopped") {
-    return { text: `Usage limit reached.${when ? ` Resumes at ${when}.` : ""}`, primary: acts.primary }
+    const rest = when ? `Resumes at ${when}.` : ""
+    return { text: `Usage limit reached.${rest ? ` ${rest}` : ""}`, lead: "Usage limit reached.", rest, ...acts }
   }
-  if (blocker.reason === "paused") return { text: "Runner paused. Nothing starts until you resume it.", primary: acts.primary }
   const roles = rolesOf(blocker)
   const who = roles.length === 1 ? `${roles[0]} suspended` : roles.length === 2 ? `${roles[0]} and ${roles[1]} are suspended` : roles.length > 2 ? `${roles.length} roles are suspended` : "A role is suspended"
-  return { text: `${who}${when ? ` until ${when}` : " until you resume it"}.`, primary: acts.primary }
+  const rest = `${when ? `until ${when}` : "until you resume it"}.`
+  return { text: `${who} ${rest}`, lead: who, rest, ...acts }
 }
 
 export function stallStrip(blockers: StallBlocker[], now = new Date()): StallStripModel | null {

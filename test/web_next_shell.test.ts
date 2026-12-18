@@ -214,6 +214,7 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
     })()`) as string[]
     assert.deepEqual(order, ["search", "new", "agents", "settings"])
     await browser.read(`document.querySelector("[data-slot='agents'] button").click(); true`)
+    for (let i = 0; i < 100 && !(await browser.read(`document.querySelector("[data-agents-pop]")?.innerText`)); i++) await new Promise((resolve) => setTimeout(resolve, 50))
     const pop = String(await browser.read(`document.querySelector("[data-agents-pop]")?.innerText || ""`) ?? "")
     assert.match(pop, /All agents/)
     assert.match(pop, /Pause all/)
