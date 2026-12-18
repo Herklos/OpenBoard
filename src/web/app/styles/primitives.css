@@ -17,7 +17,8 @@
 .btn-secondary:not(:disabled):not([aria-busy="true"]):hover { background: var(--surface-3); }
 .btn-sm { height: 32px; padding: 0 10px; gap: 6px; font: 500 13px / 20px var(--font-sans); }
 .btn-sm svg { width: 16px; height: 16px; }
-.btn:disabled { cursor: default; color: var(--ink-3); }
+.btn:disabled { cursor: default; }
+.btn-secondary:disabled, .btn-ghost:disabled { color: var(--ink-3); }
 .btn-accent:not(:disabled):hover { filter: brightness(1.08); }
 .btn-icon { width: var(--control-h); padding: 0; }
 .btn[aria-pressed="true"], .btn[aria-current="page"] { background: var(--surface-3); }
