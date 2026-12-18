@@ -232,7 +232,7 @@ export function Shell() {
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
       }
       if (metaK) { event.preventDefault(); panel.value = "search"; return }
-      if (menuRef.current === "agents" && !panel.value && !openId.value && document.querySelector("[data-agents-pop]") && !meta && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "j", "k", "n", "N", "/", "a", "d", "c"].includes(event.key)) { event.stopPropagation(); return }
+      if (menuRef.current === "agents" && !panel.value && !openId.value && document.querySelector("[data-agents-pop]") && !meta && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "j", "k", "n", "N", "/", "a", "d", "c", "A", "D", "C"].includes(event.key)) { event.stopPropagation(); return }
       if (!typing && !openId.value && !meta && !event.altKey && event.key === "?" && finePointer() && (panel.value === "" || panel.value === "help")) {
         event.preventDefault()
         panel.value = panel.value === "help" ? "" : "help"
@@ -287,8 +287,13 @@ export function Shell() {
         row.click()
       }
     }
-    window.addEventListener("keydown", onKey, true)
-    return () => window.removeEventListener("keydown", onKey, true)
+    const guard = (event: KeyboardEvent) => {
+      if (menuRef.current !== "agents" || panel.value || openId.value || event.metaKey || event.ctrlKey || !document.querySelector("[data-agents-pop]")) return
+      if (["a", "d", "c"].includes(event.key.toLowerCase())) event.stopPropagation()
+    }
+    window.addEventListener("keydown", guard, true)
+    window.addEventListener("keydown", onKey)
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("keydown", guard, true) }
   }, [])
   if (bootState.value === "expired") return <ExpiredLink />
   const productOn = routeKey.value.startsWith("product:")
