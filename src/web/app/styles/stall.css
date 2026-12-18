@@ -134,7 +134,7 @@
 @keyframes ap-pulse{50%{opacity:.35}}
 @media(hover:none){.ap-chev{opacity:1}}
 @media(pointer:coarse){.agents-pop .btn,.agents-pop .ap-strip{min-height:var(--control-h-touch)}.agents-pop .ap-row{min-height:56px}}
-@media(max-width:479px){.ap-scrim{display:block;position:fixed;inset:0;z-index:29;background:rgb(0 0 0 / 45%)}.agents-pop{position:fixed;z-index:30;top:calc(var(--bar-h) + 8px);left:8px;right:8px;width:auto;max-height:calc(100dvh - var(--bar-h) - 72px);overflow:auto}}
+@media(max-width:479px){.ap-scrim{display:block;position:fixed;inset:0;z-index:29;background:rgb(0 0 0 / 45%)}.agents-pop .btn,.agents-pop .ap-strip{min-height:var(--control-h-touch)}.agents-pop .ap-row{min-height:56px}.agents-pop{position:fixed;z-index:30;top:calc(var(--bar-h) + 8px);left:8px;right:8px;width:auto;max-height:calc(100dvh - var(--bar-h) - 72px);overflow:auto}}
 /* Needs me badge turns warn while "Stuck now" has rows */
 .needs-badge[data-tone="warn"] { background: var(--warn); color: var(--accent-ink); }
 

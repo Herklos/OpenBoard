@@ -13,7 +13,7 @@ test("built browser assets fit the byte budget", async () => {
     if (path.endsWith(".js") && path !== "/theme.js") sum += Buffer.byteLength(asset.body)
   }
   for (const [path, limit] of [
-    ["/app.css", 78_100],
+    ["/app.css", 78_300],
     ["/app.js", 131_800],
   ] as const) {
     const bytes = Buffer.byteLength(pageAssets[path]!.body)

@@ -64,11 +64,6 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     if ((opt === "pause" && runnerPaused) || (opt === "resume" && !runnerPaused)) setOpt("")
   }, [opt, runnerPaused])
   useEffect(() => {
-    if (!opt) return
-    const id = window.setTimeout(() => setOpt(""), 10_000)
-    return () => window.clearTimeout(id)
-  }, [opt])
-  useEffect(() => {
     const node = root.current
     const focus = node?.querySelector<HTMLElement>(".ap-row:not(:disabled)") ?? node?.querySelector<HTMLElement>(".pop-acts .btn-accent") ?? node?.querySelector<HTMLElement>(".ap-foot a")
     focus?.focus()
