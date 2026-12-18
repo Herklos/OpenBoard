@@ -19,8 +19,7 @@ function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): 
 
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "web-spacing")
-  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close, [["Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }]])
   return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 

@@ -77,8 +77,7 @@ async function openChrome(browser: string) {
   const list = await chromePageList(port)
   const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, close)
-  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] })
+  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, close, [["Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }]])
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 

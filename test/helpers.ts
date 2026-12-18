@@ -219,7 +219,7 @@ export const stylesReadySource = `(async () => {
 
 type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
 
-export async function openChromeSession(url: string, release: () => Promise<void>) {
+export async function openChromeSession(url: string, release: () => Promise<void>, setup: [string, object?][] = []) {
   const ws = await openChromeSocket(url, release)
   let seq = 0
   let closed = false
@@ -249,6 +249,7 @@ export async function openChromeSession(url: string, release: () => Promise<void
   try {
     await send("Runtime.enable")
     await send("Page.enable")
+    for (const [method, params] of setup) await send(method, params)
   } catch (error) {
     ws.close()
     await release().catch(() => undefined)

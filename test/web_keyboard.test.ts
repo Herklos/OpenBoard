@@ -36,8 +36,7 @@ async function openChrome(browser: string) {
   const list = await chromePageList(port)
   const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
   if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, close)
-  await send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
+  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, close, [["Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const orig = window.matchMedia.bind(window)
     window.matchMedia = (query) => {
       const text = String(query)
@@ -49,7 +48,7 @@ async function openChrome(browser: string) {
       }
       return orig(query)
     }
-  })()` })
+  })()` }]])
   return { send, read, close: async () => { ws.close(); await close() } }
 }
 

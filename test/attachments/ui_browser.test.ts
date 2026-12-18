@@ -29,9 +29,11 @@ async function openChrome(browser: string) {
     closed = true
     for (const done of pending.values()) done.reject(new Error("debugger socket closed"))
     pending.clear()
+    for (const wait of waits) wait.reject(new Error("debugger socket closed"))
+    waits.length = 0
   })
   const held: { requestId: string }[] = []
-  const waits: ((row: { requestId: string }) => void)[] = []
+  const waits: { resolve: (row: { requestId: string }) => void; reject: (error: Error) => void }[] = []
   ws.addEventListener("message", (event) => {
     const message = JSON.parse(String(event.data)) as { id?: number; method?: string; params?: { requestId: string; request?: { method?: string } }; result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
     if (message.method === "Fetch.requestPaused" && message.params) {
@@ -40,7 +42,7 @@ async function openChrome(browser: string) {
         return
       }
       const wait = waits.shift()
-      if (wait) wait(message.params)
+      if (wait) wait.resolve(message.params)
       else held.push(message.params)
       return
     }
@@ -75,7 +77,7 @@ async function openChrome(browser: string) {
     }
     return false
   }
-  const paused = () => held.length ? Promise.resolve(held.shift()!) : new Promise<{ requestId: string }>((resolve) => waits.push(resolve))
+  const paused = () => held.length ? Promise.resolve(held.shift()!) : closed ? Promise.reject(new Error("debugger socket closed")) : new Promise<{ requestId: string }>((resolve, reject) => waits.push({ resolve, reject }))
   const setFile = async (selector: string, files: string[]) => {
     const root = (await send("DOM.getDocument")).result?.root?.nodeId
     const node = (await send("DOM.querySelector", { nodeId: root, selector })).result?.nodeId
