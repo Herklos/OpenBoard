@@ -383,7 +383,7 @@ export function parkLine(board: Board, record: BoardRecord, pinned = false): str
   const history = board.history(record.id)
   const gate = record.run.phase === "awaiting_approval" && record.run.pending?.gate === true
   const entry = [...history.entries].reverse().find((item) => gate ? item.event === "accepted" : item.event === "held" || item.event === "approval_requested")
-  const who = entry?.by?.role ?? (gate ? "workflow" : "owner")
+  const who = (record.run.reason ?? "").startsWith("repeated_failure:") ? "the loop guard" : entry?.by?.role ?? (gate ? "workflow" : "owner")
   const when = (pinned ? utcTime : localTime)(entry?.ts ?? history.updated, true)
   return `${record.id} since ${when}: ${parkReason(record)}, parked by ${who}. ${parkAction(record)}`
 }

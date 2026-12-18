@@ -167,6 +167,8 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
     assert.ok(drawer.buttons.includes("Copy CLI"))
     const attempts = await page.read(`document.querySelector(".park-tries summary")?.textContent?.trim() || ""`) as string
     assert.match(attempts, /Attempts · 3/)
+    const blockedCallouts = await page.read(`[...document.querySelectorAll("[role=dialog] .callout-danger")].map((node) => node.innerText.trim())`) as string[]
+    assert.deepEqual(blockedCallouts.filter((text) => /repeated_failure/.test(text)), [])
 
     await page.read(`(() => { if (document.querySelector("[data-agents-pop]")) document.querySelector("[data-status]")?.click(); return true })()`)
     assert.equal(await page.until(`!document.querySelector("[data-agents-pop]")`), true)

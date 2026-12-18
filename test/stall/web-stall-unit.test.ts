@@ -312,3 +312,16 @@ test("stuckOrder ranks blockers before placing rows", () => {
   assert.equal(unparked[1]?.causedBy, "suspended")
   assert.equal((unparked[1]?.item as { trigger?: { error?: string } }).trigger?.error, "git")
 })
+
+test("stall copy uses singular verbs and nouns for one card or one failure", () => {
+  const now = new Date("2026-12-09T14:48:00.000Z")
+  const paused = stallStrip([{ reason: "paused", roles: "all", readyBlockedCount: 1, actions: ["resume_runner"] }], now)!
+  assert.equal(paused.lead, "1 Ready card is waiting.")
+  const triggerCard = { id: "T-1", title: "t", error: "git push denied", starts: 1, parked: false }
+  const one = stallStrip([{ reason: "suspended", roles: ["builder"], readyBlockedCount: 1, triggerCard, actions: ["resume_role"] }], now)!
+  assert.match(one.cause ?? "", /after T-1 failed 1 time in a row/)
+  const many = stallStrip([{ reason: "suspended", roles: ["builder"], readyBlockedCount: 1, triggerCard: { ...triggerCard, starts: 3 }, actions: ["resume_role"] }], now)!
+  assert.match(many.cause ?? "", /after T-1 failed 3 times in a row/)
+  const face = stuckFace({ id: "T-1", title: "t", reason: "suspended", trigger: true, starts: 1 } as never)
+  assert.doesNotMatch(JSON.stringify(face), /1 times/)
+})
