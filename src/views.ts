@@ -15,6 +15,7 @@ import { cardVersions } from "./card-version.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
+import { foldQuestions, openWorkBlocksFor } from "./routing/questions.ts"
 import { boardRoot } from "./root.ts"
 import { duration } from "./web/text.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
@@ -79,14 +80,7 @@ function viewBlockers(blockers: NeedsReason["blockers"], since: string) {
 }
 
 function openWorkBlocks(events: readonly Pick<BoardEvent, "ts" | "type" | "data">[], id: string) {
-  const open: { kind: string; cause: string; since: string }[] = []
-  for (const event of events) {
-    if (event.data.id !== id) continue
-    if (event.type === "unblock") open.length = 0
-    else if (event.type === "block" && typeof event.data.kind === "string" && typeof event.data.cause === "string")
-      open.push({ kind: event.data.kind, cause: event.data.cause, since: event.ts })
-  }
-  return open
+  return openWorkBlocksFor(events, id)
 }
 
 function handoffRows(events: readonly Pick<BoardEvent, "ts" | "type" | "data">[], id: string) {
@@ -659,21 +653,14 @@ function sentBackOf(events: readonly { type: string; data: Record<string, unknow
   return { times: rows.length, ...(rule ? { rule } : {}), clause }
 }
 
-function questionThreads(events: readonly { ts: string; type: string; data: Record<string, unknown> }[], id: string) {
-  const open: { question: string; askedBy: string; at: string; state: "open" | "answered"; answer?: string; answeredBy?: string; answeredAt?: string }[] = []
-  const done: typeof open = []
-  for (const event of events) {
-    if (event.data.id !== id) continue
-    if (event.type === "block" && event.data.kind === "question" && typeof event.data.cause === "string") {
-      open.push({ question: event.data.cause, askedBy: typeof event.data.role === "string" ? event.data.role : "", at: event.ts, state: "open" })
-    } else if (event.type === "unblock") {
-      const answer = typeof event.data.note === "string" && event.data.note ? event.data.note : undefined
-      const answeredBy = typeof event.data.role === "string" ? event.data.role : undefined
-      for (const item of open) done.push({ ...item, state: "answered", ...(answer ? { answer } : {}), ...(answeredBy ? { answeredBy } : {}), answeredAt: event.ts })
-      open.length = 0
-    }
-  }
-  return [...done, ...open]
+function questionThreads(events: readonly { seq?: number; ts: string; type: string; data: Record<string, unknown> }[], id: string) {
+  return foldQuestions(events, id).map((item) => ({
+    question: item.question, askedBy: item.askedBy, at: item.at, state: item.state, ref: item.ref,
+    ...(item.topic ? { topic: item.topic } : {}),
+    ...(item.answer ? { answer: item.answer } : {}),
+    ...(item.answeredBy ? { answeredBy: item.answeredBy } : {}),
+    ...(item.answeredAt ? { answeredAt: item.answeredAt } : {}),
+  }))
 }
 
 export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknown> {

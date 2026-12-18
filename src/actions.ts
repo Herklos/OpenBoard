@@ -7,6 +7,7 @@ import { canonicalDomain } from "./domain-alias.ts"
 import { parseRepeat, RepeatError } from "./repeat.ts"
 import { parseFiles } from "./attachments/apply.ts"
 import { Board, KINDS } from "./store.ts"
+import { routingActionFrom } from "./routing/inbox.ts"
 
 export type Seen = { phase: string; step: string; pendingHash: string }
 export type WebAction = { action: string; args: Record<string, unknown>; seen?: Seen }
@@ -45,6 +46,7 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
   }
   const action = raw.action
+  if (action === "answer") return routingActionFrom(raw)
   if (action === "choose") {
     const id = plain("id")
     const option = plain("option")

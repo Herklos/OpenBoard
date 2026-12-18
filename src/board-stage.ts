@@ -5,6 +5,7 @@ import { runsBySeries, seriesBlock } from "./repeat.ts"
 import { recordUsage, usageStopReport } from "./stats.ts"
 import { stepLabel, type Board, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { stepTitle } from "./text.ts"
+import { openWorkBlocksFor } from "./routing/questions.ts"
 import { unrecordedLease, waitingEntry } from "./views.ts"
 
 export type BoardStage = "draft" | "ready" | "running" | "review" | "needs_you" | "done" | "failed" | "cancelled"
@@ -99,13 +100,7 @@ function stageSince(record: BoardRecord, history: { created: string; updated: st
 }
 
 function openBlocks(events: readonly Pick<BoardEvent, "type" | "data">[], id: string): { kind: string; cause: string }[] {
-  const open: { kind: string; cause: string }[] = []
-  for (const event of events) {
-    if (event.data.id !== id) continue
-    if (event.type === "unblock") open.length = 0
-    else if (event.type === "block" && typeof event.data.kind === "string" && typeof event.data.cause === "string") open.push({ kind: event.data.kind, cause: event.data.cause })
-  }
-  return open
+  return openWorkBlocksFor(events, id)
 }
 
 function costOf(events: readonly Pick<BoardEvent, "type" | "data">[], id: string): { usd: number; partial?: true; tokens?: number } | null {

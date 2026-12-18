@@ -10,6 +10,7 @@ import { recordUsage } from "../stats.ts"
 import { sharesHierarchy } from "../relations.ts"
 import { sanitizeProviderText } from "../cause.ts"
 import { processAlive, processStart, sameProcessStart } from "../lock.ts"
+import { hasOpenQuestion } from "../routing/questions.ts"
 import { claimOrder, filingDomain, selectWorkflow } from "./workflow.ts"
 import { applyBreaker, applyRunner, countFor, repairSnapshotCuts, replayDays, rollBreaker, setRunnerValue, validRunnerV2, validRunnerV3 } from "./runner-state.ts"
 import { acceptanceItem, acceptanceWithStates, checkedCriteria, checkedFields, checkedRule, decisionNote, duplicateLink, evidenceField, invalidLink, linkType, normalizeTag, OWNER_VIAS, roleOfEntry } from "./fields.ts"
@@ -255,6 +256,7 @@ export function register(op: Ops) {
     if (r.run.phase !== "queued" || !e || roleOfEntry(e) !== roleName) continue
     if (r.repeat) continue
     if (r.links.some((link) => link.type === "duplicates")) continue
+    if (hasOpenQuestion(self.log.events, r.id)) continue
     if ((r.kind === "task" && op.blockedBy(self, r.id).length) || op.guardRefusal(self, r, e, "claim")) continue
     yield r
   }

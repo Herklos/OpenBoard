@@ -69,7 +69,7 @@ export interface Ops {
   submit(self: Open, session: string, id: string, input: { commit?: string; evidence?: unknown; summary?: string; fields?: Fields; needs?: unknown; files_changed?: unknown; handoff?: unknown }): BoardRecord
   hold(self: Open, session: string, id: string, handoff?: unknown): BoardRecord
   logDecision(self: Open, session: string, id: string, text: unknown): BoardRecord
-  block(self: Open, session: string, id: string, kind: unknown, cause: unknown): BoardRecord
+  block(self: Open, session: string, id: string, kind: unknown, cause: unknown, topic?: unknown): BoardRecord
   unblock(self: Open, session: string, id: string, note?: unknown): BoardRecord
   verify(self: Open, session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number; criteria?: unknown; rule?: unknown }): BoardRecord
   requestApproval(self: Open, session: string, id: string, summary?: string, structured?: unknown): BoardRecord

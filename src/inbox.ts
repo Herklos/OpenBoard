@@ -22,10 +22,11 @@ import { refusedItems } from "./inbox/refused.ts"
 import { clip } from "./text.ts"
 import { resolveRelation, specCite } from "./relations.ts"
 import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachments/apply.ts"
+import { applyRoutingAction } from "./routing/inbox.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel", "answer"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -485,6 +486,9 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         applyDeleteView(boardLayout(board.logPath).boardDir, item.args)
         result = { deleted: item.args.name }
         break
+      case "answer":
+        result = applyRoutingAction(board, item.action, item.args)
+        break
       default:
         result = applyBranchAction(board, item)
     }
@@ -581,7 +585,7 @@ function place(dir: string, name: string, body: unknown, bucket: "done" | "rejec
 
 const drains = new Map<string, Promise<void>>()
 
-export function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<void> {
+export function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<{ applied: InboxItem[] }> {
   let key = resolve(boardDir)
   try { key = realpathSync(key) } catch { /* not created yet */ }
   const previous = drains.get(key) ?? Promise.resolve()
@@ -593,10 +597,11 @@ export function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {
   })
 }
 
-async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<void> {
+async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<{ applied: InboxItem[] }> {
   const dir = inboxDir(boardDir)
+  const fresh: InboxItem[] = []
   let names: string[]
-  try { names = readdirSync(dir) } catch { return }
+  try { names = readdirSync(dir) } catch { return { applied: fresh } }
   const applied = appliedItemIds(board)
   let moved = false
   for (const name of names.filter((entry) => NAME.test(entry)).sort()) {
@@ -625,6 +630,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       place(dir, name, { ...item, result }, "done")
       moved = true
       applied.add(item.id)
+      fresh.push(item)
       if (item.proposalId) hooks.resolveProposal?.(item.proposalId, "Applied")
     } catch (error) {
       if (item && appliedItemIds(board).has(item.id)) continue
@@ -652,6 +658,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
     const { writeProjections } = await import("./projections.ts")
     writeProjections(boardDir, board)
   }
+  return { applied: fresh }
 }
 
 export function watchInbox(opts: {

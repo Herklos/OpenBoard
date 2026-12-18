@@ -1,4 +1,5 @@
 import type { BoardRecord } from "../store.ts"
+import { hasOpenQuestion } from "../routing/questions.ts"
 import { clip, isObject, type JournalEvent } from "./shared.ts"
 
 function mergeWaitOf(events: readonly JournalEvent[], id: string): { branch: string; base: string } | undefined {
@@ -42,6 +43,8 @@ export function waitingReason(input: {
 }): { kind?: string; code: string; text: string; ids?: string[] } | undefined {
   if (input.column !== "queued" && input.column !== "held" && input.column !== "needs_you") return
   if (input.depends.length) return { code: "blocked_by", text: `waiting on ${input.depends.join(", ")}`, ids: input.depends }
+  if (input.column === "queued" && input.id && input.events && hasOpenQuestion(input.events, input.id))
+    return { kind: "question", code: "question", text: "Waiting for an answer." }
   if (input.column === "queued" && input.guard) return { kind: "guard", code: input.guard.code, text: input.guard.text }
   if (input.column === "needs_you") return { code: "needs_approval", text: input.approvalText || "Needs approval" }
   if (input.column === "held") return { code: "held", text: input.heldText || "Held" }

@@ -48,6 +48,7 @@ import { attachmentGesture, filesFromAttachFlags } from "./attachments/cli.ts"
 import { showAttachmentLines } from "./attachments/view.ts"
 import { missingModels } from "./models.ts"
 import { auditGit } from "./gitaudit.ts"
+import { openQuestionWarnings, runAnswerCli } from "./routing/cli.ts"
 import { startWeb } from "./web/server.ts"
 import { runUp } from "./up.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
@@ -113,6 +114,7 @@ const HELP = `openboard ${version}
   openboard tree <id>                       subtree, one indented line per record
   openboard signal --source <name> --signature <text> --title <text> [--body <text>] [--wait <s>]
   openboard choose <id> <option-id> [--note "…"] [--wait <s>]
+  openboard answer <id> "<text>" [--question <seq>] [--wait <s>]
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
   openboard reject <id> --note "…" [--wait <s>]
   openboard requeue <id> [--note "…"] [--wait <s>]
@@ -546,6 +548,9 @@ Next:
       case "stop":
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         return await stopBoard(boardDir, flag("--force"), out, err)
+      case "answer":
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        return await runAnswerCli(rest, boardDir, out, err)
       case "doctor": {
         if (flag("--dry-run") && !flag("--fix")) throw new InitError("usage", "`--dry-run` requires `--fix`.")
         if (flag("--fix")) {
@@ -1576,6 +1581,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
     const trees = board.worktreeList()
     const pending = board.pendingHandoffs()
     for (const warning of hierarchyWarnings(board.records())) line("warn", "hierarchy", warning)
+    for (const warning of openQuestionWarnings(board)) line("warn", "question", warning)
     for (const p of pending) line("warn", "handoff", `${p.id} → ${p.to} pending`)
     if (!pending.length) line("ok", "handoff", "none pending")
     board.close()

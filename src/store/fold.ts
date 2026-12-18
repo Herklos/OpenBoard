@@ -9,6 +9,8 @@ import { failureStreak, isSchedule, parseRepeat, RepeatError, runsBySeries, seri
 import { recordUsage } from "../stats.ts"
 import { sharesHierarchy } from "../relations.ts"
 import { sanitizeProviderText } from "../cause.ts"
+import { ownerAnswerText } from "../routing/answer.ts"
+import { foldQuestions } from "../routing/questions.ts"
 import { processAlive, processStart, sameProcessStart } from "../lock.ts"
 import { claimOrder, filingDomain, selectWorkflow } from "./workflow.ts"
 import { applyBreaker, applyRunner, countFor, repairSnapshotCuts, replayDays, rollBreaker, setRunnerValue, validRunnerV2, validRunnerV3 } from "./runner-state.ts"
@@ -42,12 +44,17 @@ export function register(op: Ops) {
   op.ownerNotes = function fn_ownerNotes(self: Open, id: string): OwnerNote[]{
   op.rec(self, id)
   const notes: OwnerNote[] = []
+  const threads = foldQuestions(self.log.events, id)
   for (const event of self.log.events) {
     const data = event.data
     if (data.id !== id) continue
     let decision: OwnerNote["decision"] | undefined
     let raw: string | undefined
-    if (event.type === "requeued" && typeof data.note === "string") {
+    const answered = ownerAnswerText(event, threads)
+    if (answered) {
+      decision = "answer"
+      raw = answered
+    } else if (event.type === "requeued" && typeof data.note === "string") {
       decision = "requeue"
       raw = data.note
     } else if (event.type === "held" && typeof data.reason === "string" && data.reason.startsWith("rejected:")) {
