@@ -8,9 +8,7 @@ export type AnswerOpts = {
   answeredBy?: string
   role?: string
   session?: string
-  model?: string
   routed?: string
-  supersedes?: number
 }
 
 export function checkedTopic(kind: unknown, topic: unknown): string | undefined {
@@ -47,11 +45,11 @@ export function answerQuestion(
     id: record.id, ref, note, answeredBy: opts?.answeredBy ?? "owner",
     ...(opts?.role ? { role: opts.role } : {}),
     ...(opts?.session ? { session: opts.session } : {}),
-    ...(opts?.model ? { model: opts.model } : {}),
     ...(opts?.routed ? { routed: opts.routed } : {}),
-    ...(opts?.supersedes !== undefined ? { supersedes: opts.supersedes } : {}),
   })
 }
+
+const oneLine = (value: string) => value.replace(/[\r\n\t]+/g, " ").replace(/ +/g, " ").trim()
 
 export function ownerAnswerText(event: QuestionEvent, threads: readonly QuestionThread[]): string | undefined {
   if (event.type !== "unblock") return
@@ -65,5 +63,5 @@ export function ownerAnswerText(event: QuestionEvent, threads: readonly Question
     : threads.filter((item) => item.answerSeq === event.seq)
   const question = matched.map((item) => item.question).filter(Boolean).join("; ") || "question"
   const planner = answeredBy === "planner" || routed === "planner"
-  return `${planner ? "[planner answer, not owner] " : ""}Q: ${question} — A: ${answer}`
+  return `${planner ? "[planner answer, not owner] " : ""}Q: ${oneLine(question)} — A: ${oneLine(answer)}`
 }

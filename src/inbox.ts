@@ -585,7 +585,7 @@ function place(dir: string, name: string, body: unknown, bucket: "done" | "rejec
 
 const drains = new Map<string, Promise<void>>()
 
-export function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<{ applied: InboxItem[] }> {
+export function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<{ applied: number }> {
   let key = resolve(boardDir)
   try { key = realpathSync(key) } catch { /* not created yet */ }
   const previous = drains.get(key) ?? Promise.resolve()
@@ -597,11 +597,11 @@ export function drainInbox(board: Board, boardDir: string, hooks: DrainHooks = {
   })
 }
 
-async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<{ applied: InboxItem[] }> {
+async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks = {}): Promise<{ applied: number }> {
   const dir = inboxDir(boardDir)
-  const fresh: InboxItem[] = []
+  let count = 0
   let names: string[]
-  try { names = readdirSync(dir) } catch { return { applied: fresh } }
+  try { names = readdirSync(dir) } catch { return { applied: 0 } }
   const applied = appliedItemIds(board)
   let moved = false
   for (const name of names.filter((entry) => NAME.test(entry)).sort()) {
@@ -630,7 +630,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       place(dir, name, { ...item, result }, "done")
       moved = true
       applied.add(item.id)
-      fresh.push(item)
+      count++
       if (item.proposalId) hooks.resolveProposal?.(item.proposalId, "Applied")
     } catch (error) {
       if (item && appliedItemIds(board).has(item.id)) continue
@@ -658,7 +658,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
     const { writeProjections } = await import("./projections.ts")
     writeProjections(boardDir, board)
   }
-  return { applied: fresh }
+  return { applied: count }
 }
 
 export function watchInbox(opts: {

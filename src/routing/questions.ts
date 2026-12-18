@@ -13,8 +13,6 @@ export type QuestionThread = {
   answeredAt?: string
   answerSeq?: number
   routed?: string
-  model?: string
-  supersedes?: number
 }
 
 const textOf = (value: unknown): string | undefined => typeof value === "string" && value ? value : undefined
@@ -28,13 +26,11 @@ export function foldQuestions(events: readonly QuestionEvent[], id: string): Que
     const seq = typeof event.seq === "number" ? event.seq : ++next
     if (event.type === "block" && event.data.kind === "question" && typeof event.data.cause === "string") {
       const topic = textOf(event.data.topic)
-      const supersedes = typeof event.data.supersedes === "number" ? event.data.supersedes : undefined
       open.push({
         id, ref: seq, question: event.data.cause,
         askedBy: typeof event.data.role === "string" ? event.data.role : "",
         at: event.ts ?? "", state: "open",
         ...(topic ? { topic } : {}),
-        ...(supersedes !== undefined ? { supersedes } : {}),
       })
       continue
     }
@@ -42,16 +38,12 @@ export function foldQuestions(events: readonly QuestionEvent[], id: string): Que
     const answer = textOf(event.data.answer) ?? textOf(event.data.note)
     const answeredBy = textOf(event.data.answeredBy) ?? textOf(event.data.role)
     const routed = textOf(event.data.routed)
-    const model = textOf(event.data.model)
-    const supersedes = typeof event.data.supersedes === "number" ? event.data.supersedes : undefined
     const close = (item: QuestionThread): QuestionThread => ({
       ...item, state: "answered", answeredAt: event.ts ?? "",
       ...(answer ? { answer } : {}),
       ...(answeredBy ? { answeredBy } : {}),
       ...(typeof event.seq === "number" ? { answerSeq: event.seq } : {}),
       ...(routed ? { routed } : {}),
-      ...(model ? { model } : {}),
-      ...(supersedes !== undefined ? { supersedes } : {}),
     })
     if (typeof event.data.ref === "number") {
       const at = open.findIndex((item) => item.ref === event.data.ref)

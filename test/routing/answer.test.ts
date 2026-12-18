@@ -1,7 +1,7 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import test from "node:test"
-import { readFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, approvedSpecAndTask, codeOf, tmpBoard, tmpProject } from "../helpers.ts"
 import { Board } from "../../src/store.ts"
@@ -11,6 +11,7 @@ import { runnerNextSessions } from "../../src/runner.ts"
 import { actionFrom } from "../../src/actions.ts"
 import { deposit, drainInbox } from "../../src/inbox.ts"
 import { TOOLS, runTool } from "../../src/tools.ts"
+import { waitingReason } from "../../src/observe/wait.ts"
 import { openQuestionWarnings } from "../../src/routing/cli.ts"
 import { applyRoutingAction } from "../../src/routing/inbox.ts"
 
@@ -69,6 +70,12 @@ test("open question blocks claim and runner until answered; ref-scoped answer cl
   }
   assert.equal(recBefore.waitingReason?.kind, "question")
   assert.equal(recBefore.waitingReason?.code, "question")
+  const blockedAndAsked = waitingReason({
+    column: "queued", depends: ["T-9"], gate: { on: true, why: "", usageStopped: false },
+    busy: false, leaseActive: false, triggered: true, id: task.id, events: b.events,
+  })
+  assert.equal(blockedAndAsked?.kind, "question")
+  assert.equal(blockedAndAsked?.code, "question")
   const [q1, q2] = recBefore.questions
 
   b.runStamped({ via: "cli" }, () => b.answer(task.id, "Exponential backoff.", { ref: q1!.ref, answeredBy: "owner" }))
@@ -118,7 +125,7 @@ test("actionFrom and inbox apply owner answer action", async () => {
   b.release(A.session, task.id)
   deposit(boardDir, "answer", { id: task.id, text: "Use SQLite." }, undefined, new Date(), "web")
   const drained = await drainInbox(b, boardDir)
-  assert.equal(drained.applied.length, 1)
+  assert.equal(drained.applied, 1)
   assert.equal(b.eligible("builder").some((r) => r.id === task.id), true)
   const notes = b.ownerNotes(task.id)
   assert.equal(notes.at(-1)?.decision, "answer")
@@ -144,6 +151,16 @@ test("CLI openboard answer queues with exit 2 when no server is running, and doc
   const ans = p.cli(["answer", task.id, "Exponential.", "--wait", "0"])
   assert.equal(ans.code, 2)
   assert.match(ans.out, /queued in \.board\/inbox\//)
+
+  mkdirSync(join(boardDir, "state"), { recursive: true })
+  writeFileSync(join(boardDir, "state/reader.json"), "{\"seconds\":5}\n")
+  const dashed = p.cli(["answer", "--wait", "0", task.id, "- Keep SQLite"])
+  assert.equal(dashed.code, 0, dashed.out)
+  assert.match(dashed.out, /^queued /)
+  assert.doesNotMatch(dashed.out, /answered /)
+  const stopped = p.cli(["answer", task.id, "--wait", "0", "--", "- Keep SQLite"])
+  assert.equal(stopped.code, 0, stopped.out)
+  assert.match(stopped.out, /^queued /)
 })
 
 test("legacy unblock closes every open question; a closed or unknown ref is refused; replay keeps the answer", () => {
@@ -184,6 +201,21 @@ test("legacy unblock closes every open question; a closed or unknown ref is refu
   again.close()
 })
 
+test("multiline question and answer stay separated in owner notes", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "First line\nSecond line?")
+  b.release(A.session, task.id)
+  const open = viewsFromBoard(b, { now: new Date(), view: "record", id: task.id }).record as { questions: { ref: number }[] }
+  b.answer(task.id, "First line\nSecond line", { ref: open.questions[0]!.ref, answeredBy: "owner" })
+  const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")
+  assert.match(note?.note ?? "", /Q: First line Second line\? — A: First line Second line/)
+  assert.doesNotMatch(note?.note ?? "", /lineSecond/)
+  b.close()
+})
+
 test("open-question warnings skip finished records and a non-positive ref is refused", () => {
   const events = ["T-open", "T-done", "T-cancel", "T-phase", "T-cphase"].map((id, i) => (
     { seq: i + 1, type: "block", data: { id, kind: "question", cause: "Which?" } }
@@ -213,5 +245,5 @@ test("open-question warnings skip finished records and a non-positive ref is ref
 test("builder skill instructs block with topic, handoff, and release for questions", () => {
   const skill = readFileSync(join(process.cwd(), "templates/domains/engineering/skills/build/SKILL.md"), "utf8")
   assert.match(skill, /topic/)
-  assert.match(skill, /board_release/)
+  assert.match(skill, /board_hold/)
 })
