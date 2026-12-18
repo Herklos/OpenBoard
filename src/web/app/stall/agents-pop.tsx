@@ -47,7 +47,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     startedAt: agent.startedAt,
   }))
   const facts = home.value.todayFacts
-  const runnerPaused = shellStatus.value.connected && shellStatus.value.journalLive && !shellStatus.value.runnerOn && pill.kind !== "stopped"
+  const runnerPaused = pill.kind === "paused" || blockers.some((row) => row.reason === "paused")
   const shown = opt ? { ...pill, kind: opt === "pause" ? "paused" : rows.length ? "running" : "idle" } : pill
   const model = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit, pill: shown })
   const paused = opt ? opt === "pause" : runnerPaused || model.paused
@@ -113,7 +113,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
         </div>
         {pop.limit > 0 ? <div class="ap-budget">
           <span class="ap-meter" role="meter" aria-valuemin={0} aria-valuemax={pop.limit} aria-valuenow={Math.min(pop.used, pop.limit)} aria-label={pop.detail} data-tone={pop.used / pop.limit >= 0.8 ? "warn" : undefined}>
-            <i style={`width:${pct}%`} />
+            <i style={`width:${pct}%${pop.used > 0 ? "" : ";min-width:0"}`} />
           </span>
           <span><b>{pop.used}</b> of {pop.limit} sessions today</span>
         </div> : null}

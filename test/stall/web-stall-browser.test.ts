@@ -239,6 +239,17 @@ test("paused stall strip is info and daily_limit stays axe-clean", { skip: skip(
     assert.equal(paused.icon, "‖")
     const pausedAxe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id))`) as string[]
     assert.deepEqual(pausedAxe, [])
+    await page.read(`document.querySelector("[data-status]").click(); true`)
+    assert.equal(await page.until(`document.querySelector("[data-agents-pop]")?.innerText`), true)
+    const pausedPop = await page.read(`(() => {
+      const pop = document.querySelector("[data-agents-pop]")
+      return { foot: pop?.querySelector(".ap-foot button")?.textContent?.trim() || "", blocks: [...(pop?.querySelectorAll(".pop-block") ?? [])].map((node) => node.innerText).join(" | ") }
+    })()`) as { foot: string; blocks: string }
+    assert.equal(pausedPop.foot, "Resume all")
+    assert.doesNotMatch(pausedPop.blocks, /Runner paused/)
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    assert.equal(await page.until(`!document.querySelector("[data-agents-pop]")`), true)
     lock.release()
     const log = EventLog.open(project.log)
     const ts = new Date().toISOString()
