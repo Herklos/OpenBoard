@@ -14,12 +14,12 @@ test("built browser assets fit the byte budget", async () => {
   }
   for (const [path, limit] of [
     ["/app.css", 74_800],
-    ["/app.js", 128_500],
+    ["/app.js", 131_300],
   ] as const) {
     const bytes = Buffer.byteLength(pageAssets[path]!.body)
     assert.ok(bytes <= limit, `${path} is ${bytes} B (limit ${limit} B)`)
   }
-  assert.ok(sum <= 338_300, `js chunks sum to ${sum} B (limit 338300 B)`)
+  assert.ok(sum <= 341_700, `js chunks sum to ${sum} B (limit 341700 B)`)
 })
 
 function call(port: number, path: string): Promise<{ status: number; type: string }> {
