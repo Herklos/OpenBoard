@@ -112,8 +112,7 @@ export function serverLikely(boardDir: string, gesture?: "answer"): boolean {
   if (!isObject(parsed)) return false
   const pid = parsed.pid, start = typeof parsed.start === "string" ? parsed.start : "", observed = typeof pid === "number" ? processStart(pid) : undefined
   if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0) return processAlive(pid) && (!start || observed === undefined || observed === start)
-  const when = typeof parsed.next === "string" ? Date.parse(parsed.next) : NaN, seconds = typeof parsed.seconds === "number" && Number.isFinite(parsed.seconds) ? parsed.seconds : 5
-  return Number.isFinite(when) && Date.now() <= when + Math.max(5000, 2 * seconds * 1000)
+  return false
 }
 
 export function appliedItemIds(board: Board): Set<string> {

@@ -590,10 +590,10 @@ function inboundOf(index: StateIndex, id: string, type: string): BoardRecord[] {
 
 const STAGE_ORDER = ["draft", "ready", "running", "review", "needs_you"] as const
 
-function stageName(flow: readonly FlowEntry[], pos: number, phase: string, leased: boolean, roles: Config["roles"]): (typeof STAGE_ORDER)[number] | null {
+function stageName(flow: readonly FlowEntry[], pos: number, phase: string, leased: boolean, roles: Config["roles"], blocked = false): (typeof STAGE_ORDER)[number] | null {
   if (phase === "cancelled" || phase === "failed" || phase === "done") return null
   if (leased || phase === "leased") return "running"
-  if (phase === "awaiting_approval" || phase === "held") return "needs_you"
+  if (phase === "awaiting_approval" || phase === "held" || blocked) return "needs_you"
   const step = flow[pos]
   if (!step || !("step" in step)) return null
   const klass = roles[step.step.split(".")[0] ?? ""]?.class
@@ -616,22 +616,25 @@ function walkStages(
   let stage: (typeof STAGE_ORDER)[number] | null = null
   let since = 0
   let started = false
+  const seen: { ts: string; type: string; data: Record<string, unknown> }[] = []
   const close = (at: number) => { if (stage && at > since) totals[stage] += at - since }
+  const blocked = () => openWorkBlocks(seen, id).some((block) => block.kind !== "dependency")
   for (const event of events) {
     if (event.data.id !== id) continue
     const at = Date.parse(event.ts)
     if (!Number.isFinite(at)) continue
     if (!started && event.type !== "filed") continue
     close(at)
-    if (event.type === "filed") { pos = 0; phase = "queued"; leased = false }
-    else if (event.type === "claimed") { leased = true; phase = "leased" }
+    if (event.type === "filed") { pos = 0; phase = "queued"; leased = false; seen.length = 0 }
+    seen.push(event)
+    if (event.type === "claimed") { leased = true; phase = "leased" }
     else if (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released" || event.type === "requeued") { leased = false; phase = "queued" }
     else if (event.type === "advanced" || event.type === "held") {
       leased = false
       if (typeof event.data.pos === "number") pos = event.data.pos
       if (typeof event.data.phase === "string") phase = event.data.phase
     } else if (event.type === "cancelled") { leased = false; phase = "cancelled" }
-    stage = stageName(flow, pos, phase, leased, roles)
+    stage = stageName(flow, pos, phase, leased, roles, blocked())
     since = at
     started = true
   }

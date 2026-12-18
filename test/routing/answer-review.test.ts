@@ -93,8 +93,8 @@ test("owner notes keep the submitted answer line breaks", () => {
   b.claim("builder", A, task.id)
   b.block(A.session, task.id, "question", "Layout?")
   b.release(A.session, task.id)
-  const submitted = "keep\r\ncrlf\rcr\u2028line\u2029para\tok\u0007x\u000bvt\u001b[31mred\u001b[0m"
-  const kept = "keep\r\ncrlf\rcr\u2028line\u2029para\tokxvtred"
+  const submitted = "keep\r\ncrlf\rcr\u0085next\u2028line\u2029para\tok\u0007x\u000bvt\u001b[31mred\u001b[0m"
+  const kept = "keep\r\ncrlf\rcr\u0085next\u2028line\u2029para\tokxvtred"
   b.answer(task.id, submitted, { answeredBy: "owner" })
   const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")?.note ?? ""
   assert.equal(note, `[owner answer] ${kept}\n[question] "Layout?"`)

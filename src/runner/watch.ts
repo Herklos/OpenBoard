@@ -109,7 +109,7 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
     this.deps.board.note("runner_tool", { session: id, tool: sanitizeProviderText(tool, 80) })
     session.steps++
     session.stepLimit = limitsFor(this.config(), this.deps.board.config.roles[session.role]).max_steps_per_session
-    if (ok && ["board_submit", "board_verify", "board_request_approval"].includes(tool)) session.progress = true
+    if (ok && ["board_submit", "board_verify", "board_request_approval", "board_hold"].includes(tool)) session.progress = true
     if (ok && tool === "board_claim") {
       session.noneInARow = none ? session.noneInARow + 1 : 0
       if (!none) this.noteClaim(id)
