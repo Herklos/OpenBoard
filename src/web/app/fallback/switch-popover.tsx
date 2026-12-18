@@ -13,10 +13,6 @@ export type SwitchRequest = {
 
 type Props = { request: SwitchRequest; onClose: () => void; onDone: (text: string, queued?: boolean) => void }
 
-function clockOf(iso: string | undefined): string {
-  return untilClock(iso) || ""
-}
-
 export function SwitchPopover({ request, onClose, onDone }: Props) {
   const titleId = useId()
   const nowId = useId()
@@ -59,8 +55,9 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
   const currentRow: SwitchRow | null = current && currentPause && !listed.rows.some((row) => row.model === current)
     ? { model: current, disabled: true, section: "other", reason: `${providerOf(current)} paused until ${untilClock(currentPause.until) || currentPause.until}` }
     : null
+  const fallbackRows = listed.rows.filter((row) => row.section === "fallback")
   const rows: SwitchRow[] = [
-    ...listed.rows.filter((row) => row.section === "fallback"),
+    ...fallbackRows,
     ...shownOthers,
     ...(currentRow ? [currentRow] : []),
   ]
@@ -116,7 +113,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     if (!picked || busy) return
     setBusy(true)
     setErr("")
-    const until = clockOf(request.until)
+    const until = untilClock(request.until)
     const finish = (text: string, queued?: boolean) => { setBusy(false); onDone(text, queued) }
     const fail = (reason: string, code?: string) => {
       setBusy(false)
@@ -179,9 +176,8 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     cycle(event)
   }
   const activeId = picked ? `${listId}-${picked.replace(/[^a-z0-9]+/gi, "-")}` : ""
-  const providerCause = request.cause === "quota" || request.cause === "auth" || request.cause === "provider_error" || request.cause === "model_unavailable"
-  const now = providerCause ? `stopped on ${request.cause}` : `stopped on ${request.cause || "idle"}, which doesn't switch models by itself`
-  const untilLabel = clockOf(request.until)
+  const now = `stopped on ${request.cause || "idle"}`
+  const untilLabel = untilClock(request.until)
   const option = (model: string, disabled: boolean, reason: string | undefined, index: number, warn = false) => {
     const id = `${listId}-${model.replace(/[^a-z0-9]+/gi, "-")}`
     const tried = (request.tried ?? []).find((row) => row.model === model)
@@ -245,12 +241,12 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
         <div class="sw-list">
           <div role="listbox" id={listId} aria-label="Models">
             {listed.custom ? <div role="group" aria-label="Typed model">{option(listed.custom.model, listed.custom.disabled === true, listed.custom.reason, 0, listed.custom.disabled !== true)}</div> : null}
-            {fallbacks.length ? (rows.some((row) => row.section === "fallback") ? (
+            {fallbackRows.length ? (
               <div role="group" aria-label={`${request.role}'s fallbacks · ${own ? "own chain" : "default chain"}`}>
                 <div class="sw-group">{request.role}'s fallbacks <span>· {own ? "own chain" : "default chain"}</span></div>
-                {rows.filter((row) => row.section === "fallback").map((row) => option(row.model, row.disabled, row.reason, ++fallbackIndex))}
+                {fallbackRows.map((row) => option(row.model, row.disabled, row.reason, ++fallbackIndex))}
               </div>
-            ) : null) : !filter.trim() ? <div class="sw-group">No fallbacks for {request.role} <a href={`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`} onClick={(event) => { event.preventDefault(); onClose(); go(`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`) }}>Set up ›</a></div> : null}
+            ) : !filter.trim() && !fallbacks.length ? <div class="sw-group">No fallbacks for {request.role} <a href={`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`} onClick={(event) => { event.preventDefault(); onClose(); go(`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`) }}>Set up ›</a></div> : null}
             {shownOthers.length || currentRow ? (
               <div role="group" aria-label="Other models · from opencode">
                 <div class="sw-group">Other models <span>· from opencode</span></div>
@@ -258,7 +254,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
                 {currentRow ? option(currentRow.model, true, currentRow.reason, 0) : null}
               </div>
             ) : null}
-            {!listed.custom && !rows.length ? <div class="sw-none">No model matches “{filter}”. Type a full <code>provider/model</code> to use one opencode didn't list.</div> : null}
+            {!listed.custom && !rows.length ? <div class="sw-none">No model matches “{filter}”. Type <code>provider/model</code>.</div> : null}
           </div>
           {hidden > 0 ? <button type="button" class="linkish sw-more" onClick={() => setAll(true)}>Show all {others.length} other models</button> : null}
         </div>

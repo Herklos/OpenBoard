@@ -28,8 +28,10 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
   const pinned = activeOverride(board.runner.overrides?.[role], now().getTime())
   const configured = fallback ? undefined : await this.deps.modelOf?.(role).catch(() => undefined)
   const primary = pinned?.model ?? configured
-  if (!fallback && (providers.length || pinned))
-    fallback = { models: [...new Set([pinned?.model, configured, ...providers])], tried: [], counted: false, preferId, skill, probe }
+  if (!fallback && (providers.length || pinned)) {
+    const chain = [pinned?.model, configured, ...providers].filter((item): item is string => !!item)
+    fallback = { models: [...new Set(chain)], tried: [], counted: false, preferId, skill, probe }
+  }
   const verifierTarget = fallback && roleDef?.independent_of
     ? board.eligible(role).find((record) => record.run.last && (fallback.card || preferId
       ? record.id === (fallback.card ?? preferId)

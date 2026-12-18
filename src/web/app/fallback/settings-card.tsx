@@ -80,7 +80,7 @@ export function FallbackSettingsCard() {
     <section class="card fb" data-fallback-settings aria-labelledby="fallback-heading">
       <div class="vh" aria-live="polite">{live}</div>
       <div class="fb-head"><h2 id="fallback-heading">Fallback models</h2><span class="pill pill-neutral">Applies to the next session</span></div>
-      <p class="fb-why">When a role stops on <code>quota</code>, <code>auth</code>, <code>provider_error</code> or <code>model_unavailable</code>, the runner pauses that provider and retries on the next model in its chain. Other stops, like <code>idle</code>, suspend the role as before.</p>
+      <p class="fb-why">A stop on <code>quota</code>, <code>auth</code>, <code>provider_error</code>, or <code>model_unavailable</code> pauses that provider and retries the next model. Other stops suspend the role.</p>
       {err ? <p class="fb-hint err">{err} {err.includes("Reload") ? <button type="button" class="linkish" onClick={() => { setErr(""); void loadFallback().then((next) => adopt(next)) }}>Reload</button> : null}</p> : null}
       {snap ? (
         <>
