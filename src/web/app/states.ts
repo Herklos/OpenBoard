@@ -54,7 +54,7 @@ export function actionCopy(action: string, state: "queued" | "stalled"): { label
   return { label: `${verb} queued`, detail: "Waiting for the board server." }
 }
 
-export type StatusInput = { connected: boolean; journalLive: boolean; runnerOn: boolean; usage: boolean; rejected: number; running: number; blocked?: number; quota?: string }
+export type StatusInput = { connected: boolean; journalLive: boolean; runnerOn: boolean; usage: boolean; rejected: number; running: number; blocked?: number; quota?: string; blockers?: unknown[] }
 
 export type AgentPill = {
   kind: string
@@ -77,7 +77,7 @@ function pill(kind: string, label: string, count: string, tone: AgentPill["tone"
   return { kind, label, aria, count, tone, mark, ...(degraded ? { degraded } : {}) }
 }
 
-export function agentPill(input: StatusInput & { failures?: number; back?: string; blockers?: StallBlocker[]; readyBlocked?: number }): AgentPill {
+export function agentPill(input: Omit<StatusInput, "blockers"> & { failures?: number; back?: string; blockers?: StallBlocker[]; readyBlocked?: number }): AgentPill {
   const base = statusPill(input)
   const blockers = input.blockers ?? []
   const suspended = blockers.filter((row) => row.reason === "suspended")
@@ -97,10 +97,6 @@ export function agentPill(input: StatusInput & { failures?: number; back?: strin
     const extra = sessions ? `${sessions.used} of ${sessions.limit} sessions used. ` : ""
     return pill("limit", label, "", "warn", "clock", `${label}. ${extra}Open agents`)
   }
-  if (input.quota && input.running === 0) {
-    const label = input.back ? `${input.quota} quota · ${input.back}` : `${input.quota} quota`
-    return pill("suspended", label, "", "warn", "hold", `${label}. Open agents`)
-  }
   if (suspended.length && input.running === 0) {
     const when = input.back || (suspended[0]?.resetsAt ? formatReset(suspended[0].resetsAt) : "")
     const who = roles.length === 1 ? `${roles[0]} suspended` : `${roles.length || suspended.length} roles suspended`
@@ -108,6 +104,10 @@ export function agentPill(input: StatusInput & { failures?: number; back?: strin
     const ready = input.readyBlocked ?? suspended[0]?.readyBlockedCount ?? 0
     const cards = ready === 1 ? "1 Ready card can't start" : `${ready} Ready cards can't start`
     return pill("suspended", label, "", "warn", "hold", `${label}. ${cards}. Open agents`)
+  }
+  if (input.quota && input.running === 0) {
+    const label = input.back ? `${input.quota} quota · ${input.back}` : `${input.quota} quota`
+    return pill("suspended", label, "", "warn", "hold", `${label}. Open agents`)
   }
   if (!input.runnerOn) {
     const ready = input.readyBlocked ?? 0

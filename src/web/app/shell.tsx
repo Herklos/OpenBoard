@@ -8,8 +8,9 @@ import { StallStrip } from "./stall/strip.tsx"
 import { limitRaise } from "./stall/hold.ts"
 import { useStallNarration } from "./stall/live.tsx"
 
+import { stuckOrder } from "./stall/order.ts"
 import { asBlockers } from "./stall/types.ts"
-import { needSection } from "./model.ts"
+import { needSection, type NeedRow } from "./model.ts"
 import { agentPill, agentsPopover, limitBack } from "./states.ts"
 import { formatElapsed } from "./present.ts"
 import { HomeScreen } from "./home.tsx"
@@ -296,14 +297,14 @@ export function Shell() {
   const settingsOn = routeKey.value === "settings"
   const why = liveAgents.value.find((agent) => agent.reason === "quota_paused")?.why
   const usage = shellStatus.value.usage
-  const blockers = asBlockers(needs.value.blockers)
+  const blockers = asBlockers(shellStatus.value.blockers ?? needs.value?.blockers)
   const readyBlocked = blockers.reduce((sum, row) => Math.max(sum, row.readyBlockedCount), 0)
   const pill = agentPill({ ...shellStatus.value, failures: home.value.todayFacts?.failures ?? 0, back: limitBack(why, usage), blockers, readyBlocked })
   const runningNow = shellStatus.value.running
   const showStall = !offline.value && statusKind.value !== "stopped" && runningNow === 0 && (stallActive(blockers, runningNow) || limitRaise.value !== null)
   const badgeCount = needsCount.value + shellStatus.value.rejected
   const needItems = needs.value.items ?? []
-  const stuckNow = needItems.filter((item) => needSection(item as never) === "stuck").length
+  const stuckNow = stuckOrder(needItems as NeedRow[], blockers).length
   const approvals = needItems.filter((item) => needSection(item as never) === "approval").length
   const rejectedN = shellStatus.value.rejected
   const needsName = `: ${stuckNow} stuck now, ${approvals} approvals, ${rejectedN} rejected ${rejectedN === 1 ? "file" : "files"}`

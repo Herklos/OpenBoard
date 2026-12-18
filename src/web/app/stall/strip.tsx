@@ -47,7 +47,7 @@ export function StallStrip() {
     return () => window.clearTimeout(id)
   }, [phase, running])
   if (offline.value || statusKind.value === "stopped") return null
-  const blockers = asBlockers(needs.value.blockers)
+  const blockers = asBlockers(shellStatus.value.blockers ?? needs.value?.blockers)
   const model = stallStrip(blockers, new Date())
   void tick
   const holdResolved = phase === "resolved" || Boolean(raised)

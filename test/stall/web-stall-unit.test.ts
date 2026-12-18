@@ -46,6 +46,15 @@ test("agentPill precedence is runner health and never the rejected inbox", () =>
   assert.match(suspended.label, /^builder suspended · /)
   assert.match(suspended.aria, /11 Ready cards can't start/)
 
+  const roleOverQuota = agentPill({
+    ...live,
+    quota: "openai",
+    back: "14:00",
+    blockers: [{ reason: "suspended", roles: ["builder"], readyBlockedCount: 2, actions: ["resume_role"] }],
+  })
+  assert.match(roleOverQuota.label, /^builder suspended/)
+  assert.doesNotMatch(roleOverQuota.label, /quota/)
+
   const paused = agentPill({ ...live, runnerOn: false, readyBlocked: 11 })
   assert.equal(paused.kind, "paused")
   assert.equal(paused.label, "Paused")
