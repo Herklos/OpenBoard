@@ -270,12 +270,21 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
   let webSocketDebuggerUrl = fresh?.webSocketDebuggerUrl
   let targetId = fresh?.id ?? ""
   if (shared.pages > 0 || !webSocketDebuggerUrl) {
-    const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT" })
-    const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
-    webSocketDebuggerUrl = body.webSocketDebuggerUrl
-    targetId = body.id ?? ""
+    try {
+      const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(10_000) })
+      const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
+      webSocketDebuggerUrl = body.webSocketDebuggerUrl
+      targetId = body.id ?? ""
+    } catch { /* falls through to the no page target cleanup */ }
   }
-  if (!webSocketDebuggerUrl) throw new Error("no page target")
+  if (!webSocketDebuggerUrl) {
+    if (shared.pages === 0) {
+      shared.proc.kill("SIGTERM")
+      if (chromeByKey.get(key) === shared) chromeByKey.delete(key)
+      try { rmSync(shared.profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
+    }
+    throw new Error("no page target")
+  }
   shared.pages += 1
   const slot = shared
   const id = targetId
