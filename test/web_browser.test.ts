@@ -218,21 +218,18 @@ test("the two surfaces use the new shell at 1280 and 390", { skip: chromeBrowser
         await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; location.hash = "#/"; true`)
         assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true, `${theme} ${width}`)
         const bar = await page.read(`(() => {
-          const nav = [...document.querySelectorAll(".nav-links a")].map((node) => (node.textContent || "").replace(/\\s+/g, " ").trim())
+          const vis = (node) => { const copy = node.cloneNode(true); copy.querySelectorAll(".vh").forEach((n) => n.remove()); return (copy.textContent || "").replace(/\\s+/g, " ").trim() }
+          const links = [...document.querySelectorAll(".nav-links a")]
+          const nav = links.map(vis)
           const bottom = document.querySelector("[data-bottom]")
           const bottomShown = Boolean(bottom && getComputedStyle(bottom).display !== "none")
-          const bottomItems = [...document.querySelectorAll("[data-bottom] a, [data-bottom] button")].map((node) => (node.textContent || "").replace(/\\s+/g, " ").trim())
+          const bottomItems = [...document.querySelectorAll("[data-bottom] a, [data-bottom] button")].map(vis)
           const slots = [...document.querySelectorAll("[data-slot]")].map((node) => node.getAttribute("data-slot"))
-          return {
-            nav,
-            bottomShown,
-            bottomItems,
-            domain: Boolean(document.querySelector(".domain, .domain-switch")),
-            slots,
-            current: document.querySelector("a.brand")?.getAttribute("aria-current") ?? "",
-          }
-        })()`) as { nav: string[]; bottomShown: boolean; bottomItems: string[]; domain: boolean; slots: string[]; current: string }
+          const needs = (links.find((a) => (a.textContent || "").includes("Needs me"))?.textContent || "").replace(/\\s+/g, " ").trim()
+          return { nav, bottomShown, bottomItems, domain: Boolean(document.querySelector(".domain, .domain-switch")), slots, current: document.querySelector("a.brand")?.getAttribute("aria-current") ?? "", needs }
+        })()`) as { nav: string[]; bottomShown: boolean; bottomItems: string[]; domain: boolean; slots: string[]; current: string; needs: string }
         assert.deepEqual(bar.nav, ["Product", "Board", "Needs me"], `${theme} ${width}`)
+        assert.match(bar.needs, /^Needs me: \d+ stuck now, \d+ approvals, \d+ rejected files?/)
         assert.equal(bar.domain, false, `${theme} ${width}`)
         assert.equal(bar.slots.includes("activity"), false, `${theme} ${width}`)
         assert.equal(bar.slots.includes("stats"), false, `${theme} ${width}`)
@@ -698,7 +695,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
   }
 })
 
-test("the rejected status pill opens Needs me and Retry and Dismiss update the list", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("rejected inbox files open Needs me from the Agents popover and Retry and Dismiss update the list", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -722,8 +719,11 @@ test("the rejected status pill opens Needs me and Retry and Dismiss update the l
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
-    assert.equal(await page.until(`document.querySelector("[data-status]")?.tagName === "BUTTON" && (document.querySelector("[data-status]")?.textContent || "").includes("rejected")`), true)
+    assert.equal(await page.until(`document.querySelector("[data-status]")?.tagName === "BUTTON"`), true)
+    assert.equal(String(await page.read(`document.querySelector("[data-status]")?.textContent || ""`)).includes("rejected"), false)
     await page.read(`document.querySelector("[data-status]").click(); true`)
+    assert.equal(await page.until(`(document.querySelector("[data-agents-pop] .pop-foot")?.textContent || "").includes("rejected inbox file")`), true)
+    await page.read(`document.querySelector("[data-agents-pop] .pop-foot a").click(); true`)
     assert.equal(await page.until(`location.hash.includes("/needs") && (document.querySelector("[data-rejected-files]")?.innerText || "").includes("The card changed.")`), true)
     const text = String(await page.read(`document.querySelector("[data-rejected-files]")?.innerText || ""`) ?? "")
     assert.match(text, /Rejected inbox files/)

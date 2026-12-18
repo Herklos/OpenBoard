@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { appendActivity } from "../src/activity.ts"
 import { loadConfig } from "../src/config.ts"
+import { acquireLock } from "../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
 import { A, B, PASS, attachChromePage, tmpProject, waitFor } from "./helpers.ts"
@@ -449,6 +450,8 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
   if (!chrome) { t.skip("no Chrome"); return }
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
+  mkdirSync(join(project.dir, ".board", "log"), { recursive: true })
+  const lock = acquireLock(join(project.dir, ".board", "log"))
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   const browser = await openChrome(chrome, "ob-next-reset-")
   try {
@@ -482,6 +485,7 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
     }, { timeout: 60_000, interval: 30 })
     assert.equal(gone, true)
   } finally {
+    lock.release()
     await browser.close()
     await web.close()
   }
