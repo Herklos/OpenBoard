@@ -70,7 +70,7 @@ async function openChrome(browser: string) {
   return { send, read, until, paused, setFile, close: async () => { ws.close(); await page.close() } }
 }
 
-test("attachments render in the composer, the drawer and on the card", { skip: skip(findChrome(), process.env) }, async () => {
+test("attachments render in the composer, the drawer and on the card", { skip: skip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -88,7 +88,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
   const big = join(project.dir, "huge.bin")
   writeFileSync(small, "hello board")
   writeFileSync(big, Buffer.alloc(10 * 1024 * 1024 + 1, 1))
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const release = async () => { const row = await page.paused(); await page.send("Fetch.continueRequest", { requestId: row.requestId }) }
   try {
@@ -193,7 +193,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
   }
 })
 
-test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip(findChrome(), process.env) }, async () => {
+test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -204,7 +204,7 @@ test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip
   const stored = putBytes(boardDir, png)
   board.note("attachment_added", { id, sha256: stored.sha256, name: "one.png", type: "image/png", bytes: stored.bytes })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })

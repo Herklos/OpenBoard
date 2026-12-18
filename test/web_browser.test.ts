@@ -159,12 +159,12 @@ async function openChrome(browser: string) {
   return { send, read, until, close: async () => { ws.close(); await page.close() } }
 }
 
-test("headless Chrome loads Needs me and drops the token from the address bar", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("headless Chrome loads Needs me and drops the token from the address bar", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   const { send, read } = page
   try {
@@ -201,12 +201,12 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
   }
 })
 
-test("the two surfaces use the new shell at 1280 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the two surfaces use the new shell at 1280 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
   try {
@@ -273,12 +273,12 @@ test("the two surfaces use the new shell at 1280 and 390", { skip: chromeBrowser
   }
 })
 
-test("the agents pill stays a control under 820", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the agents pill stays a control under 820", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
@@ -327,12 +327,12 @@ test("the agents pill stays a control under 820", { skip: chromeBrowserSkip(find
 
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 
-test("the orchestrator footer, proposal header and bubbles match the artboard", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the orchestrator footer, proposal header and bubbles match the artboard", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const boardDir = join(project.dir, ".board")
   try {
@@ -428,12 +428,12 @@ test("styles ready waits until finite animations and transitions finish", { skip
   }
 })
 
-test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const boardDir = join(project.dir, ".board")
   const reset = () => { rmSync(join(boardDir, "chat/primary.ndjson"), { force: true }); return new ChatStore(boardDir) }
@@ -526,7 +526,7 @@ test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", {
   }
 })
 
-test("a card or record hash keeps the Board on screen", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("a card or record hash keeps the Board on screen", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -534,7 +534,7 @@ test("a card or record hash keeps the Board on screen", { skip: chromeBrowserSki
   const store = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
   const filed = store.file({ kind: "task", title: "Stay on board", body: "Testing task" }, "owner")
   store.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   const boardUp = `document.querySelector("h1")?.textContent === "Board" && document.querySelector("[role='tab'][aria-selected='true']")?.textContent === "Board" && Boolean(document.querySelector(".drawer"))`
   try {
@@ -548,7 +548,7 @@ test("a card or record hash keeps the Board on screen", { skip: chromeBrowserSki
   }
 })
 
-test("a finished checklist keeps its header and Context type matches the artboard", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("a finished checklist keeps its header and Context type matches the artboard", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -562,7 +562,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
   board.file({ kind: "spec_row", title: "First spec" }, "owner")
   board.note("runner_started", { role: "builder", session: "ses-1" })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   const axeRun = `axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`
   const measure = `(() => {
@@ -695,7 +695,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
   }
 })
 
-test("rejected inbox files open Needs me from the Agents popover and Retry and Dismiss update the list", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("rejected inbox files open Needs me from the Agents popover and Retry and Dismiss update the list", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -714,7 +714,7 @@ test("rejected inbox files open Needs me from the Agents popover and Retry and D
   writeRejected(dismissId, "approve")
   writeRejected(retryId, "requeue")
   mkdirSync(join(boardDir, "log"), { recursive: true })
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const lock = acquireLock(join(boardDir, "log"))
   const page = await openChrome(browser)
   try {
@@ -748,7 +748,7 @@ test("rejected inbox files open Needs me from the Agents popover and Retry and D
   }
 })
 
-test("an agent card opens filtered activity and its timeline link opens the drawer", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("an agent card opens filtered activity and its timeline link opens the drawer", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -759,7 +759,7 @@ test("an agent card opens filtered activity and its timeline link opens the draw
   board.claim("builder", A, card.id)
   board.note("runner_started", { role: "builder", session: A.session })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })

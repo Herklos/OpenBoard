@@ -97,7 +97,7 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
   board.note("inbox_applied", { item: "in-1", action: "file", result: { id: "T-3" } })
   for (let i = 0; i < 3; i++) board.note("runner_tool", { role: "builder", session: "ses-b", tool: "bash" })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const snap = await (await fetch(`http://127.0.0.1:${web.port}/api/snapshot`, { headers: { Authorization: `Bearer ${web.token}` } })).json() as {
     views: { health: { tag: string; checks: { sentence: string }[] }; nextUp: { items: { reason: string }[] }; needs: { latestHandoff?: { text: string } } }
   }
@@ -250,7 +250,7 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
   const now = new Date()
   for (let i = 0; i < 12; i++) appendActivity(join(project.dir, ".board"), { session: "s-new", role: "builder", type: "tool", tool: i < 6 ? "Read" : "search", card: newer.id }, now)
   appendActivity(join(project.dir, ".board"), { session: "s-new", role: "builder", type: "end", outcome: "advanced", card: newer.id, cost: 0.42, duration_ms: 12 * 60_000 }, now)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome, "ob-next-screens-")
   try {
     for (const theme of THEMES) {
@@ -408,7 +408,7 @@ test("activity loads the next page when the feed returns a cursor", async (t) =>
   board.file({ kind: "task", title: "Older activity marker" }, "owner")
   for (let i = 0; i < 50; i++) board.file({ kind: "task", title: `Filler ${i}` }, "owner")
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome, "ob-next-activity-")
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=activity&range=7d&filter=all` })
@@ -452,7 +452,7 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
   assert.equal(project.cli(["init"]).code, 0)
   mkdirSync(join(project.dir, ".board", "log"), { recursive: true })
   const lock = acquireLock(join(project.dir, ".board", "log"))
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome, "ob-next-reset-")
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=home` })

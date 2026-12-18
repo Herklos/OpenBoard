@@ -47,7 +47,7 @@ async function openChrome(browser: string) {
   return { send, read, until, close: async () => { ws.close(); await page.close() } }
 }
 
-test("the rejected card and header pill show details and act on the files", { skip: skip(findChrome(), process.env), timeout: 120_000 }, async () => {
+test("the rejected card and header pill show details and act on the files", { skip: skip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -77,7 +77,7 @@ test("the rejected card and header pill show details and act on the files", { sk
   board.verify("s-crit-2", live.id, { verdict: "accept" })
   board.close()
   mkdirSync(join(boardDir, "log"), { recursive: true })
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const lock = acquireLock(join(boardDir, "log"))
   const page = await openChrome(browser)
   try {

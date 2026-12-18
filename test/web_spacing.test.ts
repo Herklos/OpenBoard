@@ -48,12 +48,12 @@ test("findChrome checks the default macOS Chrome install", () => {
 
 const ORDER = ["search", "new", "agents", "settings"]
 
-test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     for (const theme of ["dark", "light"] as const) {
@@ -116,7 +116,7 @@ test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserS
   }
 })
 
-test("search names the listbox and shows notes and handoffs", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("search names the listbox and shows notes and handoffs", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -137,7 +137,7 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
   board.hold(A.session, task.id, "queued after the zeta build")
   board.close()
   addAgentNote(boardDir, "planner", "How the build works", "see <b>zeta</b> before tests")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   const openSearch = async (theme: "dark" | "light", width: number) => {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
@@ -273,12 +273,12 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
   }
 })
 
-test("phone search is a sheet with a Close button above the field", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("phone search is a sheet with a Close button above the field", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   const probe = `(() => {
     const dialog = document.querySelector("[data-search]")?.closest("[role='dialog']")
@@ -348,7 +348,7 @@ test("phone search is a sheet with a Close button above the field", { skip: chro
   }
 })
 
-test("card drawer shows gates, sent back, journey and questions", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+test("card drawer shows gates, sent back, journey and questions", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -377,7 +377,7 @@ test("card drawer shows gates, sent back, journey and questions", { skip: chrome
   board.claim("reviewer", B, task.id)
   board.verify(B.session, task.id, { verdict: "reject", reason: "The 11th call returns 429", rule: "OB4" })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   const contrastOf = `(() => {
     const lum = (rgb) => {

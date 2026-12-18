@@ -27,6 +27,9 @@ test("close() resolves promptly while keep-alive and unfinished connections are 
       if (partial) socket.write(`GET / HTTP/1.1\r\nHost: 127.0.0.1:${web.port}\r\n`)
     }
     await new Promise((resolve) => setTimeout(resolve, 100))
+    const kept = Object.values(agent.freeSockets).flat()
+    assert.equal(kept.length, 1, "keep-alive socket retained by the agent")
+    assert.equal(kept[0]!.destroyed, false)
     const started = Date.now()
     const closed = await Promise.race([
       web.close().then(() => true),

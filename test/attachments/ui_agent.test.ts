@@ -144,7 +144,7 @@ async function openChrome(browser: string) {
   return { send, read, until, close: async () => { ws.close(); await page.close() } }
 }
 
-test("the drawer groups agent files, notes, captions and timeline", { skip: skip(findChrome(), process.env) }, async () => {
+test("the drawer groups agent files, notes, captions and timeline", { skip: skip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -177,7 +177,7 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
   const reviewer = { ...B, model: "gpt-6.2-sol (openai)", root: project.dir }
   runTool(boardAttach, board, reviewer, { id: task.id, path: proof, purpose: "evidence", note: "After: e-hero" })
   board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })

@@ -29,7 +29,7 @@ function fileHeic(boardDir: string, name: string, mark: number) {
   } finally { board.close() }
 }
 
-test("settings attachments dialog and a HEIC preview", { skip: findChrome() ? false : "no Chrome" }, async () => {
+test("settings attachments dialog and a HEIC preview", { skip: findChrome() ? false : "no Chrome" }, async (t) => {
   const browser = findChrome()!
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
@@ -42,7 +42,7 @@ test("settings attachments dialog and a HEIC preview", { skip: findChrome() ? fa
   chmodSync(sips, 0o755)
   const saved = process.env.PATH
   process.env.PATH = `${bin}:${saved ?? ""}`
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser, "attf-storage")
   const axe = async (root: string, label: string) => {
     await page.read(axeSource)
