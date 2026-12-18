@@ -59,6 +59,31 @@ export function fallbackCountsForRows(counts: Record<string, number> | null): Re
   return counts
 }
 
+export function fallbackCountsFromSources(
+  settings: { values?: Record<string, unknown>; models?: Record<string, unknown> } | null,
+  models: { roles?: Record<string, { providers?: string[] | null }> } | null,
+): Record<string, number> | null {
+  if (!settings || models == null) return null
+  const values = settings.values ?? {}
+  const global = Array.isArray(values.providers) ? values.providers.filter((item) => typeof item === "string") : []
+  const names = new Set<string>([
+    ...Object.keys(settings.models ?? {}),
+    ...Object.keys(models.roles ?? {}),
+  ])
+  for (const key of Object.keys(values)) {
+    const match = /^roles\.([a-z][a-z0-9_-]*)\./.exec(key)
+    if (match) names.add(match[1]!)
+  }
+  if (!names.size) return null
+  const next: Record<string, number> = {}
+  for (const name of names) {
+    const own = values[`roles.${name}.providers`]
+    const list = Array.isArray(own) ? own : models.roles?.[name]?.providers ?? global
+    next[name] = Array.isArray(list) ? list.length : global.length
+  }
+  return next
+}
+
 export function roleAddFieldId(role: string): string {
   return `fallback-add-${role}`
 }

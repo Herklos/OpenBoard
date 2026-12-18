@@ -6,7 +6,7 @@ import { loadConfig } from "../../src/config.ts"
 import { acquireLock } from "../../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
-import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, fallbackCountsForRows, fallbackLinkText, fallbackYamlPreview, familyPill, otherFamilySuggestions, resumeButtonFaces, roleAddFieldId, roleDisclosureId, sameFamilyWarning, switchArrowClaimsKey, switchLoadAlert, switchShownModel, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
+import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, fallbackCountsForRows, fallbackCountsFromSources, fallbackLinkText, fallbackYamlPreview, familyPill, otherFamilySuggestions, resumeButtonFaces, roleAddFieldId, roleDisclosureId, sameFamilyWarning, switchArrowClaimsKey, switchLoadAlert, switchShownModel, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
 import { findChrome, readyTask, tmpProject } from "../helpers.ts"
 import { openChrome } from "../ui/chrome-page.ts"
 
@@ -228,6 +228,26 @@ test("failed fallback counts stay hidden and a loaded zero still says none", () 
   const agents = readFileSync(new URL("../../src/web/app/agents.tsx", import.meta.url), "utf8")
   assert.equal(agents.includes("setCounts({})"), false)
   assert.match(agents, /fallbackCountsForRows/)
+  assert.match(agents, /fallbackCountsFromSources/)
+  assert.equal(agents.includes("next.builder = global.length"), false)
+})
+
+test("agents fallback counts hide when the models catalog fails and name every role from settings", () => {
+  const settings = {
+    values: {
+      providers: ["openai/gpt-5", "google/gemini-2.5-pro"],
+      "roles.reviewer.providers": ["google/gemini-2.5-pro"],
+    },
+    models: { builder: { model: "anthropic/claude-sonnet-4-5" }, reviewer: {} },
+  }
+  assert.equal(fallbackCountsFromSources(settings, null), null)
+  assert.equal(fallbackCountsForRows(fallbackCountsFromSources(settings, null)), null)
+  assert.deepEqual(fallbackCountsFromSources(settings, {}), { builder: 2, reviewer: 1 })
+  assert.equal(fallbackCountsFromSources({ values: { providers: ["openai/gpt-5", "google/gemini-2.5-pro"] } }, {}), null)
+  assert.deepEqual(fallbackCountsFromSources(
+    { values: { "roles.builder.model": "anthropic/claude-sonnet-4-5" }, models: {} },
+    { roles: { reviewer: { providers: ["openai/gpt-5"] } } },
+  ), { builder: 0, reviewer: 1 })
 })
 
 test("own-chain focus is the add field and default-chain focus is the disclosure", () => {

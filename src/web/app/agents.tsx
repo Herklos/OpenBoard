@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, agents, getJson, go, home, liveAgents, openId, runner, shellStatus, token } from "./data.ts"
-import { fallbackCountsForRows, fallbackLinkText, untilClock } from "./fallback/model.ts"
+import { fallbackCountsForRows, fallbackCountsFromSources, fallbackLinkText, untilClock } from "./fallback/model.ts"
 import { activityLines } from "../event-label.ts"
 import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
 import { Card } from "./ui/card.tsx"
@@ -32,20 +32,10 @@ function useFallbackCounts(): Record<string, number> | null {
     const headers = new Headers()
     if (token) headers.set("Authorization", `Bearer ${token}`)
     void Promise.all([
-      getJson("/api/settings", { headers }) as Promise<{ values?: Record<string, unknown> }>,
-      getJson("/api/models", { headers }).catch(() => ({})) as Promise<{ roles?: Record<string, { providers?: string[] }> }>,
+      getJson("/api/settings", { headers }) as Promise<{ values?: Record<string, unknown>; models?: Record<string, unknown> }>,
+      getJson("/api/models", { headers }).then((body) => body as { roles?: Record<string, { providers?: string[] | null }> }).catch(() => null),
     ]).then(([settings, models]) => {
-      const values = settings.values ?? {}
-      const global = Array.isArray(values.providers) ? values.providers.filter((item) => typeof item === "string") : []
-      const names = new Set<string>([...Object.keys(models.roles ?? {})])
-      const next: Record<string, number> = {}
-      for (const name of names) {
-        const own = values[`roles.${name}.providers`]
-        const list = Array.isArray(own) ? own : models.roles?.[name]?.providers ?? global
-        next[name] = Array.isArray(list) ? list.length : global.length
-      }
-      if (!names.size) next.builder = global.length
-      setCounts(next)
+      setCounts(fallbackCountsFromSources(settings, models))
     }).catch(() => undefined)
   }, [])
   return fallbackCountsForRows(counts)
