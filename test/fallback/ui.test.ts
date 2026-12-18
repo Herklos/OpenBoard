@@ -409,14 +409,14 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
       if (until) until.click()
       return true
     })()`)
-    assert.equal(await page.until(`document.querySelector("[data-switch-submit]")?.getAttribute("aria-label") === "Resume on gpt-5-codex. Resume builder on openai/gpt-5-codex"`), true)
+    assert.equal(await page.until(`(document.querySelector("[data-switch-submit]")?.textContent || "").replace(/\\s+/g, " ").trim() === "Resume builder on openai/gpt-5-codex"`), true)
     const popLabel = await page.read(`(() => {
       const submit = document.querySelector("[data-switch-submit]")
-      const label = submit?.getAttribute("aria-label") || ""
+      const label = (submit?.textContent || "").replace(/\\s+/g, " ").trim()
       submit?.click()
       return label
     })()`) as string
-    assert.equal(popLabel, "Resume on gpt-5-codex. Resume builder on openai/gpt-5-codex")
+    assert.equal(popLabel, "Resume builder on openai/gpt-5-codex")
     assert.equal(await page.until(`document.querySelector("#stall")?.innerText?.includes("Saved offline")`), true)
     lock.release()
     const { drainInbox } = await import("../../src/inbox.ts")
@@ -527,10 +527,8 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
 
     await page.read(`location.hash = "#/agents"; true`)
     assert.equal(await page.until(`document.querySelector("[data-fallback-link]")`), true)
-    const link = await page.read(`(() => {
-      const node = document.querySelector("[data-agent='builder'] [data-fallback-link]")
-      return { text: node?.textContent?.trim() || "", href: node?.getAttribute("href") || "" }
-    })()`) as { text: string; href: string }
+    const link = await page.read(`(() => { const node = document.querySelector("[data-fallback-link][href*='role=builder']"); let box = node && node.parentElement; while (box && box.tagName !== "BUTTON" && box.getAttribute("role") !== "link") box = box.parentElement; return { text: (node && node.textContent || "").trim(), href: node ? node.getAttribute("href") || "" : "", nested: Boolean(box) } })()`) as { text: string; href: string; nested: boolean }
+    assert.equal(link.nested, false)
     assert.match(link.text, /^\+\d+ fallbacks ›$/)
     await page.read(`document.querySelector("[data-fallback-link]").click(); true`)
     assert.equal(await page.until(`location.hash.includes("focus=fallbacks") && location.hash.includes("role=builder")`), true)

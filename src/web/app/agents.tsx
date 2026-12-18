@@ -93,7 +93,6 @@ export function AgentsScreen() {
                 <span>{agent.card?.title}</span>
                 <span class="grow" />
                 <span class="quiet">{agent.model ?? "n/a"} · {agent.provider ?? "n/a"}</span>
-                {fallbacks ? <FallbackLink role={agent.role} count={fallbacks[agent.role] ?? 0} /> : null}
                 {until ? <span class="pill pill-neutral">until {untilClock(until)}</span> : null}
                 {elapsed ? <span>{elapsed}</span> : null}
                 <span class={lease.warn ? "lease warn" : "lease"}>{lease.left === "no lease" ? <span>no lease</span> : <><span class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></span><span>{lease.left}</span></>}</span>
@@ -113,6 +112,7 @@ export function AgentsScreen() {
                 <a href={`#record=${encodeURIComponent(agent.card.id)}`} onClick={(event) => { event.preventDefault(); event.stopPropagation(); openId.value = agent.card!.id! }} onKeyDown={(event) => event.stopPropagation()}>Open card timeline</a>
               ) : null}
             </article>
+            {fallbacks ? <FallbackLink role={agent.role} count={fallbacks[agent.role] ?? 0} /> : null}
           </Card>
         )
       })}
@@ -127,9 +127,9 @@ export function AgentsScreen() {
                   <b>{agent.role}</b>
                   <span data-why>{agent.why}</span>
                   <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>
-                  {fallbacks ? <FallbackLink role={agent.role} count={fallbacks[agent.role] ?? 0} /> : null}
                   {until ? <span class="pill pill-neutral">until {untilClock(until)}</span> : null}
                 </button>
+                {fallbacks ? <FallbackLink role={agent.role} count={fallbacks[agent.role] ?? 0} /> : null}
               </li>
             )
           })}

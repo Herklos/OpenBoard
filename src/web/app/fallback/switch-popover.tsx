@@ -136,17 +136,21 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     const previous = current
     const base = own ?? snap.providers
     const nextChain = chainWithPrevious(previous, base, picked)
-    void saveFallback(snap, [
-      { key: `models.${request.role}`, value: picked },
-      { key: `roles.${request.role}.providers`, value: nextChain },
-    ]).then((next) => {
-      setSnap(next)
-      return resumeRole(request.role, picked)
-    }).then((result) => {
-      if (!result || !result.ok) return fail(result?.reason || "save failed", result?.code)
+    const snapNow = snap
+    void resumeRole(request.role, picked).then(async (result) => {
+      if (!result.ok) return fail(result.reason, result.code)
+      try {
+        setSnap(await saveFallback(snapNow, [
+          { key: `models.${request.role}`, value: picked },
+          { key: `roles.${request.role}.providers`, value: nextChain },
+        ]))
+      } catch (error) {
+        const reason = error as Error & { code?: string }
+        return fail(reason.message, reason.code)
+      }
       if (result.queued) return finish("", true)
       finish(`${request.role} now uses ${shortModel(picked)}.`)
-    }).catch((error: Error & { code?: string }) => fail(error.message, error.code))
+    })
   }
   const onKey = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); onClose(); return }
@@ -251,7 +255,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
         <div class="sw-foot">
           <span class="sw-keys"><kbd>↑↓</kbd> pick <kbd>↵</kbd> resume</span>
           <button type="button" class="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button type="button" class="btn btn-accent" data-switch-submit disabled={!picked || busy} aria-label={picked ? `Resume on ${shortModel(picked)}. Resume ${request.role} on ${picked}` : undefined} onClick={submit}>{busy ? "Resuming…" : picked ? `Resume on ${shortModel(picked)}` : "Pick a model"}</button>
+          <button type="button" class="btn btn-accent" data-switch-submit disabled={!picked || busy} onClick={submit}>{busy ? "Resuming…" : picked ? <>Resume <span className="sr-only">{request.role} </span>on <span className="sr-only">{providerOf(picked)}/</span>{shortModel(picked)}</> : "Pick a model"}</button>
         </div>
       </div>
     </>

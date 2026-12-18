@@ -119,7 +119,7 @@ h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
 }
 .today .jump { grid-column: 1 / -1; }
 .jump { color: var(--accent); font: 600 var(--t-body) var(--font-sans); }
-.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.vh, .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 a.today:hover, a.home-activity:hover { border-color: var(--border-strong); }
 a.home-activity { display: block; color: inherit; text-decoration: none; }
 .back-home { display: block; color: var(--accent); text-decoration: none; margin-bottom: 4px; }
