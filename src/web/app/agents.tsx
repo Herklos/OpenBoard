@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, agents, getJson, go, home, liveAgents, openId, runner, shellStatus, token } from "./data.ts"
-import { fallbackCountsForRows, fallbackCountsFromSources, fallbackLinkText, untilClock } from "./fallback/model.ts"
+import { fallbackCountsForRows, fallbackCountsFromSources, fallbackLinkText, overrideUntil, untilClock } from "./fallback/model.ts"
 import { activityLines } from "../event-label.ts"
 import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
 import { Card } from "./ui/card.tsx"
@@ -82,6 +82,7 @@ export function AgentsScreen() {
         const lease = leaseView(agent.startedAt, agent.lease?.expiresAt, now)
         const elapsed = agent.state === "running" && agent.startedAt ? formatElapsed(now - Date.parse(agent.startedAt)) : ""
         const last = agent.recentEvents?.at(-1)
+        const until = overrideUntil(overrides, agent.role)
         return (
           <Card key={agent.role}>
             <article data-agent={agent.role} role="link" tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
@@ -93,7 +94,7 @@ export function AgentsScreen() {
                 <span class="grow" />
                 <span class="quiet">{agent.model ?? "n/a"} · {agent.provider ?? "n/a"}</span>
                 {fallbacks ? <FallbackLink role={agent.role} count={fallbacks[agent.role] ?? 0} /> : null}
-                {overrides.find((row) => row.role === agent.role)?.until ? <span class="pill pill-neutral">until {untilClock(overrides.find((row) => row.role === agent.role)?.until)}</span> : null}
+                {until ? <span class="pill pill-neutral">until {untilClock(until)}</span> : null}
                 {elapsed ? <span>{elapsed}</span> : null}
                 <span class={lease.warn ? "lease warn" : "lease"}>{lease.left === "no lease" ? <span>no lease</span> : <><span class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></span><span>{lease.left}</span></>}</span>
               </header>
@@ -118,17 +119,20 @@ export function AgentsScreen() {
       <Card>
         <h2>Not running</h2>
         <ul data-idle>
-          {idle.map((agent) => (
-            <li key={agent.role} data-agent={agent.role}>
-              <button tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
-                <b>{agent.role}</b>
-                <span data-why>{agent.why}</span>
-                <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>
-                {fallbacks ? <FallbackLink role={agent.role} count={fallbacks[agent.role] ?? 0} /> : null}
-                {overrides.find((row) => row.role === agent.role)?.until ? <span class="pill pill-neutral">until {untilClock(overrides.find((row) => row.role === agent.role)?.until)}</span> : null}
-              </button>
-            </li>
-          ))}
+          {idle.map((agent) => {
+            const until = overrideUntil(overrides, agent.role)
+            return (
+              <li key={agent.role} data-agent={agent.role}>
+                <button tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
+                  <b>{agent.role}</b>
+                  <span data-why>{agent.why}</span>
+                  <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>
+                  {fallbacks ? <FallbackLink role={agent.role} count={fallbacks[agent.role] ?? 0} /> : null}
+                  {until ? <span class="pill pill-neutral">until {untilClock(until)}</span> : null}
+                </button>
+              </li>
+            )
+          })}
           {idle.length ? null : <li class="quiet">Every role is active.</li>}
         </ul>
       </Card>

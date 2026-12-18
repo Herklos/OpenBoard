@@ -60,7 +60,7 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
     else if (pinned && model === pinned.model && candidate) override = candidate
     if (previous && override) {
       const from = fallback.tried.at(-1) ?? primary ?? "the configured model"
-      board.note("runner_fallback", { role, message: `${role}: ${from} failed (${previous.kind}), using ${model}` })
+      board.note("runner_fallback", { role, model, message: `${role}: ${from} failed (${previous.kind}), using ${model}`, cause: { kind: previous.kind, message: previous.message } })
     }
     fallback.tried.push(model ?? provider ?? "the configured model")
     break

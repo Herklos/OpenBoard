@@ -8,7 +8,7 @@
 - Needs me starts with a Stuck now section and filter, with the trigger card joined under its blocker. Rejected inbox files move to the end of Needs me.
 - A card that fails the same way 3 times in a row is parked by the loop guard (Paused after 3 failures) instead of suspending the role. Its drawer shows the loop-parked callout with Copy error, the attempts, Re-queue and Archive.
 - /api/board, /api/view/needs and /api/health expose stall, blockers and parked loop-guard metadata.
-- Stall banner Switch model: Until the reset time is a temporary `runner_model_override`; Make default saves the role's model in `.opencode/agents/<role>.md`. Settings, Fallback models, edits the chains. `runner_resume` accepts an optional `model`. `GET /api/models` returns the catalog, families, pauses and live overrides.
+- Stall banner Switch model: Until the reset time is a temporary `runner_model_override`; Make default saves the role's model in `.opencode/agents/<role>.md` and seeds the previous model as the first fallback in `roles.<role>.providers`. Settings, Fallback models, edits the chains. `runner_resume` accepts an optional `model`. `GET /api/models` returns the catalog, families, pauses and live overrides.
 - openboard status prints a Runner stalled block when Ready tasks are blocked with nothing running, with the trigger card, reset time and recovery command. openboard doctor warns about blocked Ready tasks and reports broken symlinks in the project.
 
 ### Changed

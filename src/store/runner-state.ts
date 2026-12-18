@@ -218,7 +218,11 @@ export function applyRunner(runner: RunnerState, e: BoardEvent) {
       if (typeof d.role !== "string" || !d.role) break
       if (!runner.overrides) runner.overrides = {}
       if (typeof d.model !== "string" || !d.model) { delete runner.overrides[d.role]; break }
-      setRunnerValue(runner.overrides, d.role, { model: d.model, until: typeof d.until === "string" ? d.until : "" })
+      setRunnerValue(runner.overrides, d.role, {
+        model: d.model,
+        until: typeof d.until === "string" ? d.until : "",
+        ...(e.ts ? { setAt: e.ts } : {}),
+      })
       break
     }
   }

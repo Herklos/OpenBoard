@@ -131,8 +131,10 @@ test("runner_resume with a model clears the suspension and records the override"
   assert.equal(board.runner.suspended.builder, undefined)
   const noted = board.events.find((event) => event.type === "runner_model_override")
   assert.deepEqual(noted?.data, { role: "builder", model: "openai/gpt-5-codex", until: UNTIL })
-  const overrides = (board.runner as { overrides?: Record<string, { model: string; until: string }> }).overrides
-  assert.deepEqual(overrides?.builder, { model: "openai/gpt-5-codex", until: UNTIL })
+  const overrides = (board.runner as { overrides?: Record<string, { model: string; until: string; setAt?: string }> }).overrides
+  assert.equal(overrides?.builder?.model, "openai/gpt-5-codex")
+  assert.equal(overrides?.builder?.until, UNTIL)
+  assert.equal(overrides?.builder?.setAt, noted?.ts)
   board.close()
 })
 
@@ -302,7 +304,7 @@ test("runner_resume without a model keeps a live override", async () => {
   suspend(board, "builder")
   await resume(opened.dir, board, "builder", "openai/gpt-5-codex")
   await resume(opened.dir, board, "builder")
-  assert.deepEqual(board.runner.overrides?.builder, { model: "openai/gpt-5-codex", until: UNTIL })
+  assert.deepEqual(board.runner.overrides?.builder, { model: "openai/gpt-5-codex", until: UNTIL, setAt: now.toISOString() })
   board.close()
 })
 

@@ -125,6 +125,10 @@ export function shortModel(model: string): string {
   return cut < 0 ? model : model.slice(cut + 1)
 }
 
+export function overrideUntil(overrides: { role: string; until?: string }[], role: string): string {
+  return overrides.find((row) => row.role === role)?.until ?? ""
+}
+
 export function untilClock(until: string | undefined): string {
   if (!until) return ""
   if (/^\d{1,2}:\d{2}$/.test(until)) return until.padStart(5, "0")

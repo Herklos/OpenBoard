@@ -2,12 +2,14 @@ import assert from "node:assert/strict"
 import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { loadConfig } from "../../src/config.ts"
+import { CLASS_LIMITS, loadConfig, type RunnerConfig } from "../../src/config.ts"
+import { suspensionFacts } from "../../src/fallback/bits.ts"
 import { acquireLock } from "../../src/lock.ts"
+import { Runner } from "../../src/runner.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
-import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, fallbackCountsForRows, fallbackCountsFromSources, fallbackLinkText, fallbackYamlPreview, familyPill, otherFamilySuggestions, resumeButtonFaces, roleAddFieldId, roleDisclosureId, sameFamilyWarning, switchArrowClaimsKey, switchLoadAlert, switchShownModel, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
-import { findChrome, readyTask, tmpProject } from "../helpers.ts"
+import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, fallbackCountsForRows, fallbackCountsFromSources, fallbackLinkText, fallbackYamlPreview, familyPill, otherFamilySuggestions, overrideUntil, resumeButtonFaces, roleAddFieldId, roleDisclosureId, sameFamilyWarning, switchArrowClaimsKey, switchLoadAlert, switchShownModel, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
+import { findChrome, readyTask, tmpBoard, tmpProject } from "../helpers.ts"
 import { openChrome } from "../ui/chrome-page.ts"
 
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -114,6 +116,47 @@ test("effectiveRoleModel prefers a live override of the independent role", () =>
   assert.equal(triedMeta(undefined), "tried · failed")
 })
 
+test("a real runner_fallback note supplies triedFallbacks", async () => {
+  const t = tmpBoard(() => now)
+  readyTask(t)
+  const limits = { enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120, global_steps: true, global_idle: true, class_limits: CLASS_LIMITS, triggers: [], require_configured_model: true } as RunnerConfig
+  const runner = new Runner({
+    board: t.board, boardDir: join(t.dir, "b"), now: () => now, sandbox: "on", env: { OPENBOARD_RUNNER: "1" }, config: () => limits, modelOf: async () => "anthropic/claude-sonnet-4-5",
+    client: { async create() { return "ses-1" }, async prompt() {}, async wait() {}, async interrupt() {} },
+  })
+  await runner.startBody("builder", undefined, undefined, undefined, { models: ["openai/gpt-5-codex"], tried: ["anthropic/claude-sonnet-4-5"], counted: true }, { kind: "quota", message: "quota" })
+  const noted = t.board.events.find((event) => event.type === "runner_fallback")
+  assert.equal(noted?.data.model, "openai/gpt-5-codex")
+  assert.deepEqual(suspensionFacts(t.board.events, "builder", "quota").triedFallbacks, [{ model: "openai/gpt-5-codex", at: noted?.ts, kind: "quota" }])
+  t.board.close()
+})
+
+test("Make default docs seed the previous model as the first fallback", () => {
+  const operating = readFileSync(new URL("../../docs/OPERATING.md", import.meta.url), "utf8")
+  const changelog = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8")
+  assert.match(operating, /Make default[\s\S]{0,400}roles\.<role>\.providers[\s\S]{0,200}chainWithPrevious/)
+  assert.match(changelog, /Make default[\s\S]{0,300}first fallback/)
+})
+
+test("runner_model_override writes setAt on the live override", async () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const until = "2026-12-09T18:00:00.000Z"
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")), () => now)
+  board.note("runner_suspended", { role: "builder", failures: 1, until, level: 1, reason: "quota", cause: { kind: "quota", message: "quota" } })
+  const { deposit, drainInbox } = await import("../../src/inbox.ts")
+  deposit(join(project.dir, ".board"), "runner_resume", { role: "builder", model: "openai/gpt-5-codex" })
+  await drainInbox(board, join(project.dir, ".board"))
+  assert.equal(board.runner.overrides?.builder?.setAt, board.events.find((event) => event.type === "runner_model_override")?.ts)
+  board.close()
+})
+
+test("the Agents until pill looks up an override once", () => {
+  assert.equal(overrideUntil([{ role: "builder", until: "2026-12-09T17:02:00.000Z" }], "builder"), "2026-12-09T17:02:00.000Z")
+  const source = readFileSync(new URL("../../src/web/app/agents.tsx", import.meta.url), "utf8")
+  assert.equal(source.includes("overrides.find"), false)
+  assert.equal((source.match(/overrideUntil\(/g) ?? []).length, 2)
+})
 test("switchShownModel prefers the live override over the agent model", () => {
   const roles = [{ name: "builder", model: "anthropic/claude-sonnet-4-5" }]
   const overrides = [{ role: "builder", model: "openai/gpt-5" }]
