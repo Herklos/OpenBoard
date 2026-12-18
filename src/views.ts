@@ -807,13 +807,12 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const existing = items.find((item) => item.id === record.id)
       if (existing) {
         existing.blockers = [...(existing.blockers ?? []), ...blocks]
-        const live = record.run.phase === "leased" && leaseActive(record, now)
-        if (!live && blocks.some((block) => block.kind === "question"))
+        if (blocks.some((block) => block.kind === "question"))
           existing.waitingReason = { kind: "question", code: "question", text: "Waiting for an answer." }
         continue
       }
       const sinceUtc = blocks[0]!.since
-      const question = blocks.some((block) => block.kind === "question") && !(record.run.phase === "leased" && leaseActive(record, now))
+      const question = blocks.some((block) => block.kind === "question")
       items.push({
         id: record.id, title: record.title, kind: record.kind, ...cardFields(record, true),
         ...(record.body ? { body: record.body } : {}),

@@ -10,7 +10,8 @@ import { loadConfig } from "../../src/config.ts"
 import { viewsFromBoard } from "../../src/views.ts"
 import { runnerNextSessions } from "../../src/runner.ts"
 import { actionFrom } from "../../src/actions.ts"
-import { deposit, drainInbox } from "../../src/inbox.ts"
+import { deposit, drainInbox, parseItem } from "../../src/inbox.ts"
+import { processStart } from "../../src/lock.ts"
 import { TOOLS, runTool } from "../../src/tools.ts"
 import { ChatStore } from "../../src/chat.ts"
 import { waitingReason } from "../../src/observe/wait.ts"
@@ -488,6 +489,68 @@ test("a stored answer proposal is ignored and confirmation is refused", async ()
   } finally {
     await web.close()
   }
+})
+
+test("answer --wait 0 treats a reader.json pid as the reader, not the next time", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  mkdirSync(join(boardDir, "state"), { recursive: true })
+  const file = join(boardDir, "state/reader.json")
+  const soon = new Date(Date.now() + 60_000).toISOString()
+  const past = new Date(Date.now() - 120_000).toISOString()
+  writeFileSync(file, JSON.stringify({ seconds: 5, next: soon, pid: 2147483646, start: "0" }) + "\n")
+  const stale = p.cli(["answer", "T-1", "no", "--wait", "0"])
+  assert.equal(stale.code, 2, stale.out)
+  assert.match(stale.out, /queued in \.board\/inbox\//)
+  const start = processStart(process.pid)
+  assert.ok(start)
+  writeFileSync(file, JSON.stringify({ seconds: 5, next: soon, pid: process.pid, start }) + "\n")
+  const ahead = p.cli(["answer", "T-1", "yes", "--wait", "0"])
+  assert.equal(ahead.code, 0, ahead.out)
+  assert.match(ahead.out, /^queued /)
+  writeFileSync(file, JSON.stringify({ seconds: 5, next: past, pid: process.pid, start }) + "\n")
+  const behind = p.cli(["answer", "T-1", "later", "--wait", "0"])
+  assert.equal(behind.code, 0, behind.out)
+  assert.match(behind.out, /^queued /)
+  writeFileSync(file, JSON.stringify({ seconds: 5, next: soon, pid: process.pid, start: start + "-other" }) + "\n")
+  const reused = p.cli(["answer", "T-1", "nope", "--wait", "0"])
+  assert.equal(reused.code, 2, reused.out)
+})
+
+test("an open question on a live lease is a question wait in the record and Needs me", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "Ship it?")
+  const now = new Date()
+  const reason = { kind: "question", code: "question", text: "Waiting for an answer." }
+  const rec = viewsFromBoard(b, { now, view: "record", id: task.id }).record as { column?: string; waitingReason?: typeof reason }
+  assert.equal(rec.column, "in_progress")
+  assert.deepEqual(rec.waitingReason, reason)
+  const row = (viewsFromBoard(b, { now, view: "needs" }).needs as { items: { id: string; waitingReason?: typeof reason }[] }).items.find((item) => item.id === task.id)
+  assert.deepEqual(row?.waitingReason, reason)
+  assert.deepEqual(waitingReason({
+    column: "in_review", depends: [], gate: { on: true, why: "", usageStopped: false },
+    busy: true, leaseActive: true, triggered: false, id: task.id, events: b.events,
+  }), reason)
+  assert.equal(waitingReason({
+    column: "in_progress", depends: ["T-9"], gate: { on: false, why: "runner off", usageStopped: false },
+    busy: true, leaseActive: true, triggered: false, id: "T-none", events: b.events,
+  }), undefined)
+  b.close()
+})
+
+test("an answer inbox item with a proposal id is schema_invalid", () => {
+  const raw = JSON.stringify({
+    version: 1, id: "0123456789abcdef", created_at: "2026-01-01T00:00:00.000Z", by: { user: "owner" },
+    action: "answer", args: { id: "T-1", text: "yes" }, via: "web", proposalId: "0123456789abcdef",
+  })
+  assert.throws(() => parseItem(raw, raw.length), (error: unknown) => {
+    assert.equal((error as { code?: string }).code, "schema_invalid")
+    return true
+  })
 })
 
 test("builder skill instructs block with topic, handoff, and release for questions", () => {

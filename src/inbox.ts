@@ -7,7 +7,7 @@ import { applyBranchAction, isChatText } from "./actions.ts"
 import { cardVersion, conflictSentence } from "./card-version.ts"
 import type { Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
-import { readLock } from "./lock.ts"
+import { processAlive, processStart, readLock } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
@@ -109,10 +109,10 @@ export function serverLikely(boardDir: string, gesture?: "answer"): boolean {
   if (gesture !== "answer") return true
   try {
     const parsed = JSON.parse(readFileSync(path, "utf8"))
-    const when = typeof parsed?.next === "string" ? Date.parse(parsed.next) : NaN
-    if (!Number.isFinite(when)) return true
-    const seconds = typeof parsed.seconds === "number" && Number.isFinite(parsed.seconds) ? parsed.seconds : 5
-    return Date.now() <= when + Math.max(5000, 2 * seconds * 1000)
+    const pid = parsed?.pid, start = typeof parsed?.start === "string" ? parsed.start : "", observed = typeof pid === "number" ? processStart(pid) : undefined
+    if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0) return processAlive(pid) && (!start || observed === undefined || observed === start)
+    const when = typeof parsed?.next === "string" ? Date.parse(parsed.next) : NaN, seconds = typeof parsed?.seconds === "number" && Number.isFinite(parsed.seconds) ? parsed.seconds : 5
+    return !Number.isFinite(when) || Date.now() <= when + Math.max(5000, 2 * seconds * 1000)
   } catch { return true }
 }
 
@@ -241,7 +241,7 @@ export function parseItem(raw: string, size: number): InboxItem {
     via = "web"
   }
   const proposalId = parsed.proposalId
-  if (proposalId !== undefined && (typeof proposalId !== "string" || !HEX.test(proposalId) || via !== "web" || parsed.action === "chat"))
+  if (proposalId !== undefined && (typeof proposalId !== "string" || !HEX.test(proposalId) || via !== "web" || parsed.action === "chat" || parsed.action === "answer"))
     invalid("schema_invalid", "Invalid proposal id.", "Confirm the proposal from the web API.")
   let click: string | undefined
   if (parsed.click !== undefined) {

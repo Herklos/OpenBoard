@@ -1,7 +1,7 @@
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import type { Config } from "./config.ts"
-import { acquireLock, holderAdvice, lockedMessage, processCommand, readLock, type Lock } from "./lock.ts"
+import { acquireLock, holderAdvice, lockedMessage, processCommand, processStart, readLock, type Lock } from "./lock.ts"
 import { Board, BoardError } from "./store.ts"
 
 export type Timer = { clear(): void }
@@ -279,10 +279,13 @@ export class Presence {
     if (!path) return
     const holder = this.seen
     mkdirSync(dirname(path), { recursive: true })
+    const start = processStart(process.pid)
     writeFileSync(path, JSON.stringify({
       seconds: this.retrySeconds,
       last: this.lastTry,
       next: this.nextTry,
+      pid: process.pid,
+      ...(start ? { start } : {}),
       ...(holder ? { holder } : {}),
     }) + "\n")
   }
