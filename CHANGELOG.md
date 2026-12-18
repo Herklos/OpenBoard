@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.12.6 - 2026-12-18
+
+### Added
+- Web UI for agent-suggested rules and context updates: suggestion rows with word and line diffs, stale and sent-back flags, Why and evidence, a History disclosure, and an inline Suggest change / Suggest update form.
+- Runner stall visibility: when Ready cards are blocked and nothing is running, a stall strip in the shell says why (suspended role, daily or usage limit, paused runner, loop-parked card) with a reset time in local time and a primary action (Resume, Raise limit, or Inspect the trigger card). The Board Ready column shows a Can't start pill that links to the strip.
+- Needs me starts with a Stuck now section and filter, with the trigger card joined under its blocker. Rejected inbox files move to the end of Needs me.
+- A card that fails the same way 3 times in a row is parked by the loop guard (Paused after 3 failures) instead of suspending the role. Its drawer shows the loop-parked callout with Copy error, the attempts, Re-queue and Archive.
+- /api/board, /api/view/needs and /api/health expose stall, blockers and parked loop-guard metadata.
+- openboard status prints a Runner stalled block when Ready tasks are blocked with nothing running, with the trigger card, reset time and recovery command. openboard doctor warns about blocked Ready tasks and reports broken symlinks in the project.
+
+### Changed
+- The Agents pill shows runner health only (suspended roles, daily or usage limit, paused, running, failed, idle). Rejected inbox files no longer change the pill; they count in the Needs me badge and appear in the Agents popover footer with Show in Needs me.
+- The Needs me link has the accessible name Needs me: N stuck now, N approvals, N rejected files.
+- Only one shell strip shows at a time: Offline, then No board server, then stall, then Server restarted.
+- Page budgets: the first script is 131,762 B, the stylesheet 74,528 B, and all scripts together 344,683 B.
+
+### Fixed
+- Broken or cyclic symlinks inside the project no longer stop the runner from starting Ready tasks. Symlinks that point outside the project are still refused. Recursive reads skip node_modules and .git unless they are targeted.
+- openboard status and doctor find the stall state when the project is opened through a symlinked path.
+- Suggestions layout: pending rule suggestions stack vertically, evidence links are separated, inline links in suggestion text are underlined, and the Needs me order is consistent.
+- Singular copy: "1 Ready card is waiting." and "failed 1 time in a row".
+- The loop-parked card drawer no longer repeats the generic red Blocked: repeated_failure callout under the loop-parked banner.
+- openboard status and Needs you call a card parked by the loop guard "parked by the loop guard", not "parked by owner".
+
+### Migration
+- None.
+
 ## 0.12.5 - 2026-12-17
 
 ### Added
