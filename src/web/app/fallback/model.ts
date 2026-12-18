@@ -75,6 +75,15 @@ export function effectiveRoleModel(
   return roles.find((row) => row.name === role)?.model ?? ""
 }
 
+export function switchShownModel(
+  role: string,
+  roles: { name: string; model: string }[],
+  overrides: { role: string; model: string }[],
+  requestModel = "",
+): string {
+  return effectiveRoleModel(role, roles, overrides) || requestModel
+}
+
 export function triedMeta(at: string | undefined): string {
   const clock = untilClock(at)
   return clock ? `tried ${clock} · failed` : "tried · failed"
@@ -122,8 +131,8 @@ export function buildSwitchList(input: SwitchListInput): { rows: SwitchRow[]; cu
 
 const PROVIDER_CAUSES = new Set(["quota", "auth", "provider_error", "model_unavailable"])
 
-export function bannerButtonPlan(input: { cause: string; role: string; cardId: string; parked: boolean }): { primary: string; secondary: string | null; ghost: string } {
-  const resume = `Resume ${input.role}`
+export function bannerButtonPlan(input: { cause: string; role: string; cardId: string; parked: boolean; roles?: string[] }): { primary: string; secondary: string | null; ghost: string } {
+  const resume = (input.roles?.length ?? 0) > 1 ? "Resume all" : `Resume ${input.role}`
   const inspect = input.cardId ? `Inspect ${input.cardId}` : ""
   const swap = "Switch model ▾"
   if (PROVIDER_CAUSES.has(input.cause)) return { primary: swap, secondary: null, ghost: resume }

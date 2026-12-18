@@ -105,7 +105,7 @@ export function StallStrip() {
   }
   const sole = blocker?.reason === "suspended" && blocker.roles !== "all" && blocker.roles.length === 1 ? blocker.roles[0] ?? "" : ""
   const role = blocker?.reason === "suspended" ? blocker.role || sole : ""
-  const planned = role && switchCauses(blocker?.causeKind) ? bannerButtonPlan({ cause: blocker?.causeKind ?? "", role, cardId: trigger?.id ?? "", parked: Boolean(trigger?.parked) }) : null
+  const planned = role && switchCauses(blocker?.causeKind) ? bannerButtonPlan({ cause: blocker?.causeKind ?? "", role, cardId: trigger?.id ?? "", parked: Boolean(trigger?.parked), roles: blocker?.roles === "all" ? [] : blocker?.roles }) : null
   const closeSwitch = () => {
     setSwitchOpen(false)
     document.getElementById("switch-model")?.focus()

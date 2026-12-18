@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
 import { go } from "../data.ts"
 import { loadFallback, resumeRole, saveFallback, type FallbackSnapshot } from "./api.ts"
-import { buildSwitchList, chainWithPrevious, effectiveRoleModel, familyPill, providerOf, shortModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
+import { buildSwitchList, chainWithPrevious, effectiveRoleModel, familyPill, providerOf, shortModel, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
 
 export type SwitchRequest = {
   role: string
@@ -34,7 +34,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
   const [busy, setBusy] = useState(false)
   const [mobile, setMobile] = useState(false)
   const role = snap?.roles.find((row) => row.name === request.role)
-  const current = role?.model || request.model || ""
+  const current = snap ? switchShownModel(request.role, snap.roles, snap.overrides, request.model) : request.model || ""
   const own = role?.providers
   const fallbacks = own ?? snap?.providers ?? []
   const paused = snap?.paused ?? []

@@ -6,7 +6,7 @@ import { loadConfig } from "../../src/config.ts"
 import { acquireLock } from "../../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
-import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, effectiveRoleModel, fallbackLinkText, fallbackYamlPreview, familyPill, sameFamilyWarning, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
+import { bannerButtonPlan, bannerLine2, buildSwitchList, chainWithPrevious, effectiveRoleModel, fallbackLinkText, fallbackYamlPreview, familyPill, sameFamilyWarning, switchShownModel, triedMeta, untilClock } from "../../src/web/app/fallback/model.ts"
 import { findChrome, readyTask, tmpProject } from "../helpers.ts"
 import { openChrome } from "../ui/chrome-page.ts"
 
@@ -112,6 +112,25 @@ test("effectiveRoleModel prefers a live override of the independent role", () =>
   assert.equal(triedMeta(at), `tried ${untilClock(at)} · failed`)
   assert.equal(triedMeta("16:58"), "tried 16:58 · failed")
   assert.equal(triedMeta(undefined), "tried · failed")
+})
+
+test("switchShownModel prefers the live override over the agent model", () => {
+  const roles = [{ name: "builder", model: "anthropic/claude-sonnet-4-5" }]
+  const overrides = [{ role: "builder", model: "openai/gpt-5" }]
+  assert.equal(switchShownModel("builder", roles, overrides, "anthropic/claude-sonnet-4-5"), "openai/gpt-5")
+  assert.equal(switchShownModel("builder", roles, [], "openai/gpt-5-codex"), "anthropic/claude-sonnet-4-5")
+  assert.equal(switchShownModel("builder", [], [], "openai/gpt-5-codex"), "openai/gpt-5-codex")
+})
+
+test("bannerButtonPlan says Resume all when more than one role is suspended", () => {
+  const many = bannerButtonPlan({ cause: "quota", role: "builder", cardId: "T-5", parked: false, roles: ["builder", "reviewer"] })
+  assert.equal(many.ghost, "Resume all")
+  const idle = bannerButtonPlan({ cause: "idle", role: "builder", cardId: "T-5", parked: false, roles: ["builder", "reviewer"] })
+  assert.equal(idle.ghost, "Resume all")
+  const parked = bannerButtonPlan({ cause: "idle", role: "builder", cardId: "T-5", parked: true, roles: ["builder", "reviewer"] })
+  assert.equal(parked.primary, "Resume all")
+  const one = bannerButtonPlan({ cause: "idle", role: "builder", cardId: "", parked: false, roles: ["builder"] })
+  assert.equal(one.primary, "Resume builder")
 })
 
 test("bannerButtonPlan promotes Switch model when the provider is the cause", () => {
