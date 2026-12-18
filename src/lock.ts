@@ -164,6 +164,14 @@ export function readLock(dir: string): Owner | undefined {
   return live(read(join(dir, ".lock")))
 }
 
+export function writerOwns(boardDir: string, owner: { pid: number; start: string }): boolean {
+  let parsed: unknown
+  try { parsed = JSON.parse(readFileSync(join(boardDir, "state", "writer.json"), "utf8")) } catch { return false }
+  if (!parsed || typeof parsed !== "object") return false
+  const row = parsed as { pid?: unknown; start?: unknown }
+  return row.pid === owner.pid && row.start === owner.start
+}
+
 const digest = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16)
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
 

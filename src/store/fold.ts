@@ -9,6 +9,8 @@ import { failureStreak, isSchedule, parseRepeat, RepeatError, runsBySeries, seri
 import { recordUsage } from "../stats.ts"
 import { sharesHierarchy } from "../relations.ts"
 import { sanitizeProviderText } from "../cause.ts"
+import { ownerAnswerText } from "../routing/answer.ts"
+import { foldQuestions } from "../routing/questions.ts"
 import { processAlive, processStart, sameProcessStart } from "../lock.ts"
 import { claimOrder, filingDomain, selectWorkflow } from "./workflow.ts"
 import { applyBreaker, applyRunner, countFor, repairSnapshotCuts, replayDays, rollBreaker, setRunnerValue, validRunnerV2, validRunnerV3 } from "./runner-state.ts"
@@ -41,13 +43,25 @@ export function register(op: Ops) {
 /** The person's last notes for this record, read from its journal events. Not part of replayed state. */
   op.ownerNotes = function fn_ownerNotes(self: Open, id: string): OwnerNote[]{
   op.rec(self, id)
-  const notes: OwnerNote[] = []
+  const notes: (OwnerNote & { order: number })[] = []
+  const threads = foldQuestions(self.log.events, id)
+  let order = 0
+  let lastClaim = -1
+  let endedClaim = -1
+  const leaseEnd = ["released", "lease_released", "lease_expired", "advanced", "held", "requeued"]
   for (const event of self.log.events) {
+    const here = order++
     const data = event.data
+    if (data.id === id && event.type === "claimed") lastClaim = here
+    else if (data.id === id && lastClaim >= 0 && leaseEnd.includes(event.type)) endedClaim = lastClaim
     if (data.id !== id) continue
     let decision: OwnerNote["decision"] | undefined
     let raw: string | undefined
-    if (event.type === "requeued" && typeof data.note === "string") {
+    const answered = ownerAnswerText(event, threads)
+    if (answered) {
+      decision = "answer"
+      raw = answered
+    } else if (event.type === "requeued" && typeof data.note === "string") {
       decision = "requeue"
       raw = data.note
     } else if (event.type === "held" && typeof data.reason === "string" && data.reason.startsWith("rejected:")) {
@@ -58,12 +72,15 @@ export function register(op: Ops) {
       raw = data.note
     }
     if (!decision || raw === undefined) continue
-    const note = sanitizeProviderText(raw, decision === "requeue" ? limits.NOTE_MAX : limits.DECISION_NOTE_MAX)
+    const note = decision === "answer" ? raw : sanitizeProviderText(raw, decision === "requeue" ? limits.NOTE_MAX : limits.DECISION_NOTE_MAX)
     if (!note) continue
     const via = typeof data.via === "string" && OWNER_VIAS.has(data.via) ? data.via as OwnerNote["via"] : undefined
-    notes.push({ at: event.ts, ...(via ? { via } : {}), decision, note })
+    notes.push({ order: here, at: event.ts, ...(via ? { via } : {}), decision, note })
   }
-  return notes.slice(-5)
+  const afterClaim = (item: OwnerNote & { order: number }) => item.decision === "answer" && item.order > endedClaim
+  const kept = notes.filter((item) => !afterClaim(item)).slice(-5)
+  const answers = notes.filter(afterClaim)
+  return [...kept, ...answers].sort((a, b) => a.order - b.order).map(({ order: _order, ...item }) => item)
 }
   op.reviewNotes = function fn_reviewNotes(self: Open, id: string): ReviewNote[]{
   op.rec(self, id)

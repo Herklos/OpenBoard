@@ -246,11 +246,11 @@ export const TOOLS: ToolDef[] = [
   },
   {
     name: "board_block",
-    description: "Journal an open block on the claimed record. kind is conflict, dependency, question, environment or other.",
-    input: obj({ id: str("Record id"), kind: { type: "string", enum: ["conflict", "dependency", "question", "environment", "other"] }, cause: str("What is blocked") }, ["id", "kind", "cause"]),
+    description: "Journal an open block on the claimed record. kind is conflict, dependency, question, environment or other. topic is product or technical, only when kind is question.",
+    input: obj({ id: str("Record id"), kind: { type: "string", enum: ["conflict", "dependency", "question", "environment", "other"] }, cause: str("What is blocked"), topic: { type: "string", enum: ["product", "technical"] } }, ["id", "kind", "cause"]),
     run: (b, who, i) => {
-      const body = knownFields("board_block", i, ["id", "kind", "cause"])
-      return view(b.block(who.session, body.id as string, body.kind, body.cause))
+      const body = knownFields("board_block", i, ["id", "kind", "cause", "topic"])
+      return view(b.block(who.session, body.id as string, body.kind, body.cause, body.topic))
     },
   },
   {

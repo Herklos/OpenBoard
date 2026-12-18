@@ -1,7 +1,7 @@
-import { mkdirSync, unlinkSync, writeFileSync } from "node:fs"
-import { dirname } from "node:path"
+import { mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import { dirname, join } from "node:path"
 import type { Config } from "./config.ts"
-import { acquireLock, holderAdvice, lockedMessage, processCommand, readLock, type Lock } from "./lock.ts"
+import { acquireLock, holderAdvice, lockedMessage, processCommand, processStart, readLock, type Lock } from "./lock.ts"
 import { Board, BoardError } from "./store.ts"
 
 export type Timer = { clear(): void }
@@ -60,6 +60,7 @@ export class Presence {
   private seen?: { pid: number; start: string }
   private failure?: BoardError
   private demoting = false
+  private writerStamp?: { pid: number; start: string }
 
   private readonly opts: PresenceOptions
   private constructor(opts: PresenceOptions) {
@@ -169,6 +170,7 @@ export class Presence {
       this.board = reading
       return
     }
+    this.writeWriterFile(opened.lockOwner)
     reading.close()
     this.armSweep()
   }
@@ -216,6 +218,7 @@ export class Presence {
   private async lose(): Promise<void> {
     if (this.mode !== "writer" || this.demoting) return
     this.demoting = true
+    this.dropWriterFile()
     try {
       const board = this.board
       const dir = dirname(this.opts.logPath)
@@ -272,6 +275,34 @@ export class Presence {
     await finish
     try { this.board.close() } catch { /* already closed */ }
     this.dropReaderFile()
+    this.dropWriterFile()
+  }
+
+  private writerPath(): string | undefined {
+    const path = this.opts.readerStatePath
+    return path ? join(dirname(path), "writer.json") : undefined
+  }
+
+  private writeWriterFile(owner: { pid: number; start: string } | undefined): void {
+    const path = this.writerPath()
+    if (!path || !owner) return
+    try {
+      mkdirSync(dirname(path), { recursive: true })
+      const stamp = { pid: owner.pid, start: owner.start }
+      writeFileSync(path, JSON.stringify(stamp) + "\n")
+      this.writerStamp = stamp
+    } catch { /* writer.json only helps `openboard answer` find the writer */ }
+  }
+
+  private dropWriterFile(): void {
+    const stamp = this.writerStamp
+    const path = this.writerPath()
+    if (!stamp || !path) return
+    try {
+      const body = JSON.parse(readFileSync(path, "utf8")) as { pid?: number; start?: string }
+      if (body.pid !== stamp.pid || body.start !== stamp.start) return
+      unlinkSync(path)
+    } catch { /* absent or replaced */ }
   }
 
   private writeReaderFile(): void {
@@ -279,10 +310,13 @@ export class Presence {
     if (!path) return
     const holder = this.seen
     mkdirSync(dirname(path), { recursive: true })
+    const start = processStart(process.pid)
     writeFileSync(path, JSON.stringify({
       seconds: this.retrySeconds,
       last: this.lastTry,
       next: this.nextTry,
+      pid: process.pid,
+      ...(start ? { start } : {}),
       ...(holder ? { holder } : {}),
     }) + "\n")
   }

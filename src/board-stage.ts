@@ -5,6 +5,7 @@ import { runsBySeries, seriesBlock } from "./repeat.ts"
 import { recordUsage, usageStopReport } from "./stats.ts"
 import { stepLabel, type Board, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { stepTitle } from "./text.ts"
+import { openWorkBlocksFor, workStreakSince } from "./routing/questions.ts"
 import { unrecordedLease, waitingEntry } from "./views.ts"
 
 export type BoardStage = "draft" | "ready" | "running" | "review" | "needs_you" | "done" | "failed" | "cancelled"
@@ -85,12 +86,15 @@ function inScope(type: string, record: BoardRecord, scope: string): boolean {
 
 const QUIET_HISTORY = new Set(["decision_logged"])
 
-function stageSince(record: BoardRecord, history: { created: string; updated: string; entries: readonly HistoryEntry[] } | undefined): string {
+function stageSince(record: BoardRecord, history: { created: string; updated: string; entries: readonly HistoryEntry[] } | undefined, events: readonly BoardEvent[], now: Date): string {
   const phase = record.run.phase
-  if (phase === "awaiting_approval" || phase === "held" || phase === "failed") {
-    const entry = waitingEntry(record, history)
-    if (entry) return entry.ts
-  }
+  const held = phase === "awaiting_approval" || phase === "held"
+  const entry = held || phase === "failed" ? waitingEntry(record, history) : undefined
+  const live = phase !== "failed" && phase !== "cancelled" && phase !== "done" && !leaseOn(record, now)
+  const oldest = live ? workStreakSince(events, record.id) : undefined
+  if (held && entry && (!oldest || entry.ts < oldest)) return entry.ts
+  if (oldest) return oldest
+  if (entry) return entry.ts
   const entries = history?.entries ?? []
   for (let i = entries.length - 1; i >= 0; i--) {
     if (!QUIET_HISTORY.has(entries[i]!.event)) return entries[i]!.ts
@@ -99,13 +103,7 @@ function stageSince(record: BoardRecord, history: { created: string; updated: st
 }
 
 function openBlocks(events: readonly Pick<BoardEvent, "type" | "data">[], id: string): { kind: string; cause: string }[] {
-  const open: { kind: string; cause: string }[] = []
-  for (const event of events) {
-    if (event.data.id !== id) continue
-    if (event.type === "unblock") open.length = 0
-    else if (event.type === "block" && typeof event.data.kind === "string" && typeof event.data.cause === "string") open.push({ kind: event.data.kind, cause: event.data.cause })
-  }
-  return open
+  return openWorkBlocksFor(events, id)
 }
 
 function costOf(events: readonly Pick<BoardEvent, "type" | "data">[], id: string): { usd: number; partial?: true; tokens?: number } | null {
@@ -599,7 +597,7 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
       if ((link.type === "part_of" || link.type === "targets") && byId.get(link.target)?.kind === "epic") epic = link.target
     }
     const who = record.run.phase === "leased" && record.run.lease ? record.run.lease.role : (whoRole ?? "")
-    const since = stageSince(record, history)
+    const since = stageSince(record, history, events, opts.now)
     const live = leaseOn(record, opts.now)
     const noSpec = guard.includes("needs an approved spec") || !!bareTaskWarning(record)
     const parts = (kids.get(record.id) ?? [])

@@ -1,6 +1,7 @@
 import { appendActivity, shortenTarget } from "../activity.ts"
 import { makeCause, runnerDiagDetail, sanitizeProviderText, type Cause } from "../cause.ts"
 import { limitsFor } from "../config.ts"
+import { hasOpenQuestion } from "../routing/questions.ts"
 import type { Runner } from "./class.ts"
 import { denialCause } from "./facts.ts"
 import type { ActiveSession } from "./types.ts"
@@ -100,6 +101,20 @@ export function permissionPending(this: Runner, id: string, pending: { tool: str
   cause.resource = sanitizeProviderText(pending.resource)
   void this.enqueue(() => this.stop(id, session, "permission_pending", cause))
 }
+function askedQuestion(events: readonly { type: string; data: Record<string, unknown> }[], card: string, session: string): boolean {
+  return events.some((event) => event.type === "block" && event.data.id === card && event.data.kind === "question" && event.data.session === session)
+}
+
+function holdCard(runner: Runner, id: string, session: ActiveSession): string | undefined {
+  const card = session.lastClaimed ?? runner.deps.board.heldBy(id)
+  if (card) return card
+  const events = runner.deps.board.events
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]!
+    if (event.data.session === id && typeof event.data.id === "string") return event.data.id
+  }
+}
+
 export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number }): void {
   try {
     const session = this.active.get(id)
@@ -110,6 +125,10 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
     session.steps++
     session.stepLimit = limitsFor(this.config(), this.deps.board.config.roles[session.role]).max_steps_per_session
     if (ok && ["board_submit", "board_verify", "board_request_approval"].includes(tool)) session.progress = true
+    if (ok && tool === "board_hold") {
+      const card = holdCard(this, id, session)
+      if (card && (hasOpenQuestion(this.deps.board.events, card) || askedQuestion(this.deps.board.events, card, id))) session.progress = true
+    }
     if (ok && tool === "board_claim") {
       session.noneInARow = none ? session.noneInARow + 1 : 0
       if (!none) this.noteClaim(id)

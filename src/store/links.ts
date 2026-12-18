@@ -12,6 +12,7 @@ import { sanitizeProviderText } from "../cause.ts"
 import { processAlive, processStart, sameProcessStart } from "../lock.ts"
 import { claimOrder, filingDomain, selectWorkflow } from "./workflow.ts"
 import { applyBreaker, applyRunner, countFor, repairSnapshotCuts, replayDays, rollBreaker, setRunnerValue, validRunnerV2, validRunnerV3 } from "./runner-state.ts"
+import { checkedTopic } from "../routing/answer.ts"
 import { acceptanceItem, acceptanceWithStates, checkedCriteria, checkedFields, checkedRule, decisionNote, duplicateLink, evidenceField, invalidLink, linkType, normalizeTag, OWNER_VIAS, roleOfEntry } from "./fields.ts"
 import { BOARD_FORMAT, BoardError, PREFIX, boundText, checkedNeedsReason, emptyBreaker, emptyRunner, emptyState, hasNew, historyActorOf, historyByOf, isCount, isObject, limits, sameLink, snapshotSum, stepLabel, type Actor, type BoardRecord, type Fields, type FileInput, type History, type Lease, type Link, type NeedsReason, type OwnerNote, type Phase, type ReviewNote, type Run, type RunnerState, type SnapshotState, type HistoryEntry, type Open, type PreparedFile, type State, type Submission, type SuspendedRole } from "./types.ts"
 import type { Board } from "./board.ts"
@@ -63,14 +64,15 @@ export function register(op: Ops) {
   op.commit(self, "decision_logged", { id, text, role: lease.role, session })
   return op.rec(self, id)
 }
-  op.block = function fn_block(self: Open, session: string, id: string, kind: unknown, cause: unknown): BoardRecord{
+  op.block = function fn_block(self: Open, session: string, id: string, kind: unknown, cause: unknown, topic?: unknown): BoardRecord{
   const lease = op.holder(self, op.rec(self, id), session)
   const kinds = ["conflict", "dependency", "question", "environment", "other"]
   if (typeof kind !== "string" || !kinds.includes(kind))
     throw new BoardError("schema_invalid", `kind must be ${kinds.join(", ").replace(/, ([^,]*)$/, " or $1")}.`, "Pass conflict, dependency, question, environment or other.")
   if (typeof cause !== "string" || !cause.trim() || cause.length > limits.SUMMARY_MAX)
     throw new BoardError("too_large", `A block cause is at most ${limits.SUMMARY_MAX} characters.`, `Shorten the cause to ${limits.SUMMARY_MAX} characters or fewer.`)
-  op.commit(self, "block", { id, kind, cause, role: lease.role, session })
+  const keptTopic = checkedTopic(kind, topic)
+  op.commit(self, "block", { id, kind, cause, ...(keptTopic ? { topic: keptTopic } : {}), role: lease.role, session })
   return op.rec(self, id)
 }
   op.unblock = function fn_unblock(self: Open, session: string, id: string, note?: unknown): BoardRecord{

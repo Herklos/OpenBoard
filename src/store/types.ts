@@ -186,7 +186,7 @@ export type OwnerNote = {
   at: string
   /** Absent unless the event's via is owner_agent, form, cli, or web. */
   via?: "owner_agent" | "form" | "cli" | "web"
-  decision: "requeue" | "approve" | "reject"
+  decision: "requeue" | "approve" | "reject" | "answer"
   note: string
 }
 export type ReviewNote = { at: string; loop: number; role?: string; reason: string }

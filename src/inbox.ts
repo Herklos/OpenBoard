@@ -7,7 +7,7 @@ import { applyBranchAction, isChatText } from "./actions.ts"
 import { cardVersion, conflictSentence } from "./card-version.ts"
 import type { Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
-import { readLock } from "./lock.ts"
+import { processAlive, processStart, readLock, writerOwns } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
@@ -22,10 +22,11 @@ import { refusedItems } from "./inbox/refused.ts"
 import { clip } from "./text.ts"
 import { resolveRelation, specCite } from "./relations.ts"
 import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachments/apply.ts"
+import { applyRoutingAction } from "./routing/inbox.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel", "answer"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -101,9 +102,18 @@ export function inboxDir(boardDir: string): string {
   return join(boardDir, "inbox")
 }
 
-export function serverLikely(boardDir: string): boolean {
-  if (readLock(join(boardDir, "log"))) return true
-  try { lstatSync(join(boardDir, "state", "reader.json")); return true } catch { return false }
+export function serverLikely(boardDir: string, gesture?: "answer"): boolean {
+  const lock = readLock(join(boardDir, "log"))
+  if (lock && (gesture !== "answer" || writerOwns(boardDir, lock))) return true
+  const path = join(boardDir, "state", "reader.json")
+  try { lstatSync(path) } catch { return false }
+  if (gesture !== "answer") return true
+  let parsed: unknown
+  try { parsed = JSON.parse(readFileSync(path, "utf8")) } catch { return false }
+  if (!isObject(parsed)) return false
+  const pid = parsed.pid, start = typeof parsed.start === "string" ? parsed.start : "", observed = typeof pid === "number" ? processStart(pid) : undefined
+  if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0) return processAlive(pid) && (!start || observed === undefined || observed === start)
+  return false
 }
 
 export function appliedItemIds(board: Board): Set<string> {
@@ -231,7 +241,7 @@ export function parseItem(raw: string, size: number): InboxItem {
     via = "web"
   }
   const proposalId = parsed.proposalId
-  if (proposalId !== undefined && (typeof proposalId !== "string" || !HEX.test(proposalId) || via !== "web" || parsed.action === "chat"))
+  if (proposalId !== undefined && (typeof proposalId !== "string" || !HEX.test(proposalId) || via !== "web" || parsed.action === "chat" || parsed.action === "answer"))
     invalid("schema_invalid", "Invalid proposal id.", "Confirm the proposal from the web API.")
   let click: string | undefined
   if (parsed.click !== undefined) {
@@ -485,6 +495,9 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         applyDeleteView(boardLayout(board.logPath).boardDir, item.args)
         result = { deleted: item.args.name }
         break
+      case "answer":
+        result = applyRoutingAction(board, item.action, item.args)
+        break
       default:
         result = applyBranchAction(board, item)
     }
@@ -701,12 +714,12 @@ export function watchInbox(opts: {
 
 export const NO_SERVER = "queued in .board/inbox/ but not applied yet: no opencode server is running here, and OpenBoard runs inside opencode as a plugin, not as a standalone daemon.\nStart opencode here (opencode --standalone or opencode serve) to apply it."
 
-export async function waitForItem(boardDir: string, name: string, seconds: number): Promise<{ code: number; text: string }> {
+export async function waitForItem(boardDir: string, name: string, seconds: number, gesture?: "answer"): Promise<{ code: number; text: string }> {
   // --wait 0 does not block: a visible server (lock or reader.json) has the item queued; otherwise nobody will apply it.
-  if (seconds <= 0) return serverLikely(boardDir) ? { code: 0, text: `queued ${name}` } : { code: 2, text: NO_SERVER }
+  if (seconds <= 0) return serverLikely(boardDir, gesture) ? { code: 0, text: `queued ${name}` } : { code: 2, text: NO_SERVER }
   const dir = inboxDir(boardDir)
   const deadline = Date.now() + seconds * 1000
-  let sawServer = serverLikely(boardDir)
+  let sawServer = serverLikely(boardDir, gesture)
   while (Date.now() <= deadline) {
     for (const bucket of ["done", "rejected"] as const) {
       const path = join(dir, bucket, name)
@@ -718,7 +731,7 @@ export async function waitForItem(boardDir: string, name: string, seconds: numbe
       } catch { /* not yet */ }
     }
     // A lazy reader publishes reader.json only once it tries the lock. Keep polling until it does, or the wait ends.
-    if (serverLikely(boardDir)) sawServer = true
+    if (serverLikely(boardDir, gesture)) sawServer = true
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
   if (!sawServer) return { code: 2, text: NO_SERVER }

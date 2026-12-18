@@ -15,6 +15,7 @@ import { cardVersions } from "./card-version.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
+import { applyOpenWork, foldQuestions, openWorkBlocksFor, type WorkBlock } from "./routing/questions.ts"
 import { boardRoot } from "./root.ts"
 import { duration } from "./web/text.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
@@ -79,14 +80,7 @@ function viewBlockers(blockers: NeedsReason["blockers"], since: string) {
 }
 
 function openWorkBlocks(events: readonly Pick<BoardEvent, "ts" | "type" | "data">[], id: string) {
-  const open: { kind: string; cause: string; since: string }[] = []
-  for (const event of events) {
-    if (event.data.id !== id) continue
-    if (event.type === "unblock") open.length = 0
-    else if (event.type === "block" && typeof event.data.kind === "string" && typeof event.data.cause === "string")
-      open.push({ kind: event.data.kind, cause: event.data.cause, since: event.ts })
-  }
-  return open
+  return openWorkBlocksFor(events, id)
 }
 
 function handoffRows(events: readonly Pick<BoardEvent, "ts" | "type" | "data">[], id: string) {
@@ -596,10 +590,10 @@ function inboundOf(index: StateIndex, id: string, type: string): BoardRecord[] {
 
 const STAGE_ORDER = ["draft", "ready", "running", "review", "needs_you"] as const
 
-function stageName(flow: readonly FlowEntry[], pos: number, phase: string, leased: boolean, roles: Config["roles"]): (typeof STAGE_ORDER)[number] | null {
+function stageName(flow: readonly FlowEntry[], pos: number, phase: string, leased: boolean, roles: Config["roles"], blocked = false): (typeof STAGE_ORDER)[number] | null {
   if (phase === "cancelled" || phase === "failed" || phase === "done") return null
   if (leased || phase === "leased") return "running"
-  if (phase === "awaiting_approval" || phase === "held") return "needs_you"
+  if (phase === "awaiting_approval" || phase === "held" || blocked) return "needs_you"
   const step = flow[pos]
   if (!step || !("step" in step)) return null
   const klass = roles[step.step.split(".")[0] ?? ""]?.class
@@ -622,22 +616,26 @@ function walkStages(
   let stage: (typeof STAGE_ORDER)[number] | null = null
   let since = 0
   let started = false
+  const open: WorkBlock[] = []
+  const next = { n: 0 }
   const close = (at: number) => { if (stage && at > since) totals[stage] += at - since }
+  const blocked = () => open.some((block) => block.kind !== "dependency")
   for (const event of events) {
     if (event.data.id !== id) continue
     const at = Date.parse(event.ts)
     if (!Number.isFinite(at)) continue
     if (!started && event.type !== "filed") continue
     close(at)
-    if (event.type === "filed") { pos = 0; phase = "queued"; leased = false }
-    else if (event.type === "claimed") { leased = true; phase = "leased" }
+    if (event.type === "filed") { pos = 0; phase = "queued"; leased = false; open.length = 0; next.n = 0 }
+    applyOpenWork(open, event, next)
+    if (event.type === "claimed") { leased = true; phase = "leased" }
     else if (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released" || event.type === "requeued") { leased = false; phase = "queued" }
     else if (event.type === "advanced" || event.type === "held") {
       leased = false
       if (typeof event.data.pos === "number") pos = event.data.pos
       if (typeof event.data.phase === "string") phase = event.data.phase
     } else if (event.type === "cancelled") { leased = false; phase = "cancelled" }
-    stage = stageName(flow, pos, phase, leased, roles)
+    stage = stageName(flow, pos, phase, leased, roles, blocked())
     since = at
     started = true
   }
@@ -659,21 +657,14 @@ function sentBackOf(events: readonly { type: string; data: Record<string, unknow
   return { times: rows.length, ...(rule ? { rule } : {}), clause }
 }
 
-function questionThreads(events: readonly { ts: string; type: string; data: Record<string, unknown> }[], id: string) {
-  const open: { question: string; askedBy: string; at: string; state: "open" | "answered"; answer?: string; answeredBy?: string; answeredAt?: string }[] = []
-  const done: typeof open = []
-  for (const event of events) {
-    if (event.data.id !== id) continue
-    if (event.type === "block" && event.data.kind === "question" && typeof event.data.cause === "string") {
-      open.push({ question: event.data.cause, askedBy: typeof event.data.role === "string" ? event.data.role : "", at: event.ts, state: "open" })
-    } else if (event.type === "unblock") {
-      const answer = typeof event.data.note === "string" && event.data.note ? event.data.note : undefined
-      const answeredBy = typeof event.data.role === "string" ? event.data.role : undefined
-      for (const item of open) done.push({ ...item, state: "answered", ...(answer ? { answer } : {}), ...(answeredBy ? { answeredBy } : {}), answeredAt: event.ts })
-      open.length = 0
-    }
-  }
-  return [...done, ...open]
+function questionThreads(events: readonly { seq?: number; ts: string; type: string; data: Record<string, unknown> }[], id: string) {
+  return foldQuestions(events, id).map((item) => ({
+    question: item.question, askedBy: item.askedBy, at: item.at, state: item.state, ref: item.ref,
+    ...(item.topic ? { topic: item.topic } : {}),
+    ...(item.answer ? { answer: item.answer } : {}),
+    ...(item.answeredBy ? { answeredBy: item.answeredBy } : {}),
+    ...(item.answeredAt ? { answeredAt: item.answeredAt } : {}),
+  }))
 }
 
 export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknown> {
@@ -820,9 +811,12 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const existing = items.find((item) => item.id === record.id)
       if (existing) {
         existing.blockers = [...(existing.blockers ?? []), ...blocks]
+        if (blocks.some((block) => block.kind === "question"))
+          existing.waitingReason = { kind: "question", code: "question", text: "Waiting for an answer." }
         continue
       }
       const sinceUtc = blocks[0]!.since
+      const question = blocks.some((block) => block.kind === "question")
       items.push({
         id: record.id, title: record.title, kind: record.kind, ...cardFields(record, true),
         ...(record.body ? { body: record.body } : {}),
@@ -831,6 +825,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         submitter: record.run.last ? { role: record.run.last.role, family: record.run.last.family } : null,
         reply: "", commands: [], seen: null, requeueable: false, gate: false,
         domain: domainOf(record, state.config), untrusted: true,
+        ...(question ? { waitingReason: { kind: "question", code: "question", text: "Waiting for an answer." } } : {}),
       })
     }
     for (const [id, guard] of guardById) {

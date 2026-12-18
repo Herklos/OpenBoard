@@ -78,6 +78,7 @@ export class ChatStore {
     if (this.read().turnProposals >= PROPOSALS_PER_TURN)
       throw new BoardError("proposal_limit", "At most 6 changes per message.")
     const { action, fields } = input
+    if (action === "answer") throw invalid()
     const targeted = ["approve", "reject", "requeue", "start"].includes(action)
     const record = targeted && typeof fields.id === "string" && fields.id.trim() ? board.get(fields.id.trim()) : undefined
     const targetHash = record && pendingHash(record)
@@ -129,7 +130,7 @@ export class ChatStore {
         && typeof row.title === "string" && lineText(row.title) === row.title && row.title
         && Array.isArray(row.steps) && row.steps.length >= 1 && row.steps.length <= PROPOSALS_PER_TURN && row.steps.every((step) => step && lineText(step) === step)
         && isTime(row.createdAt) && isTime(row.expiresAt) && (row.targetHash === undefined || (typeof row.targetHash === "string" && /^[a-f0-9]{64}$/.test(row.targetHash)))
-        && isObject(row.fields) && Buffer.byteLength(JSON.stringify(row.fields)) <= 4096 && !("error" in actionFrom({ ...row.fields, action: row.action }))) {
+        && isObject(row.fields) && Buffer.byteLength(JSON.stringify(row.fields)) <= 4096 && row.action !== "answer" && !("error" in actionFrom({ ...row.fields, action: row.action }))) {
         const { type, ...proposal } = row
         proposals.push(proposal as Proposal)
         turnProposals++
@@ -139,6 +140,19 @@ export class ChatStore {
     }
     return { messages, proposals, resolutions, turnProposals }
   }
+}
+
+export function refusesAnswer(store: ChatStore, id: string): boolean {
+  let text = ""
+  try { text = readFileSync(store.path, "utf8") } catch { return false }
+  for (const line of text.split("\n")) {
+    if (!line.includes(id)) continue
+    try {
+      const row = JSON.parse(line) as { type?: unknown; id?: unknown; action?: unknown }
+      if (row.type === "proposal" && row.id === id && row.action === "answer") return true
+    } catch { /* skip */ }
+  }
+  return false
 }
 
 export function targetChanged(board: Board, proposal: Proposal): boolean {
