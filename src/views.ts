@@ -812,7 +812,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         ...(parked ? { parked } : {}),
       })
     }
-    for (const row of runnerNeedItems(state, now, opts.models, opts.credentialNames)) items.push(row)
+    for (const row of runnerNeedItems(state, now, opts.models, opts.credentialNames, opts.stopFile === true)) items.push(row)
     for (const record of index.records) {
       const blocks = openWorkBlocks(state.events, record.id)
       if (!blocks.length || record.run.phase === "cancelled" || record.status === "cancelled") continue

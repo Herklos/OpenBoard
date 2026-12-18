@@ -110,7 +110,7 @@ export function agentPill(input: StatusInput & { failures?: number; back?: strin
     const aria = ready > 0 ? `Paused. ${ready === 1 ? "1 Ready card is" : `${ready} Ready cards are`} waiting. Open agents` : "Paused. Open agents"
     return pill("paused", "Paused", "", ready > 0 ? "warn" : "muted", "pause", aria)
   }
-  if (input.running > 0 && (suspended.length || daily || input.usage)) {
+  if (input.running > 0 && (suspended.length || daily || input.usage || blockers.some((row) => row.reason === "usage_stopped"))) {
     const extra = roles[0] ? `${roles[0]} suspended` : daily ? "daily limit" : "usage limit"
     const label = `${input.running} running · ${extra}`
     return pill("running", label, String(input.running), "warn", "dot", `${label}. Open agents`, true)

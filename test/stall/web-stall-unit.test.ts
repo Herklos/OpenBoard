@@ -63,6 +63,16 @@ test("agentPill precedence is runner health and never the rejected inbox", () =>
   assert.equal(degraded.tone, "warn")
   assert.match(degraded.label, /2 running · builder suspended/)
 
+  const degradedUsage = agentPill({
+    ...live,
+    running: 2,
+    blockers: [{ reason: "usage_stopped", roles: "all", readyBlockedCount: 4, actions: ["resume_usage"] }],
+  })
+  assert.equal(degradedUsage.kind, "running")
+  assert.equal(degradedUsage.degraded, true)
+  assert.equal(degradedUsage.tone, "warn")
+  assert.match(degradedUsage.label, /2 running · usage limit/)
+
   const running = agentPill({ ...live, running: 2, rejected: 4 })
   assert.equal(running.kind, "running")
   assert.equal(running.label, "2 running")
@@ -206,6 +216,34 @@ test("runner:daily_limit is emitted only when a Ready card is waiting", () => {
   readyTask(t, "waiting")
   const blocked = runnerNeedItems(t.board, now, {})
   assert.ok(blocked.some((item) => item.id === "runner:daily_limit"))
+  t.board.close()
+})
+
+test("runner:usage and runner:paused emit only while Ready work is waiting", () => {
+  const now = new Date("2026-12-09T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  t.board.config.usage = { warn: {}, stop: { cost: 5 } }
+  t.board.note("runner_usage_stopped", { key: "cost", limit: 5, used: 5.02, ts: now.toISOString() })
+  t.board.config.runner.enabled = false
+  const idle = runnerNeedItems(t.board, now, {}, undefined, true)
+  assert.equal(idle.some((item) => item.id === "runner:usage" || item.id === "runner:paused"), false)
+  readyTask(t, "waiting")
+  const stopped = runnerNeedItems(t.board, now, {}, undefined, true)
+  const usage = stopped.find((item) => item.id === "runner:usage")
+  const paused = stopped.find((item) => item.id === "runner:paused")
+  assert.equal(usage?.kind, "runner")
+  assert.equal(usage?.decision, "openboard runner resume usage")
+  assert.equal(paused?.kind, "runner")
+  assert.equal(paused?.decision, "remove .board/runner.stop")
+  t.board.config.runner.enabled = true
+  const fileOnly = runnerNeedItems(t.board, now, {}, undefined, true).find((item) => item.id === "runner:paused")
+  assert.equal(fileOnly?.decision, "remove .board/runner.stop")
+  const disabled = runnerNeedItems(t.board, now, {}).find((item) => item.id === "runner:paused")
+  assert.equal(disabled, undefined)
+  t.board.config.runner.enabled = false
+  const off = runnerNeedItems(t.board, now, {}).find((item) => item.id === "runner:paused")
+  assert.equal(off?.kind, "runner")
+  assert.equal(off?.decision, "set runner.enabled: true in .board/config.yaml")
   t.board.close()
 })
 

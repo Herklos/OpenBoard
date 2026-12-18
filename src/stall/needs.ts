@@ -44,7 +44,8 @@ function item(id: string, title: string, sinceUtc: string, now: Date, command: s
   }
 }
 
-export function runnerNeedItems(board: NeedBoard, now: Date, models: Record<string, string | undefined> | undefined, names?: Set<string>, env: NodeJS.ProcessEnv = process.env): RunnerNeed[] {
+export function runnerNeedItems(board: NeedBoard, now: Date, models: Record<string, string | undefined> | undefined, names?: Set<string>, stopFile = false, env: NodeJS.ProcessEnv = process.env): RunnerNeed[] {
+  const stall = runnerStall(board, { now, stopFile })
   const guidance = providerGuidance(
     Object.entries(models ?? {}).map(([role, model]) => ({ role, model })),
     board.events,
@@ -62,17 +63,24 @@ export function runnerNeedItems(board: NeedBoard, now: Date, models: Record<stri
   for (const [role, held] of suspensions) {
     const authLogin = held.cause?.kind === "auth" && held.cause.provider && !held.reason?.startsWith("Needs you:")
     if (authLogin) continue
-    const trigger = runnerStall(board, { now }).suspended.find((row) => row.role === role)?.triggerCard
+    const trigger = stall.suspended.find((row) => row.role === role)?.triggerCard
     const title = held.reason?.startsWith("Needs you:")
       ? sanitizeProviderText(held.reason, 1000)
       : `${suspensionLine(role, held.failures, held.until, held.cause, true)}${trigger ? ` (card ${trigger})` : ""}`
     const command = held.cause?.kind === "auth" && held.cause.provider ? `openboard login ${held.cause.provider}` : `openboard runner resume ${role}`
     items.push(item(`runner:${role}`, title, held.ts, now, command, null))
   }
-  const stall = runnerStall(board, { now })
   if (stall.readyCount > 0 && stall.dailyLimit.limit > 0 && stall.dailyLimit.used >= stall.dailyLimit.limit) {
     const title = `daily_limit: ${stall.dailyLimit.used}/${stall.dailyLimit.limit} sessions, resets ${stall.dailyLimit.resetsAt}. Set runner.max_sessions_per_day or wait for the next UTC day.`
     items.push(item("runner:daily_limit", title, now.toISOString(), now, "", title))
+  }
+  if (stall.readyCount > 0 && stall.usageStopped) {
+    const command = "openboard runner resume usage"
+    items.push(item("runner:usage", command, now.toISOString(), now, command, command))
+  }
+  if (stall.readyCount > 0 && stall.paused) {
+    const command = stall.stopFile ? "remove .board/runner.stop" : "set runner.enabled: true in .board/config.yaml"
+    items.push(item("runner:paused", command, now.toISOString(), now, command, command))
   }
   const tripped = board.runner.breaker?.tripped
   if (tripped && tripped.day === now.toISOString().slice(0, 10)) {

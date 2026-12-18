@@ -350,7 +350,7 @@ export function Shell() {
           </div>
         </div>
       </header>
-      {restarted.value && !showStall ? <RestartStrip /> : null}
+      {restarted.value && !offline.value && statusKind.value !== "stopped" && !showStall ? <RestartStrip /> : null}
       {offline.value ? <OfflineBanner seconds={retryIn.value} /> : null}
       {statusKind.value === "stopped" ? <StoppedBanner /> : null}
       {showStall ? <StallStrip /> : null}
