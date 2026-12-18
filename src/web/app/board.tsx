@@ -7,6 +7,7 @@ import { connected, getJson, openId, revision, routeKey } from "./data.ts"
 import { readBoardQuery, withBoardQuery, type BoardQuery } from "./route.ts"
 import { EmptyState } from "./states.tsx"
 import { ParkActs } from "./stall/parked.tsx"
+import { formatReset } from "./stall/time.ts"
 import { readyMark, type ReadyStall } from "./stall/ready.ts"
 import { ActionButton } from "./ui/action-button.tsx"
 import { Drawer } from "./ui/drawer.tsx"
@@ -53,7 +54,7 @@ type Card = {
   cost: { usd: number; partial?: boolean; budgetUsd?: number } | null
   attachments?: number
   version?: number
-  parked?: { reason?: string; attempts?: number; error?: string }
+  parked?: { reason?: string; attempts?: number; error?: string; last?: string }
   seen?: { phase: string; step: string; pendingHash: string }
 }
 type Column = { stage: string; cards: Card[] }
@@ -317,7 +318,7 @@ function CardView({ card }: { card: Card }) {
   const Icon = TYPE_ICON[card.type] ?? Square
   const cost = cardCost(card.cost)
   const label = progressLabel(card.progress)
-  const foot = cardFooter(card)
+  const foot = card.parked?.reason === "loop_guard" ? `${card.whoLine?.role} · paused${card.parked.last ? ` ${formatReset(card.parked.last)}` : ""}` : cardFooter(card)
   const attn = card.attention
   const AttnIcon = attn ? ATTN_ICON[attn.tone] : null
   const open = (event: Event) => { event.preventDefault(); openId.value = card.id }

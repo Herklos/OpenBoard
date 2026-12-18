@@ -36,6 +36,17 @@ const age = (since: string, now: Date) => {
   return Number.isFinite(ms) ? Math.max(0, Math.floor((now.getTime() - ms) / 1000)) : 0
 }
 
+function roleHoldsReady(board: NeedBoard, role: string): boolean {
+  const records = typeof board.records === "function" ? board.records() : board.records
+  for (const record of records) {
+    if (record.run.phase !== "queued") continue
+    const entry = record.flow[record.run.pos]
+    const owner = entry && "step" in entry ? entry.step.split(".")[0] : undefined
+    if (owner === role) return true
+  }
+  return false
+}
+
 function item(id: string, title: string, sinceUtc: string, now: Date, command: string, summary: string | null): RunnerNeed {
   return {
     id, title, kind: "runner", sinceUtc, ageSeconds: age(sinceUtc, now), decision: command || title,
@@ -61,8 +72,10 @@ export function runnerNeedItems(board: NeedBoard, now: Date, models: Record<stri
     items.push(item(`login:${provider.toLowerCase()}`, loginNeededLine(provider, roles), sinceUtc, now, `openboard login ${provider}`, guidanceFor(provider)))
   }
   for (const [role, held] of suspensions) {
-    const authLogin = held.cause?.kind === "auth" && held.cause.provider && !held.reason?.startsWith("Needs you:")
+    const needsYou = Boolean(held.reason?.startsWith("Needs you:"))
+    const authLogin = held.cause?.kind === "auth" && held.cause.provider && !needsYou
     if (authLogin) continue
+    if (!needsYou && !roleHoldsReady(board, role)) continue
     const trigger = stall.suspended.find((row) => row.role === role)?.triggerCard
     const title = held.reason?.startsWith("Needs you:")
       ? sanitizeProviderText(held.reason, 1000)

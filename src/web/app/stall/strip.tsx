@@ -1,8 +1,12 @@
 import { useEffect, useState } from "preact/hooks"
-import { go, needs, offline, shellStatus, statusKind } from "../data.ts"
+import { go, needs, offline, openId, shellStatus, statusKind } from "../data.ts"
 import { runStallAction } from "./act.ts"
 import { rankBlockers, stallActive, stallStrip } from "./copy.ts"
 import { asBlockers, type StallBlocker } from "./types.ts"
+
+function onInspect(id: string) {
+  openId.value = id
+}
 
 function Cause({ text, card }: { text: string; card?: string }) {
   const bits = text.split(/(\(in [^)]+\))/)
@@ -12,7 +16,7 @@ function Cause({ text, card }: { text: string; card?: string }) {
         if (bit.startsWith("(in ")) return <span class="stall-in" key={index}>{bit}</span>
         if (!card || !bit.includes(card)) return bit
         const [before, after] = bit.split(card)
-        return <span key={index}>{before}<button type="button" class="stall-card" onClick={() => { void runStallAction("inspect_card", undefined, card) }}>{card}</button>{after}</span>
+        return <span key={index}>{before}<a class="stall-card" href={`#/card/${card}`} onClick={(e) => { e.preventDefault(); onInspect(card) }}>{card}</a>{after}</span>
       })}
     </>
   )

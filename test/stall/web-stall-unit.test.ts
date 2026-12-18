@@ -207,6 +207,20 @@ test("Paused by you uses the info pill, other stuck rows stay warn", () => {
   assert.equal(stuckPill(daily!), "pill pill-warn")
 })
 
+test("runner:{role} is emitted only when that role holds a Ready card, except Needs you", () => {
+  const now = new Date("2026-12-09T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const held = { ts: now.toISOString(), failures: 2, until: "2026-12-09T18:00:00.000Z", level: 1, reason: "quota" }
+  t.board.runner.suspended.builder = held
+  assert.equal(runnerNeedItems(t.board, now, {}).some((item) => item.id === "runner:builder"), false)
+  t.board.runner.suspended.builder = { ...held, reason: "Needs you: pick a model" }
+  assert.ok(runnerNeedItems(t.board, now, {}).some((item) => item.id === "runner:builder" && item.title.startsWith("Needs you:")))
+  t.board.runner.suspended.builder = held
+  readyTask(t, "waiting")
+  assert.ok(runnerNeedItems(t.board, now, {}).some((item) => item.id === "runner:builder"))
+  t.board.close()
+})
+
 test("runner:daily_limit is emitted only when a Ready card is waiting", () => {
   const now = new Date("2026-12-09T12:00:00.000Z")
   const t = tmpBoard(() => now)
