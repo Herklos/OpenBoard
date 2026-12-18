@@ -28,6 +28,11 @@ export function stallQueueLength(): number {
   return stallQueue.length
 }
 
+async function replayStall(body: StallBody): Promise<{ status: number }> {
+  if (body.action === "resume_runner") return resumePausedRunner()
+  return postAction(body)
+}
+
 async function flushStallQueue(): Promise<void> {
   if (flushing || offline.value) return
   flushing = true
@@ -35,7 +40,7 @@ async function flushStallQueue(): Promise<void> {
     while (stallQueue.length && !offline.value) {
       const body = stallQueue[0]!
       try {
-        const result = await postAction(body)
+        const result = await replayStall(body)
         if (result.status !== 202 && result.status !== 200) break
         stallQueue.shift()
       } catch {
@@ -51,8 +56,7 @@ offline.subscribe((down) => { if (!down) void flushStallQueue() })
 
 /** Post a stall or parked gesture. When the board is offline or the server does not answer, keep the body and replay it on the next successful connection. */
 export async function deliverStall(body: StallBody): Promise<{ status: number; outcome: string; queued: boolean }> {
-  const browserOff = typeof navigator !== "undefined" && navigator.onLine === false
-  if (offline.value || browserOff) {
+  if (offline.value || browserOffline()) {
     stallQueue.push(body)
     return { status: 202, outcome: "queued", queued: true }
   }
@@ -88,14 +92,27 @@ export function takeFocus(): string {
   return params.get("focus") || stored
 }
 
-export async function runStallAction(id: string, blocker: StallBlocker | undefined, card: string): Promise<{ ok: boolean; reason: string }> {
+function browserOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false
+}
+
+export async function runStallAction(id: string, blocker: StallBlocker | undefined, card: string): Promise<{ ok: boolean; reason: string; queued?: boolean }> {
   if (id === "inspect_card") { openId.value = card; return { ok: true, reason: "" } }
   if (id === "open_agents") { window.dispatchEvent(new Event("openboard-agents")); return { ok: true, reason: "" } }
   if (id === "raise_limit") { rememberFocus(raiseLimitFocus(blocker?.reason)); return { ok: true, reason: "" } }
   try {
     if (id === "resume_runner") {
-      const result = await resumePausedRunner()
-      if (result.status !== 200) return { ok: false, reason: result.outcome || "resume failed" }
+      if (offline.value || browserOffline()) {
+        stallQueue.push({ action: "resume_runner" })
+        return { ok: true, queued: true, reason: "queued" }
+      }
+      try {
+        const result = await resumePausedRunner()
+        if (result.status !== 200) return { ok: false, reason: result.outcome || "resume failed" }
+      } catch {
+        stallQueue.push({ action: "resume_runner" })
+        return { ok: true, queued: true, reason: "queued" }
+      }
       void refresh()
       toast("Runner resumed.")
       return { ok: true, reason: "" }

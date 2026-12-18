@@ -1,3 +1,14 @@
+export type ParkedInfo = {
+  reason?: string
+  attempts?: number
+  first?: string
+  last?: string
+  error?: string
+  errorCode?: string
+  sessions?: string[]
+  attemptTimes?: string[]
+}
+
 export type StallTrigger = {
   id: string
   title: string

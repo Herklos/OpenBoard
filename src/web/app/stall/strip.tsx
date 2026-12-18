@@ -61,7 +61,7 @@ export function StallStrip() {
     setErr("")
     void runStallAction(id, blocker, trigger?.id ?? "").then((result) => {
       if (id === "inspect_card" || id === "raise_limit" || id === "open_agents") { setPhase("idle"); setPending(""); setPendingId(""); return }
-      if (result.reason === "queued") { setPhase("queued"); setPending(""); setPendingId(""); return }
+      if (result.queued || result.reason === "queued") { setPhase("queued"); setPending(""); setPendingId(""); return }
       if (!result.ok) { setPhase("error"); setErr(errorLine(blocker, result.reason)); setPending(""); setPendingId(""); return }
       setPhase("resolved")
     })

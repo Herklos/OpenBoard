@@ -5,6 +5,7 @@ import { toast } from "../ui/toast.tsx"
 import { say } from "../ui/use-action.tsx"
 import { deliverStall } from "./act.ts"
 import { formatReset } from "./time.ts"
+import type { ParkedInfo } from "./types.ts"
 
 const ARCHIVE_UNDO_MS = 6000
 const archiveTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -21,15 +22,7 @@ function seenFor(id: string, record?: { seen?: unknown }): Seen | undefined {
   return readSeen(record) ?? readSeen((needs.value.items ?? []).find((item) => item.id === id) as { seen?: unknown } | undefined)
 }
 
-export type ParkedInfo = {
-  reason?: string
-  attempts?: number
-  first?: string
-  last?: string
-  error?: string
-  errorCode?: string
-  sessions?: string[]
-}
+export type { ParkedInfo }
 
 function parkedBody(id: string, action: "requeue" | "cancel", seen?: Seen): Record<string, unknown> {
   if (action === "requeue" && seen) return decidePayload("requeue", id, seen)
@@ -106,9 +99,13 @@ export function ParkCallout({ id, parked, role, limit, record }: { id: string; p
       <details class="park-tries">
         <summary>Attempts · {n}</summary>
         <ol>
-          {(sessions.length ? sessions : ["session"]).map((session) => (
-            <li key={session}>{when || "—"} · {session} · {parked.errorCode || "error"} · <button type="button" class="btn btn-ghost" onClick={() => go("#/activity")}>View log</button></li>
-          ))}
+          {(sessions.length ? sessions : ["session"]).map((session, index) => {
+            const stamp = parked.attemptTimes?.[index] ?? parked.last
+            const at = stamp ? formatReset(stamp) : ""
+            return (
+              <li key={session}>{at || "—"} · {session} · {parked.errorCode || "error"} · <button type="button" class="btn btn-ghost" onClick={() => go("#/activity")}>View log</button></li>
+            )
+          })}
         </ol>
       </details>
       {when ? <p class="meta">{role} · parked {when}</p> : null}

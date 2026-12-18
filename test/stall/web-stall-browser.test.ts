@@ -130,14 +130,18 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
       const list = document.querySelector("[data-list]")
       const rejected = document.querySelector("[data-rejected-files]")
       const joined = document.querySelector("[data-caused-by]")
+      const ids = [...document.querySelectorAll("[data-needs-page] [data-row]")].map((node) => node.getAttribute("data-id"))
       return {
         first: heads[0] || "",
         joined: Boolean(joined),
+        ids,
         rejectedAfter: Boolean(list && rejected && (list.compareDocumentPosition(rejected) & Node.DOCUMENT_POSITION_FOLLOWING)),
       }
-    })()`) as { first: string; joined: boolean; rejectedAfter: boolean }
+    })()`) as { first: string; joined: boolean; ids: string[]; rejectedAfter: boolean }
     assert.match(needs.first, /Stuck now/)
-    assert.equal(needs.joined, true)
+    assert.equal(needs.joined, false)
+    assert.equal(needs.ids.includes(ready), false)
+    assert.equal(needs.ids.includes(parked), true)
     assert.equal(needs.rejectedAfter, true)
 
     await page.read(`location.hash = "#/board"; true`)
