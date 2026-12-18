@@ -286,7 +286,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       </div>
       <p class="vh" role="status" aria-live="polite">{gate.live}</p>
       <div class="drawer-body">
-        {phase === "ready" && parkedInfo(row, id) ? <ParkCallout id={id} parked={parkedInfo(row, id)!} role={String(row.owner_role ?? row.role ?? "")} limit={dailyLimit()} /> : null}
+        {phase === "ready" && parkedInfo(row, id) ? <ParkCallout id={id} parked={parkedInfo(row, id)!} role={String(row.owner_role ?? row.role ?? "")} limit={dailyLimit()} record={row} /> : null}
         {phase === "loading" && skeleton ? <div class="skeleton" aria-hidden="true"><span /><span /><span /></div> : null}
         {phase === "error" ? <p class="callout">Could not load {id} <Button label="Retry" onClick={() => setAttempt((value) => value + 1)} /></p> : null}
         {phase === "missing" ? <p class="callout">{id} no longer exists <Button label="Close" onClick={close} /></p> : null}

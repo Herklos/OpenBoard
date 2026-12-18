@@ -4,6 +4,10 @@ import { test } from "node:test"
 import { needSection } from "../../src/web/app/model.ts"
 import { agentPill } from "../../src/web/app/states.ts"
 import { rankBlockers, resumeRoleBodies, stallStrip } from "../../src/web/app/stall/copy.ts"
+import { readyMark } from "../../src/web/app/stall/ready.ts"
+import { stuckFace, stuckPill } from "../../src/web/app/stall/face.ts"
+import { stuckOrder } from "../../src/web/app/stall/order.ts"
+import { runnerNeedItems } from "../../src/stall/needs.ts"
 import { runnerStall } from "../../src/stall/status.ts"
 import { readyTask, tmpBoard } from "../helpers.ts"
 import { formatReset } from "../../src/web/app/stall/time.ts"
@@ -174,4 +178,64 @@ test("usage_stopped blocker carries the same UTC resetsAt as the daily limit", (
   assert.equal(stopped?.resetsAt, stall.dailyLimit.resetsAt)
   assert.equal(stopped?.resetsAt, "2026-12-10T00:00:00.000Z")
   t.board.close()
+})
+
+test("Paused by you uses the info pill, other stuck rows stay warn", () => {
+  const paused = stuckFace(
+    { id: "runner:paused", kind: "runner" },
+    [{ reason: "paused", roles: "all", readyBlockedCount: 2, actions: ["resume_runner"] }],
+  )
+  assert.ok(paused)
+  assert.equal(paused.pill, "Paused by you")
+  assert.equal(paused.tone, "info")
+  assert.equal(stuckPill(paused), "pill pill-info")
+  const daily = stuckFace(
+    { id: "runner:daily_limit", kind: "runner" },
+    [{ reason: "daily_limit", roles: "all", readyBlockedCount: 2, actions: ["raise_limit"], dailySessions: { used: 20, limit: 20 } }],
+  )
+  assert.equal(daily?.tone, "warn")
+  assert.equal(stuckPill(daily!), "pill pill-warn")
+})
+
+test("runner:daily_limit is emitted only when a Ready card is waiting", () => {
+  const now = new Date("2026-12-09T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  t.board.runner.days["2026-12-09"] = t.board.config.runner.max_sessions_per_day
+  const idle = runnerNeedItems(t.board, now, {})
+  assert.equal(idle.some((item) => item.id === "runner:daily_limit"), false)
+  readyTask(t, "waiting")
+  const blocked = runnerNeedItems(t.board, now, {})
+  assert.ok(blocked.some((item) => item.id === "runner:daily_limit"))
+  t.board.close()
+})
+
+test("a partial Ready mark names the lead blocker", () => {
+  const base = { runningCount: 1, readyBlockedCount: 4, stalled: false }
+  const daily = readyMark({
+    ...base,
+    blockers: [
+      { reason: "suspended", roles: ["builder"], readyBlockedCount: 1 },
+      { reason: "daily_limit", roles: "all", readyBlockedCount: 4 },
+    ],
+  })
+  assert.equal(daily?.partial, true)
+  assert.match(daily?.aria ?? "", /daily limit reached/)
+  const usage = readyMark({ ...base, blockers: [{ reason: "usage_stopped", roles: "all", readyBlockedCount: 4 }] })
+  assert.match(usage?.aria ?? "", /usage limit reached/)
+  const paused = readyMark({ ...base, blockers: [{ reason: "paused", roles: "all", readyBlockedCount: 4 }] })
+  assert.match(paused?.aria ?? "", /runner paused/)
+  const role = readyMark({ ...base, blockers: [{ reason: "suspended", roles: ["reviewer"], readyBlockedCount: 4 }] })
+  assert.match(role?.aria ?? "", /reviewer suspended/)
+})
+
+test("stuckOrder ranks blockers before placing rows", () => {
+  const items = [
+    { id: "runner:paused", kind: "runner", sinceUtc: "2026-12-09T01:00:00.000Z" },
+    { id: "runner:daily_limit", kind: "runner", sinceUtc: "2026-12-09T02:00:00.000Z" },
+  ]
+  const rows = stuckOrder(items, [
+    { reason: "paused", roles: "all", readyBlockedCount: 1, actions: [] },
+    { reason: "daily_limit", roles: "all", readyBlockedCount: 9, actions: [] },
+  ])
+  assert.deepEqual(rows.map((row) => row.item.id), ["runner:daily_limit", "runner:paused"])
 })

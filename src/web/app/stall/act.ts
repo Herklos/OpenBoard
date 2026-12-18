@@ -1,7 +1,52 @@
-import { go, openId, postAction } from "../data.ts"
+import { go, offline, openId, postAction } from "../data.ts"
 import { toast } from "../ui/toast.tsx"
 import { resumeRoleBodies } from "./copy.ts"
 import type { StallBlocker } from "./types.ts"
+
+type StallBody = Record<string, unknown>
+const stallQueue: StallBody[] = []
+let flushing = false
+
+export function stallQueueLength(): number {
+  return stallQueue.length
+}
+
+async function flushStallQueue(): Promise<void> {
+  if (flushing || offline.value) return
+  flushing = true
+  try {
+    while (stallQueue.length && !offline.value) {
+      const body = stallQueue[0]!
+      try {
+        const result = await postAction(body)
+        if (result.status !== 202 && result.status !== 200) break
+        stallQueue.shift()
+      } catch {
+        break
+      }
+    }
+  } finally {
+    flushing = false
+  }
+}
+
+offline.subscribe((down) => { if (!down) void flushStallQueue() })
+
+/** Post a stall or parked gesture. When the board is offline or the server does not answer, keep the body and replay it on the next successful connection. */
+export async function deliverStall(body: StallBody): Promise<{ status: number; outcome: string; queued: boolean }> {
+  const browserOff = typeof navigator !== "undefined" && navigator.onLine === false
+  if (offline.value || browserOff) {
+    stallQueue.push(body)
+    return { status: 202, outcome: "queued", queued: true }
+  }
+  try {
+    const result = await postAction(body)
+    return { ...result, queued: false }
+  } catch {
+    stallQueue.push(body)
+    return { status: 202, outcome: "queued", queued: true }
+  }
+}
 
 const FOCUS_KEY = "openboard-settings-focus"
 
@@ -35,7 +80,8 @@ export async function runStallAction(id: string, blocker: StallBlocker | undefin
       const bodies = resumeRoleBodies(blocker?.roles ?? [])
       if (!bodies.length) return { ok: false, reason: "no role to resume" }
       for (const body of bodies) {
-        const result = await postAction(body)
+        const result = await deliverStall(body)
+        if (result.queued) return { ok: true, reason: "queued" }
         if (result.status !== 202) return { ok: false, reason: result.outcome || "resume failed" }
       }
       const roles = bodies.map((body) => body.role)
@@ -43,7 +89,8 @@ export async function runStallAction(id: string, blocker: StallBlocker | undefin
       return { ok: true, reason: "" }
     }
     const role = id === "resume_usage" ? "usage" : "runner"
-    const result = await postAction({ action: "runner_resume", role })
+    const result = await deliverStall({ action: "runner_resume", role })
+    if (result.queued) return { ok: true, reason: "queued" }
     if (result.status !== 202) return { ok: false, reason: result.outcome || "resume failed" }
     toast(id === "resume_usage" ? "Usage resumed." : "Runner resumed.")
     return { ok: true, reason: "" }

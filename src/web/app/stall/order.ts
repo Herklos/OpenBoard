@@ -1,4 +1,5 @@
 import { needSection, type NeedRow } from "../model.ts"
+import { rankBlockers } from "./copy.ts"
 import type { StallBlocker } from "./types.ts"
 
 export type StuckRow = { item: NeedRow; causedBy?: string }
@@ -28,7 +29,7 @@ export function stuckOrder(items: NeedRow[], blockers: StallBlocker[]): StuckRow
     if (id) used.add(id)
     out.push({ item, ...(causedBy ? { causedBy } : {}) })
   }
-  for (const blocker of blockers) {
+  for (const blocker of rankBlockers(blockers)) {
     const match = runnerId(blocker)
     const row = match ? stuck.find((item) => idOf(item) === match) : undefined
     if (row) take(row)

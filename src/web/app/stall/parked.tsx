@@ -1,8 +1,25 @@
 import { CirclePause } from "lucide-preact"
-import { go, postAction } from "../data.ts"
+import { needs, go } from "../data.ts"
+import { decidePayload, type Seen } from "../model.ts"
 import { toast } from "../ui/toast.tsx"
 import { say } from "../ui/use-action.tsx"
+import { deliverStall } from "./act.ts"
 import { formatReset } from "./time.ts"
+
+const ARCHIVE_UNDO_MS = 6000
+const archiveTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+export function readSeen(record: { seen?: unknown } | null | undefined): Seen | undefined {
+  const seen = record?.seen
+  if (!seen || typeof seen !== "object") return
+  const row = seen as { phase?: unknown; step?: unknown; pendingHash?: unknown }
+  if (typeof row.phase !== "string" || typeof row.step !== "string" || typeof row.pendingHash !== "string") return
+  return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
+}
+
+function seenFor(id: string, record?: { seen?: unknown }): Seen | undefined {
+  return readSeen(record) ?? readSeen((needs.value.items ?? []).find((item) => item.id === id) as { seen?: unknown } | undefined)
+}
 
 export type ParkedInfo = {
   reason?: string
@@ -14,28 +31,58 @@ export type ParkedInfo = {
   sessions?: string[]
 }
 
-async function parkedAct(id: string, action: "requeue" | "cancel") {
-  try {
-    const result = await postAction({ action, id })
-    if (result.status !== 202) { toast(result.outcome || "Couldn't update the card."); return }
-    const line = action === "requeue" ? `${id} re-queued.` : `${id} archived.`
+function parkedBody(id: string, action: "requeue" | "cancel", seen?: Seen): Record<string, unknown> {
+  if (action === "requeue" && seen) return decidePayload("requeue", id, seen)
+  if (seen) return { action, id, seen }
+  return { action, id }
+}
+
+async function sendParked(id: string, action: "requeue" | "cancel", seen?: Seen) {
+  const result = await deliverStall(parkedBody(id, action, seen))
+  if (result.queued) {
+    const line = "Saved offline. Will send when back online."
     toast(line)
     say(line, "polite")
-  } catch {
-    toast("Couldn't update the card.")
+    return
+  }
+  if (result.status !== 202) { toast(result.outcome || "Couldn't update the card."); return }
+  if (action === "requeue") {
+    const line = `${id} re-queued.`
+    toast(line)
+    say(line, "polite")
   }
 }
 
-export function ParkActs({ id }: { id: string }) {
+function parkedAct(id: string, action: "requeue" | "cancel", record?: { seen?: unknown }) {
+  const seen = seenFor(id, record)
+  if (action === "cancel") {
+    say(`${id} archived.`, "polite")
+    toast(`${id} archived.`, () => {
+      const timer = archiveTimers.get(id)
+      if (timer) clearTimeout(timer)
+      archiveTimers.delete(id)
+      say(`${id} archive undone.`, "polite")
+    })
+    const timer = setTimeout(() => {
+      archiveTimers.delete(id)
+      void sendParked(id, "cancel", seen)
+    }, ARCHIVE_UNDO_MS)
+    archiveTimers.set(id, timer)
+    return
+  }
+  void sendParked(id, "requeue", seen)
+}
+
+export function ParkActs({ id, record }: { id: string; record?: { seen?: unknown } }) {
   return (
     <div class="attn-acts">
-      <button type="button" data-act onClick={(event) => { event.preventDefault(); event.stopPropagation(); void parkedAct(id, "requeue") }}>Re-queue</button>
-      <button type="button" class="is-quiet" data-act onClick={(event) => { event.preventDefault(); event.stopPropagation(); void parkedAct(id, "cancel") }}>Archive</button>
+      <button type="button" data-act onClick={(event) => { event.preventDefault(); event.stopPropagation(); parkedAct(id, "requeue", record) }}>Re-queue</button>
+      <button type="button" class="is-quiet" data-act onClick={(event) => { event.preventDefault(); event.stopPropagation(); parkedAct(id, "cancel", record) }}>Archive</button>
     </div>
   )
 }
 
-export function ParkCallout({ id, parked, role, limit }: { id: string; parked: ParkedInfo; role: string; limit?: number }) {
+export function ParkCallout({ id, parked, role, limit, record }: { id: string; parked: ParkedInfo; role: string; limit?: number; record?: { seen?: unknown } }) {
   const n = parked.attempts ?? parked.sessions?.length ?? 0
   const when = parked.last ? formatReset(parked.last) : ""
   const sessions = parked.sessions?.length ? parked.sessions : []
@@ -66,8 +113,8 @@ export function ParkCallout({ id, parked, role, limit }: { id: string; parked: P
       </details>
       {when ? <p class="meta">{role} · parked {when}</p> : null}
       <div class="park-acts">
-        <button type="button" class="btn btn-accent" onClick={() => { void parkedAct(id, "requeue") }}>Re-queue</button>
-        <button type="button" class="btn btn-ghost" onClick={() => { void parkedAct(id, "cancel") }}>Archive</button>
+        <button type="button" class="btn btn-accent" onClick={() => { parkedAct(id, "requeue", record) }}>Re-queue</button>
+        <button type="button" class="btn btn-ghost" onClick={() => { parkedAct(id, "cancel", record) }}>Archive</button>
         <button type="button" class="btn btn-ghost" onClick={copyCli}>Copy CLI</button>
       </div>
     </div>

@@ -70,7 +70,7 @@ export function runnerNeedItems(board: NeedBoard, now: Date, models: Record<stri
     items.push(item(`runner:${role}`, title, held.ts, now, command, null))
   }
   const stall = runnerStall(board, { now })
-  if (stall.dailyLimit.limit > 0 && stall.dailyLimit.used >= stall.dailyLimit.limit) {
+  if (stall.readyCount > 0 && stall.dailyLimit.limit > 0 && stall.dailyLimit.used >= stall.dailyLimit.limit) {
     const title = `daily_limit: ${stall.dailyLimit.used}/${stall.dailyLimit.limit} sessions, resets ${stall.dailyLimit.resetsAt}. Set runner.max_sessions_per_day or wait for the next UTC day.`
     items.push(item("runner:daily_limit", title, now.toISOString(), now, "", title))
   }

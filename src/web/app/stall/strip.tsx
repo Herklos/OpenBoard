@@ -26,7 +26,7 @@ function errorLine(blocker: StallBlocker | undefined, reason: string): string {
 
 export function StallStrip() {
   const [tick, setTick] = useState(0)
-  const [phase, setPhase] = useState<"idle" | "pending" | "resolved" | "error">("idle")
+  const [phase, setPhase] = useState<"idle" | "pending" | "resolved" | "queued" | "error">("idle")
   const [pending, setPending] = useState("")
   const [pendingId, setPendingId] = useState("")
   const [err, setErr] = useState("")
@@ -50,6 +50,7 @@ export function StallStrip() {
     setErr("")
     void runStallAction(id, blocker, trigger?.id ?? "").then((result) => {
       if (id === "inspect_card" || id === "raise_limit" || id === "open_agents") { setPhase("idle"); setPending(""); setPendingId(""); return }
+      if (result.reason === "queued") { setPhase("queued"); setPending(""); setPendingId(""); return }
       if (!result.ok) { setPhase("error"); setErr(errorLine(blocker, result.reason)); setPending(""); setPendingId(""); return }
       setPhase("resolved")
       window.setTimeout(() => setPhase("idle"), 4000)
@@ -61,10 +62,10 @@ export function StallStrip() {
     <section class="banner banner-warn stall" data-stall={model.reason} data-phase={phase === "resolved" ? "resolved" : undefined} id="stall" tabIndex={-1} aria-label="Board stalled">
       <span class="stall-icon" aria-hidden="true">!</span>
       <div class="stall-copy">
-        {phase === "resolved" ? <p><strong>Resumed.</strong> Starting {n} Ready cards…</p> : <p><strong>{model.lead}</strong> <Cause text={model.cause} card={trigger?.id} /></p>}
-        {phase === "resolved" ? null : model.note ? <p class="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}
-        {phase === "resolved" ? null : model.also ? <p class="stall-also">Also: <Cause text={model.also} /></p> : null}
-        {phase === "resolved" || !model.more ? null : <p class="stall-also">+{model.more} more in Agents</p>}
+        {phase === "queued" ? <p><strong>Saved offline.</strong> Will send when back online.</p> : phase === "resolved" ? <p><strong>Resumed.</strong> Starting {n} Ready cards…</p> : <p><strong>{model.lead}</strong> <Cause text={model.cause} card={trigger?.id} /></p>}
+        {phase === "resolved" || phase === "queued" ? null : model.note ? <p class="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}
+        {phase === "resolved" || phase === "queued" ? null : model.also ? <p class="stall-also">Also: <Cause text={model.also} /></p> : null}
+        {phase === "resolved" || phase === "queued" || !model.more ? null : <p class="stall-also">+{model.more} more in Agents</p>}
         {phase === "error" ? <p class="stall-err">{err} <button type="button" onClick={() => press(model.primary?.id ?? "resume_role", "Try again")}>Try again</button></p> : null}
       </div>
       <div class="stall-acts">
