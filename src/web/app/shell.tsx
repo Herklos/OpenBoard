@@ -218,7 +218,7 @@ export function Shell() {
       const meta = event.metaKey || event.ctrlKey
       const metaK = meta && event.key.toLowerCase() === "k"
       if (event.key === "Escape") {
-        if (menuRef.current === "agents") { event.preventDefault(); event.stopPropagation(); setMenu(""); return }
+        if (menuRef.current === "agents" && !panel.value && !openId.value) { event.preventDefault(); event.stopPropagation(); setMenu(""); return }
         setMenu(""); panel.value = ""; if (!event.defaultPrevented) clearList(); return
       }
       if (menuRef.current === "agents" && event.key === "Tab" && !panel.value) {
@@ -232,7 +232,7 @@ export function Shell() {
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
       }
       if (metaK) { event.preventDefault(); panel.value = "search"; return }
-      if (menuRef.current === "agents" && document.querySelector("[data-agents-pop]") && !meta && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "j", "k", "n", "N", "/", "a", "d", "c"].includes(event.key)) { event.stopPropagation(); return }
+      if (menuRef.current === "agents" && !panel.value && !openId.value && document.querySelector("[data-agents-pop]") && !meta && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "j", "k", "n", "N", "/", "a", "d", "c"].includes(event.key)) { event.stopPropagation(); return }
       if (!typing && !openId.value && !meta && !event.altKey && event.key === "?" && finePointer() && (panel.value === "" || panel.value === "help")) {
         event.preventDefault()
         panel.value = panel.value === "help" ? "" : "help"
