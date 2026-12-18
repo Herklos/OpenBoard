@@ -29,6 +29,8 @@ async function openChrome(browser: string) {
     closed = true
     for (const done of pending.values()) done.reject(new Error("debugger socket closed"))
     pending.clear()
+    for (const wait of waits) wait.reject(new Error("debugger socket closed"))
+    waits.length = 0
   })
   const held: { requestId: string }[] = []
   const waits: { resolve: (row: { requestId: string }) => void; reject: (error: Error) => void }[] = []
@@ -82,7 +84,12 @@ async function openChrome(browser: string) {
     }
     return false
   }
-  const paused = () => held.length ? Promise.resolve(held.shift()!) : new Promise<{ requestId: string }>((resolve, reject) => waits.push({ resolve, reject }))
+  const paused = () => {
+    if (held.length) return Promise.resolve(held.shift()!)
+    const wait = closed ? Promise.reject<{ requestId: string }>(new Error("debugger socket closed")) : new Promise<{ requestId: string }>((resolve, reject) => waits.push({ resolve, reject }))
+    wait.catch(() => undefined)
+    return wait
+  }
   const setFile = async (selector: string, files: string[]) => {
     const root = (await send("DOM.getDocument")).result?.root?.nodeId
     const node = (await send("DOM.querySelector", { nodeId: root, selector })).result?.nodeId
