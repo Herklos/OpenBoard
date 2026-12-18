@@ -4,8 +4,10 @@ import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
 import { bootState, go, home, liveAgents, needs, needsCount, newLabel, offline, openId, panel, postAction, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
 import { AgentsPop } from "./stall/agents-pop.tsx"
 import { stallActive } from "./stall/copy.ts"
-import { useStallNarration } from "./stall/live.tsx"
 import { StallStrip } from "./stall/strip.tsx"
+import { limitRaise } from "./stall/hold.ts"
+import { useStallNarration } from "./stall/live.tsx"
+
 import { asBlockers } from "./stall/types.ts"
 import { needSection } from "./model.ts"
 import { agentPill, agentsPopover, limitBack } from "./states.ts"
@@ -297,7 +299,8 @@ export function Shell() {
   const blockers = asBlockers(needs.value.blockers)
   const readyBlocked = blockers.reduce((sum, row) => Math.max(sum, row.readyBlockedCount), 0)
   const pill = agentPill({ ...shellStatus.value, failures: home.value.todayFacts?.failures ?? 0, back: limitBack(why, usage), blockers, readyBlocked })
-  const showStall = !offline.value && statusKind.value !== "stopped" && stallActive(blockers, shellStatus.value.running)
+  const runningNow = shellStatus.value.running
+  const showStall = !offline.value && statusKind.value !== "stopped" && runningNow === 0 && (stallActive(blockers, runningNow) || limitRaise.value !== null)
   const badgeCount = needsCount.value + shellStatus.value.rejected
   const needItems = needs.value.items ?? []
   const stuckNow = needItems.filter((item) => needSection(item as never) === "stuck").length

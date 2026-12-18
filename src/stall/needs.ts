@@ -37,6 +37,8 @@ const age = (since: string, now: Date) => {
 }
 
 function roleHoldsReady(board: NeedBoard, role: string): boolean {
+  // Same cards readyRows counts: owner and interactive roles never hold Ready work.
+  if (role === "owner" || board.config.roles[role]?.mode === "interactive") return false
   const records = typeof board.records === "function" ? board.records() : board.records
   for (const record of records) {
     if (record.run.phase !== "queued") continue

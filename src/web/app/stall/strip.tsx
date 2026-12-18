@@ -2,6 +2,7 @@ import { useEffect, useState } from "preact/hooks"
 import { go, needs, offline, openId, shellStatus, statusKind } from "../data.ts"
 import { runStallAction } from "./act.ts"
 import { rankBlockers, stallActive, stallStrip } from "./copy.ts"
+import { limitRaise } from "./hold.ts"
 import { asBlockers, type StallBlocker } from "./types.ts"
 
 function onInspect(id: string) {
@@ -34,16 +35,22 @@ export function StallStrip() {
   const [pending, setPending] = useState("")
   const [pendingId, setPendingId] = useState("")
   const [err, setErr] = useState("")
+  const running = shellStatus.value.running
+  const raised = limitRaise.value
   useEffect(() => {
     const id = window.setInterval(() => setTick((value) => value + 1), 60_000)
     return () => window.clearInterval(id)
   }, [])
-  if (offline.value || statusKind.value === "stopped") return null
+  useEffect(() => {
+    if (phase !== "resolved" || running > 0) return
+    const id = window.setTimeout(() => setPhase("idle"), 4000)
+    return () => window.clearTimeout(id)
+  }, [phase, running])
+  if (offline.value || statusKind.value === "stopped" || running > 0) return null
   const blockers = asBlockers(needs.value.blockers)
-  if (!stallActive(blockers, shellStatus.value.running)) return null
   const model = stallStrip(blockers, new Date())
   void tick
-  if (!model) return null
+  if (!raised && (!stallActive(blockers, running) || !model)) return null
   const blocker = rankBlockers(blockers)[0]
   const trigger = blocker?.triggerCard
   const press = (id: string, label: string) => {
@@ -57,24 +64,25 @@ export function StallStrip() {
       if (result.reason === "queued") { setPhase("queued"); setPending(""); setPendingId(""); return }
       if (!result.ok) { setPhase("error"); setErr(errorLine(blocker, result.reason)); setPending(""); setPendingId(""); return }
       setPhase("resolved")
-      window.setTimeout(() => setPhase("idle"), 4000)
     })
   }
   const labelOf = (id: string, label: string) => phase === "pending" && id === pendingId && pending ? pending : label
   const n = blocker?.readyBlockedCount ?? 0
+  const primary = !raised ? model?.primary : undefined
+  const secondary = !raised ? model?.secondary : undefined
   return (
-    <section class="banner banner-warn stall" data-stall={model.reason} data-phase={phase === "resolved" ? "resolved" : undefined} id="stall" tabIndex={-1} aria-label="Board stalled">
+    <section class="banner banner-warn stall" data-stall={raised ? "daily_limit" : model?.reason} data-phase={phase === "resolved" || raised ? "resolved" : undefined} id="stall" tabIndex={-1} aria-label="Board stalled">
       <span class="stall-icon" aria-hidden="true">!</span>
       <div class="stall-copy">
-        {phase === "queued" ? <p><strong>Saved offline.</strong> Will send when back online.</p> : phase === "resolved" ? <p><strong>Resumed.</strong> Starting {n} Ready cards…</p> : <p><strong>{model.lead}</strong> <Cause text={model.cause} card={trigger?.id} /></p>}
-        {phase === "resolved" || phase === "queued" ? null : model.note ? <p class="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}
-        {phase === "resolved" || phase === "queued" ? null : model.also ? <p class="stall-also">Also: <Cause text={model.also} /></p> : null}
-        {phase === "resolved" || phase === "queued" || !model.more ? null : <p class="stall-also">+{model.more} more in Agents</p>}
-        {phase === "error" ? <p class="stall-err">{err} <button type="button" onClick={() => press(model.primary?.id ?? "resume_role", "Try again")}>Try again</button></p> : null}
+        {raised ? <p><strong>Limit raised to {raised.limit}.</strong> Starting {raised.ready} Ready cards…</p> : phase === "queued" ? <p><strong>Saved offline.</strong> Will send when back online.</p> : phase === "resolved" ? <p><strong>Resumed.</strong> Starting {n} Ready cards…</p> : <p><strong>{model?.lead}</strong> <Cause text={model?.cause ?? ""} card={trigger?.id} /></p>}
+        {raised || phase === "resolved" || phase === "queued" ? null : model?.note ? <p class="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}
+        {raised || phase === "resolved" || phase === "queued" ? null : model?.also ? <p class="stall-also">Also: <Cause text={model.also} /></p> : null}
+        {raised || phase === "resolved" || phase === "queued" || !model?.more ? null : <p class="stall-also">+{model.more} more in Agents</p>}
+        {phase === "error" && !raised ? <p class="stall-err">{err} <button type="button" onClick={() => press(model?.primary?.id ?? "resume_role", "Try again")}>Try again</button></p> : null}
       </div>
       <div class="stall-acts">
-        {model.primary ? <button type="button" class="btn btn-accent" aria-label={phase === "pending" ? pending : model.primary.aria ?? model.primary.label} disabled={phase === "pending"} onClick={() => press(model.primary!.id, model.primary!.label)}>{labelOf(model.primary.id, model.primary.label)}</button> : null}
-        {model.secondary ? <button type="button" class="btn btn-ghost" aria-label={model.secondary.aria ?? model.secondary.label} disabled={phase === "pending"} onClick={() => press(model.secondary!.id, model.secondary!.label)}>{labelOf(model.secondary.id, model.secondary.label)}</button> : null}
+        {primary ? <button type="button" class="btn btn-accent" aria-label={phase === "pending" ? pending : primary.aria ?? primary.label} disabled={phase === "pending"} onClick={() => press(primary.id, primary.label)}>{labelOf(primary.id, primary.label)}</button> : null}
+        {secondary ? <button type="button" class="btn btn-ghost" aria-label={secondary.aria ?? secondary.label} disabled={phase === "pending"} onClick={() => press(secondary.id, secondary.label)}>{labelOf(secondary.id, secondary.label)}</button> : null}
         <a class="stall-link" href="#/agents" onClick={(event) => { event.preventDefault(); go("#/agents") }}>Agents ›</a>
       </div>
     </section>

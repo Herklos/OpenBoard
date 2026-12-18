@@ -1,4 +1,4 @@
-import { go, offline, openId, postAction } from "../data.ts"
+import { go, offline, openId, postAction, refresh, token } from "../data.ts"
 import { toast } from "../ui/toast.tsx"
 import { resumeRoleBodies } from "./copy.ts"
 import type { StallBlocker } from "./types.ts"
@@ -6,6 +6,23 @@ import type { StallBlocker } from "./types.ts"
 type StallBody = Record<string, unknown>
 const stallQueue: StallBody[] = []
 let flushing = false
+
+async function resumePausedRunner(): Promise<{ status: number; outcome: string }> {
+  const headers = new Headers({ "Content-Type": "application/json" })
+  if (token) headers.set("Authorization", `Bearer ${token}`)
+  const fail = async (res: Response) => {
+    const body = await res.json().catch(() => null) as { message?: string; error?: string } | null
+    return { status: res.status, outcome: body?.message || body?.error || "" }
+  }
+  const pause = await fetch("/api/settings/pause", { method: "POST", headers, body: JSON.stringify({ paused: false }) })
+  if (!pause.ok) return fail(pause)
+  const read = await fetch("/api/settings", { headers })
+  if (!read.ok) return fail(read)
+  const body = await read.json() as { version?: string; path?: string; values?: Record<string, unknown> }
+  if (body.values?.["runner.enabled"] !== false) return { status: 200, outcome: "" }
+  const put = await fetch("/api/settings", { method: "PUT", headers, body: JSON.stringify({ files: { [body.path ?? ""]: body.version }, changes: [{ key: "runner.enabled", value: true }] }) })
+  return put.ok ? { status: 200, outcome: "" } : fail(put)
+}
 
 export function stallQueueLength(): number {
   return stallQueue.length
@@ -76,6 +93,13 @@ export async function runStallAction(id: string, blocker: StallBlocker | undefin
   if (id === "open_agents") { window.dispatchEvent(new Event("openboard-agents")); return { ok: true, reason: "" } }
   if (id === "raise_limit") { rememberFocus(raiseLimitFocus(blocker?.reason)); return { ok: true, reason: "" } }
   try {
+    if (id === "resume_runner") {
+      const result = await resumePausedRunner()
+      if (result.status !== 200) return { ok: false, reason: result.outcome || "resume failed" }
+      void refresh()
+      toast("Runner resumed.")
+      return { ok: true, reason: "" }
+    }
     if (id === "resume_role") {
       const bodies = resumeRoleBodies(blocker?.roles ?? [])
       if (!bodies.length) return { ok: false, reason: "no role to resume" }
@@ -88,7 +112,7 @@ export async function runStallAction(id: string, blocker: StallBlocker | undefin
       toast(roles.length === 1 ? `${roles[0]} resumed.` : "Roles resumed.")
       return { ok: true, reason: "" }
     }
-    const role = id === "resume_usage" ? "usage" : "runner"
+    const role = "usage"
     const result = await deliverStall({ action: "runner_resume", role })
     if (result.queued) return { ok: true, reason: "queued" }
     if (result.status !== 202) return { ok: false, reason: result.outcome || "resume failed" }

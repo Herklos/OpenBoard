@@ -1,7 +1,8 @@
 import { useEffect, useState } from "preact/hooks"
 import { DENSITY_KEY, SCHEME_KEY, schemeChoice, themeMode } from "../text.ts"
-import { home, token, writeMode } from "./data.ts"
+import { home, needs, token, writeMode } from "./data.ts"
 import { takeFocus } from "./stall/act.ts"
+import { announceLimit } from "./stall/hold.ts"
 import { AttachmentsSettings } from "./storage/settings.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 import { toast } from "./ui/toast.tsx"
@@ -53,6 +54,7 @@ function RunnerLimit() {
     if (!body?.version || !body.path || !writeMode.value) return
     const value = raw.trim() === "" ? null : Number(raw)
     if (value !== null && !Number.isFinite(value)) return
+    const prior = body.values?.[key]
     const headers = new Headers({ "Content-Type": "application/json" })
     if (token) headers.set("Authorization", `Bearer ${token}`)
     void fetch("/api/settings", { method: "PUT", headers, body: JSON.stringify({ files: { [body.path]: body.version }, changes: [{ key, value }] }) }).then(async (res) => {
@@ -60,7 +62,12 @@ function RunnerLimit() {
       const next = await res.json().catch(() => null) as { files?: { version?: string }[] } | null
       const version = next?.files?.[0]?.version
       if (version) setBody({ ...body, version, values: { ...body.values, [key]: value } })
-      if (key === "runner.max_sessions_per_day" && value !== null) toast(`Daily limit set to ${value}.`)
+      if (key === "runner.max_sessions_per_day" && typeof value === "number") {
+        toast(`Daily limit set to ${value}.`)
+        const rows = Array.isArray(needs.value.blockers) ? needs.value.blockers as { readyBlockedCount?: number }[] : []
+        const ready = rows.reduce((best, row) => Math.max(best, row?.readyBlockedCount ?? 0), 0)
+        if (typeof prior !== "number" || value > prior) announceLimit(value, ready)
+      }
     }).catch(() => {})
   }
   if (!body) return null
