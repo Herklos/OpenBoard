@@ -30,7 +30,7 @@ test("action buttons keep contrast at 1440, 820 and 390 in both themes", async (
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await attachChromePage(chrome, "web-action-feedback")
   const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {
@@ -139,7 +139,7 @@ test("one-tap board actions post the approve and choose bodies the server accept
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await attachChromePage(chrome, "web-action-tap")
   const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {
@@ -218,7 +218,7 @@ test("Needs-me choose posts action choose, and approve and reject keep theirs", 
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await attachChromePage(chrome, "web-action-needs-choose")
   const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {

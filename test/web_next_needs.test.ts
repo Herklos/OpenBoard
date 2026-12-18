@@ -19,7 +19,7 @@ function findChrome(): string | undefined {
 async function openChrome(browser: string) {
   const page = await attachChromePage(browser, "web-next-needs")
   const ws = new WebSocket(page.webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  try { await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) }) } catch (error) { await page.close(); throw error }
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
   ws.addEventListener("message", (event) => {
