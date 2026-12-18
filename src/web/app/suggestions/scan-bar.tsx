@@ -56,7 +56,7 @@ export function useScan(props: ScanProps): { action: VNode | null; status: VNode
     void postAction({ action: "scan.start", target: props.target }).then((result) => {
       if (result.status !== 202) { setAsked(""); setError(result.outcome || "Couldn't generate."); say(props.target === "rules" ? "Rule scan failed." : "Context scan failed.", "polite"); return }
       void props.onReload()
-    }).catch(() => { setAsked(""); setError("Couldn't save. Try again") })
+    }).catch(() => { setAsked(""); setError("Couldn't save. Try again"); say("Couldn't save. Try again", "polite") })
   }
   const cancel = () => {
     setAsked("cancel")

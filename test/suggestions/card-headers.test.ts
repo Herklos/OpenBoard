@@ -138,3 +138,33 @@ test("card headers group actions on the right with secondary and accent buttons"
     await web.close()
   }
 })
+
+test("scan start network failure is announced", { skip: skip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark", `document.querySelector(".rules button[aria-label='Generate more']")`)
+    await page.read(`(() => {
+      const orig = window.fetch
+      window.fetch = function(input, init) {
+        const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input)
+        const body = init && typeof init.body === "string" ? init.body : ""
+        if (url.includes("/api/action") && body.includes("scan.start")) return Promise.reject(new TypeError("network"))
+        return orig.call(this, input, init)
+      }
+    })()`)
+    await page.read(`document.querySelector(".rules button[aria-label='Generate more']").click()`)
+    const shown = await waitFor(async () => (await page.read(`document.querySelector(".rules .scan-status")?.innerText || ""`))?.toString().includes("Couldn't save. Try again") === true, { timeout: 10_000, interval: 50 })
+    assert.equal(shown, true, "status shows the save error")
+    const live = String(await page.read(`document.querySelector("[data-live='polite']")?.textContent || ""`) ?? "")
+    assert.equal(live, "Couldn't save. Try again")
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
