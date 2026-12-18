@@ -1,5 +1,5 @@
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs"
-import { dirname } from "node:path"
+import { dirname, join } from "node:path"
 import type { Config } from "./config.ts"
 import { acquireLock, holderAdvice, lockedMessage, processCommand, processStart, readLock, type Lock } from "./lock.ts"
 import { Board, BoardError } from "./store.ts"
@@ -169,6 +169,7 @@ export class Presence {
       this.board = reading
       return
     }
+    this.writeWriterFile(opened.lockOwner)
     reading.close()
     this.armSweep()
   }
@@ -216,6 +217,7 @@ export class Presence {
   private async lose(): Promise<void> {
     if (this.mode !== "writer" || this.demoting) return
     this.demoting = true
+    this.dropWriterFile()
     try {
       const board = this.board
       const dir = dirname(this.opts.logPath)
@@ -272,6 +274,25 @@ export class Presence {
     await finish
     try { this.board.close() } catch { /* already closed */ }
     this.dropReaderFile()
+    this.dropWriterFile()
+  }
+
+  private writerPath(): string | undefined {
+    const path = this.opts.readerStatePath
+    return path ? join(dirname(path), "writer.json") : undefined
+  }
+
+  private writeWriterFile(owner: { pid: number; start: string } | undefined): void {
+    const path = this.writerPath()
+    if (!path || !owner) return
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, JSON.stringify({ pid: owner.pid, start: owner.start }) + "\n")
+  }
+
+  private dropWriterFile(): void {
+    const path = this.writerPath()
+    if (!path) return
+    try { unlinkSync(path) } catch { /* absent */ }
   }
 
   private writeReaderFile(): void {

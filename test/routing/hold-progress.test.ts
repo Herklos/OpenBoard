@@ -49,6 +49,37 @@ test("a hold after an open question is progress, so the halt is not no_progress"
   t.board.close()
 })
 
+test("a plain hold with no open question is not progress", async () => {
+  const now = new Date("2026-12-09T10:00:00Z")
+  const t = tmpBoard(() => now)
+  const id = readyTask(t, "plain hold")
+  const waits = new Map<string, (value: unknown) => void>()
+  const runner = new Runner({
+    board: t.board, boardDir: join(t.dir, "b"), now: () => now,
+    client: {
+      async create() { return "ses-1" },
+      async prompt() {},
+      wait: (session: string) => new Promise((resolve) => waits.set(session, resolve)),
+      async interrupt(session: string) { waits.get(session)?.(undefined) },
+    },
+    sandbox: "on", env: { OPENBOARD_RUNNER: "1" },
+    familyOfAgent: async () => "openai",
+    config: () => limits,
+  })
+  assert.equal(await runner.trigger(), undefined)
+  assert.equal(runner.owns("ses-1"), true)
+  t.board.claim("builder", { ...A, session: "ses-1" }, id)
+  t.board.hold("ses-1", id, "parked")
+  runner.toolCalled("ses-1", "board_hold", true)
+  waits.get("ses-1")?.(undefined)
+  await settle()
+  const stopped = t.board.events.filter((event) => event.type === "runner_stopped").map((event) => event.data)
+  assert.equal(stopped.length, 1)
+  assert.equal(stopped[0]?.outcome, "failed")
+  assert.equal((stopped[0]?.cause as { kind?: string } | undefined)?.kind, "no_progress")
+  t.board.close()
+})
+
 test("a hold without board_hold progress still fails the session", async () => {
   const now = new Date("2026-12-09T10:00:00Z")
   const t = tmpBoard(() => now)

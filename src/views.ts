@@ -15,7 +15,7 @@ import { cardVersions } from "./card-version.ts"
 import { decisionSeen, groupHash } from "./inbox.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
-import { foldQuestions, openWorkBlocksFor } from "./routing/questions.ts"
+import { applyOpenWork, foldQuestions, openWorkBlocksFor, type WorkBlock } from "./routing/questions.ts"
 import { boardRoot } from "./root.ts"
 import { duration } from "./web/text.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
@@ -616,17 +616,18 @@ function walkStages(
   let stage: (typeof STAGE_ORDER)[number] | null = null
   let since = 0
   let started = false
-  const seen: { ts: string; type: string; data: Record<string, unknown> }[] = []
+  const open: WorkBlock[] = []
+  const next = { n: 0 }
   const close = (at: number) => { if (stage && at > since) totals[stage] += at - since }
-  const blocked = () => openWorkBlocks(seen, id).some((block) => block.kind !== "dependency")
+  const blocked = () => open.some((block) => block.kind !== "dependency")
   for (const event of events) {
     if (event.data.id !== id) continue
     const at = Date.parse(event.ts)
     if (!Number.isFinite(at)) continue
     if (!started && event.type !== "filed") continue
     close(at)
-    if (event.type === "filed") { pos = 0; phase = "queued"; leased = false; seen.length = 0 }
-    seen.push(event)
+    if (event.type === "filed") { pos = 0; phase = "queued"; leased = false; open.length = 0; next.n = 0 }
+    applyOpenWork(open, event, next)
     if (event.type === "claimed") { leased = true; phase = "leased" }
     else if (event.type === "released" || event.type === "lease_expired" || event.type === "lease_released" || event.type === "requeued") { leased = false; phase = "queued" }
     else if (event.type === "advanced" || event.type === "held") {

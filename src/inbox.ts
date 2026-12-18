@@ -7,7 +7,7 @@ import { applyBranchAction, isChatText } from "./actions.ts"
 import { cardVersion, conflictSentence } from "./card-version.ts"
 import type { Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
-import { processAlive, processStart, readLock } from "./lock.ts"
+import { processAlive, processStart, readLock, writerOwns } from "./lock.ts"
 import type { Runner } from "./runner.ts"
 import { Board, BoardError, stepLabel, type BoardRecord } from "./store.ts"
 import { bareTaskWarning } from "./guards.ts"
@@ -103,7 +103,8 @@ export function inboxDir(boardDir: string): string {
 }
 
 export function serverLikely(boardDir: string, gesture?: "answer"): boolean {
-  if (readLock(join(boardDir, "log"))) return true
+  const lock = readLock(join(boardDir, "log"))
+  if (lock && (gesture !== "answer" || writerOwns(boardDir, lock))) return true
   const path = join(boardDir, "state", "reader.json")
   try { lstatSync(path) } catch { return false }
   if (gesture !== "answer") return true

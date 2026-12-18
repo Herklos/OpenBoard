@@ -64,22 +64,28 @@ export function hasOpenQuestion(events: readonly QuestionEvent[], id: string): b
   return openQuestions(events, id).length > 0
 }
 
+export type WorkBlock = { kind: string; cause: string; since: string; ref?: number }
+
+export function applyOpenWork(open: WorkBlock[], event: QuestionEvent, next: { n: number }): void {
+  if (event.type === "unblock") {
+    if (typeof event.data.ref === "number") {
+      const at = open.findIndex((item) => item.ref === event.data.ref)
+      if (at >= 0) open.splice(at, 1)
+    } else open.length = 0
+    return
+  }
+  if (event.type === "block" && typeof event.data.kind === "string" && typeof event.data.cause === "string") {
+    const ref = typeof event.seq === "number" ? event.seq : ++next.n
+    open.push({ kind: event.data.kind, cause: event.data.cause, since: event.ts ?? "", ref })
+  }
+}
+
 export function openWorkBlocksFor(events: readonly QuestionEvent[], id: string): { kind: string; cause: string; since: string }[] {
-  const open: { kind: string; cause: string; since: string; ref?: number }[] = []
-  let next = 0
+  const open: WorkBlock[] = []
+  const next = { n: 0 }
   for (const event of events) {
     if (event.data.id !== id) continue
-    if (event.type === "unblock") {
-      if (typeof event.data.ref === "number") {
-        const at = open.findIndex((item) => item.ref === event.data.ref)
-        if (at >= 0) open.splice(at, 1)
-      } else open.length = 0
-      continue
-    }
-    if (event.type === "block" && typeof event.data.kind === "string" && typeof event.data.cause === "string") {
-      const ref = typeof event.seq === "number" ? event.seq : ++next
-      open.push({ kind: event.data.kind, cause: event.data.cause, since: event.ts ?? "", ref })
-    }
+    applyOpenWork(open, event, next)
   }
   return open.map(({ kind, cause, since }) => ({ kind, cause, since }))
 }
