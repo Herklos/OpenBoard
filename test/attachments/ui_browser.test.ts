@@ -90,7 +90,9 @@ async function openChrome(browser: string) {
     const wait = closed ? Promise.reject<{ requestId: string }>(new Error("debugger socket closed")) : new Promise<{ requestId: string }>((resolve, reject) => waits.push({ resolve, reject }))
     wait.catch(() => undefined)
     let timer: NodeJS.Timeout | undefined
-    return Promise.race([wait, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("attachment request was not paused")), 30_000) })]).finally(() => clearTimeout(timer))
+    const result = Promise.race([wait, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("attachment request was not paused")), 30_000) })]).finally(() => clearTimeout(timer))
+    result.catch(() => undefined)
+    return result
   }
   const setFile = async (selector: string, files: string[]) => {
     const root = (await send("DOM.getDocument")).result?.root?.nodeId
