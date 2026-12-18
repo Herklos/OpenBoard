@@ -15,6 +15,10 @@
 .btn-ghost { background: transparent; color: var(--ink); }
 .btn-secondary { background: var(--surface-2); color: var(--ink); border-color: var(--border); }
 .btn-secondary:not(:disabled):not([aria-busy="true"]):hover { background: var(--surface-3); }
+.btn-sm { height: 32px; padding: 0 10px; gap: 6px; font: 500 13px / 20px var(--font-sans); }
+.btn-sm svg { width: 16px; height: 16px; }
+.btn:disabled { cursor: default; color: var(--ink-3); }
+.btn-accent:not(:disabled):hover { filter: brightness(1.08); }
 .btn-icon { width: var(--control-h); padding: 0; }
 .btn[aria-pressed="true"], .btn[aria-current="page"] { background: var(--surface-3); }
 .btn-accent[aria-current="page"] { background: var(--accent); color: var(--accent-ink); }

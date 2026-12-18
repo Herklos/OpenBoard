@@ -1,0 +1,140 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
+import { attachChromePage, findChrome, tmpProject, waitFor } from "../helpers.ts"
+
+const { startWeb } = await import("../../src/web/server.ts")
+const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+
+function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
+  if (!chrome) return "no Chrome"
+  return false
+}
+
+async function openChrome(browser: string) {
+  const page = await attachChromePage(browser, "web-card-headers")
+  const ws = new WebSocket(page.webSocketDebuggerUrl)
+  await new Promise((resolve, reject) => { ws.addEventListener("open", resolve); ws.addEventListener("error", reject) })
+  let seq = 0
+  const pending = new Map<number, (message: { result?: { result?: { value?: unknown } } }) => void>()
+  ws.addEventListener("message", (event) => {
+    const message = JSON.parse(String(event.data)) as { id: number; result?: { result?: { value?: unknown } } }
+    const done = pending.get(message.id)
+    if (done) { pending.delete(message.id); done(message) }
+  })
+  const send = (method: string, params?: object) => new Promise<{ result?: { result?: { value?: unknown } } }>((resolve) => {
+    const id = ++seq
+    pending.set(id, resolve)
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  await send("Runtime.enable")
+  await send("Page.enable")
+  const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
+  return { send, read, close: async () => { ws.close(); await page.close() } }
+}
+
+type Page = Awaited<ReturnType<typeof openChrome>>
+
+async function show(page: Page, url: string, theme: "dark" | "light", ready: string) {
+  await page.send("Page.navigate", { url })
+  const ok = await waitFor(async () => {
+    await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+    return (await page.read(`document.documentElement.dataset.theme === ${JSON.stringify(theme)} && Boolean(${ready})`)) === true
+  }, { timeout: 30_000, interval: 80 })
+  assert.equal(ok, true, `not ready: ${ready}`)
+}
+
+const inspect = (card: string) => `(() => {
+  const el = document.querySelector(${JSON.stringify(card)})
+  if (!el) return { missing: "card" }
+  const head = el.querySelector(":scope > .card-head")
+  if (!head) return { missing: "card-head" }
+  const kids = [...head.children]
+  const h2 = head.querySelector(":scope > h2")
+  const actions = head.querySelector(":scope > .card-actions")
+  const status = head.querySelector(":scope > .scan-status")
+  const box = (node) => { const r = node.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height } }
+  const buttons = actions ? [...actions.querySelectorAll("button")].map((b) => ({ label: b.getAttribute("aria-label"), cls: b.className, svg: b.querySelectorAll("svg").length, ...box(b) })) : []
+  const bg = actions ? [...actions.querySelectorAll("button")].map((b) => getComputedStyle(b).backgroundColor + "|" + getComputedStyle(b).borderTopColor) : []
+  return {
+    first: kids[0] === h2 ? "h2" : kids[0]?.className,
+    absolute: [...el.querySelectorAll("*")].some((n) => getComputedStyle(n).position === "absolute" && n.closest(".card-head")),
+    scanBar: Boolean(el.querySelector(".scan-bar")),
+    head: box(head), h2: h2 ? box(h2) : null, actions: actions ? box(actions) : null, status: status ? { ...box(status), text: status.innerText, tone: status.dataset.tone, live: status.getAttribute("aria-live"), dot: Boolean(status.querySelector(".scan-dot")) } : null,
+    buttons, bg, card: box(el),
+  }
+})()`
+
+type Info = {
+  missing?: string; first?: string; absolute?: boolean; scanBar?: boolean
+  head: { left: number; right: number; top: number; bottom: number }
+  h2: { left: number; right: number; top: number; bottom: number } | null
+  actions: { left: number; right: number; top: number; bottom: number; width: number } | null
+  status: { top: number; text: string; tone?: string; live: string | null; dot: boolean } | null
+  buttons: { label: string; cls: string; svg: number; left: number; right: number; top: number; height: number }[]
+  bg: string[]; card: { left: number; right: number }
+}
+
+test("card headers group actions on the right with secondary and accent buttons", { skip: skip(findChrome(), process.env), timeout: 240_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  const base = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
+  const axe = async () => {
+    await page.read(axeSource)
+    return await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+  }
+  try {
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await show(page, `${base}&v=${theme}-${width}`, theme, `document.querySelector(".rules") && document.querySelector(".context-form h2")`)
+        const rules = await page.read(inspect(".rules")) as Info
+        const context = await page.read(inspect(".context-form")) as Info
+        const where = `${theme} ${width}`
+        for (const [name, info] of [["rules", rules], ["context", context]] as const) {
+          assert.equal(info.missing, undefined, `${name} ${where}: ${info.missing}`)
+          assert.equal(info.first, "h2", `${name} ${where}: title first in header`)
+          assert.equal(info.scanBar, false, `${name} ${where}: legacy scan-bar`)
+          assert.equal(info.absolute, false, `${name} ${where}: absolute header child`)
+          assert.ok(info.actions, `${name} ${where}: actions cluster`)
+        }
+        assert.deepEqual(rules.buttons.map((b) => b.label), ["Generate more", "Add rule"], where)
+        assert.match(rules.buttons[0]!.cls, /\bbtn-secondary\b/, where)
+        assert.match(rules.buttons[0]!.cls, /\bbtn-sm\b/, where)
+        assert.match(rules.buttons[1]!.cls, /\bbtn-accent\b/, where)
+        assert.ok(rules.buttons.every((b) => b.svg === 1), `rules icons ${where}`)
+        assert.deepEqual(context.buttons.map((b) => b.label), ["Generate from the repo"], where)
+        assert.match(context.buttons[0]!.cls, /\bbtn-secondary\b/, where)
+        assert.ok(context.buttons[0]!.svg === 1, `context icon ${where}`)
+        assert.notEqual(rules.bg[0], rules.bg[1], `secondary differs from accent ${where}`)
+        if (width === 1280) {
+          for (const info of [rules, context]) {
+            const last = info.buttons.at(-1)!
+            assert.ok(info.card.right - last.right < 40, `actions right-aligned ${where}: ${info.card.right - last.right}`)
+            assert.ok(info.buttons[0]!.left > info.h2!.right, `actions after title ${where}`)
+          }
+          assert.ok(rules.buttons[1]!.left - rules.buttons[0]!.right <= 10, `8px gap ${where}`)
+        } else {
+          assert.ok(rules.buttons[0]!.top >= rules.h2!.bottom - 1, `rules buttons wrap under title ${where}`)
+          assert.ok(Math.abs(rules.buttons[0]!.right - rules.buttons[0]!.left - (rules.buttons[1]!.right - rules.buttons[1]!.left)) < 2, `equal halves ${where}`)
+          assert.ok(rules.buttons.every((b) => b.height >= 44), `touch height ${where}`)
+          const headWidth = context.head.right - context.head.left
+          assert.ok(context.buttons[0]!.right - context.buttons[0]!.left > headWidth * 0.9, `context full width ${where}: ${context.buttons[0]!.right - context.buttons[0]!.left} of ${headWidth}`)
+          assert.ok(context.buttons[0]!.top >= context.h2!.bottom - 1, `context button wraps under title ${where}`)
+          const rulesWidth = rules.head.right - rules.head.left
+          assert.ok(rules.buttons[1]!.right - rules.buttons[0]!.left > rulesWidth * 0.9, `rules halves span the row ${where}`)
+        }
+        assert.deepEqual(await axe(), [], `axe ${where}`)
+      }
+    }
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})

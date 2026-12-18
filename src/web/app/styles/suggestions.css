@@ -64,13 +64,26 @@
 .need.sugg .t b{display:block;font:var(--t-row);font-weight:600}
 .need.sugg .t span{display:block;font:var(--t-meta);color:var(--ink-3)}
 .sug-meta a,.sug-why a,.sug-flag a{text-decoration:underline;text-underline-offset:2px}
-.scan-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.context-form{position:relative}
-.context-form>.scan-bar{position:absolute;top:16px;right:20px;max-width:60%}
+.scan-status{flex:1 0 100%;display:flex;align-items:center;gap:6px;min-width:0;margin:0;color:var(--ink-3);font:400 var(--t-meta) var(--font-sans);font-variant-numeric:tabular-nums}
+.scan-status .txt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scan-dot{width:6px;height:6px;flex:none;border-radius:50%;background:var(--ink-3)}
+[data-tone="ok"] .scan-dot{background:var(--ok)}
+[data-tone="accent"] .scan-dot{background:var(--accent)}
+[data-tone="warn"] .scan-dot{background:var(--warn)}
+[data-tone="danger"]{color:var(--danger)}
+[data-tone="danger"] .scan-dot{background:var(--danger)}
+[data-tone="live"] .scan-dot{background:var(--accent);animation:live-pulse 1.8s ease-in-out infinite}
+.link-btn{position:relative;flex:none;margin-left:4px;padding:0;border:0;background:none;color:var(--ink-2);font:500 var(--t-meta) var(--font-sans);text-decoration:underline;text-decoration-color:var(--border-strong);text-underline-offset:3px}
+.link-btn:hover{color:var(--ink);text-decoration-color:currentColor}
 @media (prefers-reduced-motion:reduce){.sug.new{animation:none}}
-@media (pointer:coarse){.sug-actions .btn,.sug-form .btn,.scan-bar .btn,.refused .btn{min-height:44px}}
+@media (pointer:coarse){
+ .sug-actions .btn,.sug-form .btn,.card-actions .btn,.refused .btn{min-height:44px}
+ .link-btn::after{content:"";position:absolute;inset:-14px -8px}
+}
 @media (max-width:600px){
- .context-form>.scan-bar{position:static;max-width:none;margin-bottom:8px}
+ .scan-status{align-items:flex-start}
+ .scan-status .txt{white-space:normal}
+ .scan-dot{margin-top:5px}
  .sug{padding:12px}
  .sug-meta{margin-left:0;flex-basis:100%}
  .sug-actions .btn{flex:1 1 auto}
