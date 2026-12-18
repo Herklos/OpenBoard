@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "preact/hooks"
+import { Plus } from "lucide-preact"
 import { getJson, postAction, writeMode } from "./data.ts"
 import { SuggestionGroup } from "./suggestions/group.tsx"
 import type { ScanView, Sug } from "./suggestions/model.ts"
-import { ScanBar } from "./suggestions/scan-bar.tsx"
+import { useScan } from "./suggestions/scan-bar.tsx"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 
@@ -30,6 +31,7 @@ export function RulesSection() {
     return next.suggestions ?? []
   }, [])
   useEffect(() => { void reload().catch(() => setErr("Could not load rules.")) }, [reload])
+  const scan = useScan({ target: "rules", write, scan: body.scan ?? { state: "idle" }, otherBusy: body.otherScanBusy === true, onReload: reload })
   const rules = body.rules ?? []
   const count = (status: string) => rules.filter((rule) => rule.status === status).length
   const current = edit && edit !== "new" ? edit : null
@@ -50,11 +52,14 @@ export function RulesSection() {
   }
   return (
     <section class="card rules" aria-labelledby="rules-title">
-      <div class="note-head">
+      <header class="card-head">
         <h2 id="rules-title">Rules agents follow</h2>
-        <ScanBar target="rules" write={write} scan={body.scan ?? { state: "idle" }} otherBusy={body.otherScanBusy === true} onReload={reload} />
-        {write ? <Button label="Add rule" onClick={() => { setEdit("new"); setRuleId(""); setText(""); setNote(""); setErr("") }} /> : null}
-      </div>
+        {write ? <div class="card-actions">
+          {scan.action}
+          <Button label="Add rule" icon={Plus} variant="accent" size="sm" onClick={() => { setEdit("new"); setRuleId(""); setText(""); setNote(""); setErr("") }} />
+        </div> : null}
+        {scan.status}
+      </header>
       <p class="sub">Standard set from OpenBoard, plus this repo's changes. Reviewers cite a rule id when they send work back. Saved in .board/rules.yaml.</p>
       <p class="count">{count("standard")} standard · {count("changed")} changed · {count("declined")} declined · {count("added")} this repo</p>
       {err && !edit ? <p class="hot" role="alert">{err}</p> : null}

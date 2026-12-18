@@ -6,7 +6,7 @@ import { contextEditPayload, contextFooter, contextProblemsOf, countLabel, LIMIT
 import { RulesSection } from "./rules.tsx"
 import { SuggestionGroup } from "./suggestions/group.tsx"
 import type { ScanView, Sug } from "./suggestions/model.ts"
-import { ScanBar } from "./suggestions/scan-bar.tsx"
+import { useScan } from "./suggestions/scan-bar.tsx"
 import { ActionButton } from "./ui/action-button.tsx"
 import { actionRev, runner } from "./ui/use-action.tsx"
 import { Button } from "./ui/button.tsx"
@@ -123,6 +123,7 @@ export function ContextScreen() {
     apply(body)
     return body.suggestions ?? []
   }, [])
+  const scanUi = useScan({ target: "context", empty: serverEmpty, write, scan, otherBusy: otherScan, onReload: reloadSuggestions })
   useEffect(() => {
     if (pending || !opener.current) return
     opener.current.focus()
@@ -179,9 +180,12 @@ export function ContextScreen() {
       {write && loaded && !serverEmpty && stale ? <div class="callout context-banner" role="status"><span class="callout-title"><strong>Context may be out of date</strong></span><span>{stale.reason}</span></div> : null}
       <div class="context-layout">
         <SuggestionGroup mode="context" rows={suggestions} refused={refused} version={version} write={write} changedAt={updatedAt} approveAll reload={reloadSuggestions} />
-        <section class="card context-form">
-            <ScanBar target="context" empty={serverEmpty} write={write} scan={scan} otherBusy={otherScan} onReload={reloadSuggestions} />
-            <h2>Product context</h2>
+        <section class="card context-form" aria-labelledby="context-title">
+            <header class="card-head">
+              <h2 id="context-title">Product context</h2>
+              {write ? <div class="card-actions">{scanUi.action}</div> : null}
+              {scanUi.status}
+            </header>
             {write ? <TextRow id="pitch" label="Pitch" value={fields.pitch} limit={LIMITS.pitch} placeholder="One line: what it is and for whom" disabled={!loaded} badge={suggestions.filter((row) => row.ref === "pitch").length} inputRef={pitchRef} onChange={set("pitch")} /> : <p><span class="field-line"><strong>Pitch</strong><span class="count">{countLabel(fields.pitch.length, LIMITS.pitch)}</span></span>{shown(fields.pitch)}</p>}
             <div class="field">
               <span>Stage{suggestions.some((row) => row.ref === "stage") ? <span class="pill pill-info">1<span class="vh"> suggestion</span></span> : null}</span>

@@ -349,7 +349,7 @@ test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome
     const infoBox = box(info)
     const notesBox = box(notes)
     const formStyle = getComputedStyle(form)
-    const title = box(form.querySelector("h2"))
+    const title = box(form.querySelector(".card-head"))
     const fields = [...form.querySelectorAll(":scope > .field")]
     const first = fields[0]
     const label = box(first.querySelector(".field-line"))
