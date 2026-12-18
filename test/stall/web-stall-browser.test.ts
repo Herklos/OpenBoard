@@ -126,6 +126,13 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
     assert.equal(popAxe.includes("listitem"), false)
     assert.equal(popAxe.includes("link-in-text-block"), false)
 
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    assert.equal(await page.until(`!document.querySelector("[data-agents-pop]")`), true)
+    assert.equal(await page.until(`document.activeElement === document.querySelector("[data-status]")`), true)
+    await page.read(`document.querySelector("[data-status]").click(); true`)
+    assert.equal(await page.until(`document.querySelector("[data-agents-pop]")`), true)
+
     await page.read(`location.hash = "#/needs"; true`)
     assert.equal(await page.until(`document.querySelector("[data-needs-page] h2")`), true)
     const needs = await page.read(`(() => {

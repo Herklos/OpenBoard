@@ -82,7 +82,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
   const openCard = (card: string) => { onClose(); openId.value = card }
   const act = (id: string, row: StallBlocker) => { void runStallAction(id, row, row.triggerCard?.id ?? ""); onClose() }
   const onPause = () => {
-    if (busy || opt) return
+    if (busy) return
     setBusy(true)
     setError("")
     const verb = pop.paused ? "resume" : "pause"
