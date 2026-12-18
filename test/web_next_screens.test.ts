@@ -390,7 +390,7 @@ test("activity loads the next page when the feed returns a cursor", async (t) =>
   assert.equal(project.cli(["init"]).code, 0)
   const board = Board.open(join(project.dir, ".board/log/events.ndjson"), loadConfig(join(project.dir, ".board")))
   board.file({ kind: "task", title: "Older activity marker" }, "owner")
-  for (let i = 0; i < 50; i++) board.file({ kind: "task", title: `Filler ${i}` }, "owner")
+  for (let i = 0; i < 60; i++) board.file({ kind: "task", title: `Filler ${i}` }, "owner")
   board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome, "ob-next-activity-")

@@ -126,7 +126,10 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
       const needsX: number[] = []
       for (const hash of SCREENS) {
         await browser.read(`location.hash = ${JSON.stringify(hash)}; true`)
-        await new Promise((resolve) => setTimeout(resolve, 40))
+        const screenAt = Date.now()
+        while (Date.now() - screenAt < STATE_CEILING_MS && !(await browser.read(`Boolean(document.querySelector("[data-screen-name]")?.textContent?.trim())`))) {
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
         const probe = await browser.read(PROBE) as {
           rail: boolean
           slots: string[]
