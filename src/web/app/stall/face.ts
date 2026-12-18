@@ -75,7 +75,7 @@ export function stuckFace(item: NeedRow, blockers: StallBlocker[], now = new Dat
       title: joined.title || String(item.title ?? joined.id),
       pill: "Trigger card",
       tone: "warn",
-      line: item.reason === "daily_limit" ? `Used ${n} sessions today.` : `Failed ${n} times in a row. Inspect before resuming.`,
+      line: item.reason === "daily_limit" ? `Used ${n} sessions today.` : `Failed ${n} ${n === 1 ? "time" : "times"} in a row. Inspect before resuming.`,
       ...(error ? { error } : {}),
       actions: [{ id: "inspect_card", label: `Inspect ${joined.id}` }],
     }
@@ -133,7 +133,7 @@ export function stuckFace(item: NeedRow, blockers: StallBlocker[], now = new Dat
   if (!role || role === "daily_limit") return null
   const hm = when(suspended)
   const trigger = suspended?.triggerCard
-  const times = trigger?.starts ? ` after ${trigger.id} failed ${trigger.starts} times in a row` : ""
+  const times = trigger?.starts ? ` after ${trigger.id} failed ${trigger.starts} ${trigger.starts === 1 ? "time" : "times"} in a row` : ""
   return {
     chip: role,
     title: `${role} suspended${hm ? ` until ${hm}` : ""}`,

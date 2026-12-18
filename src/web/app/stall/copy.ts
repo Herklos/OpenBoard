@@ -33,7 +33,7 @@ function rolesOf(blocker: StallBlocker): string[] {
 function lead(blocker: StallBlocker): string {
   const n = blocker.readyBlockedCount
   const cards = n === 1 ? "1 Ready card" : `${n} Ready cards`
-  return blocker.reason === "paused" ? `${cards} are waiting.` : `${cards} can't start.`
+  return blocker.reason === "paused" ? `${cards} ${n === 1 ? "is" : "are"} waiting.` : `${cards} can't start.`
 }
 
 function until(blocker: StallBlocker, now: Date): string {
@@ -47,7 +47,7 @@ function suspendedCause(blocker: StallBlocker, now: Date): string {
   const roles = rolesOf(blocker)
   const when = until(blocker, now)
   const trigger = blocker.triggerCard
-  const after = trigger && trigger.starts ? ` after ${trigger.id} failed ${trigger.starts} times in a row` : ""
+  const after = trigger && trigger.starts ? ` after ${trigger.id} failed ${trigger.starts} ${trigger.starts === 1 ? "time" : "times"} in a row` : ""
   if (roles.length === 1) return `${roles[0]} is suspended until ${when}${after}.`
   if (roles.length === 2) return `${roles[0]} and ${roles[1]} are suspended until ${when}.`
   if (roles.length > 2) return `${roles.length} roles are suspended until ${when}.`

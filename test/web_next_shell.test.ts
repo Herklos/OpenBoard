@@ -82,8 +82,9 @@ const PROBE = `(() => {
   const domainChip = domainBtn?.querySelector(".domain-chip")
   const bottomItems = [...document.querySelectorAll("[data-bottom] a, [data-bottom] button")].map((el) => {
     const box = el.getBoundingClientRect()
+    const copy = el.cloneNode(true); copy.querySelectorAll(".vh").forEach((n) => n.remove())
     return {
-      text: (el.textContent || "").replace(/\\s+/g, " ").trim(),
+      text: (copy.textContent || "").replace(/\\s+/g, " ").trim(),
       svg: Boolean(el.querySelector("svg")),
       h: Math.round(box.height),
       w: Math.round(box.width),
@@ -167,8 +168,10 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
         assert.deepEqual(probe.unnamed, [], `names at ${width} ${hash}`)
         assert.ok(probe.screen.length > 0, `placeholder at ${width} ${hash}`)
         assert.equal(probe.domainAria, "", `no domain selector at ${width}`)
-        const surfaces = await browser.read(`[...document.querySelectorAll(".nav-links a")].map((node) => (node.textContent || "").replace(/\\s+/g, " ").trim())`) as string[]
+        const surfaces = await browser.read(`[...document.querySelectorAll(".nav-links a")].map((node) => { const copy = node.cloneNode(true); copy.querySelectorAll(".vh").forEach((n) => n.remove()); return (copy.textContent || "").replace(/\\s+/g, " ").trim() })`) as string[]
         assert.deepEqual(surfaces, ["Product", "Board", "Needs me"], `surfaces at ${width} ${hash}`)
+        const needsName = String(await browser.read(`([...document.querySelectorAll(".nav-links a")].find((a) => (a.textContent || "").includes("Needs me"))?.textContent || "").replace(/\\s+/g, " ").trim()`) ?? "")
+        assert.match(needsName, /^Needs me: \d+ stuck now, \d+ approvals, \d+ rejected files?/, `needs name at ${width} ${hash}`)
         if (width < 480) {
           assert.deepEqual(probe.bottomItems.map((item) => item.text), ["Home", "Product", "Board", "Needs me", "More"])
           for (const item of probe.bottomItems) {

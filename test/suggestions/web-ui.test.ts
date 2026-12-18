@@ -126,7 +126,7 @@ test("suggestion rows approve, refuse, note and restore, and stay axe-clean", { 
     const needs = await waitFor(async () => String(await page.read(`document.body.innerText`) ?? "").includes("Context & rules"), { timeout: 20_000, interval: 80 })
     assert.equal(needs, true)
     const label = String(await page.read(`document.querySelector("[data-needs]")?.textContent || ""`) ?? "")
-    assert.match(label, /Needs me: \d+ cards, \d+ suggestions/)
+    assert.match(label, /^Needs me: \d+ stuck now, \d+ approvals, \d+ rejected files?: \d+ cards, \d+ suggestions/)
     const badgeHidden = String(await page.read(`document.querySelector("[data-needs] .needs-badge")?.getAttribute("aria-hidden") || ""`) ?? "")
     assert.equal(badgeHidden === "true" || badgeHidden === "", true)
   } finally {

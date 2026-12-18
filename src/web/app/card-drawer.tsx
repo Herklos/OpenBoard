@@ -291,7 +291,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         {phase === "error" ? <p class="callout">Could not load {id} <Button label="Retry" onClick={() => setAttempt((value) => value + 1)} /></p> : null}
         {phase === "missing" ? <p class="callout">{id} no longer exists <Button label="Close" onClick={close} /></p> : null}
         {phase === "ready" && gate.callout ? <DecisionCalloutView callout={gate.callout} /> : null}
-        {phase === "ready" && !gate.callout && face.callout === "blocked" ? (
+        {phase === "ready" && !gate.callout && face.callout === "blocked" && !parkedInfo(row, id) ? (
           <p class="callout callout-danger" role="alert">
             <span class="callout-title"><AlertTriangle size={16} aria-hidden="true" /><strong>Blocked: {blocked.title}</strong></span>
             {blocked.detail ? <span>{blocked.detail}</span> : null}

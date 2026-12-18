@@ -247,3 +247,14 @@ test("loop-parked cards expose parked metadata on the board and in Needs me", ()
   assert.equal(tab.blockers.length > 0, true)
   t.board.close()
 })
+
+test("a loop-parked card is not reported as parked by owner", () => {
+  const { t, card } = suspendedBoard()
+  t.board.parkCardFailure(card, { kind: "permission_denied", count: 3, message: "git push denied" })
+  const facts = projectionFacts(t.board)
+  facts.now = now
+  const text = statusText(statusData(t.board, facts))
+  assert.match(text, new RegExp(`${card} since [^\\n]*repeated_failure, parked by the loop guard`))
+  assert.doesNotMatch(text, /parked by owner/)
+  t.board.close()
+})
