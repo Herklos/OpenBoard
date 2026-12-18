@@ -64,6 +64,11 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     if ((opt === "pause" && runnerPaused) || (opt === "resume" && !runnerPaused)) setOpt("")
   }, [opt, runnerPaused])
   useEffect(() => {
+    if (!opt) return
+    const id = window.setTimeout(() => setOpt(""), 10_000)
+    return () => window.clearTimeout(id)
+  }, [opt])
+  useEffect(() => {
     const node = root.current
     const focus = node?.querySelector<HTMLElement>(".ap-row") ?? node?.querySelector<HTMLElement>(".pop-acts .btn-accent") ?? node?.querySelector<HTMLElement>(".ap-foot a")
     focus?.focus()
@@ -109,7 +114,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
           <h2 id="ap-title">{pop.title}</h2>
         </div>
         {pop.limit > 0 ? <div class="ap-budget">
-          <span class="ap-meter" role="meter" aria-valuemin={0} aria-valuemax={pop.limit} aria-valuenow={pop.used} aria-label={pop.detail} data-tone={pop.used / pop.limit >= 0.8 ? "warn" : undefined}>
+          <span class="ap-meter" role="meter" aria-valuemin={0} aria-valuemax={pop.limit} aria-valuenow={Math.min(pop.used, pop.limit)} aria-label={pop.detail} data-tone={pop.used / pop.limit >= 0.8 ? "warn" : undefined}>
             <i style={`width:${pct}%`} />
           </span>
           <span><b>{pop.used}</b> of {pop.limit} sessions today</span>
