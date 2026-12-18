@@ -23,6 +23,7 @@ async function openChrome(browser: string) {
   const ws = await openChromeSocket(page.webSocketDebuggerUrl, page.close)
   let seq = 0
   const pending = new Map<number, (message: { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }) => void>()
+  ws.addEventListener("close", () => { for (const done of pending.values()) done({}); pending.clear() })
   const held: { requestId: string }[] = []
   const waits: ((row: { requestId: string }) => void)[] = []
   ws.addEventListener("message", (event) => {
