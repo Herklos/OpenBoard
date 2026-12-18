@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
-import { go, home, liveAgents, needs, openId, postAction, shellStatus } from "../data.ts"
+import { go, home, liveAgents, needs, openId, postAction, shellStatus, writeMode } from "../data.ts"
 import { formatElapsed } from "../present.ts"
 import { agentsPopover, type AgentPill, type SessionRow } from "../states.ts"
 import { IdChip } from "../ui/id-chip.tsx"
@@ -47,7 +47,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     startedAt: agent.startedAt,
   }))
   const facts = home.value.todayFacts
-  const runnerPaused = shellStatus.value.connected && shellStatus.value.journalLive && !shellStatus.value.runnerOn
+  const runnerPaused = shellStatus.value.connected && shellStatus.value.journalLive && !shellStatus.value.runnerOn && pill.kind !== "stopped"
   const shown = opt ? { ...pill, kind: opt === "pause" ? "paused" : rows.length ? "running" : "idle" } : pill
   const model = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit, pill: shown })
   const paused = opt ? opt === "pause" : runnerPaused || model.paused
@@ -85,7 +85,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
   const openCard = (card: string) => { onClose(); openId.value = card }
   const act = (id: string, row: StallBlocker) => { void runStallAction(id, row, row.triggerCard?.id ?? ""); onClose() }
   const onPause = () => {
-    if (busy) return
+    if (busy || !writeMode.value) return
     setBusy(true)
     setError("")
     const verb = pop.paused ? "resume" : "pause"
@@ -155,7 +155,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
       {error ? <p class="ap-error" role="alert">{error}</p> : null}
       <footer class="ap-foot">
         <a class="btn btn-ghost" href="#/agents" onClick={(event) => { event.preventDefault(); goHash("#/agents") }}>{pop.all} ›</a>
-        <button type="button" class={pop.paused ? "btn btn-accent" : "btn btn-secondary"} aria-busy={busy || undefined} aria-disabled={busy || undefined} onClick={onPause}>
+        <button type="button" class={pop.paused ? "btn btn-accent" : "btn btn-secondary"} aria-busy={busy || undefined} aria-disabled={busy || !writeMode.value || undefined} onClick={onPause}>
           <Ico d={pop.paused ? PLAY : PAUSE} />
           {busy ? (pop.paused ? "Resuming…" : "Pausing…") : pop.pause}
         </button>

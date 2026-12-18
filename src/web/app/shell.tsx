@@ -221,7 +221,7 @@ export function Shell() {
         if (menuRef.current === "agents") { event.preventDefault(); event.stopPropagation(); setMenu(""); return }
         setMenu(""); panel.value = ""; if (!event.defaultPrevented) clearList(); return
       }
-      if (menuRef.current === "agents" && event.key === "Tab") {
+      if (menuRef.current === "agents" && event.key === "Tab" && !panel.value) {
         const root = document.querySelector("[data-agents-pop]")
         const list = [...(root?.querySelectorAll<HTMLElement>("button:not(:disabled), a") ?? [])]
         if (root && !root.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? list[list.length - 1] : list[0])?.focus(); return }
@@ -238,7 +238,7 @@ export function Shell() {
         panel.value = panel.value === "help" ? "" : "help"
         return
       }
-      if (isOrchestratorShortcut(event)) { event.preventDefault(); noteDrawerOpener(document.activeElement); panel.value = "orchestrator"; return }
+      if (isOrchestratorShortcut(event) && menuRef.current !== "agents") { event.preventDefault(); noteDrawerOpener(document.activeElement); panel.value = "orchestrator"; return }
       if (typing || panel.value || openId.value) { armed = false; return }
       const goKey = event.key.toLowerCase()
       if (armed) {
