@@ -108,10 +108,10 @@
 .agents-pop .btn{width:auto;height:32px;justify-content:center}
 .agents-pop .btn-accent{background:var(--accent);color:var(--accent-ink)}
 .agents-pop .btn-secondary{background:var(--surface-2);color:var(--ink)}
-.ap-sessions{border-top:1px solid var(--border)}
+.ap-sessions,.ap-empty,.ap-strip,.ap-foot{border-top:1px solid var(--border)}
 .ap-label{display:flex;justify-content:space-between;padding:10px 12px 4px;font:600 var(--t-section) var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3)}
 .ap-list{list-style:none;margin:0;padding:0 4px 4px;display:grid;gap:2px;max-height:232px;overflow:auto}
-.agents-pop .ap-row{width:100%;min-height:52px;height:auto;display:grid;gap:4px;padding:8px;border:0;border-radius:var(--r-control);background:transparent;color:var(--ink);text-align:left;justify-content:stretch}
+.agents-pop .ap-row{min-height:52px;display:grid;gap:4px;padding:8px;border-radius:var(--r-control);background:transparent;text-align:left}
 .ap-row:hover{background:var(--surface-2)}
 .ap-row:hover .idchip,.ap-row:hover .ap-role{background:var(--surface-3)}
 .ap-row:focus-visible,.ap-strip:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -122,19 +122,19 @@
 .ap-chev{color:var(--ink-3);opacity:0}
 .ap-row:hover .ap-chev,.ap-row:focus-visible .ap-chev{opacity:1}
 .ap-name{padding-right:20px;font:400 13px/18px var(--font-sans);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.ap-empty{display:flex;gap:8px;margin:0;padding:12px;border-top:1px solid var(--border);font:500 var(--t-row) var(--font-sans);color:var(--ink-2)}
+.ap-empty{display:flex;gap:8px;margin:0;padding:12px;font:500 var(--t-row) var(--font-sans);color:var(--ink-2)}
 .ap-empty small{display:block;font:400 var(--t-meta) var(--font-sans);color:var(--ink-3);font-weight:400}
-.ap-strip{display:flex;align-items:center;gap:8px;min-height:40px;padding:10px 12px;border-top:1px solid var(--border);background:var(--warn-soft);color:var(--ink-2);font:400 var(--t-meta) var(--font-sans);text-decoration:none}
+.ap-strip{display:flex;align-items:center;gap:8px;min-height:40px;padding:10px 12px;background:var(--warn-soft);color:var(--ink-2);font:400 var(--t-meta) var(--font-sans)}
 .ap-strip svg:first-child{flex:none;color:var(--warn)}
 .ap-strip strong{margin-left:auto;color:var(--ink);font-weight:600}
 .ap-strip:hover{background:color-mix(in srgb,var(--warn) 16%,var(--surface-1))}
-.ap-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px;border-top:1px solid var(--border)}
+.ap-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px}
 .ap-error{margin:0;padding:0 12px 8px;color:var(--danger);font:400 var(--t-meta) var(--font-sans)}
+.ap-scrim{display:none}
 @keyframes ap-pulse{50%{opacity:.35}}
-@media(prefers-reduced-motion:reduce){.ap-role:before{animation:none}}
 @media(hover:none){.ap-chev{opacity:1}}
 @media(pointer:coarse){.agents-pop .btn{min-height:var(--control-h-touch)}.agents-pop .ap-row{min-height:56px}}
-@media(max-width:479px){.agents-pop{position:fixed;top:calc(var(--bar-h) + 8px);left:8px;right:8px;width:auto;max-height:calc(100dvh - var(--bar-h) - 72px);overflow:auto}}
+@media(max-width:479px){.ap-scrim{display:block;position:fixed;inset:0;z-index:29;background:rgb(0 0 0 / 45%)}.agents-pop{position:fixed;z-index:30;top:calc(var(--bar-h) + 8px);left:8px;right:8px;width:auto;max-height:calc(100dvh - var(--bar-h) - 72px);overflow:auto}}
 /* Needs me badge turns warn while "Stuck now" has rows */
 .needs-badge[data-tone="warn"] { background: var(--warn); color: var(--accent-ink); }
 

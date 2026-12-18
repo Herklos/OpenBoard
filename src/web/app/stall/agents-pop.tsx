@@ -37,16 +37,18 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState("")
   const [said, setSaid] = useState("")
+  const [opt, setOpt] = useState<"" | "pause" | "resume">("")
   const blockers = asBlockers(shellStatus.value.blockers ?? needs.value?.blockers)
   const rows = liveAgents.value.filter((agent) => agent.state === "running").map((agent) => ({
     role: agent.role,
     card: agent.card?.id ?? "",
     title: agent.card?.title ?? "",
-    elapsed: agent.startedAt ? formatElapsed(Math.max(0, Date.now() - Date.parse(agent.startedAt))) : "",
+    elapsed: "",
     startedAt: agent.startedAt,
   }))
   const facts = home.value.todayFacts
-  const pop = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit, pill })
+  const shown = opt ? { ...pill, kind: opt === "pause" ? "paused" : rows.length ? "running" : "idle" } : pill
+  const pop = agentsPopover({ running: rows, sessions: facts?.sessions, limit: facts?.limit, pill: shown })
   const rejected = shellStatus.value.rejected
   const files = `${rejected} rejected inbox ${rejected === 1 ? "file" : "files"}`
   const blocks = rankBlockers(blockers).map((row) => ({ row, ...popBlock(row) })).filter((block) => !block.skip)
@@ -55,6 +57,9 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     const id = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(id)
   }, [])
+  useEffect(() => {
+    if ((opt === "pause" && pill.kind === "paused") || (opt === "resume" && pill.kind !== "paused")) setOpt("")
+  }, [opt, pill.kind])
   useEffect(() => {
     const node = root.current
     const focus = node?.querySelector<HTMLElement>(".ap-row") ?? node?.querySelector<HTMLElement>(".pop-acts .btn-accent") ?? node?.querySelector<HTMLElement>(".ap-foot a")
@@ -77,7 +82,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
   const openCard = (card: string) => { onClose(); openId.value = card }
   const act = (id: string, row: StallBlocker) => { void runStallAction(id, row, row.triggerCard?.id ?? ""); onClose() }
   const onPause = () => {
-    if (busy) return
+    if (busy || opt) return
     setBusy(true)
     setError("")
     const verb = pop.paused ? "resume" : "pause"
@@ -86,15 +91,17 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
       : postAction({ action: "runner_stop" }).then((result) => ({ ok: result.status === 202, reason: result.outcome }))
     void run.then((result) => {
       if (!result.ok) setError(`Couldn't ${verb}: ${result.reason || "failed"}.`)
-      else if (!pop.paused) setSaid("Paused")
+      else { setOpt(verb); if (verb === "pause") setSaid("Paused") }
     }).catch(() => setError(`Couldn't ${verb}: failed.`)).finally(() => setBusy(false))
   }
   return (
+    <>
+    <div class="ap-scrim" />
     <div class="menu agents-pop" role="dialog" aria-labelledby="ap-title" data-agents-pop ref={root}>
       <span class="vh" aria-live="polite">{said}</span>
       <header class="ap-head">
         <div class="ap-title">
-          <span class="agents-mark" data-mark={headerMark(pill)} data-degraded={pill.degraded ? "" : undefined} aria-hidden="true" />
+          <span class="agents-mark" data-mark={headerMark(shown)} data-degraded={shown.degraded && shown.kind === "running" ? "" : undefined} aria-hidden="true" />
           <h2 id="ap-title">{pop.title}</h2>
         </div>
         {pop.limit > 0 ? <div class="ap-budget">
@@ -150,5 +157,6 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
         </button>
       </footer>
     </div>
+    </>
   )
 }
