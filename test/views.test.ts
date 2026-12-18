@@ -117,10 +117,10 @@ test("needs, board and agents match the fixture", () => {
   assert.equal(result.version, 1)
   assert.equal(result.now, fx.viewedAt.toISOString())
 
-  assert.deepEqual(result.needs.items.map((item: { id: string }) => item.id), [fx.waiting.id, fx.held.id, "provider:openai"])
-  const waiting = result.needs.items[0]
-  const held = result.needs.items[1]
-  const guidance = result.needs.items[2]
+  assert.deepEqual(result.needs.items.map((item: { id: string }) => item.id), ["provider:openai", "runner:roadmapper", fx.waiting.id, fx.held.id])
+  const guidance = result.needs.items[0]
+  const waiting = result.needs.items[2]
+  const held = result.needs.items[3]
   assert.equal(waiting.title, "Needs a person")
   assert.equal(waiting.kind, "task")
   assert.equal(waiting.decision, "please decide")

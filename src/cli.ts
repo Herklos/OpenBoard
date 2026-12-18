@@ -25,6 +25,7 @@ import { foreignOpencodeHold, holderMessage, stopBoard } from "./stop.ts"
 import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, commitFlags, desktopPluginStatus, devPluginEntry, devPluginWarning, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readConfinementLine, readDenies, readToolAllow, sandboxReadsCheck, sandboxStatus, opencodeDirs } from "./sandbox.ts"
+import { doctorStall } from "./stall/doctor.ts"
 import { breakerLine, suspensionLine } from "./cause.ts"
 import { VERIFIED_OPENCODE } from "./versions.ts"
 import { compareProjections, writeProjections } from "./projections.ts"
@@ -1436,6 +1437,7 @@ async function doctor(root: string, out: (s: string) => void): Promise<number> {
       }
     }
   } catch (e) { line("FAIL", "config", e instanceof Error ? e.message : String(e)) }
+  for (const row of doctorStall(root)) line(row.level, row.name, row.detail)
 
   const context = contextProblems(join(root, ".board"))
   if (context.length) line("warn", "context", context.join("; "))

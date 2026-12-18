@@ -194,6 +194,11 @@ export function applyRunner(runner: RunnerState, e: BoardEvent) {
       delete runner.probe[d.role]
       break
     }
+    case "runner_card_parked":
+      setRunnerValue(runner.failures, d.role, 0)
+      setRunnerValue(runner.quiet, d.role, 0)
+      delete runner.retryUntil[d.role]
+      break
     case "runner_resumed":
       delete runner.suspended[d.role]
       setRunnerValue(runner.failures, d.role, 0)

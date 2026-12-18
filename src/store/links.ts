@@ -198,6 +198,14 @@ export function register(op: Ops) {
   })
   return op.rec(self, id)
 }
+  op.parkCardFailure = function fn_parkCardFailure(self: Open, id: string, opts: { kind: string; count: number; message: string }): BoardRecord | undefined {
+  let record: BoardRecord
+  try { record = op.rec(self, id) } catch { return }
+  if (record.run.phase !== "queued" && record.run.phase !== "leased") return record
+  const reason = `repeated_failure: ${opts.kind} (${opts.count}x) — ${opts.message}`
+  op.commit(self, "held", { id, phase: "held", reason, pending: { gate: false, summary: opts.message } })
+  return op.rec(self, id)
+}
   op.checkedRepeat = function fn_checkedRepeat(self: Open, value: unknown, kind: string, workflow: string): Repeat{
   let repeat: Repeat
   try { repeat = parseRepeat(value) } catch (error) {

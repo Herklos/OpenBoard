@@ -6,6 +6,7 @@ import { usageStopReport } from "../stats.ts"
 import { BoardError } from "../store.ts"
 import type { Runner } from "./class.ts"
 import { denialCause, quietStartDetail, sameProvider, sessionUsage } from "./facts.ts"
+import { cardFailureSignature, consecutiveCardFailures, isCardScopedFailure } from "./card-guard.ts"
 import { isProviderFailure, SUSPEND_MS, type ActiveSession } from "./types.ts"
 
 export async function stop(this: Runner, id: string, session: ActiveSession, reason: string, cause?: Cause, why?: string, probe?: boolean) {
@@ -201,10 +202,20 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
     ...(resume && record ? { resume_for: record, resume } : {}),
   })
   if (retrying) return
+  let parked = false
+  if (outcome === "failed" && card && isCardScopedFailure(cause, reason)) {
+    const signature = cardFailureSignature(cause, reason)
+    const count = consecutiveCardFailures(board.events, card, signature)
+    if (count >= 3) {
+      board.parkCardFailure(card, { kind: cause?.kind ?? reason, count, message: cause?.message ?? reason })
+      board.note("runner_card_parked", { role, record: card, signature })
+      parked = true
+    }
+  }
   const cfg = this.config()
   this.armBreaker(cfg)
   if (cause?.kind === "auth") await this.pauseProvider(role, cause)
-  else if (!Object.hasOwn(board.runner.suspended, role)) {
+  else if (!parked && !Object.hasOwn(board.runner.suspended, role)) {
     if (outcome === "failed" || modelStop) {
       const failures = board.runner.failures[role] ?? 0
       if (cause?.kind === "model_unavailable" || (outcome === "failed" && (probe || failures >= 3))) await this.suspend(role, cause)

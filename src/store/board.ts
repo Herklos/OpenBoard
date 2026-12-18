@@ -195,6 +195,7 @@ export class Board {
   release(session: string, id: string){ return op.release(this as unknown as Open, session, id) }
   decide(id: string, decision: "approve" | "reject", note?: string, choice = false): BoardRecord{ return op.decide(this as unknown as Open, id, decision, note, choice) }
   requeue(id: string, note?: string): BoardRecord{ return op.requeue(this as unknown as Open, id, note) }
+  parkCardFailure(id: string, opts: { kind: string; count: number; message: string }): BoardRecord | undefined { return op.parkCardFailure(this as unknown as Open, id, opts) }
   private checkedRepeat(value: unknown, kind: string, workflow: string): Repeat{ return op.checkedRepeat(this as unknown as Open, value, kind, workflow) }
   private filedAtOf(id: string): string{ return op.filedAtOf(this as unknown as Open, id) }
   private seriesRuns(id: string): RepeatRun[]{ return op.seriesRuns(this as unknown as Open, id) }

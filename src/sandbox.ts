@@ -1,9 +1,6 @@
-// Tier 3: agent shell commands run inside bubblewrap or Seatbelt with the board, the opencode project files and opencode's own
-// config, data and state directories read-only (a plugin dropped there is code run by the unsandboxed server).
-// Nothing here imports opencode, so it is tested with Node alone.
 import { spawnSync } from "node:child_process"
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
@@ -370,7 +367,6 @@ export function pathAllowed(root: string, path: string, allow: readonly string[]
   return allow.some((entry) => contained(real, canonicalWith(entry, fs)))
 }
 
-/** Existing deny stays deny. Confinement only adds a deny; it never grants. */
 export function confineReadEffect(current: "allow" | "deny" | "ask", outside: boolean): "allow" | "deny" | "ask" {
   if (current === "deny") return "deny"
   return outside ? "deny" : current
@@ -391,38 +387,41 @@ function readToolPaths(tool: string, root: string, input: unknown): string[] {
   return found.length ? found : [root]
 }
 
+export class SandboxError extends Error { readonly code = "outside_project"; constructor(message: string) { super(message); this.name = "SandboxError" } }
+
 function linkTargetOutside(root: string, linkPath: string, allow: readonly string[], fs: ReadProbe): boolean {
   let target: string
   try { target = fs.readlink(linkPath) } catch { return false }
   return !pathAllowed(root, resolve(dirname(linkPath), target), allow, fs)
 }
 
-function walkRead(root: string, start: string, allow: readonly string[], fs: ReadProbe, seen: Set<string>, line: string): void {
+function walkRead(root: string, start: string, allow: readonly string[], fs: ReadProbe, seen: Set<string>, line: string, origin = start): void {
   const abs = resolve(root, start)
   let st: ReturnType<ReadProbe["lstat"]> | undefined
   try { st = fs.lstat(abs) } catch { /* missing: the canonical check still runs */ }
-  if (st?.isSymbolicLink() && linkTargetOutside(root, abs, allow, fs)) throw new Error(line)
-  if (!pathAllowed(root, abs, allow, fs)) throw new Error(line)
+  if (st?.isSymbolicLink() && linkTargetOutside(root, abs, allow, fs)) throw new SandboxError(line)
+  if (!pathAllowed(root, abs, allow, fs)) throw new SandboxError(line)
   if (!st) return
-  const real = fs.realpath(abs)
-  if (!pathAllowed(root, real, allow, fs)) throw new Error(line)
+  let real: string
+  try { real = fs.realpath(abs) } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === "ENOENT" || code === "ELOOP") return
+    throw err
+  }
+  if (!pathAllowed(root, real, allow, fs)) throw new SandboxError(line)
   if (seen.has(real)) return
   let dir = st.isDirectory()
-  if (st.isSymbolicLink()) {
-    try { dir = fs.lstat(real).isDirectory() } catch { return }
-  }
+  if (st.isSymbolicLink()) try { dir = fs.lstat(real).isDirectory() } catch { return }
   if (!dir) return
   seen.add(real)
   let names: string[]
   try { names = fs.readdir(real) } catch { return }
-  for (const name of names) walkRead(root, join(real, name), allow, fs, seen, line)
+  for (const name of names) {
+    if ((name === "node_modules" || name === ".git") && !relative(resolve(root), resolve(root, origin)).split(sep).includes(name)) continue
+    walkRead(root, join(real, name), allow, fs, seen, line, origin)
+  }
 }
 
-/**
- * Refuse before a confined read, grep or glob reads a file or lists a directory outside the project
- * and outside `allow`. Returns without touching file contents when the operation may proceed.
- * Sandbox off, another role, or another tool is unchanged.
- */
 export function enforceReadTools(opts: {
   sandbox: "on" | "off" | "unavailable"
   role: string
@@ -440,8 +439,8 @@ export function enforceReadTools(opts: {
     const abs = resolve(opts.root, p)
     let linked = false
     try { linked = fs.lstat(abs).isSymbolicLink() } catch { /* missing path: canonical check below */ }
-    if (linked && linkTargetOutside(opts.root, abs, allow, fs)) throw new Error(line)
-    if (!pathAllowed(opts.root, p, allow, fs)) throw new Error(line)
+    if (linked && linkTargetOutside(opts.root, abs, allow, fs)) throw new SandboxError(line)
+    if (!pathAllowed(opts.root, p, allow, fs)) throw new SandboxError(line)
     if (opts.tool === "read") {
       let dir = false
       try { dir = fs.lstat(abs).isDirectory() } catch { dir = false }
@@ -457,7 +456,6 @@ export function readTargetsOutside(root: string, tool: string, input: unknown, r
   return paths.some((p) => !pathAllowed(root, p, allow, fs))
 }
 
-/** True when a file tool would write outside the project root, after resolving symlinks. */
 export function outsideProject(root: string, tool: string, input: unknown): boolean {
   if (!FILE_TOOLS.has(tool)) return false
   let base = resolve(root)

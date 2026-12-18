@@ -14,6 +14,8 @@ import { Board, type BoardRecord } from "./store.ts"
 import { guardBlockedSentence, openClaimGuard } from "./guards.ts"
 import { boardDirFromLog, productStatusLine } from "./context.ts"
 import { clip, formatTokenCount } from "./text.ts"
+import { stallStatusLines, usageStopLine } from "./stall/format.ts"
+import { runnerStall } from "./stall/status.ts"
 
 export type StatusFacts = {
   now: Date
@@ -51,7 +53,6 @@ export type StatusData = {
   merge?: string[]
   inbox?: StatusFacts["inbox"]
   requireConfiguredModel?: boolean
-  /** Eligible records the runner will not start. */
   ready?: string[]
   /** True when OPENBOARD_RUNNER=1 is set in the process being reported. */
   runnerIgnoreNote?: boolean
@@ -62,8 +63,9 @@ export type StatusData = {
   product?: string
   /** First-run line until the checklist is done or dismissed. */
   setup?: string
-  /** Set when the journal's board_format is newer than this binary. */
   formatNewer?: string
+  stall?: import("./stall/status.ts").RunnerStall
+  pinnedClock?: boolean
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -341,7 +343,7 @@ export function parkReason(record: BoardRecord): string {
   const reason = record.run.reason ?? ""
   if (reason.startsWith("blocked")) return "blocked"
   if (reason.startsWith("rejected")) return "rejected"
-  if (reason.startsWith("loop_exhausted")) return "loop_exhausted"
+  if (reason.startsWith("loop_exhausted") || reason.startsWith("repeated_failure")) return reason.split(":")[0]!
   if (record.run.phase === "awaiting_approval" && record.run.pending?.gate) return "human.approve"
   if (record.run.phase === "awaiting_approval") {
     const summary = record.run.pending?.summary?.trim()
@@ -414,6 +416,7 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
   const product = productStatusLine(boardDirFromLog(board.logPath))
   return {
     server: facts.server, runner: facts.runner, roles, errors: errorsOf(board, facts.server),
+    stall: runnerStall(board, { now: facts.now, stopFile: facts.stopFile }), ...(facts.pinnedClock ? { pinnedClock: true as const } : {}),
     attention: [...specsWithoutTasks(board, facts.now), ...leases, ...rejected, ...usageWarnings(board.events, board.config.usage?.warn, facts.now).map(({ text }) => text), ...(board.config.warnings ?? [])],
     ...(exposeStop ? { usageStop: exposeStop } : {}),
     ...(usageToday ? { usageToday } : {}),
@@ -427,13 +430,6 @@ export function statusData(board: Board, facts: StatusFacts): StatusData {
     ...(product ? { product } : {}),
     ...(board.formatRefusal() ? { formatNewer: `board_format_newer: ${board.formatRefusal()!.message}` } : {}),
   }
-}
-
-function usageStopLine(stop: Omit<UsageStopReport, "journal">): string {
-  const na = stop.unknown ? Object.entries(stop.unknown).map(([key, value]) => `${key} ${value}`).join(", ") : ""
-  if (!stop.stopped) return na ? `Usage stop: ${na}` : ""
-  const amount = (n: number | undefined) => typeof n !== "number" ? n : stop.key === "cost" ? String(n) : formatTokenCount(n)
-  return `Usage stop: ${stop.key} reached ${amount(stop.limit)} (used ${amount(stop.used)})${stop.since ? ` since ${stop.since}` : ""}. Resume: openboard runner resume usage${na ? ` (${na})` : ""}`
 }
 
 function capNote(spec: { class: string; isolation?: string } | undefined, max: number): string {
@@ -552,6 +548,7 @@ export function statusText(data: StatusData): string {
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...(data.login ?? []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
+    ...stallStatusLines(data.stall, data.pinnedClock),
     ...(data.usageStop ? [usageStopLine(data.usageStop)] : []),
     ...(data.usageToday ? [data.usageToday] : []),
     ...(data.ready?.length ? [`ready, not started automatically (no trigger matches): ${data.ready.join("; ")}`] : []),

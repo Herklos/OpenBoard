@@ -1,6 +1,9 @@
+import { existsSync } from "node:fs"
+import { dirname, join } from "node:path"
 import { cardVersions } from "../card-version.ts"
 import { boardTab as staged } from "../board-stage.ts"
 import { decisionSeen, pendingHash } from "../inbox.ts"
+import { loopGuardInfo, runnerStall, type LoopGuard } from "../stall/status.ts"
 import type { Board } from "../store.ts"
 
 type TapAction = {
@@ -36,7 +39,15 @@ export function boardTab(board: Board, opts: Opts) {
   const stamp = (cards: { id: string; version?: number }[]) => {
     for (const card of cards) card.version = versions.get(card.id) ?? 0
   }
-  for (const column of tab.columns) { stamp(column.cards); stampTap(board, column.cards) }
-  for (const column of tab.offscreen.columns) { stamp(column.cards); stampTap(board, column.cards) }
-  return tab
+  const stampParked = (cards: { id: string; parked?: LoopGuard }[]) => {
+    for (const card of cards) {
+      const parked = loopGuardInfo(board, card.id)
+      if (parked) card.parked = parked
+    }
+  }
+  for (const column of tab.columns) { stamp(column.cards); stampTap(board, column.cards); stampParked(column.cards) }
+  for (const column of tab.offscreen.columns) { stamp(column.cards); stampTap(board, column.cards); stampParked(column.cards) }
+  const boardDir = dirname(dirname(board.logPath))
+  const stall = runnerStall(board, { now: opts.now, stopFile: existsSync(join(boardDir, "runner.stop")) })
+  return { ...tab, stall, blockers: stall.blockers }
 }
