@@ -5,7 +5,7 @@ import { deposit, NO_SERVER, waitForItem } from "../inbox.ts"
 import { Board } from "../store.ts"
 import { loadConfig } from "../config.ts"
 import { loadRoutingConfig } from "./config.ts"
-import { openQuestions, plannerOpenQuestions } from "./questions.ts"
+import { openQuestions, plannerOpenQuestions, questionAudience } from "./questions.ts"
 import type { QuestionEvent } from "./questions.ts"
 import { sanitizeAnswerNote } from "./answer.ts"
 import { settledView } from "./settled.ts"
@@ -130,13 +130,14 @@ export async function runSettledCli(rest: string[], boardDir: string, out: (s: s
 }
 
 export function routingStatusLines(board: { events: readonly QuestionEvent[]; records(): { id: string; title?: string; status?: string; run: { phase: string; pending?: { gate?: boolean } } }[] }, boardDir: string): string[] {
-  if (loadRoutingConfig(boardDir).questions !== "planner_first") return []
+  const mode = loadRoutingConfig(boardDir).questions
   const settled = settledView(board, boardDir)
   let k = 0
   for (const record of board.records()) {
     if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") continue
-    k += plannerOpenQuestions(board.events, record.id).length
+    k += plannerOpenQuestions(board.events, record.id).filter((item) => questionAudience(item, mode) === "planner").length
   }
+  if (mode !== "planner_first" && k === 0) return []
   return [
     `Settled without you: ${settled.stats.settled} (${settled.unacked} not reviewed)`,
     `Planner answering: ${k} ${k === 1 ? "question" : "questions"}`,
@@ -153,7 +154,7 @@ export function openQuestionWarnings(board: { events: readonly QuestionEvent[]; 
   const lines: string[] = []
   for (const record of board.records()) {
     if (record.status === "done" || record.status === "cancelled" || record.run?.phase === "done" || record.run?.phase === "cancelled") continue
-    const open = openQuestions(board.events, record.id)
+    const open = openQuestions(board.events, record.id).filter((item) => item.state === "escalated" || questionAudience(item, "owner") !== "planner")
     if (!open.length) continue
     const noun = open.length === 1 ? "question" : "questions"
     lines.push(`${record.id} has ${open.length} open ${noun}. Answer with openboard answer ${record.id} "<text>"`)

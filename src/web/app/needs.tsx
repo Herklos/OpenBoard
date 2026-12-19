@@ -15,8 +15,9 @@ import { EmptyState } from "./states.tsx"
 import { ActionButton } from "./ui/action-button.tsx"
 import { approveBody, bulkLine, focusAfterLeave, remainingAfter, whenDone } from "./ui/action.ts"
 import { runner, say } from "./ui/use-action.tsx"
-import { activeFilter, el, questionFormKey, questionReplacesCard, settledFilterOptions, showsSettled } from "./settled/copy.ts"
+import { eb, ec, el, en, questionFormKey, questionReplacesCard, settledFilterOptions } from "./settled/copy.ts"
 import { QuestionCard, QuestionForm } from "./settled/question-card.tsx"
+import { useActionWatch } from "./settled/follow.tsx"
 import { SettledSection } from "./settled/settled-section.tsx"
 import { toast } from "./ui/toast.tsx"
 
@@ -33,11 +34,11 @@ function ContextRulesRow() {
   const age = Number.isFinite(oldest) ? ageLabel(Math.max(0, (Date.now() - oldest) / 1000)) : ""
   const meta = `${shown.join(" · ")}${extra > 0 ? ` · +${extra} more` : ""}${age ? ` · oldest ${age}` : ""}`
   const review = () => { go("#/product/context"); window.setTimeout(() => document.getElementById("suggestions")?.scrollIntoView(), 50) }
-  return el("section", null,
-    el("h2", null, "Context & rules ", count),
+  return en("section",
+    en("h2", "Context & rules ", count),
     el("article", { class: "need sugg", "data-suggestions-need": true },
-      el("div", { class: "t" }, el("b", null, count === 1 ? "1 suggestion" : `${count} suggestions`), el("span", null, meta)),
-      el("button", { type: "button", class: "btn btn-ghost", onClick: review }, "Review"),
+      ec("div", "t", en("b", count === 1 ? "1 suggestion" : `${count} suggestions`), en("span", meta)),
+      eb("btn btn-ghost", { onClick: review }, "Review"),
     ),
   )
 }
@@ -60,17 +61,17 @@ function Body({ item }: { item: NeedRow }) {
     const goal = typeof item.goal === "string" ? item.goal.trim() : ""
     const acceptance = list(item.acceptance).map((row) => String(row.text ?? row).trim()).filter(Boolean)
     if (!goal && !acceptance.length) return null
-    return el("div", { class: "split" },
-      goal ? el("section", null, el("h3", null, "Goal"), el("p", null, goal)) : null,
-      acceptance.length ? el("section", null, el("h3", null, "Acceptance"), el("ul", null, acceptance.map((text) => el("li", null, text)))) : null,
+    return ec("div", "split",
+      goal ? en("section", en("h3", "Goal"), en("p", goal)) : null,
+      acceptance.length ? en("section", en("h3", "Acceptance"), en("ul", acceptance.map((text) => en("li", text)))) : null,
     )
   }
   const options = list(item.options)
   if (kind === "decision" && options.length) {
-    return el("div", { class: "split" },
-      options.map((option) => el("section", { class: "option" },
-        option.recommended ? el("span", { class: "pill pill-ok" }, "Recommended") : null,
-        el("p", null, String(option.label ?? "")),
+    return ec("div", "split",
+      options.map((option) => ec("section", "option",
+        option.recommended ? ec("span", "pill pill-ok", "Recommended") : null,
+        en("p", String(option.label ?? "")),
       )),
     )
   }
@@ -79,21 +80,31 @@ function Body({ item }: { item: NeedRow }) {
     const lines = needSentences(item)
     const summary = typeof item.summary === "string" ? item.summary : ""
     if (!summary || lines.includes(summary)) return null
-    return el("p", null, summary)
+    return en("p", summary)
   }
-  return el("ul", { class: "blockers" },
-    blockers.map((row) => el("li", null,
-      el("span", { class: "pill pill-neutral" }, String(row.kind ?? "other")),
-      el("span", null, String(row.cause ?? "")),
-      el("span", { class: "meta" }, blockerAge(row.since ?? item.sinceUtc, item.ageSeconds)),
+  return ec("ul", "blockers",
+    blockers.map((row) => en("li",
+      ec("span", "pill pill-neutral", String(row.kind ?? "other")),
+      en("span", String(row.cause ?? "")),
+      ec("span", "meta", blockerAge(row.since ?? item.sinceUtc, item.ageSeconds)),
     )),
+  )
+}
+
+function EmbeddedQuestion({ item }: { item: NeedRow }) {
+  const question = item.question as { text?: string; route?: string; why?: string; ref?: number }
+  const reason = question.why || question.route
+  return el("div", { class: "q-embed", onClick: (event: Event) => event.stopPropagation() },
+    ec("p", "q-text", question.text || ""),
+    reason ? ec("p", "q-why", reason) : null,
+    el(QuestionForm, { item }),
   )
 }
 
 function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { item: NeedRow; left: number; picked: boolean; onPick: (id: string) => void; causedBy?: string; blockers?: StallBlocker[] }) {
   const id = String(item.id ?? "")
   const asked = item.question && typeof item.question === "object" ? item : null
-  const form = asked ? <QuestionForm key={questionFormKey(id, (asked.question as { ref?: number }).ref)} item={asked} /> : null
+  const form = asked ? el(EmbeddedQuestion, { item }) : null
   if (asked && questionReplacesCard(item)) return el(QuestionCard, { item })
   const face = stuckFace(item, blockers)
   if (face) {
@@ -105,7 +116,7 @@ function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { ite
       || (row.reason === "suspended" && row.roles !== "all" && row.roles.includes(role))
       || row.triggerCard?.id === id)
     const one = blocker && blocker.reason === "suspended" && blocker.roles !== "all" ? { ...blocker, roles: [role] } : blocker
-    return el("div", { class: "need-mix" }, el(StuckNeed, { item, face, causedBy, blocker: one, onOpen: face.loop ? () => { openId.value = id } : undefined }), form)
+    return ec("div", "need-mix", el(StuckNeed, { item, face, causedBy, blocker: one, onOpen: face.loop ? () => { openId.value = id } : undefined }), form)
   }
   const section = needSection(item)
   const tag = groupTag(item)
@@ -114,19 +125,19 @@ function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { ite
   const openable = !/^(provider|runner|login|breaker):/.test(id)
   const pending = inboxItems.value.find((row) => row.state === "queued" && row.targetId === id)
   return el("article", { ref: card, class: "need", "data-row": true, "data-id": id, "data-stall": section === "stuck" ? "runner" : undefined, "data-caused-by": causedBy, tabIndex: -1, onClick: () => { if (openable) openId.value = id } },
-    el("header", { class: "need-head" },
+    ec("header", "need-head",
       section === "approval" || item.seen != null ? el("input", { type: "checkbox", "aria-label": `Select ${id}`, checked: picked, onClick: (event: Event) => event.stopPropagation(), onChange: () => onPick(id) }) : null,
       el(IdChip, { id }),
-      decisionTag(item) ? el("span", { class: "pill pill-info" }, decisionTag(item)) : null,
-      el("h3", null, lines[0] || cardTitle(item)),
-      el("span", { class: "age" }, ageLabel(item.ageSeconds)),
+      decisionTag(item) ? ec("span", "pill pill-info", decisionTag(item)) : null,
+      en("h3", lines[0] || cardTitle(item)),
+      ec("span", "age", ageLabel(item.ageSeconds)),
     ),
-    el("div", { class: "status-line" },
+    ec("div", "status-line",
       el(Pill, { kind: PILL[section] }),
-      el("span", null, lines.slice(1).join(" ")),
-      tag ? el("span", { class: "pill pill-neutral" }, tag) : null,
+      en("span", lines.slice(1).join(" ")),
+      tag ? ec("span", "pill pill-neutral", tag) : null,
     ),
-    meta(item) ? el("p", { class: "meta" }, meta(item)) : null,
+    meta(item) ? ec("p", "meta", meta(item)) : null,
     el(Body, { item }),
     el(ActionRow, { item, left, onExit: () => { if (card.current) focusAfterLeave(card.current) } }),
     form,
@@ -157,7 +168,7 @@ export function NeedsScreen() {
     const version = typeof item.version === "number" ? item.version : undefined
     return [{ id, seen: row as Seen, baseVersion: version }]
   })
-  const active = activeFilter(filter, filterOptions)
+  const active = filterOptions.some((row) => row.id === filter) ? filter : (filterOptions[0]?.id ?? "all")
   const visible = active === "all" ? items : active === "settled" ? [] : items.filter((item) => needSection(item) === active)
   const sections: SectionId[] = ["approval", "blocked", "question"]
   const stuckRows = (active === "all" || active === "stuck") ? orderedStuck : []
@@ -183,15 +194,16 @@ export function NeedsScreen() {
     return { status: 202 }
   }
   const age = oldestLine(items)
+  useActionWatch()
   return el("div", { "data-needs-page": true },
-    el("header", { class: "page-head" },
+    ec("header", "page-head",
       el("h1", { "data-screen-name": true, "data-needs-title": true }, "Needs me"),
       el("span", { "data-needs-count": true }, needsCount.value),
       age ? el("span", { "data-needs-age": true }, age) : null,
     ),
     filterOptions.length > 1 ? el(Segmented, { label: "Filters", value: active, options: filterOptions, onChange: setFilter }) : null,
     selected.length ? el("div", { class: "actions", "data-bulk": true },
-      el("span", null, bar || `${selected.length} selected`),
+      en("span", bar || `${selected.length} selected`),
       bar ? el("progress", { "data-bulk-progress": true, value: mark, "aria-label": bar, max: selected.length }) : null,
       bar ? el("button", { type: "button", "data-bulk-stop": true, onClick: () => { stop.current = true } }, "Stop after this one") : null,
       el(ActionButton, { cardId: "needs-bulk", action: "bulk_approve", label: `Approve ${selected.length}`, send: approve }),
@@ -199,7 +211,7 @@ export function NeedsScreen() {
     items.length === 0 && !needs.value.suggestions?.count ? el(EmptyState, { kind: "needs" }) : null,
     el("div", { "data-list": true },
       stuckRows.length ? el("section", { key: "stuck" },
-        el("h2", null, sectionLabel("stuck"), " ", el("span", { class: "count" }, stuckRows.length)),
+        en("h2", sectionLabel("stuck"), " ", ec("span", "count", stuckRows.length)),
         stuckRows.map(({ item, causedBy }) => {
           const id = String(item.id ?? "")
           return el(NeedCard, { key: `${id}-${causedBy ?? ""}`, item, causedBy, blockers, left: 0, picked: selected.includes(id), onPick: pick })
@@ -209,7 +221,7 @@ export function NeedsScreen() {
         const rows = visible.filter((item) => needSection(item) === section)
         if (!rows.length) return []
         return el("section", { key: section },
-          el("h2", null, sectionLabel(section)),
+          en("h2", sectionLabel(section)),
           rows.map((item) => {
             const id = String(item.id ?? "")
             const ref = (item.question as { ref?: number } | undefined)?.ref
@@ -218,7 +230,7 @@ export function NeedsScreen() {
         )
       }),
       el(ContextRulesRow, { key: "context-rules" }),
-      showsSettled(active) ? el(SettledSection, null) : null,
+      active === "all" || active === "settled" ? el(SettledSection, null) : null,
     ),
     el(RejectedCard, null),
   )

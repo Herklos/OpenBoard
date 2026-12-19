@@ -5,8 +5,8 @@ function list(value: unknown): Record<string, unknown>[] {
 function clock(value: unknown): string {
   if (typeof value !== "string" || !value) return ""
   const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return ""
-  return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return Number.isNaN(date.getTime()) ? "" : `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
 export function DrawerQuestions({ questions }: { questions: unknown }) {

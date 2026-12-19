@@ -99,6 +99,11 @@ export function openQuestions(events: readonly QuestionEvent[], id: string): Que
   return foldQuestions(events, id).filter((item) => item.state === "open" || item.state === "escalated")
 }
 
+export function questionAudience(thread: { audience?: string }, mode: string): "owner" | "planner" {
+  if (thread.audience === "owner" || thread.audience === "planner") return thread.audience
+  return mode === "owner" ? "owner" : "planner"
+}
+
 export function plannerOpenQuestions(events: readonly QuestionEvent[], id: string): QuestionThread[] {
   return foldQuestions(events, id).filter((item) => item.state === "open")
 }

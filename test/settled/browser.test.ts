@@ -66,6 +66,12 @@ test("planner-first questions, settled review, drawer, and settings", { skip: sk
   const shipRef = foldQuestions(board.events, other.id).find((item) => item.question.startsWith("Ship this week?"))!.ref
   board.release(A.session, other.id)
   board.escalate(other.id, shipRef, "product call", "planner", { role: "planner" })
+  const mix = board.file({ kind: "task", title: "Mixed gate", cites: [seeded.s.id] }, "planner")
+  board.claim("builder", A, mix.id)
+  board.block(A.session, mix.id, "question", "Override the gate?", "technical")
+  const mixRef = foldQuestions(board.events, mix.id).find((item) => item.question === "Override the gate?")!.ref
+  board.requestApproval(A.session, mix.id, "the check is not green")
+  board.escalate(mix.id, mixRef, "needs the owner", "planner", { role: "planner" })
   const extra = board.file({ kind: "task", title: "Keep one open", cites: [seeded.s.id] }, "planner")
   board.claim("builder", A, extra.id)
   board.block(A.session, extra.id, "question", "Cache it?", "technical")
@@ -108,6 +114,29 @@ test("planner-first questions, settled review, drawer, and settings", { skip: sk
     assert.match(question, /product call/)
     assert.match(question, /builder asks · written by the agent/)
     assert.match(question, /is waiting on this/)
+    const narrow = async (expectQuestion: boolean) => {
+      for (const width of [320, 390, 820]) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 820 })
+        for (const theme of ["dark", "light"] as const) {
+          await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+          await page.read(`location.hash = "#/needs"; true`)
+          assert.equal(await page.until(expectQuestion ? `document.querySelector(".need.q")` : `document.querySelector(".settled")`), true)
+          if (expectQuestion) assert.match(String(await page.read(`document.querySelector(".need.q")?.innerText || ""`)), /Ship this week/)
+          const wide = Boolean(await page.read(overflow))
+          assert.equal(wide, true, `${theme} ${width}`)
+          const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id + " " + item.impact + " " + item.help))`) as string[]
+          assert.deepEqual(axe, [], `${theme} ${width} ${JSON.stringify(axe)}`)
+        }
+      }
+    }
+    await page.read(stylesReadySource)
+    await page.read(axeSource)
+    const mixed = String(await page.read(`(() => { const card = [...document.querySelectorAll("article.need:not(.q)")].find((el) => (el.innerText || "").includes("Override the gate?")); return card ? card.innerText : "" })()`))
+    assert.match(mixed, /needs the owner/)
+    await page.read(`(() => { const card = [...document.querySelectorAll("article.need:not(.q)")].find((el) => (el.innerText || "").includes("Override the gate?")); card.querySelector("textarea").click(); return true })()`)
+    assert.equal(await page.read(`!document.querySelector(".drawer")`), true)
+    await narrow(true)
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     await page.read(`document.querySelector(".need.q .q-acts .btn-accent").click(); true`)
     assert.equal(await page.until(`document.querySelector(".need.q .q-err")`), true)
     const described = String(await page.read(`document.querySelector(".need.q .q-acts .btn-accent").getAttribute("aria-describedby") || ""`))
@@ -187,8 +216,7 @@ test("planner-first questions, settled review, drawer, and settings", { skip: sk
     assert.equal(await page.until(`(document.querySelector(".toast")?.textContent || "").includes("comes to you")`), true)
     assert.match(readFileSync(join(boardDir, "config.yaml"), "utf8"), /questions: owner/)
     await page.read(stylesReadySource)
-    await page.read(axeSource)
-    for (const width of [1280, 390, 320]) {
+    for (const width of [1280, 820, 390, 320]) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 800 : 900, deviceScaleFactor: 1, mobile: width === 390 })
       for (const theme of ["dark", "light"] as const) {
         await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)

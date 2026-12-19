@@ -38,6 +38,7 @@ function rig(questions: "owner" | "planner_first" = "planner_first", over: Parti
   const t = tmpBoard(() => now)
   const boardDir = join(t.dir, "b")
   routing(boardDir, questions, 30)
+  writeFileSync(join(t.dir, "config.yaml"), `routing:\n  questions: ${questions}\n  timeout_minutes: 30\n`)
   const prompts: string[] = []
   const created: string[] = []
   let n = 0
@@ -265,6 +266,7 @@ test("syncRoutingQuestions is a no-op in owner mode and ignores a bad timestamp"
   const t = tmpBoard(() => new Date("2026-12-19T12:00:00.000Z"))
   const boardDir = join(t.dir, "b")
   routing(boardDir, "owner")
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
   const id = readyTask(t, "Quiet")
   ask(t.board, id, "Anything?", "technical")
   assert.deepEqual(syncRoutingQuestions(t.board, boardDir, new Date()), { enabled: false, pending: [] })
@@ -481,7 +483,7 @@ test("model mismatch and an exhausted idle fallback escalate only unresolved que
   assert.equal(exhausted.created.length, 0)
 })
 
-test("switching routing.questions to owner before a provider retry does not start another model session", async () => {
+test("switching routing.questions to owner still retries a planner-routed question", async () => {
   const routed = rig("planner_first", { max_concurrent: 2, max_per_role: 2 })
   routed.t.board.config.providers = ["openai/gpt-6.2-sol"]
   routed.runner.deps.modelOf = async () => "xai/grok-4.7"
@@ -494,7 +496,7 @@ test("switching routing.questions to owner before a provider retry does not star
   routed.end("ses-1", { status: 503, message: "down" })
   await new Promise((resolve) => setImmediate(resolve))
   await routed.runner.trigger()
-  assert.equal(routed.created.length, 1)
+  assert.equal(routed.created.length, 2)
   assert.equal(foldQuestions(routed.t.board.events, id)[0]?.state, "open")
   assert.equal(foldQuestions(routed.t.board.events, id)[0]?.escalated, undefined)
 })

@@ -7,6 +7,8 @@ type Mode = "planner_first" | "owner"
 type Body = { version?: string; path?: string; values?: Record<string, unknown>; defaults?: Record<string, unknown> }
 
 const el = (tag: string, props: Record<string, unknown> | null, ...kids: ComponentChildren[]) => h(tag, props, ...kids)
+const ec = (tag: string, cls: string, ...kids: ComponentChildren[]) => h(tag, { class: cls }, ...kids)
+const en = (tag: string, ...kids: ComponentChildren[]) => h(tag, null, ...kids)
 const KEY = "routing.questions"
 const SAVE = "Couldn't save. Try again"
 const STALE = "Settings changed. Reload"
@@ -73,19 +75,19 @@ export function RoutingSettings() {
     })
   }
   if (!body) return null
-  const choice = (value: Mode, title: ComponentChildren, copy: string, described: string) => el("label", { class: "opt" },
+  const choice = (value: Mode, title: ComponentChildren, copy: string, described: string) => ec("label", "opt",
     el("input", { type: "radio", name: KEY, value, checked: mode === value, "aria-describedby": described, onChange: () => commit(value) }),
-    el("span", null, el("b", null, title), el("span", { id: described }, copy)),
+    en("span", en("b", title), el("span", { id: described }, copy)),
   )
   return el("div", { "data-questions-settings": true },
-    el("h2", null, "Questions"),
+    en("h2", "Questions"),
     el("fieldset", { class: "radio-set", disabled: saving || !writeMode.value },
-      el("legend", { class: "vh" }, "Who answers first"),
-      choice("planner_first", ["Planner first ", el("span", { class: "pill pill-neutral" }, "Default")], "Known calls stay with the planner. Product calls come to you.", "q-plan"),
+      ec("legend", "vh", "Who answers first"),
+      choice("planner_first", ["Planner first ", ec("span", "pill pill-neutral", "Default")], "Known calls stay with the planner. Product calls come to you.", "q-plan"),
       choice("owner", "Always ask me", "Every question comes to you.", "q-own"),
     ),
-    el("p", { class: "meta" }, `${KEY} · new questions only.`),
-    writeMode.value ? null : el("p", { class: "meta" }, "Read-only board"),
+    ec("p", "meta", `${KEY} · new questions only.`),
+    writeMode.value ? null : ec("p", "meta", "Read-only board"),
     error ? el("p", { class: "q-err", role: "alert" },
       error,
       retry ? el("button", { type: "button", "data-settings-retry": true, onClick: () => commit(retry) }, "Retry") : null,

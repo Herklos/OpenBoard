@@ -150,6 +150,7 @@ test("CLI openboard answer queues with exit 2 when no server is running, and doc
   const p = tmpProject()
   assert.equal(p.cli(["init", "."]).code, 0)
   const boardDir = join(p.dir, ".board")
+  writeFileSync(join(boardDir, "config.yaml"), readFileSync(join(boardDir, "config.yaml"), "utf8") + "\nrouting:\n  questions: owner\n  timeout_minutes: 30\n")
   const b = Board.open(p.log, loadConfig(boardDir))
   const { task } = approvedSpecAndTask({ board: b, dir: p.dir, logPath: p.log, reopen: () => b })
   b.claim("builder", A, task.id)

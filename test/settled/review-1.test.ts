@@ -5,13 +5,12 @@ import test from "node:test"
 import { A, approvedSpecAndTask, readyTask, tmpBoard } from "../helpers.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
-import { syncRoutingQuestions } from "../../src/routing/runner.ts"
+import { escalateFailedQuestions, syncRoutingQuestions } from "../../src/routing/runner.ts"
 import { inSettledWeek, settledView } from "../../src/routing/settled.ts"
 import { needsQuestionState } from "../../src/routing/views.ts"
 import { viewsFromBoard } from "../../src/views.ts"
 import { needSection } from "../../src/web/app/model.ts"
-import { activeFilter, inboxDisposition, overruleImpact, postDisposition, questionFormKey, questionReplacesCard, settledFilterOptions, settledRowKey, showsSettled } from "../../src/web/app/settled/copy.ts"
-
+import { activeFilter, fineErrorFor, inboxDisposition, overruleImpact, postDisposition, questionFormKey, questionReplacesCard, settledFilterOptions, settledRowKey, showsSettled, stepWatches } from "../../src/web/app/settled/copy.ts"
 const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
 
 function routing(dir: string, questions: "owner" | "planner_first") {
@@ -27,6 +26,23 @@ test("queued, failed, and refused dispositions stay distinct from applied", () =
   assert.equal(inboxDisposition("done", false), "applied")
   assert.equal(inboxDisposition("applied", false), "applied")
   assert.equal(inboxDisposition("queued", true), "refused")
+})
+
+test("a watch above the row reports applied after the row is gone, and a vanished request is cancelled", () => {
+  const queued = stepWatches([{ id: "a", seen: false }], [{ requestId: "a", state: "queued" }], [])
+  assert.equal(queued.events.length, 0)
+  assert.equal(queued.watches[0]?.seen, true)
+  const applied = stepWatches(queued.watches, [{ requestId: "a", state: "done" }], [])
+  assert.deepEqual(applied.events, [{ id: "a", outcome: "applied" }])
+  assert.equal(applied.watches.length, 0)
+  const unseen = stepWatches([{ id: "b", seen: false }], [], [])
+  assert.equal(unseen.events.length, 0)
+  assert.equal(unseen.watches[0]?.seen, false)
+  const cancelled = stepWatches([{ id: "b", seen: true }], [], [])
+  assert.deepEqual(cancelled.events, [{ id: "b", outcome: "cancelled" }])
+  assert.equal(inboxDisposition(undefined, false, true), "cancelled")
+  assert.equal(fineErrorFor("4:2", "4:2", "Couldn't save. Try again."), "Couldn't save. Try again.")
+  assert.equal(fineErrorFor("4:9", "4:2", "Couldn't save. Try again."), "")
 })
 
 test("question form key changes when the snapshot replaces the question", () => {
@@ -53,29 +69,41 @@ test("legacy settled rows with one seq keep separate ref identities", () => {
 
 test("open questions keep the route recorded when they were filed", () => {
   const t = tmpBoard()
-  const boardDir = join(t.dir, "b")
+  routing(t.dir, "planner_first")
+  const plannerId = readyTask(t, "Planner route")
+  t.board.claim("builder", A, plannerId)
+  t.board.block(A.session, plannerId, "question", "Which cache?", "technical")
+  t.board.release(A.session, plannerId)
+  const failedId = readyTask(t, "Still planner")
+  t.board.claim("builder", A, failedId)
+  t.board.block(A.session, failedId, "question", "Which pool?", "technical")
+  t.board.release(A.session, failedId)
+  const plannerThread = foldQuestions(t.board.events, plannerId)[0]!
+  const failedRef = foldQuestions(t.board.events, failedId)[0]!.ref
+  assert.equal(plannerThread.audience, "planner")
+  assert.equal(foldQuestions(t.board.events, failedId)[0]?.audience, "planner")
+  routing(t.dir, "owner")
+  escalateFailedQuestions(t.board, [{ id: failedId, ref: failedRef }], t.dir)
+  assert.equal(foldQuestions(t.board.events, failedId)[0]?.escalated?.rule, "planner_failed")
+  const askedAt = Date.parse(plannerThread.at)
+  const before = syncRoutingQuestions(t.board, t.dir, new Date(askedAt + 1000))
+  assert.equal(before.enabled, true)
+  assert.equal(before.pending.some((item) => item.id === plannerId), true)
+  assert.equal(needsQuestionState(t.board, t.dir, t.board.get(plannerId)).question, undefined)
+  const timed = syncRoutingQuestions(t.board, t.dir, new Date(askedAt + 31 * 60_000))
+  assert.equal(timed.pending.some((item) => item.id === plannerId), false)
+  assert.equal(foldQuestions(t.board.events, plannerId)[0]?.escalated?.rule, "timeout")
+  assert.equal(needsQuestionState(t.board, t.dir, t.board.get(plannerId)).question?.text, "Which cache?")
+
   routing(t.dir, "owner")
   const ownerId = readyTask(t, "Owner route")
   t.board.claim("builder", A, ownerId)
   t.board.block(A.session, ownerId, "question", "Which parser?", "technical")
   t.board.release(A.session, ownerId)
   assert.equal(foldQuestions(t.board.events, ownerId)[0]?.audience, "owner")
-  routing(boardDir, "planner_first")
-  const ownerFace = needsQuestionState(t.board, t.dir, t.board.get(ownerId))
-  assert.equal(ownerFace.question?.text, "Which parser?")
-  assert.deepEqual(syncRoutingQuestions(t.board, t.dir, new Date()).pending.map((item) => item.id), [])
-
   routing(t.dir, "planner_first")
-  const plannerId = readyTask(t, "Planner route")
-  t.board.claim("builder", A, plannerId)
-  t.board.block(A.session, plannerId, "question", "Which cache?", "technical")
-  t.board.release(A.session, plannerId)
-  assert.equal(foldQuestions(t.board.events, plannerId)[0]?.audience, "planner")
-  routing(t.dir, "owner")
-  assert.equal(needsQuestionState(t.board, t.dir, t.board.get(plannerId)).question, undefined)
-  assert.deepEqual(syncRoutingQuestions(t.board, t.dir, new Date()).pending, [])
-  routing(t.dir, "planner_first")
-  assert.equal(syncRoutingQuestions(t.board, t.dir, new Date()).pending.some((item) => item.id === plannerId), true)
+  assert.equal(needsQuestionState(t.board, t.dir, t.board.get(ownerId)).question?.text, "Which parser?")
+  assert.equal(syncRoutingQuestions(t.board, t.dir, new Date()).pending.some((item) => item.id === ownerId), false)
 
   const legacy = needsQuestionState({
     events: [{ seq: 1, ts: "2026-06-01T00:00:00.000Z", type: "block", data: { id: "T-9", kind: "question", cause: "Old?", role: "builder", topic: "technical" } }],

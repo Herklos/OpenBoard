@@ -8,7 +8,7 @@
 .q-why a{color:var(--accent)}
 .q-ask{display:grid;gap:4px;padding:12px 14px;border-radius:10px;background:var(--surface-2)}
 .q-label{margin:0}
-.q-text,.q-why,.s-dl dd,.s-over{overflow-wrap:anywhere}
+.q-h,.q-text,.q-why,.s-dl dd,.s-over{overflow-wrap:anywhere;word-break:break-word;min-width:0}
 .qf{display:grid}
 .qf>span{margin:0 0 6px;color:var(--ink-2);font:600 var(--t-meta) var(--font-sans)}
 .hint-i{color:var(--ink-3);font-weight:400}
@@ -55,7 +55,7 @@
   .q-acts{display:grid}
   .q-acts .btn{width:100%;min-height:44px}
   .s-line{grid-template-columns:auto minmax(0,1fr)}
-  .s-q,.s-a,.q-text,.s-dl dd{white-space:normal;overflow-wrap:anywhere}
+  .s-q,.s-a{white-space:normal;overflow-wrap:anywhere}
   .s-meta{grid-column:2;text-align:left}
   .s-acts{grid-column:1/-1}
   .s-acts .btn{min-height:44px}

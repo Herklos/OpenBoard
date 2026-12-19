@@ -5,15 +5,13 @@ import { focusAfterLeave } from "../ui/action.ts"
 import { ageLabel, cardTitle, type NeedRow } from "../model.ts"
 import { IdChip } from "../ui/id-chip.tsx"
 import { Pill } from "../ui/pill.tsx"
-import { say } from "../ui/use-action.tsx"
 import { toast } from "../ui/toast.tsx"
-import { el, questionFormKey } from "./copy.ts"
-import { useBoardAction } from "./follow.tsx"
+import { eb, ec, el, en, questionFormKey } from "./copy.ts"
+import { tell, useBoardAction } from "./follow.tsx"
 
 type Question = { ref?: number; text?: string; askedBy?: string; route?: string; why?: string }
 
 const EMPTY = "Write an answer."
-const tell = (message: string) => say(message, "polite")
 
 export function QuestionForm({ item }: { item: NeedRow }) {
   const question = item.question as Question
@@ -44,14 +42,14 @@ export function QuestionForm({ item }: { item: NeedRow }) {
   const refAttr = typeof ref === "number" ? String(ref) : ""
   return el("div", { class: "q-form", "data-qref": refAttr },
     writeMode.value
-      ? el("label", { class: "qf" },
-        el("span", null, "Your answer"),
+      ? ec("label", "qf",
+        en("span", "Your answer"),
         el("textarea", { rows: 2, placeholder: "Write your answer", value: draft, disabled: action.busy, onInput: (event: Event) => setDraft((event.currentTarget as HTMLTextAreaElement).value) }),
       )
-      : el("p", { class: "meta" }, "Read-only board"),
-    el("div", { class: "actions q-acts" },
-      writeMode.value ? el("button", { type: "button", class: "btn btn-accent", disabled: action.busy, "aria-describedby": shown ? errId : undefined, onClick: send }, action.phase === "sending" ? "Sending…" : action.phase === "queued" ? "Queued…" : "Answer") : null,
-      el("button", { type: "button", class: "btn btn-ghost", onClick: () => { openId.value = id } }, "Open ", id),
+      : ec("p", "meta", "Read-only board"),
+    ec("div", "actions q-acts",
+      writeMode.value ? eb("btn btn-accent", { disabled: action.busy, "aria-describedby": shown ? errId : undefined, onClick: send }, action.phase === "sending" ? "Sending…" : action.phase === "queued" ? "Queued…" : "Answer") : null,
+      eb("btn btn-ghost", { onClick: () => { openId.value = id } }, "Open ", id),
     ),
     shown ? el("p", { class: "q-err", id: errId, role: "alert" }, shown) : null,
   )
@@ -67,23 +65,23 @@ export function QuestionCard({ item }: { item: NeedRow }) {
   const mode = needs.value.settled?.mode
   const refAttr = typeof question.ref === "number" ? String(question.ref) : ""
   return el("article", { class: "need q", "data-row": true, "data-id": id, "data-qref": refAttr, tabIndex: -1, "aria-labelledby": `qh-${id}` },
-    el("header", { class: "need-head" },
+    ec("header", "need-head",
       h(IdChip, { id }),
-      el("h3", { id: `qh-${id}`, tabIndex: -1 }, title),
-      el("span", { class: "age" }, ageLabel(item.ageSeconds)),
+      el("h3", { class: "q-h", id: `qh-${id}`, tabIndex: -1 }, title),
+      ec("span", "age", ageLabel(item.ageSeconds)),
     ),
     el("ol", { class: "route", "aria-label": "How this reached you" },
-      el("li", null, el("b", null, asker), " asked"),
-      passed ? el("li", null, el("b", null, "planner"), " passed it on") : null,
-      el("li", { class: "you" }, "you"),
+      en("li", en("b", asker), " asked"),
+      passed ? en("li", en("b", "planner"), " passed it on") : null,
+      ec("li", "you", "you"),
     ),
     question.why
-      ? el("p", { class: "q-why" }, el("b", null, "Planner:"), " “", question.why, "”")
-      : mode === "owner" ? el("p", { class: "q-why" }, "Sent to you · ", el("a", { href: "#/settings" }, "Always ask me")) : null,
-    el("div", { class: "status-line" }, h(Pill, { kind: "question" }), el("span", null, asker, " is waiting on this")),
-    el("div", { class: "q-ask" },
-      el("p", { class: "q-label" }, asker, " asks · written by the agent"),
-      el("p", { class: "q-text" }, text),
+      ? ec("p", "q-why", en("b", "Planner:"), " “", question.why, "”")
+      : mode === "owner" ? ec("p", "q-why", "Sent to you · ", el("a", { href: "#/settings" }, "Always ask me")) : null,
+    ec("div", "status-line", h(Pill, { kind: "question" }), en("span", asker, " is waiting on this")),
+    ec("div", "q-ask",
+      ec("p", "q-label", asker, " asks · written by the agent"),
+      ec("p", "q-text", text),
     ),
     h(QuestionForm, { key: questionFormKey(id, question.ref), item }),
   )

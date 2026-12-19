@@ -37,10 +37,10 @@ function ownerPool(events: readonly QuestionEvent[], id: string, route?: AnswerR
   const open = openQuestions(events, id)
   if (!route) return open
   const boardDir = boardLayout(route.logPath).boardDir
-  if (loadRoutingConfig(boardDir).questions !== "planner_first") return open
+  const mode = loadRoutingConfig(boardDir).questions
   const record = route.get(id)
   const face = { config: route.config, events, get: (asked: string) => route.get(asked) }
-  return open.filter((thread) => ownerSeesQuestion("planner_first", face, boardDir, record, thread))
+  return open.filter((thread) => ownerSeesQuestion(mode, face, boardDir, record, thread))
 }
 
 export function answerQuestion(

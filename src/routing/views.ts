@@ -1,6 +1,6 @@
 import { loadConfig } from "../config.ts"
 import { loadRoutingConfig } from "./config.ts"
-import { applyOpenWork, foldQuestions, openQuestions, type QuestionEvent, type QuestionThread, type WorkBlock } from "./questions.ts"
+import { applyOpenWork, foldQuestions, questionAudience, type QuestionEvent, type QuestionThread, type WorkBlock } from "./questions.ts"
 import { autoEscalateRule } from "./rules.ts"
 
 type Ruled = { id: string; kind: string; fields: Record<string, unknown>; cites: string[]; links: { target: string }[] }
@@ -29,9 +29,8 @@ function ruledBoard(state: Face) {
 
 export function ownerSeesQuestion(mode: string, board: ReturnType<typeof ruledBoard>, boardDir: string, record: Ruled, thread: Pick<QuestionThread, "state" | "topic" | "question" | "audience">): boolean {
   if (thread.state === "answered") return false
-  if (thread.audience === "owner") return true
-  if (thread.audience === "planner" || mode === "planner_first") return thread.state === "escalated" || !!autoEscalateRule(board, boardDir, record, thread)
-  return true
+  if (questionAudience(thread, mode) === "owner") return true
+  return thread.state === "escalated" || !!autoEscalateRule(board, boardDir, record, thread)
 }
 
 export function needsQuestionState(state: Face, boardDir: string | undefined, record: Ruled): { blocks: NeedBlock[]; question?: OwnerQuestion; questions: OwnerQuestion[] } {
@@ -81,7 +80,6 @@ export function recordListedForOwner(boardDir: string, events: readonly Question
   if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") return false
   if (record.run.phase === "awaiting_approval" || record.run.phase === "held") return true
   const mode = prepared?.mode ?? loadRoutingConfig(boardDir).questions
-  if (mode !== "planner_first") return openQuestions(events, record.id).length > 0
   const threads = foldQuestions(events, record.id).filter((item) => item.state !== "answered")
   if (!threads.length) return false
   const ruled: Ruled = { id: record.id, kind: record.kind ?? "", fields: record.fields ?? {}, cites: record.cites ?? [], links: record.links ?? [] }

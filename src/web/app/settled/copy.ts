@@ -1,6 +1,15 @@
 import { h, type ComponentChildren } from "preact"
 
 export const el = (tag: unknown, props: Record<string, unknown> | null, ...kids: ComponentChildren[]) => h(tag as string, props, ...kids)
+export const ec = (tag: string, cls: string, ...kids: ComponentChildren[]) => h(tag, { class: cls }, ...kids)
+export const en = (tag: string, ...kids: ComponentChildren[]) => h(tag, null, ...kids)
+export const eb = (cls: string, props: Record<string, unknown>, ...kids: ComponentChildren[]) => h("button", { type: "button", class: cls, ...props }, ...kids)
+export function clock(value?: unknown): string {
+  if (typeof value !== "string" || !value) return ""
+  const date = new Date(value)
+  const pad = (n: number) => String(n).padStart(2, "0")
+  return Number.isNaN(date.getTime()) ? "" : `${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
 
 export function questionFormKey(id: string, ref: unknown): string {
   return `${id}:${typeof ref === "number" ? ref : ""}`
@@ -42,8 +51,28 @@ export function postDisposition(status: number, requestId: string | undefined, t
   return "queued"
 }
 
-export function inboxDisposition(state: string | undefined, refused: boolean): "pending" | "applied" | "refused" {
+export function inboxDisposition(state: string | undefined, refused: boolean, missing = false): "pending" | "applied" | "refused" | "cancelled" {
   if (refused) return "refused"
   if (state === "done" || state === "applied") return "applied"
+  if (missing || state === "cancelled") return "cancelled"
   return "pending"
+}
+
+export type WatchSnap = { id: string; seen: boolean }
+
+export function stepWatches(watches: readonly WatchSnap[], items: readonly { requestId?: string; state?: string }[], refusedIds: readonly string[]): { watches: WatchSnap[]; events: { id: string; outcome: "applied" | "refused" | "cancelled" }[] } {
+  const events: { id: string; outcome: "applied" | "refused" | "cancelled" }[] = []
+  const next: WatchSnap[] = []
+  for (const watch of watches) {
+    const hit = items.find((row) => row.requestId === watch.id)
+    const refused = refusedIds.includes(watch.id)
+    const outcome = inboxDisposition(hit?.state, refused, watch.seen && !hit && !refused)
+    if (outcome === "pending") { next.push({ id: watch.id, seen: watch.seen || !!hit }); continue }
+    events.push({ id: watch.id, outcome })
+  }
+  return { watches: next, events }
+}
+
+export function fineErrorFor(rowKey: string, activeKey: string | null, message: string): string {
+  return activeKey === rowKey && message ? message : ""
 }

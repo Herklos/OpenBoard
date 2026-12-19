@@ -1,39 +1,41 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { inboxItems, inboxRefused, postAction } from "../data.ts"
-import { inboxDisposition, postDisposition } from "./copy.ts"
 import { say } from "../ui/use-action.tsx"
 import { toast } from "../ui/toast.tsx"
 
 const SAVE = "Couldn't save. Try again."
-const tell = (message: string) => say(message, "polite")
+const CANCELLED = "Cancelled."
+export const tell = (message: string) => say(message, "polite")
+
+type Watch = { seen: boolean; onApplied: () => void; onRefused: (message: string) => void; onCancelled: () => void }
+const watches = new Map<string, Watch>()
+
+export function trackBoardRequest(id: string, hooks: Omit<Watch, "seen">): void {
+  watches.set(id, { seen: false, ...hooks })
+}
+
+export function useActionWatch(): void {
+  const items = inboxItems.value
+  const refused = inboxRefused.value
+  useEffect(() => {
+    for (const [id, watch] of [...watches]) {
+      const hit = items.find((row) => row.requestId === id)
+      const denied = refused.find((row) => row.id === id)
+      if (denied) { watches.delete(id); watch.onRefused(denied.message || "The board refused it."); continue }
+      if (hit?.state === "done" || hit?.state === "applied") { watches.delete(id); watch.onApplied(); continue }
+      if (hit) { watch.seen = true; continue }
+      if (watch.seen) { watches.delete(id); watch.onCancelled() }
+    }
+  }, [items, refused])
+}
 
 export function useBoardAction(verb: string) {
   const [phase, setPhase] = useState<"idle" | "sending" | "queued">("idle")
   const [error, setError] = useState("")
-  const [requestId, setRequestId] = useState("")
   const applied = useRef<(() => void) | null>(null)
-  const items = inboxItems.value
-  const refused = inboxRefused.value
-  useEffect(() => {
-    if (!requestId || phase !== "queued") return
-    const hit = items.find((row) => row.requestId === requestId)
-    const denied = refused.find((row) => row.id === requestId)
-    const next = inboxDisposition(hit?.state, Boolean(denied))
-    if (next === "pending") return
-    setRequestId("")
-    setPhase("idle")
-    if (next === "refused") {
-      const message = denied?.message || "The board refused it."
-      setError(message)
-      tell(message)
-      return
-    }
-    applied.current?.()
-    applied.current = null
-  }, [items, refused, requestId, phase])
+  const finish = () => { setPhase("idle"); applied.current = null }
   const fail = (message: string) => {
-    setPhase("idle")
-    applied.current = null
+    finish()
     setError(message)
     tell(message)
   }
@@ -44,8 +46,13 @@ export function useBoardAction(verb: string) {
     applied.current = onApplied
     try {
       const result = await postAction(payload)
-      if (postDisposition(result.status, result.requestId) === "failed") return fail(result.sentence || result.outcome || SAVE)
-      setRequestId(result.requestId!)
+      if (result.status !== 202 || !result.requestId) return fail(result.sentence || result.outcome || SAVE)
+      const requestId = result.requestId
+      trackBoardRequest(requestId, {
+        onApplied: () => { const fn = applied.current; finish(); fn?.() },
+        onRefused: (message) => fail(message),
+        onCancelled: () => fail(CANCELLED),
+      })
       setPhase("queued")
       const line = `${verb} queued.`
       toast(line)
