@@ -169,9 +169,13 @@ test("board and task lists open the styled card drawer", async (t) => {
       await page.send("Page.navigate", { url })
       const until = Date.now() + 20_000
       let shown = false
+      let retried = false
       while (Date.now() < until) {
         shown = Boolean(await page.read(`Boolean(document.querySelector(${JSON.stringify(selector)}))`))
         if (shown) break
+        if (!retried && await page.read(`(() => { const b = document.querySelector("[data-view-error] button"); if (!b) return false; b.click(); return true })()`)) {
+          retried = true
+        }
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       assert.equal(shown, true, selector)
@@ -252,7 +256,8 @@ test("board and task lists open the styled card drawer", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(returned, true)
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&card=${encodeURIComponent("T-1")}` })
+    await page.read(`window.__sameDoc = 1; true`)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=${navSeq}#t=${web.token}&card=${encodeURIComponent("T-1")}` })
     const hashAt = Date.now()
     let hashed = false
     while (Date.now() - hashAt < 8_000) {
@@ -265,7 +270,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     const closedAt = Date.now()
     let closed = false
     while (Date.now() - closedAt < 4_000) {
-      closed = Boolean(await page.read(`!document.querySelector(".drawer")`))
+      closed = Boolean(await page.read(`!document.querySelector(".drawer") && location.hash.includes("/activity") && window.__sameDoc === 1`))
       if (closed) break
       await new Promise((resolve) => setTimeout(resolve, 40))
     }

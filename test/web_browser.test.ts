@@ -636,7 +636,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
     assert.equal(await page.until(`(() => {
       if (document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && document.querySelector(".note-row")) return true
       const retry = document.querySelector("[data-view-error] button")
-      if (retry && Date.now() - (window.__ctxRetryAt || 0) >= 1000) { window.__ctxRetryAt = Date.now(); retry.click() }
+      if (retry && !window.__ctxRetried) { window.__ctxRetried = true; retry.click() }
       return false
     })()`), true)
     await page.read(axeSource)
