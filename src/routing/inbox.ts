@@ -3,7 +3,7 @@ import { BoardError } from "../store.ts"
 import { Board } from "../store.ts"
 import { limits } from "../store/types.ts"
 import { boardLayout } from "../setup.ts"
-import { overruleQuestion, sendBackOverrule } from "./answer.ts"
+import { finishSendBackRequeue, overruleQuestion, sendBackOverrule } from "./answer.ts"
 import { foldQuestions } from "./questions.ts"
 import { ackSettled, plannerAnswerSeqs } from "./settled.ts"
 
@@ -83,13 +83,18 @@ export function recoverOverruleSendBack(board: Board, item: { action: string; id
   const mine = () => board.events.filter((event) => event.data.item === item.id)
   const answered = mine().find((event) => event.type === "unblock")
   if (!answered) return true
-  if (mine().some((event) => event.type === "requeued" || event.type === "advanced")) return true
+  if (answered.data.sendBack !== true) {
+    board.runStamped(stamp, () => { board.note("inbox_applied", { item: item.id, action: item.action, result: { sentBack: false } }) })
+    return true
+  }
+  if (mine().some((event) => event.type === "requeued")) return true
   const id = answered.data.id
   const ref = answered.data.ref
   if (typeof id !== "string" || typeof ref !== "number") return true
   const text = typeof item.args.text === "string" ? item.args.text : undefined
+  const rewound = mine().some((event) => event.type === "advanced")
   try {
-    board.runStamped(stamp, () => { sendBackOverrule(board, id, ref, text) })
+    board.runStamped(stamp, () => { rewound ? finishSendBackRequeue(board, id, text) : sendBackOverrule(board, id, ref, text) })
   } catch { return false }
   return true
 }

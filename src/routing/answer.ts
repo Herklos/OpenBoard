@@ -17,6 +17,7 @@ export type AnswerOpts = {
   routed?: string
   model?: string
   supersedes?: number
+  sendBack?: boolean
 }
 
 export function checkedTopic(kind: unknown, topic: unknown): string | undefined {
@@ -80,6 +81,7 @@ export function answerQuestion(
     ...(opts?.routed ? { routed: opts.routed } : {}),
     ...(opts?.model ? { model: opts.model } : {}),
     ...(typeof opts?.supersedes === "number" ? { supersedes: opts.supersedes } : {}),
+    ...(opts?.sendBack === true ? { sendBack: true } : {}),
   })
 }
 
@@ -150,21 +152,33 @@ function canSendBack(record: OverruleRecord, qPos: number | undefined): boolean 
   return (typeof qPos === "number" && (record.run.pos ?? 0) > qPos) || requeueable(record)
 }
 
+function sendBackNote(text: string | undefined): string | undefined {
+  const raw = text && text.length > 0 ? text : undefined
+  return raw ? sanitizeAnswerNote(raw, limits.NOTE_MAX) : undefined
+}
+
+function noteRequeued(board: OverruleBoard, id: string, note: string | undefined): void {
+  board.note("requeued", { id, ...(note ? { note, resume: { session: "owner", steps: 0, summary: `the owner sent this back: ${note}` } } : {}) })
+}
+
 export function sendBackOverrule(board: OverruleBoard, id: string, ref: number, text: string | undefined): boolean {
   const record = board.get(id)
   const qPos = questionStepPos(board.events, id, ref)
   if (!canSendBack(record, qPos)) return false
   const moved = typeof qPos === "number" && (record.run.pos ?? 0) > qPos
-  const raw = text && text.length > 0 ? text : undefined
-  const note = raw ? sanitizeAnswerNote(raw, limits.NOTE_MAX) : undefined
+  const note = sendBackNote(text)
   if (moved && typeof qPos === "number") {
     // `rewind` is not an approval. 0.12.6 still honors phase and pos on `advanced`.
     board.note("advanced", { id, phase: "queued", pos: qPos, rewind: true })
-    board.note("requeued", { id, ...(note ? { note, resume: { session: "owner", steps: 0, summary: `the owner sent this back: ${note}` } } : {}) })
+    noteRequeued(board, id, note)
     return true
   }
   board.requeue(id, note)
   return true
+}
+
+export function finishSendBackRequeue(board: OverruleBoard, id: string, text: string | undefined): void {
+  noteRequeued(board, id, sendBackNote(text))
 }
 
 export function overruleQuestion(board: OverruleBoard, args: { seq?: number; id?: string; ref?: number; text: unknown; sendBack?: boolean }): { sentBack: boolean } {
@@ -187,7 +201,7 @@ export function overruleQuestion(board: OverruleBoard, args: { seq?: number; id?
   const qPos = questionStepPos(board.events, hit.id, hit.thread.ref)
   const send = args.sendBack === true && canSendBack(record, qPos)
   const text = typeof args.text === "string" ? args.text : undefined
-  board.answer(hit.id, args.text as string, { ref: hit.thread.ref, answeredBy: "owner", supersedes: hit.thread.answerSeq })
+  board.answer(hit.id, args.text as string, { ref: hit.thread.ref, answeredBy: "owner", supersedes: hit.thread.answerSeq, ...(send ? { sendBack: true } : {}) })
   if (send) sendBackOverrule(board, hit.id, hit.thread.ref, text)
   return { sentBack: send }
 }
