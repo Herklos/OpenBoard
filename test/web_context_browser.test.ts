@@ -3,11 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
-import { addAgentNote, contextVersion } from "../src/context.ts"
+import { addAgentNote, contextVersion, readContext } from "../src/context.ts"
 import { drainInbox } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { attachChromePage, findChrome, stylesReadySource, tmpProject, waitFor, openChromeSession } from "./helpers.ts"
+import { attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject, waitFor, waitForMounted, openChromeSession } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -35,17 +35,12 @@ async function loadedContextText(page: Awaited<ReturnType<typeof openChrome>>) {
 }
 
 async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, theme: "dark" | "light", nonce = "1") {
-  const stamped = url.replace("/#", `/?v=${nonce}#`)
-  await page.send("Page.navigate", { url: stamped })
-  const until = Date.now() + 20_000
-  while (Date.now() < until) {
-    await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
-    const heading = String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "")
-    const got = String(await page.read(`document.documentElement.dataset.theme || ""`) ?? "")
-    if (heading === "Product" && got === theme) return
-    await new Promise((resolve) => setTimeout(resolve, 80))
-  }
-  assert.fail(`context ${theme}`)
+  const search = `?v=${nonce}`
+  await page.send("Page.navigate", { url: url.replace("/#", `/${search}#`) })
+  const check = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return document.querySelector("h1")?.textContent === "Product" && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && Boolean(document.querySelector("[data-context]")) && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
+  assert.equal(await waitForMounted(page, check, { search, timeout: 20_000, interval: 80 }), true, `context ${theme}`)
+  await page.read(stylesReadySource)
+  assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `context ${theme} theme`)
 }
 
 test("context screen is axe-clean and blocks an over-limit save", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
@@ -137,16 +132,44 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     const queued = existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
     assert.deepEqual(queued, [])
     await page.read(`(() => { const node = document.querySelector("#pitch"); node.value = "Round trip"; node.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#guidance").value = "Short"; document.querySelector("#guidance").dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
+    await page.read(`(() => {
+      const state = window.__saveState = { saving: false, receipt: null }
+      const root = document.querySelector("[data-context]")
+      const check = () => {
+        if (!state.saving && /Saving/.test(document.querySelector("[data-context] .context-foot")?.innerText || "")) state.saving = true
+        if (!state.receipt) {
+          const node = document.querySelector("[data-context] [data-save-receipt]")
+          const text = (node?.textContent || "").trim()
+          const role = node?.getAttribute("role") || ""
+          if (role === "status" && /^Saved · \\d{2}:\\d{2}$/.test(text)) state.receipt = { text, role }
+        }
+        if (state.saving && state.receipt) obs.disconnect()
+      }
+      const obs = new MutationObserver(check)
+      if (root) obs.observe(root, { childList: true, subtree: true, characterData: true, attributes: true })
+      check()
+      return true
+    })()`)
     await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
-    let foot = ""
+    let saving = false
     await waitFor(async () => {
-      foot = String(await page.read(`document.querySelector("[data-context] .context-foot")?.innerText || ""`) ?? "")
-      return /Saving/.test(foot)
+      saving = Boolean(await page.read(`window.__saveState?.saving`))
+      return saving
     }, { timeout: 60_000, interval: 30 })
-    assert.match(foot, /Saving/)
+    assert.equal(saving, true)
     const boardDir = join(project.dir, ".board")
+    const waitInbox = () => waitFor(async () => existsSync(inbox) && readdirSync(inbox).some((name) => name.endsWith(".json")), { timeout: 10_000, interval: 50 })
+    assert.equal(await waitInbox(), true)
+    let receipt: { text: string; role: string } | null = null
+    await waitFor(async () => {
+      receipt = await page.read(`window.__saveState?.receipt`) as typeof receipt
+      return Boolean(receipt)
+    }, { timeout: 10_000, interval: 30 })
+    assert.equal(receipt?.role, "status")
+    assert.match(receipt?.text ?? "", /^Saved · \d{2}:\d{2}$/)
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
+    assert.equal(readContext(boardDir).pitch, "Round trip")
     let saved = ""
     await waitFor(async () => {
       saved = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
@@ -155,14 +178,16 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     assert.equal(saved, "Round trip")
     await page.read(`document.querySelector('[aria-label^="Delete note"]').click(); true`)
     await page.read(`document.querySelector('[role="dialog"] [aria-label="Delete note"]').click(); true`)
+    assert.equal(await waitInbox(), true)
     const again = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(again, boardDir) } finally { again.close() }
-    let warn = true
+    let remaining = 5
     await waitFor(async () => {
-      warn = Boolean(await page.read(`document.body.innerText.includes("5 of 5 notes")`))
-      return !warn
+      remaining = Number(await page.read(`document.querySelectorAll(".note-row").length`) ?? 5)
+      return remaining === 4 && !await page.read(`document.body.innerText.includes("5 of 5 notes")`)
     }, { timeout: 60_000, interval: 100 })
-    assert.equal(warn, false)
+    assert.equal(remaining, 4)
+    assert.equal(await page.read(`document.body.innerText.includes("5 of 5 notes")`), false)
   } finally {
     await page.close()
     await web.close()
@@ -209,23 +234,25 @@ test("save stays disabled until the first context load finishes", { skip: chrome
   try {
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
       const real = window.fetch.bind(window)
-      window.__releaseContext = false
+      const queue = []
+      window.__contextHeld = 0
+      window.__contextReleased = false
+      window.__releaseContext = () => {
+        window.__contextReleased = true
+        while (queue.length) queue.shift()()
+      }
       window.fetch = (input, init) => {
-        const url = typeof input === "string" ? input : input.url
-        if (String(url).includes("/api/context") && !window.__releaseContext) {
-          return new Promise((resolve, reject) => {
-            const timer = setInterval(() => {
-              if (!window.__releaseContext) return
-              clearInterval(timer)
-              real(input, init).then(resolve, reject)
-            }, 20)
-          })
+        const url = typeof input === "string" ? input : input?.url || ""
+        if (String(url).includes("/api/context") && !window.__contextReleased) {
+          window.__contextHeld += 1
+          return new Promise((resolve, reject) => { queue.push(() => real(input, init).then(resolve, reject)) })
         }
         return real(input, init)
       }
     })()` })
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark")
+    assert.equal(await waitFor(async () => Number(await page.read(`window.__contextHeld || 0`)) > 0 && Boolean(await page.read(`document.querySelector('[aria-label="Save"]')`)), { timeout: 20_000, interval: 50 }), true)
     const held = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
     assert.doesNotMatch(held, /No context yet/)
     assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), true)
@@ -235,7 +262,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
     const queued = existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
     assert.deepEqual(queued, [])
     assert.match(readFileSync(yaml, "utf8"), /Keep me/)
-    await page.read(`window.__releaseContext = true`)
+    await page.read(`window.__releaseContext(); true`)
     let pitch = ""
     await waitFor(async () => {
       pitch = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
