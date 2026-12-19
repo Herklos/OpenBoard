@@ -103,6 +103,8 @@ export class Board {
 
   utcDay(): string { return this.now().toISOString().slice(0, 10) }
 
+  nowMs(): number { return this.now().getTime() }
+
   worktree(id: string): RunnerState["worktrees"][string] | undefined { return this.state.runner.worktrees[id] }
 
   heldBy(session: string): string | undefined { return this.state.sessions.get(session) }

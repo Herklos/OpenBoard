@@ -1,4 +1,5 @@
 import type { Config } from "../config.ts"
+import { overrideRows, pausedProviders, suspensionFacts, type ModelOverrideRow, type ProviderPause, type TriedFallback } from "../fallback/bits.ts"
 import { usageStopReport } from "../stats.ts"
 import type { BoardRecord, RunnerState } from "../store.ts"
 
@@ -6,7 +7,7 @@ type StallEvent = { type: string; ts: string; data: Record<string, unknown> }
 type StallBoard = {
   events: readonly StallEvent[]
   runner: RunnerState
-  config: Pick<Config, "roles" | "runner" | "usage">
+  config: Pick<Config, "roles" | "runner" | "usage" | "providers">
   records: readonly BoardRecord[] | (() => BoardRecord[])
 }
 
@@ -41,6 +42,12 @@ export type StallBlocker = {
   usage?: { key: string; used: number; limit: number }
   triggerCard?: StallTrigger
   actions: StallAction[]
+  role?: string
+  causeKind?: string
+  lastModel?: string
+  triedFallbacks?: TriedFallback[]
+  fallbackCount?: number
+  provider?: string
 }
 
 export type LoopGuard = {
@@ -66,6 +73,8 @@ export type RunnerStall = {
   usageStopped: boolean
   blockers: StallBlocker[]
   summary: string
+  pausedProviders: ProviderPause[]
+  overrides: ModelOverrideRow[]
 }
 
 const rowsOf = (board: StallBoard) => typeof board.records === "function" ? board.records() : board.records
@@ -274,12 +283,16 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
     const pick = [...suspended].sort((a, b) => (b.triggerCard ? 1 : 0) - (a.triggerCard ? 1 : 0) || a.role.localeCompare(b.role))[0]
     const triggerCard = pick?.triggerCard ? triggerOf(board, pick.triggerCard, day) : undefined
     const until = pick?.until ?? suspended.map((row) => row.until).sort()[0]
+    const configured = pick ? (board.config.roles[pick.role]?.providers ?? board.config.providers ?? []).length : 0
+    const facts = pick ? suspensionFacts(board.events, pick.role, pick.causeKind, configured) : {}
     push({
       reason: "suspended", roles,
       readyBlockedCount: heldReady.length,
       ...(until ? { resetsAt: until, suspendedUntil: until } : {}),
       ...(triggerCard ? { triggerCard } : {}),
       actions: triggerCard ? ["resume_role", "inspect_card", "open_agents"] : ["resume_role", "open_agents"],
+      ...(pick ? { role: pick.role } : {}),
+      ...facts,
     })
   }
   blockers.sort((a, b) => b.readyBlockedCount - a.readyBlockedCount || TIE.indexOf(a.reason) - TIE.indexOf(b.reason))
@@ -295,5 +308,7 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
     usageStopped: usage.stopped,
     blockers,
     summary,
+    pausedProviders: pausedProviders(board.events, now.getTime(), board.runner.suspended),
+    overrides: overrideRows(board.runner, now.getTime()),
   }
 }

@@ -26,6 +26,14 @@ export function validRunnerV3(value: unknown): value is RunnerState {
     && isObject(value.suspended) && Object.values(value.suspended).every((entry) => isObject(entry) && typeof entry.until === "string" && isCount(entry.level) && validCause(entry.cause)
       && (entry.fingerprint === undefined || (isObject(entry.fingerprint) && typeof entry.fingerprint.config === "string" && typeof entry.fingerprint.model === "string" && (entry.fingerprint.credentials === undefined || typeof entry.fingerprint.credentials === "string"))))
     && validBreaker(value.breaker)
+    && validOverrides(value.overrides)
+}
+
+function validOverrides(value: unknown): boolean {
+  if (value === undefined) return true
+  if (!isObject(value)) return false
+  return Object.values(value).every((entry) => isObject(entry) && typeof entry.model === "string" && typeof entry.until === "string"
+    && (entry.setAt === undefined || typeof entry.setAt === "string"))
 }
 
 export function validBreaker(value: unknown): boolean {
@@ -206,6 +214,17 @@ export function applyRunner(runner: RunnerState, e: BoardEvent) {
       delete runner.retryUntil[d.role]
       delete runner.probe[d.role]
       break
+    case "runner_model_override": {
+      if (typeof d.role !== "string" || !d.role) break
+      if (!runner.overrides) runner.overrides = {}
+      if (typeof d.model !== "string" || !d.model) { delete runner.overrides[d.role]; break }
+      setRunnerValue(runner.overrides, d.role, {
+        model: d.model,
+        until: typeof d.until === "string" ? d.until : "",
+        ...(e.ts ? { setAt: e.ts } : {}),
+      })
+      break
+    }
   }
 }
 export const setRunnerValue = <T>(map: Record<string, T>, key: string, value: T) =>

@@ -3,6 +3,7 @@ import { DENSITY_KEY, SCHEME_KEY, schemeChoice, themeMode } from "../text.ts"
 import { home, needs, token, writeMode } from "./data.ts"
 import { takeFocus } from "./stall/act.ts"
 import { announceLimit } from "./stall/hold.ts"
+import { FallbackSettingsCard } from "./fallback/settings-card.tsx"
 import { AttachmentsSettings } from "./storage/settings.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 import { toast } from "./ui/toast.tsx"
@@ -108,6 +109,7 @@ export function SettingsScreen() {
       <div class="field">Theme<Segmented label="Theme" value={scheme} options={[{ id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }]} onChange={applyScheme} /></div>
       <div class="field">Density<Segmented label="Density" value={density} options={[{ id: "comfortable", label: "Comfortable" }, { id: "compact", label: "Compact" }]} onChange={applyDensity} /></div>
       <RunnerLimit />
+      <FallbackSettingsCard />
       <AttachmentsSettings />
     </section>
   )

@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto"
-import { spawnSync } from "node:child_process"
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { isMap, isPair, isScalar, parse, parseDocument, type Document, type Node, type Pair, type YAMLMap } from "yaml"
 import { familyOf, loadConfig, parseRole, type Config, type RoleClass } from "./config.ts"
 import { listDomains } from "./domain.ts"
+import { unified } from "./fallback/diff.ts"
+import { providerProblem } from "./fallback/providers.ts"
 import { writeAtomic } from "./install.ts"
 
 export type Apply = "live" | "restart" | "next_session"
@@ -65,6 +66,7 @@ const readBytes = (path: string) => {
 
 export function applyOf(key: string): Apply | undefined {
   if (RESTART.has(key)) return "restart"
+  if (key === "providers" || /^roles\.[a-z][a-z0-9_-]*\.providers$/.test(key)) return "next_session"
   if (/^models\.[a-z][a-z0-9_-]*$/.test(key)) return "next_session"
   if (/^roles\.[a-z][a-z0-9_-]*\.(check|independent_of|isolation|description|skill|writes)$/.test(key)) return "next_session"
   if (LIVE.includes(key)) return "live"
@@ -108,7 +110,7 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     "usage.warn.cost": absent(warn?.cost),
     "usage.stop.tokens": absent(stop?.tokens),
     "usage.stop.cost": absent(stop?.cost),
-    "families": cfg.families, "attachments.commit": false,
+    "families": cfg.families, "attachments.commit": false, "providers": absent(cfg.providers),
     "server.lock_retry_seconds": cfg.lockRetrySeconds,
   }
   for (const name of LIMIT_CLASSES) {
@@ -122,6 +124,7 @@ function roleFieldDefaults(name: string, className: RoleClass): Record<string, u
   const parsed = parseRole(name, { class: className }) as Record<string, unknown>
   const out: Record<string, unknown> = {}
   for (const field of ROLE_FIELDS) out[`roles.${name}.${field}`] = absent(parsed[field])
+  out[`roles.${name}.providers`] = null
   return out
 }
 
@@ -184,11 +187,11 @@ export function readSettings(root: string, opts: { templates?: string; offered?:
     installable: existsSync(join(opts.templates!, "domains", domain.name, "domain.yaml")),
   })) : []
   const apply: Record<string, Apply> = {}
-  for (const key of [...LIVE, ...RESTART]) apply[key] = applyOf(key)!
+  for (const key of [...LIVE, ...RESTART, "providers"]) apply[key] = applyOf(key)!
   const values: Record<string, unknown> = {}
   if (!problem && text.trim()) {
     const raw = parse(text) ?? {}
-    const consider = [...LIVE, ...RESTART]
+    const consider = [...LIVE, ...RESTART, "providers"]
     const roles = raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Record<string, unknown>).roles : undefined
     if (roles && typeof roles === "object" && !Array.isArray(roles)) {
       for (const name of Object.keys(roles)) {
@@ -199,6 +202,7 @@ export function readSettings(root: string, opts: { templates?: string; offered?:
           : "executor"
         Object.assign(defaults, roleFieldDefaults(name, className))
         for (const field of ROLE_FIELDS) consider.push(`roles.${name}.${field}`)
+        consider.push(`roles.${name}.providers`)
       }
     }
     for (const key of consider) {
@@ -246,39 +250,34 @@ function formatInline(value: unknown): string {
   if (typeof value === "number" && Number.isFinite(value)) return String(value)
   if (typeof value === "boolean") return value ? "true" : "false"
   if (typeof value === "string") {
-    if (/^[A-Za-z0-9_./@:+-]+$/.test(value) && !/^(true|false|null|yes|no)$/i.test(value)) return value
+    if (/^[A-Za-z0-9_./@+-]+$/.test(value) && !/^(true|false|null|yes|no)$/i.test(value)) return value
     return JSON.stringify(value)
   }
   if (Array.isArray(value) && value.every((item) => ["string", "number", "boolean"].includes(typeof item)))
-    return `[${value.map((item) => typeof item === "string" ? JSON.stringify(item).slice(1, -1) === item ? item : JSON.stringify(item) : String(item)).join(", ")}]`
+    return `[${value.map((item) => typeof item === "string" ? /^[A-Za-z0-9_./@+-]+$/.test(item) && !/^(true|false|null|yes|no)$/i.test(item) ? item : JSON.stringify(item) : String(item)).join(", ")}]`
   throw new SettingsError("settings_invalid", "that value must be a scalar or a list of scalars")
 }
-
 function pairIn(map: YAMLMap | null | undefined, name: string): Pair | undefined {
   if (!map || !isMap(map)) return
   for (const item of map.items) if (isPair(item) && isScalar(item.key) && item.key.value === name) return item
 }
 
-function nodeAt(doc: Document, parts: string[]): { parent: YAMLMap | null; pair?: Pair; missing: string[] } {
+function nodeAt(doc: Document, parts: string[]): { parent: YAMLMap | null; pair?: Pair; missing: string[]; blocked?: boolean } {
   let parent = isMap(doc.contents) ? doc.contents : null
-  const walked: string[] = []
-  for (const part of parts) {
-    const pair = pairIn(parent, part)
-    walked.push(part)
-    if (!pair) return { parent, missing: parts.slice(walked.length - 1) }
-    if (walked.length === parts.length) return { parent, pair, missing: [] }
-    parent = isMap(pair.value) ? pair.value as YAMLMap : null
+  for (let i = 0; i < parts.length; i++) {
+    const pair = pairIn(parent, parts[i]!)
+    if (!pair) return { parent, missing: parts.slice(i) }
+    if (i === parts.length - 1) return { parent, pair, missing: [] }
+    if (!isMap(pair.value)) return { parent: null, pair, missing: parts.slice(i + 1), blocked: true }
+    parent = pair.value as YAMLMap
   }
   return { parent, missing: [] }
 }
-
 function directIndent(text: string, parent: YAMLMap | null): string {
   const pair = parent?.items.find((item) => isPair(item))
   const start = pair && isPair(pair) ? (pair.key as Node | undefined)?.range?.[0] : undefined
   if (start === undefined) return parent ? "  " : ""
-  let at = start
-  while (at > 0 && text[at - 1] !== "\n") at--
-  return text.slice(at, start)
+  let at = start; while (at > 0 && text[at - 1] !== "\n") at--; return text.slice(at, start)
 }
 
 function render(parts: string[], value: unknown, indent: string): string {
@@ -291,25 +290,37 @@ function editConfig(text: string, change: SettingsChange): string {
   const parts = change.key.split(".")
   const found = nodeAt(doc, parts)
   if (change.reset || change.value === null) {
-    const pair = found.pair
-    const key = pair?.key as Node | undefined
-    const value = pair?.value as Node | undefined
-    if (!key?.range || !value?.range) return text
-    let start = key.range[0]
-    while (start > 0 && text[start - 1] !== "\n") start--
-    let end = value.range[2]
-    if (text[end - 1] !== "\n" && text[end] === "\n") end++
-    return text.slice(0, start) + text.slice(end)
+    const key0 = found.pair?.key as Node | undefined
+    const at = key0?.range?.[0]
+    let line = at ?? 0; if (at !== undefined) while (line > 0 && text[line - 1] !== "\n") line--
+    if (at !== undefined && (found.pair?.value as Node | undefined)?.range && (found.parent?.flow || text.slice(line, at).trim())) {
+      doc.deleteIn(parts)
+      for (let n = parts.length - 1; n > 0; n--) { const node = doc.getIn(parts.slice(0, n), true); if (!(isMap(node) && node.items.length === 0)) break; doc.deleteIn(parts.slice(0, n)) }
+      return doc.toString()
+    }
+    let out = text
+    for (let n = parts.length; n > 0; n--) {
+      const pair = nodeAt(parseDocument(out), parts.slice(0, n)).pair
+      const value = pair?.value as Node | null | undefined
+      const key = pair?.key as Node | undefined
+      if (n < parts.length && !(value == null || (isMap(value) && value.items.length === 0) || (isScalar(value) && value.value == null))) break
+      if (!key?.range || (n === parts.length && !value?.range)) return n === parts.length ? text : out
+      let start = key.range[0]; while (start > 0 && out[start - 1] !== "\n") start--
+      let end = value?.range?.[2] ?? key.range[2]; if (out[end - 1] !== "\n" && out[end] === "\n") end++
+      out = out.slice(0, start) + out.slice(end)
+    }
+    return out
   }
+  if (found.blocked) { doc.deleteIn(parts.slice(0, parts.length - found.missing.length)); doc.setIn(parts, change.value); return doc.toString() }
+  if (found.parent?.flow) { doc.setIn(parts, change.value); return doc.toString() }
   const valueNode = found.pair?.value as Node | undefined
   if (valueNode?.range && !formatInline(change.value).includes("\n")) {
-    const inline = formatInline(change.value)
-    return text.slice(0, valueNode.range[0]) + inline + text.slice(valueNode.range[1])
+    const start = valueNode.range[0], end = valueNode.range[1], inline = formatInline(change.value)
+    const needsBreak = text.slice(start, end).includes("\n") && text[end] !== "\n"
+    return text.slice(0, start) + inline + (needsBreak ? "\n" : "") + text.slice(end)
   }
   if (!found.missing.length) throw new SettingsError("settings_invalid", `${change.key} cannot be replaced in place`, { key: change.key })
-  const parent = found.parent
-  const indent = directIndent(text, parent)
-  const block = render(found.missing, change.value, indent)
+  const parent = found.parent, indent = directIndent(text, parent), block = render(found.missing, change.value, indent)
   const at = parent?.range ? parent.range[2] : text.length
   const pad = at > 0 && text[at - 1] !== "\n" ? "\n" : ""
   return text.slice(0, at) + pad + block + text.slice(at)
@@ -323,19 +334,6 @@ function editModel(text: string, model: string, key: string): string {
   if (!line) throw new SettingsError("settings_invalid", "agent file has no model line", { key })
   const block = fence[0].slice(0, line.index) + `model: ${model}` + fence[0].slice(line.index + line[0].length)
   return text.slice(0, fence.index) + block + text.slice(fence.index + fence[0].length)
-}
-
-function unified(path: string, before: string, after: string): string {
-  if (before === after) return ""
-  const dir = mkdtempSync(join(tmpdir(), "ob-settings-diff-"))
-  const left = join(dir, "a")
-  const right = join(dir, "b")
-  writeFileSync(left, before)
-  writeFileSync(right, after)
-  try {
-    const run = spawnSync("diff", ["-u", "--label", `a/${path}`, "--label", `b/${path}`, left, right], { encoding: "utf8" })
-    return run.stdout ?? ""
-  } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
 function keyFrom(message: string, keys: string[]): string {
@@ -385,6 +383,8 @@ export function writeSettings(root: string, input: SettingsWrite): { files: Sett
   const changes = input.changes ?? []
   for (const change of changes) {
     if (!applyOf(change.key)) throw new SettingsError("settings_readonly", `${change.key} is read-only`, { key: change.key })
+    const problem = providerProblem(change)
+    if (problem) throw new SettingsError("settings_invalid", problem, { key: change.key })
   }
   const touched = new Map<string, SettingsChange[]>()
   for (const change of changes) {

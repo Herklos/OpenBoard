@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { needSection } from "../../src/web/app/model.ts"
 import { agentPill } from "../../src/web/app/states.ts"
-import { rankBlockers, resumeRoleBodies, stallStrip } from "../../src/web/app/stall/copy.ts"
+import { rankBlockers, resumeRoleBodies, stallFallbackNote, stallStrip } from "../../src/web/app/stall/copy.ts"
 import { readyMark } from "../../src/web/app/stall/ready.ts"
 import { stuckFace, stuckPill } from "../../src/web/app/stall/face.ts"
 import { stuckOrder } from "../../src/web/app/stall/order.ts"
@@ -143,6 +143,9 @@ test("stall strip leads with the outcome and picks Inspect when the trigger is n
   assert.equal(parked?.primary?.label, "Resume builder")
   assert.equal(parked?.secondary?.label, "Inspect T-5")
   assert.match(parked?.note ?? "", /parked in Needs me/)
+  assert.equal(stallFallbackNote({ ...open, causeKind: "idle", lastModel: "anthropic/claude-sonnet-4-5", triggerCard: { ...open.triggerCard!, parked: true } }), null)
+  const retry = stallFallbackNote({ ...open, causeKind: "idle", lastModel: "anthropic/claude-sonnet-4-5" })
+  assert.match(retry?.text ?? "", /Resuming now would run T-5 again/)
 
   const daily = stallStrip([{
     reason: "daily_limit",
@@ -184,6 +187,36 @@ test("stall strip leads with the outcome and picks Inspect when the trigger is n
   ])
   assert.deepEqual(ranked.map((row) => row.reason), ["usage_stopped", "daily_limit", "paused", "suspended"])
   assert.equal(stallStrip(ranked, now)?.more, 2)
+})
+
+test("suspended blocker features the role that holds the trigger card", () => {
+  const now = new Date("2026-12-09T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const card = readyTask(t, "review me")
+  const until = "2026-12-09T18:00:00.000Z"
+  t.board.note("runner_stopped", {
+    role: "reviewer", session: "ses-r", outcome: "failed", reason: "quota", record: card, model: "google/gemini-2.5-pro",
+    cause: { kind: "quota", message: "quota" },
+  })
+  t.board.note("runner_suspended", {
+    role: "builder", failures: 1, until, level: 1, reason: "idle",
+    cause: { kind: "idle", message: "idle" },
+  })
+  t.board.note("runner_suspended", {
+    role: "reviewer", failures: 1, until, level: 1, reason: "quota",
+    cause: { kind: "quota", message: "quota" },
+  })
+  const held = runnerStall(t.board, { now }).blockers.find((row) => row.reason === "suspended")
+  assert.ok(held)
+  assert.deepEqual(held.roles, ["builder", "reviewer"])
+  assert.equal(held.role, "reviewer")
+  assert.equal(held.causeKind, "quota")
+  assert.equal(held.lastModel, "google/gemini-2.5-pro")
+  assert.equal(held.triggerCard?.id, card)
+  const note = stallFallbackNote(held)
+  assert.match(note?.text ?? "", /reviewer has no fallback/)
+  assert.doesNotMatch(note?.text ?? "", /builder has no fallback/)
+  t.board.close()
 })
 
 test("usage_stopped blocker carries the same UTC resetsAt as the daily limit", () => {

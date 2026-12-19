@@ -150,6 +150,7 @@ export function register(op: Ops) {
     state.runner = saved.runner
     repairSnapshotCuts(state.runner)
     if (!isObject(state.runner.quiet)) state.runner.quiet = {}
+    if (!isObject(state.runner.overrides)) state.runner.overrides = {}
     if (!isObject(state.runner.resume)) state.runner.resume = {}
     if (!isObject(state.runner.breaker)) {
       state.runner.breaker = emptyBreaker()
@@ -242,6 +243,7 @@ export function register(op: Ops) {
     case "runner_stopped":
     case "runner_suspended":
     case "runner_resumed":
+    case "runner_model_override":
     case "runner_card_parked":
     case "runner_breaker_tripped":
     case "runner_breaker_reset":

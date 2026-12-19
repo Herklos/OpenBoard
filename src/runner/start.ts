@@ -1,3 +1,5 @@
+import { dirname } from "node:path"
+import { readAgentModels } from "../agent-models.ts"
 import { extractCause, lastAssistantText, makeCause, sessionFinished, unknownCause, type Cause } from "../cause.ts"
 import { familyOf, limitsFor, triggerMatches, type RunnerConfig } from "../config.ts"
 import { ensureWorktree } from "../worktree.ts"
@@ -25,12 +27,22 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
   const { board, client, now } = this.deps
   const roleDef = board.config.roles[role]
   const providers = this.providersFor(role)
-  const primary = fallback ? undefined : await this.deps.modelOf?.(role).catch(() => undefined)
-  if (!fallback && providers.length)
-    fallback = { models: [...new Set([primary, ...providers])], tried: [], counted: false, preferId, skill, probe }
+  const pinned = activeOverride(board.runner.overrides?.[role], now().getTime())
+  const live = fallback ? undefined : await this.deps.modelOf?.(role).catch(() => undefined)
+  const root = this.deps.project ?? dirname(dirname(dirname(board.logPath)))
+  const disk = fallback ? undefined : readAgentModels(root, [role])[role]
+  const configured = disk ?? live
+  const primary = pinned?.model ?? configured
+  if (!fallback && (providers.length || pinned)) {
+    const lead = [pinned?.model, configured].filter((item): item is string => !!item)
+    const rest = [...new Set(providers)].filter((item) => !lead.includes(item))
+    const intendCard = preferId ?? intend
+    fallback = { models: lead.length ? [...lead, ...rest] : [undefined, ...rest], tried: [], counted: false, preferId, skill, probe, ...(intendCard ? { intend: intendCard } : {}) }
+  }
+  const targetId = fallback?.card ?? fallback?.intend ?? preferId ?? intend
   const verifierTarget = fallback && roleDef?.independent_of
-    ? board.eligible(role).find((record) => record.run.last && (fallback.card || preferId
-      ? record.id === (fallback.card ?? preferId)
+    ? board.eligible(role).find((record) => record.run.last && (targetId
+      ? record.id === targetId
       : ![...this.reserved.values()].includes(record.id) && triggerMatches(record, this.config().triggers)))
     : undefined
   const startedAt = now().getTime()
@@ -53,15 +65,17 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
       continue
     }
     if (previous && roleDef?.independent_of && (!model || !verifierTarget?.run.last
-      || verifierTarget.run.last.family === familyOf(model, board.config.families))) continue
+      || verifierTarget.run.last.family === familyOf(!pinned && disk && model === disk ? disk : model ?? "", board.config.families))) continue
     if (previous) override = candidate
+    else if (pinned && model === pinned.model && candidate) override = candidate
     if (previous && override) {
       const from = fallback.tried.at(-1) ?? primary ?? "the configured model"
-      board.note("runner_fallback", { role, message: `${role}: ${from} failed (${previous.kind}), using ${model}` })
+      board.note("runner_fallback", { role, model, message: `${role}: ${from} failed (${previous.kind}), using ${model}`, cause: { kind: previous.kind, message: previous.message } })
     }
     fallback.tried.push(model ?? provider ?? "the configured model")
     break
   }
+  if (!override && live && disk && disk !== live && model === disk) override = modelOverride(disk)
   const session: ActiveSession = {
     role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false, stepLimit: bounds.max_steps_per_session,
     denials: new Map(), provider, model, fallback, override, card: override ? verifierTarget?.id : undefined,
@@ -79,7 +93,7 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
     const cfg = this.config()
     const taken = new Set(this.reserved.values())
     const pool = board.eligible(role).filter((record) => !taken.has(record.id) && !this.dependencyWait(record, cfg))
-    const target = fallback?.card ?? preferId ?? intend
+    const target = fallback?.card ?? fallback?.intend ?? preferId ?? intend
     const card = target
       ? pool.find((record) => record.id === target)
       : pool.find((record) => triggerMatches(record, cfg.triggers))
@@ -105,11 +119,12 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
   if (!session.intended) {
     const taken = new Set(this.reserved.values())
     const pool = claimOrder(board, role, this.config().triggers, { readonly: false, skip: taken })
-    session.intended = (fallback?.card ?? preferId ?? intend) || pool[0]?.id
+    session.intended = (fallback?.card ?? fallback?.intend ?? preferId ?? intend) || pool[0]?.id
   }
   try {
     id = await client.create(role, `OpenBoard runner: ${role}`, directory, override)
-    if (session.card) this.reserved.set(id, session.card)
+    const hold = session.card || verifierTarget?.id || fallback?.intend || intend
+    if (hold) this.reserved.set(id, hold)
     this.active.set(id, session)
     this.noteStart(session, id, probe)
     this.act({ session: id, role, type: "start", ...(model ? { model } : {}) })
@@ -146,6 +161,11 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
     return false
   }
 }
+function activeOverride(row: { model: string; until: string } | undefined, nowMs: number): { model: string; until: string } | undefined {
+  if (!row?.model) return
+  if (row.until && Date.parse(row.until) <= nowMs) return
+  return row
+}
 export function providersFor(this: Runner, role: string): string[] {
   const { config } = this.deps.board
   return config.roles[role]?.providers ?? config.providers ?? []
@@ -166,6 +186,7 @@ export async function retryStart(this: Runner, session: ActiveSession, cause: Ca
     fallback.card ??= this.deps.board.heldBy(id)
   if (!fallback.counted) this.noteStart(session, null, fallback.probe)
   await this.finish(id ?? null, session, "ended", cause, undefined, false, facts, true)
+  if ((cause.kind === "auth" || cause.kind === "quota") && !cause.provider && session.provider) cause.provider = session.provider
   if (cause.kind === "auth") await this.pauseProvider(role, cause, true)
   if (this.gate().runner === "on" && this.deps.board.writable)
     return this.startBody(role, fallback.skill, fallback.probe, fallback.preferId, fallback, cause)

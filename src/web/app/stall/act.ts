@@ -55,7 +55,7 @@ async function flushStallQueue(): Promise<void> {
 offline.subscribe((down) => { if (!down) void flushStallQueue() })
 
 /** Post a stall or parked gesture. When the board is offline or the server does not answer, keep the body and replay it on the next successful connection. */
-export async function deliverStall(body: StallBody): Promise<{ status: number; outcome: string; queued: boolean }> {
+export async function deliverStall(body: StallBody): Promise<{ status: number; outcome: string; queued: boolean; code?: string; requestId?: string }> {
   if (offline.value || browserOffline()) {
     stallQueue.push(body)
     return { status: 202, outcome: "queued", queued: true }

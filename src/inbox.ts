@@ -1,4 +1,3 @@
-// Durable requests from the CLI. The writing server applies them. The journal is the truth.
 import { createHash, randomBytes } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
 import { userInfo } from "node:os"
@@ -23,6 +22,7 @@ import { clip } from "./text.ts"
 import { resolveRelation, specCite } from "./relations.ts"
 import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachments/apply.ts"
 import { applyRoutingAction } from "./routing/inbox.ts"
+import { assertResumeModel, resumeRole } from "./fallback/resume.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
@@ -444,9 +444,8 @@ export function applyItem(board: Board, item: InboxItem): unknown {
       case "runner_resume": {
         const role = item.args.role
         if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
-        board.runnerResume(role, item.via ?? "cli")
-        result = { resumed: role }
-        break
+        resumeRole(board, role, item.args.model, item.via ?? "cli", item.args.until)
+        result = { resumed: role }; break
       }
       case "setup_dismiss":
         dismissSetup(board)
@@ -544,29 +543,29 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
       return result
     }
     if (item.action === "runner_resume") {
-      const stopPath = join(hooks.boardDir, "runner.stop")
-      let cleared = false
-      if (existsSync(stopPath)) {
-        rmSync(stopPath)
-        cleared = true
-      }
       const role = item.args.role
+      if ((item.args.model !== undefined || item.args.until !== undefined) && (typeof role !== "string" || !role))
+        throw invalid("schema_invalid", "A role is required when switching model.", "Pass the role.")
+      if (item.args.model !== undefined) assertResumeModel(board, role as string, item.args.model)
+      const named = typeof role === "string" && !!role
       const tally = board.runner.breaker
       const breakerBusy = !!tally && (!!tally.tripped || tally.starts > 0 || tally.exhausted > 0)
-      if (typeof role === "string" && role && Object.hasOwn(board.runner.suspended, role)) {
-        board.runnerResume(role, item.via ?? "cli")
-        const result = { resumed: role, ...(cleared ? { clearedStop: true } : {}) }
+      const suspended = named && Object.hasOwn(board.runner.suspended, role)
+      const withModel = named && item.args.model !== undefined
+      const resume = () => resumeRole(board, role as string, item.args.model, item.via ?? "cli", item.args.until)
+      if (withModel || suspended) resume()
+      const stopPath = join(hooks.boardDir, "runner.stop")
+      const cleared = existsSync(stopPath)
+      if (breakerBusy) board.note("runner_breaker_reset", { role: named ? role : "" })
+      if (suspended || cleared || breakerBusy || withModel) {
+        if (cleared) rmSync(stopPath)
+        const result = { ...(suspended || withModel ? { resumed: role } : {}), ...(cleared ? { clearedStop: true } : {}), ...(breakerBusy ? { breaker: "reset" } : {}) }
         board.note("inbox_applied", { item: item.id, action: item.action, result })
         return result
       }
-      if (breakerBusy) board.note("runner_breaker_reset", { role: typeof role === "string" ? role : "" })
-      if (cleared || breakerBusy) {
-        const result = { ...(cleared ? { clearedStop: true } : {}), ...(breakerBusy ? { breaker: "reset" } : {}) }
-        board.note("inbox_applied", { item: item.id, action: item.action, result })
-        return result
-      }
-      if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
-      board.runnerResume(role, item.via ?? "cli")
+      if (!named) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
+      resume()
+      if (cleared) rmSync(stopPath)
       const result = { resumed: role }
       board.note("inbox_applied", { item: item.id, action: item.action, result })
       return result

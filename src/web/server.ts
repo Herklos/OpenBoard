@@ -40,9 +40,11 @@ import { pageAssets } from "./generated.ts"
 import { isQueuedStalled } from "./queue.ts"
 import { createClicks, type ClickDone } from "./clicks.ts"
 import { openUrl } from "./open.ts"
-import { modelsOfferedFromEnv } from "../models.ts"
-import { readSettings, setPaused, SettingsError, writeSettings } from "../settings.ts"
-import { fileURLToPath } from "node:url"
+import { shellFrom } from "../fallback/bits.ts"
+import { assertResumeModel } from "../fallback/resume.ts"
+import { runnerStall } from "../stall/status.ts"
+import { setPaused, SettingsError, writeSettings } from "../settings.ts"
+import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
@@ -171,6 +173,7 @@ type Snap = {
   views: Record<string, unknown>
   runner: { state: string; why: string }
   error?: string
+  shellStatus?: ReturnType<typeof shellFrom>
 }
 
 const clickReplies = new WeakMap<ServerResponse, (done: ClickDone) => void>()
@@ -329,7 +332,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         views.nextUp = { items: boardNext(board, now) }
         views.setup = setupView(board)
       }
-      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views }
+      return { version: 1, seq, hash, generated_at: new Date().toISOString(), journal, write, project: basename(root), runner, views, shellStatus: shellFrom(runnerStall(board, { now: new Date(), stopFile: opts.stopFile })) }
     } finally { board.close() }
   }
 
@@ -630,7 +633,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       clickReplies.delete(res)
     }
   }
-
   const queueChoice = (res: ServerResponse, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }) => {
     const { id, option, hash, note } = payload
     if (typeof id !== "string" || typeof option !== "string" || typeof hash !== "string" ||
@@ -668,7 +670,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       return json(res, status, { error: error.code, message: error.message })
     } finally { board.close() }
   }
-
   const queueAction = (res: ServerResponse, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }) => {
     const { action: name, proposalId, via, ...fields } = payload
     if (name === "proposal_reject") {
@@ -704,20 +705,22 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (action.action === "rule_change" && action.args.version !== rulesVersion(boardDir))
       return json(res, 409, { error: "stale_rules", message: "The rules file changed." })
     if (action.action === "approve" || action.action === "reject") {
-      const id = String(action.args.id)
       const board = Board.openReadOnly(logPath, config)
       try {
-        let record
-        try { record = board.get(id) } catch (error) {
-          if (error instanceof BoardError && error.code === "not_found")
-            return proposal ? json(res, 409, { error: "stale_proposal" }) : json(res, 404, { error: "not_found" })
-          throw error
+        let record; try { record = board.get(String(action.args.id)) } catch (error) {
+          if (!(error instanceof BoardError) || error.code !== "not_found") throw error
+          return proposal ? json(res, 409, { error: "stale_proposal" }) : json(res, 404, { error: "not_found" })
         }
-        const step = stepLabel(record.flow[record.run.pos]) ?? ""
-        const seen = action.seen
-        if (proposal?.targetHash && proposal.targetHash !== pendingHash(record)) return json(res, 409, { error: "stale_proposal" })
-        if (record.run.phase !== "awaiting_approval" || !record.run.pending || !seen || seen.phase !== record.run.phase || seen.step !== step || seen.pendingHash !== pendingHash(record))
-          return json(res, 409, { error: "stale_approval" })
+        const step = stepLabel(record.flow[record.run.pos]) ?? "", seen = action.seen, hash = pendingHash(record)
+        if (proposal?.targetHash && proposal.targetHash !== hash) return json(res, 409, { error: "stale_proposal" })
+        if (record.run.phase !== "awaiting_approval" || !record.run.pending || !seen || seen.phase !== record.run.phase || seen.step !== step || seen.pendingHash !== hash) return json(res, 409, { error: "stale_approval" })
+      } finally { board.close() }
+    }
+    if (action.action === "runner_resume" && action.args.model !== undefined && typeof action.args.role === "string") {
+      const board = Board.openReadOnly(logPath, config)
+      try { assertResumeModel(board, action.args.role, action.args.model) } catch (error) {
+        if (!(error instanceof BoardError) || (error.code !== "schema_invalid" && error.code !== "independence")) throw error
+        return json(res, error.code === "schema_invalid" ? 400 : 409, { error: error.code, message: error.message })
       } finally { board.close() }
     }
     const decisionAction = action.action === "approve" || action.action === "reject" || action.action === "requeue"
@@ -918,11 +921,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const attachment = /^\/api\/attachment\/([^/]+)$/.exec(path)
       if (attachment) return getAttachment(req, res, boardDir, attachment[1]!)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
-      if (path === "/api/settings") {
-        const templates = fileURLToPath(new URL("../../templates", import.meta.url))
-        const offered = modelsOfferedFromEnv(process.env)
-        return json(res, 200, readSettings(root, { templates, offered }))
-      }
+      if (path === "/api/settings") return json(res, 200, settingsPayload(root))
+      if (path === "/api/models") { void modelsPayload(root, process.env).then((body) => json(res, 200, body), () => { if (!res.headersSent) empty(res, 500) }); return }
       if (path === "/api/rules") return json(res, 200, rulesApi(boardDir, logPath, config))
       if (path === "/api/context") return json(res, 200, contextPayload(boardDir, logPath, config))
       if (path === "/api/views") {

@@ -269,8 +269,21 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
   if (action === "runner_resume") {
     const role = plain("role")
     if (role === null) return { error: "invalid" }
+    if ((raw.model !== undefined || raw.until !== undefined) && !role)
+      return { error: "schema_invalid", message: "A role is required when switching model." }
     const args: Record<string, unknown> = {}
     if (role) args.role = role
+    if (raw.model !== undefined) {
+      const model = plain("model")
+      if (!model || !/^[^/\s]+\/\S+$/.test(model)) return { error: "schema_invalid", message: "model must be provider/model." }
+      args.model = model
+    }
+    if (raw.until !== undefined) {
+      const until = plain("until")
+      if (until === null || until === undefined || (until !== "" && Number.isNaN(Date.parse(until))))
+        return { error: "schema_invalid", message: "until must be an ISO timestamp." }
+      args.until = until
+    }
     return { action, args }
   }
   return { error: "unknown_action" }
