@@ -109,6 +109,7 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     await page.read(`document.querySelector("[data-menu='agent'] [data-option='builder']")?.click()`)
     await page.read(`document.querySelector("[data-menu='agent'] [data-apply]")?.click()`)
     const agent = Date.now() + 8_000
+    const hasId = (text: string, id: string) => new RegExp(`(^|[^\\w-])${id}($|[^\\w-])`).test(text)
     let filtered = { hash: "", count: "", board: "" }
     while (Date.now() < agent) {
       filtered = await page.read(`({
@@ -117,14 +118,14 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
         board: document.querySelector("[data-board]")?.innerText || "",
       })`) as typeof filtered
       const m = /^(\d+) of (\d+) cards$/.exec(filtered.count)
-      if (filtered.hash.includes("agent=builder") && m && Number(m[1]) < total && Number(m[2]) === total && filtered.board.includes("Ship the ledger") && filtered.board.includes("Loose card")) break
+      if (filtered.hash.includes("agent=builder") && m && Number(m[1]) < total && Number(m[2]) === total && hasId(filtered.board, feature) && hasId(filtered.board, loose)) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.match(filtered.hash, /agent=builder/)
     const filteredMatch = /^(\d+) of (\d+) cards$/.exec(filtered.count)
     assert.ok(filteredMatch && Number(filteredMatch[1]) < total && Number(filteredMatch[2]) === total, filtered.count)
-    assert.match(filtered.board, /Ship the ledger/)
-    assert.match(filtered.board, /Loose card/)
+    assert.ok(hasId(filtered.board, feature), filtered.board)
+    assert.ok(hasId(filtered.board, loose), filtered.board)
     await page.read(`document.querySelector("[data-clear-filters]")?.click()`)
     const gone = Date.now() + 8_000
     while (Date.now() < gone && String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))

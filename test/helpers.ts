@@ -423,7 +423,7 @@ export async function waitForMounted(
   while (Date.now() < until) {
     const readyDoc = Boolean(await page.read(`!window.__obReloading && (!${JSON.stringify(Boolean(search))} || location.search === ${JSON.stringify(search ?? "")})`))
     if (readyDoc) {
-      if (await page.read(`document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? 0) === 0`)) {
+      if (await page.read(`document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? -1) === 0`)) {
         if (!emptySince) emptySince = Date.now()
         if (Date.now() - emptySince >= 1_500 && await page.read("(window.__obStartupErrors || []).length > 0")) return false
         if (reloads < 2 && Date.now() - emptySince >= 1_500) {
