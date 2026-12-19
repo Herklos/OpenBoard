@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
 import { go } from "../data.ts"
 import { loadFallback, resumeRole, saveFallback, type FallbackSnapshot } from "./api.ts"
-import { buildSwitchList, chainWithPrevious, effectiveRoleModel, familyPill, focusCycleItem, providerOf, resumeKeepsSettings, shortModel, switchArrowClaimsKey, switchGroups, switchLoadAlert, switchNowLine, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
+import { buildSwitchList, chainWithPrevious, effectiveRoleModel, familyPill, focusCycleItem, providerOf, resumeKeepsSettings, shortModel, switchArrowClaimsKey, switchGroups, switchLoadAlert, switchNowLine, switchSheetStopsKey, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
 
 export type SwitchRequest = {
   role: string
@@ -121,7 +121,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
       setErr(`Couldn't resume ${request.role}: ${reason}.`)
     }
     if (scope === "until") {
-      void resumeRole(request.role, picked).then((result) => {
+      void resumeRole(request.role, picked, request.until).then((result) => {
         if (!result.ok) return fail(result.reason, result.code)
         if (result.queued) return finish("", true)
         finish(until ? `Resumed on ${shortModel(picked)} until ${until}.` : `${request.role} now uses ${shortModel(picked)}.`)
@@ -170,6 +170,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     })()
   }
   const onKey = (event: KeyboardEvent) => {
+    if (switchSheetStopsKey(event.key)) event.stopPropagation()
     if (event.key === "Escape") { event.preventDefault(); onClose(); return }
     if (switchArrowClaimsKey(event.key, event.target === inputRef.current)) {
       event.preventDefault()

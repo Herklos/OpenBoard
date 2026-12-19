@@ -257,23 +257,22 @@ function formatInline(value: unknown): string {
     return `[${value.map((item) => typeof item === "string" ? /^[A-Za-z0-9_./@+-]+$/.test(item) && !/^(true|false|null|yes|no)$/i.test(item) ? item : JSON.stringify(item) : String(item)).join(", ")}]`
   throw new SettingsError("settings_invalid", "that value must be a scalar or a list of scalars")
 }
-
 function pairIn(map: YAMLMap | null | undefined, name: string): Pair | undefined {
   if (!map || !isMap(map)) return
   for (const item of map.items) if (isPair(item) && isScalar(item.key) && item.key.value === name) return item
 }
 
-function nodeAt(doc: Document, parts: string[]): { parent: YAMLMap | null; pair?: Pair; missing: string[] } {
+function nodeAt(doc: Document, parts: string[]): { parent: YAMLMap | null; pair?: Pair; missing: string[]; blocked?: boolean } {
   let parent = isMap(doc.contents) ? doc.contents : null
   for (let i = 0; i < parts.length; i++) {
     const pair = pairIn(parent, parts[i]!)
     if (!pair) return { parent, missing: parts.slice(i) }
     if (i === parts.length - 1) return { parent, pair, missing: [] }
-    parent = isMap(pair.value) ? pair.value as YAMLMap : null
+    if (!isMap(pair.value)) return { parent: null, pair, missing: parts.slice(i + 1), blocked: true }
+    parent = pair.value as YAMLMap
   }
   return { parent, missing: [] }
 }
-
 function directIndent(text: string, parent: YAMLMap | null): string {
   const pair = parent?.items.find((item) => isPair(item))
   const start = pair && isPair(pair) ? (pair.key as Node | undefined)?.range?.[0] : undefined
@@ -312,6 +311,7 @@ function editConfig(text: string, change: SettingsChange): string {
     }
     return out
   }
+  if (found.blocked) { doc.deleteIn(parts.slice(0, parts.length - found.missing.length)); doc.setIn(parts, change.value); return doc.toString() }
   if (found.parent?.flow) { doc.setIn(parts, change.value); return doc.toString() }
   const valueNode = found.pair?.value as Node | undefined
   if (valueNode?.range && !formatInline(change.value).includes("\n")) {

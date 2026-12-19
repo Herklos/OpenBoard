@@ -1,3 +1,4 @@
+import { readAgentModels } from "../agent-models.ts"
 import { extractCause, lastAssistantText, makeCause, sessionFinished, unknownCause, type Cause } from "../cause.ts"
 import { familyOf, limitsFor, triggerMatches, type RunnerConfig } from "../config.ts"
 import { ensureWorktree } from "../worktree.ts"
@@ -26,7 +27,9 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
   const roleDef = board.config.roles[role]
   const providers = this.providersFor(role)
   const pinned = activeOverride(board.runner.overrides?.[role], now().getTime())
-  const configured = fallback ? undefined : await this.deps.modelOf?.(role).catch(() => undefined)
+  const live = fallback ? undefined : await this.deps.modelOf?.(role).catch(() => undefined)
+  const disk = fallback || !this.deps.project ? undefined : readAgentModels(this.deps.project, [role])[role]
+  const configured = disk ?? live
   const primary = pinned?.model ?? configured
   if (!fallback && (providers.length || pinned)) {
     const lead = [pinned?.model, configured].filter((item): item is string => !!item)
@@ -70,6 +73,7 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
     fallback.tried.push(model ?? provider ?? "the configured model")
     break
   }
+  if (!override && disk && disk !== live && model === disk) override = modelOverride(disk)
   const session: ActiveSession = {
     role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false, stepLimit: bounds.max_steps_per_session,
     denials: new Map(), provider, model, fallback, override, card: override ? verifierTarget?.id : undefined,

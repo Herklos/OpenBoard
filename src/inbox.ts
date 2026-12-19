@@ -444,7 +444,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
       case "runner_resume": {
         const role = item.args.role
         if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
-        resumeRole(board, role, item.args.model, item.via ?? "cli")
+        resumeRole(board, role, item.args.model, item.via ?? "cli", item.args.until)
         result = { resumed: role }; break
       }
       case "setup_dismiss":
@@ -556,7 +556,7 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
       const breakerBusy = !!tally && (!!tally.tripped || tally.starts > 0 || tally.exhausted > 0)
       const suspended = named && Object.hasOwn(board.runner.suspended, role)
       const withModel = named && item.args.model !== undefined
-      if (withModel || suspended) resumeRole(board, role, item.args.model, item.via ?? "cli")
+      if (withModel || suspended) resumeRole(board, role, item.args.model, item.via ?? "cli", item.args.until)
       if (breakerBusy) board.note("runner_breaker_reset", { role: named ? role : "" })
       if (suspended || cleared || breakerBusy || withModel) {
         const result = { ...(suspended || withModel ? { resumed: role } : {}), ...(cleared ? { clearedStop: true } : {}), ...(breakerBusy ? { breaker: "reset" } : {}) }
@@ -564,7 +564,7 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
         return result
       }
       if (!named) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
-      resumeRole(board, role, item.args.model, item.via ?? "cli")
+      resumeRole(board, role, item.args.model, item.via ?? "cli", item.args.until)
       const result = { resumed: role }
       board.note("inbox_applied", { item: item.id, action: item.action, result })
       return result

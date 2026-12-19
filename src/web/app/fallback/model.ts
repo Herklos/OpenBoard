@@ -52,6 +52,10 @@ export function switchArrowClaimsKey(key: string, onFilter: boolean): boolean {
   return onFilter && (key === "ArrowDown" || key === "ArrowUp")
 }
 
+export function switchSheetStopsKey(key: string): boolean {
+  return key === "ArrowDown" || key === "ArrowUp" || key === "Home" || key === "End"
+}
+
 export function otherFamilySuggestions(catalog: string[], chosen: string[], families?: SwitchListInput["families"], limit = 3): string[] {
   const seen = new Set<string>()
   const chips: string[] = []
@@ -276,7 +280,11 @@ export function bannerLine2(input: { cause?: string; role: string; provider?: st
   if (cause === "quota") {
     const count = input.fallbackCount ?? 0
     const tried = input.triedCount ?? 0
-    const who = count === 0 ? `${input.role} has no fallback models.` : tried > 0 ? "every fallback failed too." : `${input.role} has ${count} fallback${count === 1 ? "" : "s"}.`
+    const who = count === 0
+      ? `${input.role} has no fallback models.`
+      : tried >= count ? "every fallback failed too."
+      : tried > 0 ? `${tried} of ${count} fallbacks failed.`
+      : `${input.role} has ${count} fallback${count === 1 ? "" : "s"}.`
     return lastError(`quota. ${provider} is paused and ${who}`, count === 0)
   }
   if (cause === "auth") return lastError(`auth. ${provider} rejected the login.`)

@@ -92,6 +92,18 @@ export async function loadFallback(): Promise<FallbackSnapshot> {
   }
 }
 
+function committedVersions(snapshot: FallbackSnapshot, body: SettingsBody | null): { version: string; versions: Record<string, string> } {
+  const versions = { ...snapshot.versions }
+  for (const [path, value] of Object.entries(body?.versions ?? {})) if (typeof value === "string") versions[path] = value
+  let version = body?.version || snapshot.version
+  for (const file of body?.files ?? []) {
+    if (!file?.path || !file.version) continue
+    versions[file.path] = file.version
+    if (!snapshot.path || file.path === snapshot.path) version = file.version
+  }
+  return { version, versions }
+}
+
 export async function saveFallback(snapshot: FallbackSnapshot, changes: { key: string; value: unknown }[]): Promise<FallbackSnapshot> {
   const headers = new Headers({ "Content-Type": "application/json" })
   if (token) headers.set("Authorization", `Bearer ${token}`)
@@ -104,25 +116,18 @@ export async function saveFallback(snapshot: FallbackSnapshot, changes: { key: s
     error.code = body?.error
     throw error
   }
-  const body = await res.json().catch(() => null) as SettingsBody | null
+  const saved = committedVersions(snapshot, await res.json().catch(() => null) as SettingsBody | null)
   try {
-    return await loadFallback()
+    return { ...await loadFallback(), version: saved.version, versions: saved.versions }
   } catch {
-    const versions = { ...snapshot.versions, ...(body?.versions ?? {}) }
-    let version = body?.version || snapshot.version
-    for (const file of body?.files ?? []) {
-      if (!file?.path || !file.version) continue
-      versions[file.path] = file.version
-      if (!snapshot.path || file.path === snapshot.path) version = file.version
-    }
-    return { ...snapshot, version, versions }
+    return { ...snapshot, version: saved.version, versions: saved.versions }
   }
 }
 
 type PollItem = { requestId?: string; state?: string; message?: string; code?: string; error?: { message?: string; code?: string } | string }
 
-export async function resumeRole(role: string, model?: string): Promise<{ ok: boolean; reason: string; code?: string; queued?: boolean }> {
-  const result = await deliverStall({ action: "runner_resume", role, ...(model ? { model } : {}) })
+export async function resumeRole(role: string, model?: string, until?: string): Promise<{ ok: boolean; reason: string; code?: string; queued?: boolean }> {
+  const result = await deliverStall({ action: "runner_resume", role, ...(model ? { model } : {}), ...(until ? { until } : {}) })
   if (result.queued) return { ok: true, queued: true, reason: "" }
   if (result.status === 200) return { ok: true, reason: "" }
   const id = result.requestId

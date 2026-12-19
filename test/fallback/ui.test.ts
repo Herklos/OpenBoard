@@ -211,7 +211,7 @@ test("bannerLine2 leaves parked idle and no_progress to the parked note", () => 
   const still = bannerLine2({ cause: "no_progress", role: "builder", model: "anthropic/claude-sonnet-4-5", cardId: "T-5", parked: false })
   assert.match(still?.text ?? "", /Resuming now would run T-5 again/)
   const quota = bannerLine2({ cause: "quota", role: "builder", provider: "anthropic", cardId: "T-5", parked: true, fallbackCount: 2, triedCount: 1 })
-  assert.match(quota?.text ?? "", /every fallback failed too/)
+  assert.match(quota?.text ?? "", /1 of 2 fallbacks failed/)
 })
 
 test("collapsed other models are the first five of the usable-then-disabled list", () => {

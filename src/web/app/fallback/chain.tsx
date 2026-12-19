@@ -15,6 +15,10 @@ type Props = {
   onChange: (next: string[], announce: string, focus: string) => void
 }
 
+function chainTool(label: string, disabled: boolean, path: string, onClick: () => void) {
+  return <button type="button" class="btn btn-ghost" aria-label={label} disabled={disabled} onClick={onClick}><svg viewBox="0 0 16 16" aria-hidden="true"><path d={path} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></button>
+}
+
 export function FallbackChain({ label, models, catalog, lead, warnOf, families, fieldId, bind, onChange }: Props) {
   const autoId = useId()
   const inputId = fieldId || autoId
@@ -95,9 +99,9 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
                 <code class="fb-id"><span class="p">{providerOf(model)}/</span>{shortModel(model)}</code>
                 <span class="pill pill-neutral">{familyPill(model, families, "?")}</span>
                 <span class="fb-tools">
-                  <button type="button" class="btn btn-ghost" aria-label={`Move ${model} up`} disabled={index === 0} onClick={() => move(index, -1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10 8 6l4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
-                  <button type="button" class="btn btn-ghost" aria-label={`Move ${model} down`} disabled={index === models.length - 1} onClick={() => move(index, 1)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg></button>
-                  <button type="button" class="btn btn-ghost" aria-label={`Remove ${model}`} onClick={() => remove(index)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7m0-7-7 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></button>
+                  {chainTool(`Move ${model} up`, index === 0, "M4 10 8 6l4 4", () => move(index, -1))}
+                  {chainTool(`Move ${model} down`, index === models.length - 1, "M4 6l4 4 4-4", () => move(index, 1))}
+                  {chainTool(`Remove ${model}`, false, "M4.5 4.5l7 7m0-7-7 7", () => remove(index))}
                 </span>
                 {warn ? <span class="fb-flag">{warn}</span> : unknown ? <span class="fb-flag">Not in opencode models: it may fail with model_unavailable.</span> : null}
               </li>

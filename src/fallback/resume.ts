@@ -36,16 +36,24 @@ export function assertResumeModel(board: Board, role: string, model: unknown): v
   }
 }
 
-export function resumeRole(board: Board, role: string, model: unknown, via: string): void {
+function askedUntil(until: unknown): string | undefined {
+  if (until === undefined) return
+  if (typeof until !== "string" || (until !== "" && Number.isNaN(Date.parse(until))))
+    throw new BoardError("schema_invalid", "until must be an ISO timestamp.", "Pass an ISO timestamp or omit until.")
+  return until
+}
+
+export function resumeRole(board: Board, role: string, model: unknown, via: string, until?: unknown): void {
   let configured: string | undefined
   const held = Object.hasOwn(board.runner.suspended, role)
   if (model !== undefined) {
     assertResumeModel(board, role, model)
     configured = readAgentModels(projectRoot(board), [role])[role]
-    const until = model === configured
+    const asked = askedUntil(until)
+    const deadline = model === configured
       ? new Date(boardNow(board)).toISOString()
-      : held ? board.runner.suspended[role]?.until ?? "" : board.runner.overrides?.[role]?.until || ""
-    board.note("runner_model_override", { role, model, until, ...CLEAR })
+      : held ? board.runner.suspended[role]?.until || asked || "" : asked || board.runner.overrides?.[role]?.until || ""
+    board.note("runner_model_override", { role, model, until: deadline, ...CLEAR })
   }
   if (held || model === undefined) board.runnerResume(role, via)
 }

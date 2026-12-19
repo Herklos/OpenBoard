@@ -276,6 +276,12 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
       if (!model || !/^[^/\s]+\/\S+$/.test(model)) return { error: "schema_invalid", message: "model must be provider/model." }
       args.model = model
     }
+    if (raw.until !== undefined) {
+      const until = plain("until")
+      if (until === null || until === undefined || (until !== "" && Number.isNaN(Date.parse(until))))
+        return { error: "schema_invalid", message: "until must be an ISO timestamp." }
+      args.until = until
+    }
     return { action, args }
   }
   return { error: "unknown_action" }
