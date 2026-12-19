@@ -17,7 +17,7 @@ export type LogTokenUse = { input?: number; output?: number; reasoning?: number;
 export type LogLine = { ts: string; id: string } & (
   | { type: "text"; add?: string; end?: true; clipped?: true }
   | { type: "reasoning"; add?: string; start?: true; end?: true; ms?: number; clipped?: true }
-  | { type: "tool"; tool: string; status: "running" | "completed" | "error"; target?: string; title?: string; meta?: string; add?: number; del?: number; exit?: number; ms?: number; err?: string; input?: string; output?: string; diff?: string; clipped?: string; child?: string; secret?: true }
+  | { type: "tool"; tool: string; status: "running" | "completed" | "error"; target?: string; title?: string; meta?: string; add?: number; del?: number; exit?: number; ms?: number; err?: string; input?: string; output?: string; diff?: string; cmd?: string; clipped?: string; child?: string; secret?: true }
   | { type: "step"; n: number; tokens?: LogTokenUse; cost?: number; reason?: string }
   | { type: "cap" }
 )

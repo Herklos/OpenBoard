@@ -106,6 +106,86 @@ test("untyped deltas stay buffered until the part type is known", () => {
   shown.close()
 })
 
+test("an unclosed private key is redacted when the part exceeds the cap", () => {
+  const dir = board()
+  const w = writer(dir)
+  const marker = "PEMKEYMARKER99"
+  const pem = `-----BEGIN PRIVATE KEY-----\n${marker}${"K".repeat(TEXT_CAP)}\n`
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field: "text", delta: pem, part: { type: "text" } } })
+  w.flush()
+  let raw = ""
+  try { raw = readRaw(dir) } catch { raw = "" }
+  assert.equal(raw.includes(marker), false)
+  assert.doesNotMatch(raw, /BEGIN PRIVATE KEY/)
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", time: { end: 1 } } } })
+  w.flush()
+  raw = readRaw(dir)
+  assert.equal(raw.includes(marker), false)
+  assert.doesNotMatch(raw, /BEGIN PRIVATE KEY/)
+  assert.match(raw, /\[redacted\]/)
+  w.close()
+})
+
+test("untyped deltas keep the gates captured on the first event", () => {
+  const dir = board()
+  const show: string[] = []
+  const w = attachTranscript(dir, {
+    owns: (id) => id === "ses_ok",
+    show: () => show,
+    now: () => new Date("2026-06-01T00:00:00.000Z"),
+    roots: () => [],
+  })
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field: "text", delta: "secret-early-7" } })
+  show.push("text", "reasoning", "output")
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", text: "secret-early-7", time: { end: 1 } } } })
+  w.flush()
+  let raw = ""
+  try { raw = readRaw(dir) } catch { raw = "" }
+  assert.equal(raw.includes("secret-early-7"), false)
+  w.close()
+})
+
+test("a clipped text part still emits end when it finishes", () => {
+  const dir = board()
+  const w = writer(dir)
+  let body = ""
+  while (Buffer.byteLength(body) < TEXT_CAP + 400) body += "hello "
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field: "text", delta: body, part: { type: "text" } } })
+  w.flush()
+  const mid = readRaw(dir)
+  assert.match(mid, /"clipped":true/)
+  assert.doesNotMatch(mid, /"end":true/)
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", time: { end: 1 } } } })
+  w.flush()
+  const raw = readRaw(dir)
+  assert.match(raw, /"end":true/)
+  const ended = raw.trim().split("\n").map((row) => JSON.parse(row) as { end?: boolean; add?: string })
+  assert.equal(ended.some((row) => row.end === true), true)
+  assert.equal(ended.filter((row) => row.end).every((row) => !row.add || row.add.length < TEXT_CAP), true)
+  w.close()
+})
+
+test("bash stores the redacted command separately from the description", () => {
+  const dir = board()
+  const w = writer(dir)
+  w.onEvent({
+    type: "message.part.updated",
+    data: {
+      sessionID: "ses_ok",
+      part: {
+        id: "t", callID: "c", type: "tool", tool: "bash",
+        state: { status: "completed", input: { command: "echo REALCMD-77", description: "just a label" }, output: "ok" },
+      },
+    },
+  })
+  w.flush()
+  const line = JSON.parse(readRaw(dir).trim()) as { cmd?: string; input?: string; target?: string }
+  assert.equal(line.cmd, "echo REALCMD-77")
+  assert.match(line.input ?? "", /just a label/)
+  assert.equal(line.target, "echo REALCMD-77")
+  w.close()
+})
+
 test("a streamed private key stays held across the flush window", () => {
   const dir = board()
   const w = writer(dir)

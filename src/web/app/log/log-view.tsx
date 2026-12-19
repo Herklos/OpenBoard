@@ -4,7 +4,7 @@ import { getJson, offline, revision } from "../data.ts"
 import { Drawer } from "../ui/drawer.tsx"
 import { logEvents, logHello } from "./bus.ts"
 import { copyText } from "./copy.ts"
-import { applyLog, deletedNote, elapsedMs, exportMarkdown, freshToolFails, gateNote, liveOutcome, mergeFetched, mergeSse } from "./log-state.ts"
+import { applyHeldSse, applyLog, deletedNote, elapsedMs, exportMarkdown, freshToolFails, gateNote, holdLoadingSse, liveOutcome, mergeFetched, mergeSse } from "./log-state.ts"
 import { backLog } from "./open.ts"
 import { LogBlocks } from "./parts.tsx"
 import { formatMs } from "./tools.ts"
@@ -39,6 +39,8 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const helloSeen = useRef(logHello.value)
   const sessionRef = useRef(props.session)
   sessionRef.current = props.session
+  const phaseRef = useRef(phase)
+  const heldSse = useRef<{ session: string; from: number; next: number; lines: LogLine[] } | null>(null)
   const stopped = useRef(false)
   const stale = () => stopped.current || sessionRef.current !== props.session
   useEffect(() => {
@@ -55,8 +57,16 @@ export function LogView(props: { session: string; card: string; onClose: () => v
       if (merged.retry) { from = merged.cursor; continue }
       linesRef.current = merged.lines
       nextRef.current = merged.cursor
-      setLines(merged.lines)
+      const caught = applyHeldSse(nextRef.current, linesRef.current, heldSse.current)
+      heldSse.current = null
+      if (caught.refetch) { from = nextRef.current; continue }
+      if (caught.lines !== linesRef.current) {
+        linesRef.current = caught.lines
+        nextRef.current = caught.cursor
+      }
+      setLines(linesRef.current)
       setPhase("ready")
+      phaseRef.current = "ready"
       if (merged.stop || !body.more || body.next === from) break
       from = body.next
     }
@@ -65,23 +75,27 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     stopped.current = false
     boot.current = true
     knownFails.current = null
+    phaseRef.current = "loading"
+    heldSse.current = null
     setPhase("loading"); linesRef.current = []; setLines([]); setPage(null); nextRef.current = 0
     void take(0, true).catch((error: unknown) => {
       if (stale()) return
       const days = (error as { keepDays?: number }).keepDays
-      if (error instanceof Error && error.message === "404") { setKeep(typeof days === "number" ? days : 14); setPhase("missing") }
-      else setPhase("error")
+      if (error instanceof Error && error.message === "404") { setKeep(typeof days === "number" ? days : 14); phaseRef.current = "missing"; setPhase("missing") }
+      else { phaseRef.current = "error"; setPhase("error") }
     })
     return () => { stopped.current = true }
   }, [props.session])
   useEffect(() => {
     const event = logEvents.value
-    if (!event || event.session !== props.session || phase !== "ready") return
+    if (!event || event.session !== props.session) return
+    if (holdLoadingSse(phaseRef.current, props.session, event)) { heldSse.current = event; return }
+    if (phaseRef.current !== "ready") return
     const key = `${event.from}:${event.next}:${event.lines.length}`
     if (seen.current === key) return
     seen.current = key
     const merged = mergeSse(nextRef.current, linesRef.current, event)
-    if (merged.refetch) { void take(nextRef.current, false).catch(() => { if (!stale()) setPhase("error") }); return }
+    if (merged.refetch) { void take(nextRef.current, false).catch(() => { if (!stale()) { phaseRef.current = "error"; setPhase("error") } }); return }
     linesRef.current = merged.lines
     nextRef.current = merged.cursor
     setLines(merged.lines)
@@ -145,7 +159,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     h("p", { class: "vh", role: "status", "aria-live": "polite" }, live),
     h(div, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log", onScroll },
       phase === "loading" ? h(div, { class: "skeleton", role: "status", "aria-label": "Loading log" }, h(span, null), h(span, null), h(span, null)) : null,
-      phase === "error" ? h("p", { class: "callout callout-danger" }, "Load failed. ", press("btn btn-secondary", () => { setPhase("loading"); void take(0, true).catch(() => { if (!stale()) setPhase("error") }) }, "", "Retry")) : null,
+      phase === "error" ? h("p", { class: "callout callout-danger" }, "Load failed. ", press("btn btn-secondary", () => { phaseRef.current = "loading"; heldSse.current = null; setPhase("loading"); void take(0, true).catch(() => { if (!stale()) { phaseRef.current = "error"; setPhase("error") } }) }, "", "Retry")) : null,
       phase === "missing" ? h(div, { class: "callout" }, h("strong", null, "This log was deleted."), h(span, null, deletedNote(keep))) : null,
       ready ? [
         gates ? note(gates) : null,

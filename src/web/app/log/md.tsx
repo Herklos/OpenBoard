@@ -1,7 +1,7 @@
 import { h, type ComponentChildren } from "preact"
 import { inlineParts } from "../model.ts"
 import { copyText } from "./copy.ts"
-import { HTTP_LINK, mdBlocks, type MdBlock } from "./md.ts"
+import { HTTP_LINK, LINK_REL, LINK_TARGET, mdBlocks, type MdBlock } from "./md.ts"
 
 function rich(text: string, key: string): ComponentChildren[] {
   const out: ComponentChildren[] = []
@@ -16,7 +16,7 @@ function rich(text: string, key: string): ComponentChildren[] {
       for (const match of part.text.matchAll(HTTP_LINK)) {
         const at = match.index ?? 0
         if (at > last) out.push(part.text.slice(last, at))
-        out.push(h("a", { key: id + at, href: match[0], rel: "noreferrer" }, match[0]))
+        out.push(h("a", { key: id + at, href: match[0], target: LINK_TARGET, rel: LINK_REL }, match[0]))
         last = at + match[0].length
       }
       if (last < part.text.length) out.push(part.text.slice(last))

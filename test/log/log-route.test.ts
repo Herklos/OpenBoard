@@ -130,7 +130,7 @@ test("legacy sessions, pruning and read-only stripping apply to HTTP and SSE", a
       ts: "2026-06-03T00:00:02.000Z", id: "r", type: "reasoning", start: true, add: "secret thought",
     }) + "\n" + JSON.stringify({
       ts: "2026-06-03T00:00:03.000Z", id: "t", type: "tool", tool: "bash", status: "completed", target: "npm test",
-      input: "command: npm test", output: "hidden-output", diff: "+secret", err: "exit line",
+      input: "command: npm test", cmd: "npm test --full", output: "hidden-output", diff: "+secret", err: "exit line",
     }) + "\n" + JSON.stringify({
       ts: "2026-06-03T00:00:04.000Z", id: "x", type: "text", add: "visible prose",
     }) + "\n")
@@ -147,6 +147,7 @@ test("legacy sessions, pruning and read-only stripping apply to HTTP and SSE", a
     const tool = data.lines.find((line: { type: string }) => line.type === "tool")
     assert.equal(tool.output, undefined)
     assert.equal(tool.input, undefined)
+    assert.equal(tool.cmd, undefined)
     assert.equal(tool.diff, undefined)
     assert.equal(tool.err, "exit line")
     assert.equal(tool.target, "npm test")
@@ -180,7 +181,7 @@ test("read-only links strip reasoning and tool bodies even when show allows them
     await delay(50)
     writeFileSync(file, [
       JSON.stringify({ ts: "2026-06-03T00:00:02.000Z", id: "r", type: "reasoning", start: true, add: "secret thought" }),
-      JSON.stringify({ ts: "2026-06-03T00:00:03.000Z", id: "t", type: "tool", tool: "bash", status: "completed", target: "npm test", input: "command: npm test", output: "hidden-output", diff: "+secret", err: "exit line" }),
+      JSON.stringify({ ts: "2026-06-03T00:00:03.000Z", id: "t", type: "tool", tool: "bash", status: "completed", target: "npm test", input: "command: npm test", cmd: "npm test --full", output: "hidden-output", diff: "+secret", err: "exit line" }),
       JSON.stringify({ ts: "2026-06-03T00:00:04.000Z", id: "x", type: "text", add: "visible prose" }),
       "",
     ].join("\n"))
@@ -194,6 +195,7 @@ test("read-only links strip reasoning and tool bodies even when show allows them
     assert.equal(data.lines.find((line: { type: string }) => line.type === "reasoning").add, undefined)
     const tool = data.lines.find((line: { type: string }) => line.type === "tool")
     assert.equal(tool.input, undefined)
+    assert.equal(tool.cmd, undefined)
     assert.equal(tool.output, undefined)
     assert.equal(tool.diff, undefined)
     assert.equal(tool.target, "npm test")
@@ -205,6 +207,7 @@ test("read-only links strip reasoning and tool bodies even when show allows them
     assert.equal(http.gates.output, true)
     assert.equal(http.lines.find((line: { type: string }) => line.type === "reasoning").add, undefined)
     assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").input, undefined)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").cmd, undefined)
     assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").output, undefined)
     assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").diff, undefined)
     assert.equal(http.lines.find((line: { type: string }) => line.type === "text").add, "visible prose")
@@ -237,5 +240,12 @@ test("sse log events use the client session id when the file name is hashed", as
     const data = JSON.parse(hit.split("data: ")[1] ?? "{}")
     assert.equal(data.session, id)
     assert.equal(data.lines[0].add, "hashed")
+    const http = await call(web.port, `/api/session/${encodeURIComponent(id)}/log`, web.token)
+    assert.equal(http.status, 200)
+    const body = JSON.parse(http.body)
+    assert.equal(body.id, id)
+    assert.equal(body.lines[0].add, "hashed")
+    const bad = await call(web.port, "/api/session/%E0%A4%A/log", web.token)
+    assert.equal(bad.status, 400)
   } finally { await web.close() }
 })

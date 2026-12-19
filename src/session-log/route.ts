@@ -4,7 +4,7 @@ import type { ServerResponse } from "node:http"
 import { gatesOf, maskReadOnly, parseLogLines, readTranscript, sessionAlias, type ReadOpts } from "./read.ts"
 import type { LogLine, LogSseEvent } from "./types.ts"
 
-const PATH = /^\/api\/session\/([^/]+)\/log$/
+const PATH = /^\/api\/session\/([^/]{1,200})\/log$/
 
 function gone(error: unknown): boolean {
   const code = (error as { code?: string }).code
@@ -35,7 +35,13 @@ export function trySessionLog(method: string, path: string, search: URLSearchPar
   if (method !== "GET") return false
   const match = PATH.exec(path)
   if (!match) return false
-  const id = match[1]!
+  let id = ""
+  try {
+    id = decodeURIComponent(match[1]!)
+  } catch {
+    ctx.send(ctx.res, 400, JSON.stringify({ error: "bad_id" }), "application/json; charset=utf-8")
+    return true
+  }
   const afterRaw = search.get("after")
   const after = afterRaw !== null && /^\d+$/.test(afterRaw) ? Number(afterRaw) : 0
   const opts: ReadOpts = { show: ctx.show, readOnly: ctx.readOnly, roots: ctx.roots }

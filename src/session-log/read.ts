@@ -62,6 +62,7 @@ export function maskReadOnly(line: LogLine, gates: LogGates): LogLine {
     delete next.input
     delete next.output
     delete next.diff
+    delete next.cmd
     return next
   }
   return line

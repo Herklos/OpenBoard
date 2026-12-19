@@ -894,7 +894,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       }
       if (method !== "GET" && method !== "HEAD") return fail(405, { Allow: "GET, HEAD" })
       let decoded = path
-      try { decoded = decodeURIComponent(path) } catch { return fail(404) }
+      try {
+        decoded = decodeURIComponent(path)
+      } catch {
+        decoded = ""
+      }
       if (path.toLowerCase().includes("%2e%2e") || decoded.includes("..") || decoded.includes("\\")) return fail(404)
       const length = req.headers["content-length"]
       const bytes = length === undefined ? 0 : Number(length)
@@ -994,7 +998,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           } : {}),
         }), "application/json; charset=utf-8")
       }
-      if (trySessionLog(method, decoded, search, { boardDir, readOnly: !write, show: config.observability.show, roots: [root], keepDays: config.observability.keep_days, res, json, send })) return
+      if (trySessionLog(method, path, search, { boardDir, readOnly: !write, show: config.observability.show, roots: [root], keepDays: config.observability.keep_days, res, json, send })) return
       const sessionPath = /^\/api\/session\/([^/]{1,200})$/.exec(decoded)
       if (sessionPath) {
         try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }

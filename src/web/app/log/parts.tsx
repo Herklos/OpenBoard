@@ -20,7 +20,7 @@ function rowView(row: ToolRow, open: boolean, toggle: (id: string) => void, outp
     ? h(b, { class: "tc-row", "aria-expanded": yes(open), onClick: () => toggle(row.id) }, ic, toolFace(row), mark("chev"))
     : h(d, { class: "tc-row" }, ic, toolFace(row))
   const tail = toolTail(row)
-  const command = row.input || row.target
+  const command = row.cmd || row.target
   const panel = extra && open ? h(d, { class: "pn" }, row.tool === "bash" ? blk("Command", command) : null, blk("Input", row.input), blk("Diff", row.diff), blk("Output", row.output), tail ? h("p", { class: "sln" }, tail) : null) : null
   return h(d, { class: "tc", key: row.id, "data-st": tone(row.status) }, head, row.err ? h("p", { class: "er" }, row.err) : null, panel)
 }

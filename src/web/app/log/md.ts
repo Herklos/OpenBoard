@@ -7,6 +7,8 @@ export type MdBlock =
 
 const LIST = /^\s*(?:[-*]|\d+\.)\s+/
 export const HTTP_LINK = /https?:\/\/[^\s)]+/g
+export const LINK_TARGET = "_blank"
+export const LINK_REL = "noopener noreferrer"
 const HEAD = /^#{1,6}\s/
 
 export function mdBlocks(src: string): MdBlock[] {
@@ -25,7 +27,7 @@ export function mdBlocks(src: string): MdBlock[] {
     } else if (LIST.test(row)) {
       const ordered = /^\s*\d+\./.test(row)
       const items: string[] = []
-      while (LIST.test(at())) items.push(at().replace(LIST, "")), i++
+      while (LIST.test(at()) && /^\s*\d+\./.test(at()) === ordered) items.push(at().replace(LIST, "")), i++
       out.push({ type: ordered ? "ol" : "ul", items })
     } else if (!row.trim()) i++
     else if (HEAD.test(row)) { out.push({ type: "h", text: row.replace(HEAD, "") }); i++ }

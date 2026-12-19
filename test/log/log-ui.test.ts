@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { linkHrefs, mdBlocks } from "../../src/web/app/log/md.ts"
+import { readFileSync } from "node:fs"
+import { linkHrefs, LINK_REL, LINK_TARGET, mdBlocks } from "../../src/web/app/log/md.ts"
 import { logHello, takeLog } from "../../src/web/app/log/bus.ts"
-import { applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, helloCatchUp, liveOutcome, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
+import { applyHeldSse, applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, helloCatchUp, holdLoadingSse, liveOutcome, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
 import { isSensitiveReadPath } from "../../src/session-log/redact.ts"
 import { accessName, formatMs, groupItems, milestoneText, splitTarget, toolFace, toolHeld, toolTail, toolVerb } from "../../src/web/app/log/tools.ts"
 import type { LogLine } from "../../src/session-log/types.ts"
@@ -114,6 +115,13 @@ test("board calls become milestone lines unless they failed", () => {
 test("markdown blocks and http links", () => {
   const blocks = mdBlocks("Hello\n\n# Title\n\n- one\n- two\n\n1. first\n\n```ts\nconst n = 1\n\nnext\n```\n")
   assert.deepEqual(blocks.map((block) => block.type), ["p", "h", "ul", "ol", "code"])
+  const mixed = mdBlocks("- a\n- b\n1. c\n2. d\n- e")
+  assert.deepEqual(mixed.map((block) => block.type), ["ul", "ol", "ul"])
+  assert.deepEqual(mixed.map((block) => block.type === "ul" || block.type === "ol" ? block.items.length : 0), [2, 2, 1])
+  assert.equal(LINK_TARGET, "_blank")
+  assert.equal(LINK_REL, "noopener noreferrer")
+  const view = readFileSync(new URL("../../src/web/app/log/md.tsx", import.meta.url), "utf8")
+  assert.match(view, /h\("a", \{ key: id \+ at, href: match\[0\], target: LINK_TARGET, rel: LINK_REL \}, match\[0\]\)/)
   const code = blocks.find((block) => block.type === "code")
   assert.equal(code && code.type === "code" ? code.text : "", "const n = 1\n\nnext")
   assert.equal(linkHrefs("see https://example.com/a and javascript:alert(1)").join(","), "https://example.com/a")
@@ -154,6 +162,23 @@ test("new tool failures are announced once and retention copy uses keep_days", (
   assert.equal(next.text, "Bash failed: npm run lint.")
   assert.equal(deletedNote(9), "Logs are kept for 9 days (observability.keep_days). The card's timeline still lists this session's tool calls.")
   assert.match(deletedNote(Number.NaN), /14 days/)
+})
+
+test("an SSE append that arrives while the first fetch is in flight is kept", () => {
+  const row = (id: string): LogLine => ({ ts: "t", id, type: "text", add: id })
+  const event = { session: "ses", from: 10, next: 20, lines: [row("live")] }
+  assert.equal(holdLoadingSse("ready", "ses", event), null)
+  assert.equal(holdLoadingSse("loading", "other", event), null)
+  const held = holdLoadingSse("loading", "ses", event)
+  assert.equal(held, event)
+  const page = mergeFetched(0, [], 0, { next: 10, lines: [row("page")] }, true)
+  const caught = applyHeldSse(page.cursor, page.lines, held)
+  assert.equal(caught.refetch, false)
+  assert.equal(caught.cursor, 20)
+  assert.deepEqual(caught.lines.map((line) => line.type === "text" ? line.add : ""), ["page", "live"])
+  const gap = applyHeldSse(page.cursor, page.lines, { session: "ses", from: 40, next: 50, lines: [row("late")] })
+  assert.equal(gap.refetch, true)
+  assert.deepEqual(gap.lines, page.lines)
 })
 
 test("an append during a fetch wins and a hello catch-up ignores a steady revision", () => {

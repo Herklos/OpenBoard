@@ -12,6 +12,7 @@ export type ToolRow = {
   exit?: number
   title?: string
   input?: string
+  cmd?: string
   output?: string
   diff?: string
   clipped?: string

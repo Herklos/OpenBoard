@@ -34,6 +34,7 @@ type OpenPart = {
   deltas: boolean
   ended: boolean
   gate: boolean
+  gates: { text: boolean; reasoning: boolean }
   ms?: number
   started: boolean
 }
@@ -73,7 +74,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     }
     let next = line
     if (buf.capped && line.type === "tool") {
-      const { input: _input, output: _output, diff: _diff, ...rest } = line
+      const { input: _input, output: _output, diff: _diff, cmd: _cmd, ...rest } = line
       next = rest
     } else if (buf.capped && line.type === "text") {
       if (!line.end) return
@@ -109,11 +110,13 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     if (hit) {
       if (hit.kind === "unknown" && kind !== "unknown") {
         hit.kind = kind
-        hit.gate = kind === "text" ? gate().text : gate().reasoning
+        hit.gate = kind === "text" ? hit.gates.text : hit.gates.reasoning
       }
       return hit
     }
-    const created: OpenPart = { kind, raw: "", out: "", bytes: 0, clipped: false, deltas: false, ended: false, gate: kind === "text" ? gate().text : kind === "reasoning" ? gate().reasoning : false, started: false }
+    const show = gate()
+    const gates = { text: show.text, reasoning: show.reasoning }
+    const created: OpenPart = { kind, raw: "", out: "", bytes: 0, clipped: false, deltas: false, ended: false, gate: kind === "text" ? gates.text : kind === "reasoning" ? gates.reasoning : false, gates, started: false }
     buf.parts.set(partId, created)
     return created
   }
@@ -152,7 +155,8 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       if (part.kind === "reasoning" && typeof part.ms === "number") line.ms = part.ms
     }
     if (part.clipped) part.raw = ""
-    if (part.kind === "text" && !line.add) { if (part.ended) buf.parts.delete(partId); return }
+    const seen = part.bytes > 0 || part.started
+    if (!line.add && !line.start && !(line.end && seen)) { if (part.ended) buf.parts.delete(partId); return }
     if (line.add || line.end || line.start) enqueue(id, line as LogLine)
     if (part.ended) buf.parts.delete(partId)
   }
@@ -223,6 +227,10 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     if (typeof metaBag.sessionId === "string") line.child = metaBag.sessionId
     const hide = tool === "read" && found ? isSensitiveReadPath(found.value) : false
     if (done && hide) line.secret = true
+    if (tool === "bash" && done && allow && !hide && typeof input.command === "string" && input.command) {
+      const block = logBlock(input.command, INPUT_CAP, [], roots(id))
+      if (block.text) line.cmd = block.text
+    }
     if (done && allow && !hide) {
       const rest = Object.entries(input).filter(([key]) => key !== found?.key)
       if (rest.length) {
@@ -283,7 +291,16 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       const kind: PartKind = hinted === "reasoning" || field === "reasoning" ? "reasoning" : hinted === "text" ? "text" : "unknown"
       const open = partOf(id, partId, kind)
       open.deltas = true
-      if (!open.clipped && (open.kind === "unknown" || open.gate)) open.raw += data.delta
+      const blind = open.kind === "unknown" && !open.gates.text && !open.gates.reasoning
+      if (!blind && !open.clipped && (open.kind === "unknown" || open.gate)) {
+        open.raw += data.delta
+        if (open.kind === "unknown" && Buffer.byteLength(open.raw) > TEXT_CAP) {
+          const buf = Buffer.from(open.raw)
+          let start = buf.length - TEXT_CAP
+          while (start < buf.length && (buf[start]! & 0xc0) === 0x80) start++
+          open.raw = buf.subarray(start).toString("utf8")
+        }
+      }
       arm(id)
       return
     }

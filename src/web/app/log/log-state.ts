@@ -32,6 +32,16 @@ export function helloCatchUp(cursor: number): { cursor: number; refetch: boolean
   return { cursor, refetch: true }
 }
 
+export function holdLoadingSse<T extends { session: string }>(phase: string, session: string, event: T | null): T | null {
+  if (phase !== "loading" || !event || event.session !== session) return null
+  return event
+}
+
+export function applyHeldSse(cursor: number, lines: LogLine[], held: { from: number; next: number; lines: LogLine[] } | null): { cursor: number; lines: LogLine[]; refetch: boolean } {
+  if (!held) return { cursor, lines, refetch: false }
+  return mergeSse(cursor, lines, held)
+}
+
 export function mergeSse(cursor: number, prior: LogLine[], event: { from: number; next: number; lines: LogLine[] }): { cursor: number; lines: LogLine[]; refetch: boolean } {
   if (event.from !== cursor) return { cursor, lines: prior, refetch: true }
   if (event.next < cursor) return { cursor, lines: prior, refetch: false }
@@ -69,7 +79,7 @@ export function elapsedMs(startedAt: string | undefined, endedAt: string | undef
   return Math.max(0, (Number.isFinite(end) ? end : now) - start)
 }
 
-const COPY = ["target", "title", "meta", "err", "input", "output", "diff", "clipped", "child", "add", "del", "exit", "ms", "secret"] as const
+const COPY = ["target", "title", "meta", "err", "input", "cmd", "output", "diff", "clipped", "child", "add", "del", "exit", "ms", "secret"] as const
 
 export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
   const bag = new Map<string, LogPart>()

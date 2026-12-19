@@ -5,6 +5,7 @@ import { test } from "node:test"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
+import { attachTranscript } from "../../src/session-log/writer.ts"
 import { attachChromePage, findChrome, openChromeSession, stylesReadySource, tmpProject, waitFor } from "../helpers.ts"
 
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -141,4 +142,20 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   await read(`document.querySelector(".slg").insertAdjacentHTML("beforeend", "<ol class='md'><li>one</li><li>two</li><li>three</li><li>four</li></ol>")`)
   const hidden = await read(`(() => { const items = [...document.querySelectorAll(".slg .md li")]; return items.length >= 4 && items.every((node) => getComputedStyle(node).display !== "none" && node.getBoundingClientRect().height > 0) })()`)
   assert.equal(hidden, true)
+  const cmdBoard = join(project.dir, ".board")
+  const cmdWriter = attachTranscript(cmdBoard, { owns: () => true, show: () => ["text", "reasoning", "output"] })
+  cmdWriter.onEvent({
+    type: "message.part.updated",
+    data: {
+      sessionID: "ses_cmd",
+      part: { id: "t", callID: "c-bash", type: "tool", tool: "bash", state: { status: "completed", input: { command: "echo REALCMD-77", description: "just a label" }, output: "ok" } },
+    },
+  })
+  cmdWriter.flush()
+  cmdWriter.close()
+  await read(`location.hash = "#/activity&session=ses_cmd"`)
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("echo REALCMD-77")), true)
+  await read(`[...document.querySelectorAll("button.tc-row")].find((node) => (node.textContent || "").includes("echo REALCMD-77"))?.click()`)
+  const copied = await read(`(() => { window.__copied = ""; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText(text) { window.__copied = text; return Promise.resolve() } } }); const block = [...document.querySelectorAll(".blk")].find((node) => (node.querySelector(".bh")?.childNodes[0]?.textContent || "") === "Command"); block?.querySelector("button.copy")?.click(); return window.__copied })()`)
+  assert.equal(copied, "echo REALCMD-77")
 })
