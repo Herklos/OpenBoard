@@ -240,10 +240,10 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
         if (width === 1280) assert.ok(Math.abs(box.top - 80) < 2, `${theme} top ${box.top}`)
         if (width === 390) assert.equal(box.sheet, true, theme)
         assert.equal(box.above, true, `${theme} ${width}`)
-        const contrast = await page.read(contrastOf) as string[]
-        assert.deepEqual(contrast, [], `${theme} ${width} ${contrast?.join("; ")}`)
         await page.read(stylesReadySource)
         assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `${theme} ${width} theme`)
+        const contrast = await page.read(contrastOf) as string[]
+        assert.deepEqual(contrast, [], `${theme} ${width} ${contrast?.join("; ")}`)
         await page.read(axeSource)
         const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)

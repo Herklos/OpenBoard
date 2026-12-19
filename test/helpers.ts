@@ -424,8 +424,9 @@ export async function waitForMounted(
   while (Date.now() < until) {
     const canReload = Boolean(emptySince && Date.now() - emptySince >= 1_500 && reloads < 2)
     const step = await page.read(`(() => {
-      if (window.__obReloading || (${JSON.stringify(Boolean(search))} && location.search !== ${JSON.stringify(search ?? "")})) return "nav"
+      if (${JSON.stringify(Boolean(search))} && location.search !== ${JSON.stringify(search ?? "")}) return "nav"
       if ((window.__obRuntimeErrors || []).length) return "error"
+      if (window.__obReloading) return "nav"
       if (document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? -1) === 0) {
         if (${canReload}) {
           const booted = Boolean(window.__obApiStarted) || (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
