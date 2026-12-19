@@ -67,7 +67,7 @@ export class Runner {
   readonly deps: RunnerDeps
   active = new Map<string, ActiveSession>()
   children = new Map<string, string>()
-  retained = new Set<string>()
+  retained = new Map<string, string>()
   reserved = new Map<string, string>()
   refused = new Set<string>()
   chain = Promise.resolve()

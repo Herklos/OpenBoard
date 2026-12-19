@@ -425,13 +425,13 @@ test("a finished child keeps a live grandchild", () => {
   assert.equal(runner.owns("grand"), false)
 })
 
-test("session.idle and session.execution.ended seal open parts and unlink the child", () => {
+test("session.idle seals open parts and a terminal event unlinks the child", () => {
   for (const type of ["session.idle", "session.error", "session.deleted", "session.status", "session.execution.ended"]) {
     assert.equal(LOG_EVENT_TYPES.includes(type), true)
   }
-  assert.equal(childSessionEnded("session.idle"), true)
+  assert.equal(childSessionEnded("session.idle"), false)
+  assert.equal(childSessionEnded("session.status", { status: "idle" }), false)
   assert.equal(childSessionEnded("session.execution.ended"), true)
-  assert.equal(childSessionEnded("session.status", { status: "idle" }), true)
   const dir = board()
   const w = writer(dir, ["text"])
   w.onEvent({ type: "session.text.started", data: { sessionID: "child", assistantMessageID: "m" } })
@@ -465,6 +465,9 @@ test("session.idle and session.execution.ended seal open parts and unlink the ch
   runner.noteChild("parent", "child")
   assert.equal(runner.tracking("child"), true)
   if (childSessionEnded("session.idle") && (runner.children.has("child") || runner.retained.has("child"))) runner.childDone("child")
+  assert.equal(runner.tracking("child"), true)
+  assert.equal(runner.owns("child"), true)
+  if (childSessionEnded("session.execution.ended") && (runner.children.has("child") || runner.retained.has("child"))) runner.childDone("child")
   assert.equal(runner.tracking("child"), false)
   assert.equal(runner.owns("child"), false)
 })

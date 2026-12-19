@@ -46,16 +46,18 @@ export function noteChild(this: Runner, parent: string, child: string): void {
   this.children.set(child, parent)
 }
 export function keepChildren(this: Runner, id: string): void {
-  for (const [child, parent] of this.children) if (parent === id) this.retained.add(child)
+  const card = this.active.get(id)?.card || this.retained.get(id) || ""
+  for (const [child, parent] of this.children) if (parent === id) this.retained.set(child, card)
 }
 export function childDone(this: Runner, id: string): void {
   const parent = this.children.get(id)
+  const card = this.cardOf(id) || this.retained.get(id) || ""
   this.children.delete(id)
   this.retained.delete(id)
   for (const [child, owner] of this.children) {
     if (owner !== id) continue
     if (parent && parent !== child) this.children.set(child, parent)
-    else this.retained.add(child)
+    else this.retained.set(child, card)
   }
 }
 export function cardOf(this: Runner, id: string): string | undefined {
@@ -65,6 +67,8 @@ export function cardOf(this: Runner, id: string): string | undefined {
     seen.add(cur)
     const session = this.active.get(cur)
     if (session && !session.stopping) return session.card
+    const held = this.retained.get(cur)
+    if (held) return held
     if (cur !== id && !this.children.has(cur) && !this.retained.has(cur)) return
     cur = this.children.get(cur)
   }

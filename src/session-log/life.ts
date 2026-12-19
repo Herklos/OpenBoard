@@ -8,7 +8,9 @@ const pathOf = (boardDir: string) => join(boardDir, "state", "sessions", ".life"
 export function noteLife(boardDir: string, id: string, patch: SessionLife): void {
   if (!id) return
   const prev = lifeOf(boardDir, id) ?? {}
-  const next = { ...prev, ...patch }
+  const next: SessionLife = { ...prev, ...patch }
+  if ("ended" in patch && !patch.ended) delete next.ended
+  if ("outcome" in patch && !patch.outcome) delete next.outcome
   mkdirSync(join(boardDir, "state", "sessions"), { recursive: true })
   appendFileSync(pathOf(boardDir), `${JSON.stringify({ id, ...next })}\n`)
 }

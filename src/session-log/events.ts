@@ -8,12 +8,11 @@ export const LOG_EVENT_TYPES = [
   "session.tool.input.started", "session.tool.called", "session.tool.progress", "session.tool.success", "session.tool.failed",
 ]
 
-const CHILD_TERMINAL = new Set(["session.idle", "session.error", "session.deleted", "session.execution.ended", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
+const CHILD_TERMINAL = new Set(["session.error", "session.deleted", "session.execution.ended", "session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"])
 
-/** True when a subscribed event ends a child session and its log should be sealed. */
-export function childSessionEnded(type: string | undefined, data?: { status?: unknown; state?: unknown }): boolean {
+/** True when a subscribed event ends a child session. Idle only pauses it. */
+export function childSessionEnded(type: string | undefined, _data?: { status?: unknown; state?: unknown }): boolean {
   if (!type || !LOG_EVENT_TYPES.includes(type)) return false
-  if (type === "session.status") return data?.status === "idle" || data?.state === "idle"
   return CHILD_TERMINAL.has(type)
 }
 

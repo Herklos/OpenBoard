@@ -25,8 +25,13 @@ export function openHold(raw: string): string {
   const pem = raw.lastIndexOf("-----BEGIN ")
   if (pem >= 0 && !/-----END [A-Z0-9 ]+-----/.test(raw.slice(pem))) at = pem
   const lineAt = raw.lastIndexOf("\n") + 1
-  const named = /^(-*[A-Za-z_][A-Za-z0-9_-]*)\s*[:=]/.exec(raw.slice(lineAt))
+  const tail = raw.slice(lineAt)
+  const named = /^(-*[A-Za-z_][A-Za-z0-9_-]*)\s*[:=]/.exec(tail)
   if (named && secretKey(named[1] ?? "")) at = Math.min(at, lineAt)
+  const flag = /(-{1,2}[A-Za-z_][A-Za-z0-9_-]*)\s+(?:"[^"\n]*|'[^'\n]*|\S*)$/.exec(tail)
+  if (flag && secretKey(flag[1] ?? "") && flag.index !== undefined) at = Math.min(at, lineAt + flag.index)
+  const field = /"((?:\\.|[^"\\])*)"\s*:\s*"(?:\\.|[^"\\\n]*)"?$/.exec(tail)
+  if (field && secretKey(field[1] ?? "") && field.index !== undefined) at = Math.min(at, lineAt + field.index)
   for (const re of [/Bearer\s+\S*$/i, /Basic\s+[A-Za-z0-9+/=]*$/i, /\b(?:sk-|gh[pousr]_|xox[abprs]-|AKIA|eyJ)\S*$/i, /(?:refresh_token|access_token|id_token|client_secret|Authorization)\b["']?\s*[:=]\s*(?:"[^"]*|'[^']*|\S*)$/i, /#t=\S*$/]) {
     const hit = re.exec(raw)
     if (hit?.index !== undefined) at = Math.min(at, hit.index)
@@ -73,9 +78,9 @@ export function redactSecrets(value: string, extra: readonly string[] = []): str
     .replace(/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[redacted]")
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, "[redacted]")
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
-    .replace(/(^|\s)(-*[A-Za-z_][A-Za-z0-9_-]*)(\s*[:=]\s*)(?:"([^"]*)"|'([^']*)'|(\S*))/gm, (all, lead: string, name: string, sep: string, quoted: string, single: string, raw: string) => secretKey(name) && (quoted ?? single ?? raw) ? `${lead}${name}${sep}[redacted]` : all)
-    .replace(/(^|[\s,{])(-{1,2}[A-Za-z_][A-Za-z0-9_-]*)(\s+)(?:"[^"]*"|'[^']*'|\S+)/g, (all, lead: string, name: string, gap: string) => secretKey(name) ? `${lead}${name}${gap}[redacted]` : all)
-    .replace(/"((?:\\.|[^"\\])*)"(\s*:\s*)"((?:\\.|[^"\\])*)"/g, (all, name: string, gap: string) => secretKey(name) ? `"${name}"${gap}"[redacted]"` : all)
+    .replace(/(^|\s)(-*[A-Za-z_][A-Za-z0-9_-]*)(\s*[:=]\s*)(?:"[^"\n]*(?:"|$)|'[^'\n]*(?:'|$)|(\S*))/gm, (all, lead: string, name: string, sep: string, raw: string | undefined) => secretKey(name) && raw !== "" ? `${lead}${name}${sep}[redacted]` : all)
+    .replace(/(^|[\s,{])(-{1,2}[A-Za-z_][A-Za-z0-9_-]*)(\s+)(?:"[^"\n]*(?:"|$)|'[^'\n]*(?:'|$)|\S+)/gm, (all, lead: string, name: string, gap: string) => secretKey(name) ? `${lead}${name}${gap}[redacted]` : all)
+    .replace(/"((?:\\.|[^"\\])*)"(\s*:\s*)"(?:\\.|[^"\\\n])*(?:"|$)/gm, (all, name: string, gap: string) => secretKey(name) ? `"${name}"${gap}"[redacted]"` : all)
     .replace(/(:_authToken=)\S+/g, "$1[redacted]")
   text = text.replace(/(?<![\w+/])[\da-f]{40}(?![\w+/=])/gi, (id) => id.slice(0, 7))
   return text
@@ -98,7 +103,9 @@ const SPANS = [
   /\bgh[pousr]_[A-Za-z0-9_]{10,}\b/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, /\bAKIA[0-9A-Z]{16}\b/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
   /(?<![\w+/])[\da-f]{40}(?![\w+/=])/gi, /\b[A-Za-z0-9+/]{40,}={0,2}\b/g,
-  /(^|\s)(-*[A-Za-z_][A-Za-z0-9_-]*)\s*[:=]\s*(?:"[^"]*"|'[^']*'|\S*)/g,
+  /(^|\s)(-*[A-Za-z_][A-Za-z0-9_-]*)\s*[:=]\s*(?:"[^"\n]*(?:"|$)|'[^'\n]*(?:'|$)|\S*)/gm,
+  /(^|[\s,{])(-{1,2}[A-Za-z_][A-Za-z0-9_-]*)\s+(?:"[^"\n]*(?:"|$)|'[^'\n]*(?:'|$)|\S+)/gm,
+  /(^|[{,\s])(?:"((?:\\.|[^"\\])*)")\s*:\s*"(?:\\.|[^"\\\n])*(?:"|$)/gm,
 ]
 
 /** Pull a cut left so a finished secret is never split across a flush. */

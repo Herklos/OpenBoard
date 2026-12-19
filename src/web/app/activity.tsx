@@ -1,7 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { formatCost, countPhrase } from "../../text.ts"
 import { connected, getJson, go, openId, revision } from "./data.ts"
-import { formatHash, hashParams, logHref } from "./route.ts"
+import { formatHash, hashParams, logLink } from "./route.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { activityVerb, dayHeading, hourAxis, hourChart, lastActivityCopy, problemsLabel, sessionsCaption } from "./present.ts"
 import { Button } from "./ui/button.tsx"
@@ -235,7 +235,7 @@ export function ActivityScreen() {
                     <p class="feed-sub">
                       {row.reason ? <span>{row.reason}</span> : null}
                       {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)}
-                      {row.session ? <a class="linkish" href={logHref(row.session, row.card || undefined)} onClick={(event) => noteDrawerOpener(event.currentTarget)}>View log · {steps} steps</a> : null}
+                      {row.session ? <a class="linkish" {...logLink(row.session, row.card || undefined)}>View log · {steps} steps</a> : null}
                     </p>
                   </article>
                 </li>

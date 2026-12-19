@@ -172,8 +172,12 @@ export function presentLines(boardDir: string, rows: LogLine[], opts: { readOnly
   return showChildren(boardDir, rows.map((line) => {
     const next = opts.readOnly ? maskReadOnly(line, gates) : line
     if (next.type === "tool") {
-      if (gates.output || !next.cmd) return next
+      if (gates.output) return next
       const hidden = { ...next }
+      delete hidden.input
+      delete hidden.output
+      delete hidden.diff
+      delete hidden.clipped
       delete hidden.cmd
       return hidden
     }

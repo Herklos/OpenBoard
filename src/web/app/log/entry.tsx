@@ -10,10 +10,12 @@ export function armCss(): Promise<void> {
   if (cur?.sheet) return Promise.resolve()
   if (css && cur) return css
   cur?.remove()
-  const node = document.head.appendChild(Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" })) as HTMLLinkElement
+  const node = Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" }) as HTMLLinkElement
   return css = new Promise((ok, fail) => {
     node.onload = () => ok()
     node.onerror = () => { css = undefined; node.remove(); fail(new Error("css")) }
+    document.head.appendChild(node)
+    if (node.sheet) ok()
   })
 }
 

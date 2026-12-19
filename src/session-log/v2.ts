@@ -13,6 +13,7 @@ export type V2Host = {
   step(id: string, part: Record<string, unknown>): void
   finishMessage(id: string, messageId: string): void
   finishSession(id: string): void
+  seal(id: string): void
   arm(id: string): void
 }
 
@@ -26,8 +27,13 @@ const forget = (id: string) => {
   for (const key of reasoningAt.keys()) if (key.startsWith(prefix)) reasoningAt.delete(key)
 }
 
-const ended = (type: string, data: Data): boolean => type === "session.idle" || type === "session.error" || type === "session.deleted" || type === "session.execution.ended"
-  || (type === "session.status" && (data.status === "idle" || data.state === "idle"))
+const statusIdle = (data: Data): boolean => {
+  const status = data.status
+  if (status === "idle" || data.state === "idle") return true
+  return !!status && typeof status === "object" && (status as { type?: unknown }).type === "idle"
+}
+const idle = (type: string, data: Data): boolean => type === "session.idle" || (type === "session.status" && statusIdle(data))
+const terminal = (type: string): boolean => type === "session.error" || type === "session.deleted" || type === "session.execution.ended"
 
 const bag = (ev: { data?: unknown }): Data | undefined => ev.data && typeof ev.data === "object" ? ev.data as Data : undefined
 
@@ -65,7 +71,8 @@ export function handleV2(ev: { type?: string; data?: unknown }, host: V2Host): b
   const data = bag(ev)
   if (!data) return true
   const id = sid(data)
-  if (ended(type, data)) { host.finishSession(id); forget(id); return true }
+  if (idle(type, data)) { host.seal(id); return true }
+  if (terminal(type)) { host.finishSession(id); forget(id); return true }
   if (type === "session.created") {
     const parent = data.parentID
     if (typeof parent === "string" && id) host.adopt(parent, id)
@@ -74,7 +81,7 @@ export function handleV2(ev: { type?: string; data?: unknown }, host: V2Host): b
   }
   if (!owned(host, id)) return true
   const message = mid(data)
-  if (type === "session.execution.started") { host.life(id, { started: host.now() }); return true }
+  if (type === "session.execution.started") { host.life(id, { started: host.now(), ended: "", outcome: "" }); return true }
   if (type === "session.execution.succeeded" || type === "session.execution.failed" || type === "session.execution.interrupted") {
     const outcome = type.endsWith("succeeded") ? "done" : type.endsWith("failed") ? "failed" : "interrupted"
     host.life(id, { ended: host.now(), outcome })

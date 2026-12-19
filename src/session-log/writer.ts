@@ -176,12 +176,17 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     for (const part of buf.parts.values()) if (part.message === messageId) { part.ended = true; hit = true }
     if (hit) arm(id)
   }
+  const seal = (id: string) => {
+    const buf = sessions.get(id)
+    if (!buf) return
+    for (const part of buf.parts.values()) part.ended = true
+    flushSession(id, false)
+  }
   const finishSession = (id: string) => {
     const buf = sessions.get(id)
     if (!buf) return
     buf.drop = true
-    for (const part of buf.parts.values()) part.ended = true
-    flushSession(id, false)
+    seal(id)
   }
   const bindRole = (id: string, messageId: string, explicit: unknown): MsgRole | "pending" | undefined => {
     const buf = session(id)
@@ -320,7 +325,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     part: (id, part) => onPart(id, part, "assistant"),
     tool: (id, part) => toolLine(id, part),
     step: (id, part) => onPart(id, part, "assistant"),
-    finishMessage, finishSession, arm,
+    finishMessage, finishSession, seal, arm,
   }
   const peek = () => {
     let raw = 0, parts = 0, tools = 0
