@@ -26,9 +26,11 @@ export function useActionWatch(): void {
       const denied = refused.find((row) => row.id === id)
       if (denied) { watches.delete(id); watch.onRefused(denied.message || "Refused."); continue }
       if (hit?.state === "done" || hit?.state === "applied") { watches.delete(id); watch.onApplied(hit.sentBack); continue }
+      if (hit?.state === "cancelled") { watches.delete(id); watch.onCancelled(); continue }
       if (hit) { watch.seen = true; watch.polls = 0; continue }
-      if (watch.seen) { watches.delete(id); watch.onCancelled(); continue }
-      if (++watch.polls >= 3) { watches.delete(id); watch.onUnconfirmed() }
+      const polls = watch.polls + 1
+      if (watch.seen || polls >= 3) { watches.delete(id); watch.onUnconfirmed(); continue }
+      watch.polls = polls
     }
   }, [items, refused, snap])
 }

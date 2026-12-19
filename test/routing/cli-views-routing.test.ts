@@ -184,6 +184,22 @@ test("switching routing back to owner keeps an escalated question in needs and l
   assert.match(list.out, new RegExp(id))
 })
 
+test("doctor lists an unstamped open technical question under the default planner_first config", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const rootBoard = join(p.dir, ".board")
+  const live = Board.open(p.log, loadConfig(rootBoard))
+  const id = readyTask({ board: live, dir: p.dir, logPath: p.log, reopen: () => live }, "Unstamped")
+  live.claim("builder", A, id)
+  live.block(A.session, id, "question", "Which parser?", "technical")
+  live.release(A.session, id)
+  live.close()
+  const doctor = p.cli(["doctor"])
+  assert.match(doctor.out, new RegExp(`${id} has 1 open question\\.`))
+  assert.match(doctor.out, /The planner answers it/)
+  assert.match(doctor.out, new RegExp(`openboard answer ${id}`))
+})
+
 test("doctor reports an invalid routing mode and a PR1a builder skill", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", "."]).code, 0)

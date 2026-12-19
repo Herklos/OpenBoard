@@ -90,3 +90,27 @@ test("recovery appends the missing requeued event after a rewind advanced", asyn
   assert.equal(readdirSync(join(boardDir, "inbox")).some((name) => name.endsWith(".json")), false)
   board.close()
 })
+
+test("recovery preserves sentBack when the writer stops after requeued and before inbox_applied", async () => {
+  const { t, boardDir, id, seq } = asked()
+  const board = t.board
+  board.claim("builder", A, id)
+  board.submit(A.session, id, { summary: "done", evidence: PASS, files_changed: ["src/a.ts"] })
+  board.claim("reviewer", A, id)
+  const orig = board.note.bind(board)
+  board.note = ((type: string, data: Record<string, unknown>) => {
+    if (type === "inbox_applied") throw new Error("crash")
+    return orig(type, data)
+  }) as typeof board.note
+  deposit(boardDir, "overrule", { seq, text: "Use the other parser.", sendBack: true })
+  await drainInbox(board, boardDir)
+  assert.equal(board.events.some((event) => event.type === "requeued" && event.data.id === id), true)
+  assert.equal(board.events.some((event) => event.type === "inbox_applied"), false)
+  board.note = orig as typeof board.note
+  await drainInbox(board, boardDir)
+  const applied = board.events.find((event) => event.type === "inbox_applied" && event.data.action === "overrule")
+  assert.equal((applied?.data.result as { sentBack?: boolean } | undefined)?.sentBack, true)
+  assert.equal(doneBody(boardDir).result?.sentBack, true)
+  assert.equal(board.get(id).run.phase, "queued")
+  board.close()
+})

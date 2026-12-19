@@ -156,12 +156,15 @@ export function openQuestionWarnings(board: { events: readonly QuestionEvent[]; 
   const mode = routingCfg?.questions ?? "owner"
   for (const record of board.records()) {
     if (record.status === "done" || record.status === "cancelled" || record.run?.phase === "done" || record.run?.phase === "cancelled") continue
-    const open = openQuestions(board.events, record.id).filter((item) => item.state === "escalated" || questionAudience(item, mode) === "owner")
+    const open = openQuestions(board.events, record.id)
     if (!open.length) continue
     const noun = open.length === 1 ? "question" : "questions"
     const refs = open.map((item) => item.ref).filter((ref) => ref > 0)
     const flag = refs.length > 1 ? " --question <ref>" : refs.length === 1 ? ` --question ${refs[0]}` : ""
-    lines.push(`${record.id} has ${open.length} open ${noun}. Answer with openboard answer ${record.id}${flag} "<text>"`)
+    const answer = `openboard answer ${record.id}${flag} "<text>"`
+    const planner = open.filter((item) => item.state !== "escalated" && questionAudience(item, mode) === "planner").length
+    const who = planner === 0 ? `Answer with ${answer}` : planner === open.length ? `The planner answers ${open.length === 1 ? "it" : "them"}. The owner can still answer with ${answer}` : `${open.length - planner} for you, ${planner} for the planner. Answer with ${answer}`
+    lines.push(`${record.id} has ${open.length} open ${noun}. ${who}`)
   }
   if (!root || !routingCfg) return lines
   if (routingCfg.error) lines.push(routingCfg.error)

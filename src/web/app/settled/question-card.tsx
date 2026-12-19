@@ -34,11 +34,15 @@ export function QuestionForm({ item }: { item: NeedRow }) {
     void action.send({ action: "answer", id, ...(typeof ref === "number" ? { ref } : {}), text: answer }, () => {
       const page = document.querySelector("[data-needs-page]")
       const node = page?.querySelector<HTMLElement>(`[data-row][data-id="${id}"]`) ?? null
-      const rest = () => [...(page?.querySelectorAll<HTMLElement>("[data-row][tabindex]") ?? [])].filter((row) => row.getAttribute("data-id") !== id)
-      const title = document.querySelector<HTMLElement>("[data-needs-title]")
-      if (node) focusAfterLeave(node)
       const active = document.activeElement
-      if (!(active instanceof HTMLElement) || active === document.body || !active.hasAttribute("tabindex") || active.getAttribute("data-id") === id) (rest()[0] ?? title)?.focus()
+      const restore = !active || active === document.body || Boolean(node && node.contains(active))
+      if (restore) {
+        const rest = () => [...(page?.querySelectorAll<HTMLElement>("[data-row][tabindex]") ?? [])].filter((row) => row.getAttribute("data-id") !== id)
+        const title = document.querySelector<HTMLElement>("[data-needs-title]")
+        if (node) focusAfterLeave(node)
+        const next = document.activeElement
+        if (!(next instanceof HTMLElement) || next === document.body || !next.hasAttribute("tabindex") || next.getAttribute("data-id") === id) (rest()[0] ?? title)?.focus()
+      }
       toast("Answer sent.")
       tell(`Answer sent to ${asker}.`)
       setDraft("")

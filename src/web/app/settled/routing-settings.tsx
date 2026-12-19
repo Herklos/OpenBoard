@@ -2,9 +2,10 @@ import { h, type ComponentChildren } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { token, writeMode } from "../data.ts"
 import { toast } from "../ui/toast.tsx"
+import type { SettingsBody } from "../settings.tsx"
 
 type Mode = "planner_first" | "owner"
-type Body = { version?: string; path?: string; values?: Record<string, unknown>; defaults?: Record<string, unknown> }
+type Body = SettingsBody
 
 const el = (tag: string, props: Record<string, unknown> | null, ...kids: ComponentChildren[]) => h(tag, props, ...kids)
 const ec = (tag: string, cls: string, ...kids: ComponentChildren[]) => h(tag, { class: cls }, ...kids)
@@ -31,8 +32,7 @@ function savedMinutes(next: Body): string {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? String(value) : "30"
 }
 
-export function RoutingSettings() {
-  const [body, setBody] = useState<Body | null>(null)
+export function RoutingSettings({ settings, onSettingsChange, reload }: { settings: Body | null; onSettingsChange: (next: Body) => void; reload: () => Promise<void> }) {
   const [mode, setMode] = useState<Mode>("planner_first")
   const [mins, setMins] = useState("30")
   const [error, setError] = useState("")
@@ -43,17 +43,18 @@ export function RoutingSettings() {
   const bodyRef = useRef<Body | null>(null)
   const apply = (next: Body) => {
     bodyRef.current = next
-    setBody(next)
+    onSettingsChange(next)
     const value = savedMode(next)
     if (value) setMode(value)
     setMins(savedMinutes(next))
   }
-  const load = async () => {
-    const res = await fetch("/api/settings", { headers: headers() })
-    if (!res.ok) return
-    apply(await res.json() as Body)
-  }
-  useEffect(() => { void load().catch(() => {}) }, [])
+  useEffect(() => {
+    if (!settings) return
+    bodyRef.current = settings
+    const value = savedMode(settings)
+    if (value) setMode(value)
+    setMins(savedMinutes(settings))
+  }, [settings])
   const commit = (key: string, value: string | number) => {
     const current = bodyRef.current
     if (!writeMode.value || !current?.version || !current.path) return
@@ -70,7 +71,7 @@ export function RoutingSettings() {
         setRetry(job)
         const stale = res.status === 409 || payload?.error === "settings_stale"
         setError(stale ? STALE : SAVE)
-        if (stale) await load().catch(() => {})
+        if (stale) await reload().catch(() => {})
         return
       }
       const version = payload?.files?.[0]?.version
@@ -86,10 +87,12 @@ export function RoutingSettings() {
   }
   const saveMinutes = (event: Event) => {
     const value = Number((event.target as HTMLInputElement).value)
+    const current = bodyRef.current
+    if (current && value === Number(savedMinutes(current))) return
     if (!Number.isFinite(value) || value <= 0) { setError("Use a positive number."); return }
     commit(TIME, value)
   }
-  if (!body) return null
+  if (!settings) return null
   const choice = (value: Mode, title: ComponentChildren, copy: string, described: string) => ec("label", "opt",
     el("input", { type: "radio", name: KEY, value, checked: mode === value, "aria-describedby": described, onChange: () => commit(KEY, value) }),
     en("span", en("b", title), el("span", { id: described }, copy)),
@@ -109,7 +112,7 @@ export function RoutingSettings() {
     error ? el("p", { class: "q-err", role: "alert" },
       error,
       retry ? el("button", { type: "button", "data-settings-retry": true, onClick: () => commit(retry.key, retry.value) }, "Retry") : null,
-      error.includes("Reload") ? el("button", { type: "button", "data-settings-reload": true, onClick: () => { void load().catch(() => {}) } }, "Reload") : null,
+      error.includes("Reload") ? el("button", { type: "button", "data-settings-reload": true, onClick: () => { void reload().catch(() => {}) } }, "Reload") : null,
     ) : null,
   )
 }

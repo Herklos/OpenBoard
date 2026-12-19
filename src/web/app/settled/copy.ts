@@ -87,10 +87,10 @@ export function stepWatches(watches: readonly WatchSnap[], items: readonly { req
     const hit = items.find((row) => row.requestId === watch.id)
     if (refusedIds.includes(watch.id)) { events.push({ id: watch.id, outcome: "refused" }); continue }
     if (hit?.state === "done" || hit?.state === "applied") { events.push({ id: watch.id, outcome: "applied" }); continue }
+    if (hit?.state === "cancelled") { events.push({ id: watch.id, outcome: "cancelled" }); continue }
     if (hit) { next.push({ id: watch.id, seen: true, polls: 0 }); continue }
     const polls = (watch.polls ?? 0) + 1
-    if (watch.seen) { events.push({ id: watch.id, outcome: "cancelled" }); continue }
-    if (polls >= WATCH_BOUND) { events.push({ id: watch.id, outcome: "unconfirmed" }); continue }
+    if (watch.seen || polls >= WATCH_BOUND) { events.push({ id: watch.id, outcome: "unconfirmed" }); continue }
     next.push({ id: watch.id, seen: false, polls })
   }
   return { watches: next, events }
