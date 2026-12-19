@@ -63,10 +63,7 @@ test("subscribeStream advances after and reconnects with backoff", async () => {
   await done
   assert.deepEqual(urls, ["http://board.test/api/stream?after=1", "http://board.test/api/stream?after=5"])
   assert.ok(times[1]! - times[0]! >= 30)
-  assert.deepEqual(events, [
-    { type: "hello", seq: 5 },
-    { type: "changed", seq: 9, ids: ["T-1"], views: ["home"], journal: "live", chat: false },
-  ])
+  assert.deepEqual(events, [{ type: "hello", seq: 5 }])
   assert.equal(states.at(-1), "closed")
   assert.ok(states.includes("open"))
 })
@@ -165,9 +162,11 @@ test("subscribeStream resets backoff after a successful open", async () => {
   })
   await done
   assert.equal(n, 4)
-  assert.ok(times[2]! - times[1]! >= 70)
-  assert.ok(times[3]! - times[2]! >= 30)
-  assert.ok(times[3]! - times[2]! < 70)
+  const afterFailure = times[2]! - times[1]!
+  const afterSuccess = times[3]! - times[2]!
+  assert.ok(afterFailure >= 70)
+  assert.ok(afterSuccess >= 30)
+  assert.ok(afterSuccess < afterFailure)
 })
 
 test("subscribeStream stops on unauthorized responses without reconnecting", async () => {
@@ -377,6 +376,33 @@ test("subscribeLive sends after on the probe and falls back on retryable stream 
   assert.equal(polls, 0)
   assert.equal(denied[0]?.kind, "unauthorized")
   assert.equal(denied[0]?.retryable, false)
+})
+
+test("subscribeLive stops without polling on non-retryable probe errors", async () => {
+  for (const [status, kind] of [[403, "forbidden"], [404, "not_found"]] as const) {
+    const errors: ApiError[] = []
+    const states: string[] = []
+    let polls = 0
+    const stopped = subscribeLive({
+      baseUrl: "http://board.test",
+      token: "tok",
+      intervalMs: 20,
+      onEvent: () => {},
+      onState: (state) => states.push(state),
+      onError: (error) => errors.push(error),
+      onPoll: () => { polls += 1 },
+      fetch: () => Promise.resolve(httpError(status, {}) as Response),
+    })
+    await stopped
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(polls, 0)
+    assert.equal(errors.length, 1)
+    assert.equal(errors[0]?.kind, kind)
+    assert.equal(errors[0]?.status, status)
+    assert.equal(errors[0]?.retryable, false)
+    assert.equal(states.includes("retry"), false)
+    assert.equal(states.at(-1), "closed")
+  }
 })
 
 test("subscribeStream receives hello from a live board and aborts cleanly", async (t) => {

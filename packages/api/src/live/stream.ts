@@ -40,16 +40,8 @@ async function releaseBody(res: Response | undefined): Promise<void> {
   try {
     await body.cancel()
   } catch {
-    try {
-      await body.getReader().cancel()
-    } catch {
-      /* already released */
-    }
+    await body.getReader().cancel().catch(() => undefined)
   }
-}
-
-function authStop(error: ApiError): boolean {
-  return error.kind === "unauthorized" || error.kind === "revoked" || error.kind === "expired"
 }
 
 function fallBack(options: LiveOptions): Promise<void> {
@@ -58,15 +50,21 @@ function fallBack(options: LiveOptions): Promise<void> {
     maxBackoffMs: options.maxBackoffMs,
     signal: options.signal,
     poll: () => options.onPoll?.(),
-    onError: (error) => { if (options.onError && error instanceof ApiError) options.onError(error) },
+    onError: (error) => {
+      options.onError?.(error instanceof ApiError ? error : classifyError(error, "/api/stream"))
+    },
   })
 }
 
 async function pump(body: ReadableStream<Uint8Array>, signal: AbortSignal | undefined, onFrame: (event: BoardLiveEvent) => void): Promise<void> {
   const reader = body.getReader()
+  if (signal?.aborted) {
+    await reader.cancel().catch(() => undefined)
+    return
+  }
   const parser = createSseParser()
   const cancel = () => { void reader.cancel().catch(() => undefined) }
-  if (!signal?.aborted) signal?.addEventListener("abort", cancel)
+  signal?.addEventListener("abort", cancel)
   try {
     while (true) {
       const { done, value } = await reader.read()
@@ -182,7 +180,7 @@ export function subscribeLive(options: LiveOptions): Promise<void> {
       const err = httpError(res.status, await readJsonBody(res))
       options.onError?.(err)
       await releaseBody(res)
-      if (authStop(err)) {
+      if (!err.retryable || options.signal?.aborted) {
         options.onState?.("closed")
         return
       }
