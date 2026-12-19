@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { gzipSync } from "node:zlib"
-import { loadExpoBundle, type ExpoAsset } from "./assets.ts"
+import { loadExpoBundle, type ExpoAsset, type ExpoBundle } from "./assets.ts"
 import { buildExpoCsp } from "./csp.ts"
 
 const NONE = "default-src 'none'; frame-ancestors 'none'"
@@ -23,6 +23,14 @@ const plain = (req: IncomingMessage, res: ServerResponse, status: number, body: 
 
 const compressible = (type: string) => type.startsWith("text/") || type.includes("javascript") || type.includes("json") || type.includes("svg")
 
+const wantsGzip = (header: string | string[] | undefined) =>
+  (Array.isArray(header) ? header.join(",") : header ?? "").toLowerCase().split(",").some((part) => {
+    const [token, ...params] = part.trim().split(";").map((piece) => piece.trim())
+    if (token !== "gzip") return false
+    const q = params.find((piece) => piece.startsWith("q="))
+    return q === undefined || Number(q.slice(2)) !== 0
+  })
+
 const resolveAsset = (assets: Record<string, ExpoAsset>, subPath: string): { status: number; key: string } | null => {
   if (subPath === "/" && Object.hasOwn(assets, "/index.html")) return { status: 200, key: "/index.html" }
   if (subPath !== "/" && Object.hasOwn(assets, subPath)) return { status: 200, key: subPath }
@@ -36,7 +44,7 @@ const resolveAsset = (assets: Record<string, ExpoAsset>, subPath: string): { sta
   return null
 }
 
-export function serveExpo(req: IncomingMessage, res: ServerResponse, path: string): boolean {
+export function serveExpo(req: IncomingMessage, res: ServerResponse, path: string, load: () => ExpoBundle | null = loadExpoBundle): boolean {
   if (path === "/x") {
     finish(req, res, 302, {
       Location: "/x/",
@@ -48,7 +56,7 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
     return true
   }
   if (!path.startsWith("/x/")) return false
-  const bundle = loadExpoBundle()
+  const bundle = load()
   if (!bundle) {
     plain(req, res, 503, "Expo bundle not built")
     return true
@@ -61,7 +69,7 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
   const asset = bundle.assets[found.key]!
   const raw = Buffer.from(asset.body, asset.encoding)
   const eligible = compressible(asset.type) && raw.length > 1024
-  const gzip = String(req.headers["accept-encoding"] ?? "").toLowerCase().includes("gzip") && eligible
+  const gzip = wantsGzip(req.headers["accept-encoding"]) && eligible
   const payload = gzip ? gzipSync(raw) : raw
   finish(req, res, found.status, {
     "Content-Type": asset.type,

@@ -55,6 +55,7 @@ const inputFiles = () => {
   addTree(files, join(appDir, "src"), "src")
   addTree(files, join(appDir, "assets"), "assets")
   addTree(files, join(root, "package-lock.json"), "package-lock.json")
+  addTree(files, fileURLToPath(import.meta.url), "scripts/build-app.mjs")
   files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
   return files
 }

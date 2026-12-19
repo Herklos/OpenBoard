@@ -2,6 +2,9 @@ import assert from "node:assert/strict"
 import http from "node:http"
 import { gunzipSync } from "node:zlib"
 import { test } from "node:test"
+import type { AddressInfo } from "node:net"
+import { serveExpo } from "../../src/web/expo/serve.ts"
+import type { ExpoBundle } from "../../src/web/expo/assets.ts"
 import { attachChromePage, built, findChrome, openChromeSession, tmpProject } from "./../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
@@ -95,6 +98,42 @@ test("GET /x/no-such-route is a hashed 404", async () => {
   assert.equal(res.status, 404)
   assert.match(String(res.headers["content-type"] ?? ""), /html/)
   hashedCsp(res.headers["content-security-policy"])
+})
+
+function listen(load: () => ExpoBundle | null) {
+  return new Promise<{ port: number; close: () => Promise<void> }>((resolve) => {
+    const server = http.createServer((req, res) => { serveExpo(req, res, req.url ?? "/", load) })
+    server.listen(0, "127.0.0.1", () => {
+      resolve({ port: (server.address() as AddressInfo).port, close: () => new Promise((done) => server.close(() => done())) })
+    })
+  })
+}
+
+test("a missing bundle is 503 and gzip;q=0 stays uncompressed", async () => {
+  const missing = await listen(() => null)
+  try {
+    const res = await call(missing.port, "/x/")
+    assert.equal(res.status, 503)
+    assert.equal(res.body.toString("utf8"), "Expo bundle not built")
+  } finally {
+    await missing.close()
+  }
+  const body = "x".repeat(1200)
+  const bundle: ExpoBundle = { inputHash: "t", csp: { scriptHashes: [], styleHashes: [] }, assets: { "/app.js": { type: "text/javascript; charset=utf-8", encoding: "utf8", body } } }
+  const served = await listen(() => bundle)
+  try {
+    for (const encoding of ["gzip;q=0", "gzip;q=0.0"]) {
+      const res = await call(served.port, "/x/app.js", "GET", { "accept-encoding": encoding })
+      assert.equal(res.status, 200)
+      assert.equal(res.headers["content-encoding"], undefined)
+      assert.equal(res.body.toString("utf8"), body)
+      assert.equal(res.headers["vary"], "Accept-Encoding")
+    }
+    const gzipped = await call(served.port, "/x/app.js", "GET", { "accept-encoding": "gzip;q=0, identity" })
+    assert.equal(gzipped.headers["content-encoding"], undefined)
+  } finally {
+    await served.close()
+  }
 })
 
 test("headless Chrome renders /x/ with no console or CSP errors", { skip: findChrome() ? false : "no Chrome" }, async () => {
