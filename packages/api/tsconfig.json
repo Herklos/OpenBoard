@@ -8,7 +8,7 @@
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "types": [],
-    "lib": ["ES2024"]
+    "lib": ["ES2024", "DOM"]
   },
   "include": ["src/**/*.ts"]
 }

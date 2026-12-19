@@ -52,8 +52,5 @@ export function readEndpoints(transport: Transport) {
     getSetup(init?: Query): Promise<unknown> {
       return transport.request("GET", "/api/setup", init)
     },
-    getInstance(init?: Query): Promise<unknown> {
-      return transport.request("GET", "/api/instance", init)
-    },
   }
 }

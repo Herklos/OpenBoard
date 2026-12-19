@@ -7,6 +7,7 @@ export type ApiErrorKind =
   | "not_found"
   | "conflict"
   | "server"
+  | "rate_limited"
   | "invalid_json"
   | "network"
   | "timeout"
@@ -50,8 +51,16 @@ export function classifyStatus(status: number, body: unknown): { kind: ApiErrorK
   }
   if (status === 404) return { kind: "not_found", retryable: false }
   if (status === 409) return { kind: "conflict", retryable: false }
+  if (status === 429) return { kind: "rate_limited", retryable: true }
   if (status >= 500) return { kind: "server", retryable: true }
   return { kind: "http", retryable: false }
+}
+
+export function classifyError(error: unknown, path?: string): ApiError {
+  if (error instanceof ApiError) return error
+  if (isAbortError(error)) return new ApiError("aborted", false, "aborted")
+  const message = error instanceof Error ? error.message : "network"
+  return new ApiError("network", true, path ? `${path}: ${message}` : message)
 }
 
 export function httpError(status: number, body: unknown): ApiError {

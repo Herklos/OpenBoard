@@ -99,6 +99,77 @@ test("subscribeStream reconnects after a network error", async () => {
   assert.equal(n, 2)
 })
 
+test("subscribeStream reports a mid-stream socket error and reconnects", async () => {
+  const errors: ApiError[] = []
+  const ac = new AbortController()
+  let n = 0
+  const encoder = new TextEncoder()
+  const done = subscribeStream({
+    baseUrl: "http://board.test",
+    token: "tok",
+    retryMs: 20,
+    maxRetryMs: 40,
+    signal: ac.signal,
+    onEvent: () => {},
+    onError: (error) => {
+      assert.ok(error instanceof ApiError)
+      errors.push(error)
+    },
+    fetch: () => {
+      n += 1
+      if (n === 1) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          body: new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(encoder.encode("event: hello\ndata: {\"seq\":4}\n\n"))
+              controller.error(new Error("socket hangup"))
+            },
+          }),
+          text: async () => "",
+        } as Response)
+      }
+      ac.abort()
+      return Promise.resolve(sse(["event: reset\ndata: {\"seq\":2}\n\n"]) as Response)
+    },
+  })
+  await done
+  assert.equal(n, 2)
+  assert.equal(errors.length, 1)
+  assert.equal(errors[0]?.kind, "network")
+  assert.equal(errors[0]?.retryable, true)
+  assert.match(errors[0]?.message ?? "", /socket hangup/)
+})
+
+test("subscribeStream resets backoff after a successful open", async () => {
+  const times: number[] = []
+  const ac = new AbortController()
+  let n = 0
+  const done = subscribeStream({
+    baseUrl: "http://board.test",
+    token: "tok",
+    retryMs: 40,
+    maxRetryMs: 200,
+    signal: ac.signal,
+    onEvent: () => {},
+    fetch: () => {
+      times.push(Date.now())
+      n += 1
+      if (n < 3) return Promise.reject(new TypeError("offline"))
+      if (n === 3) return Promise.resolve(sse(["event: hello\ndata: {\"seq\":3}\n\n"]) as Response)
+      ac.abort()
+      return Promise.resolve(sse(["event: reset\ndata: {\"seq\":4}\n\n"]) as Response)
+    },
+  })
+  await done
+  assert.equal(n, 4)
+  assert.ok(times[2]! - times[1]! >= 70)
+  assert.ok(times[3]! - times[2]! >= 30)
+  assert.ok(times[3]! - times[2]! < 70)
+})
+
 test("subscribeStream stops on unauthorized responses without reconnecting", async () => {
   for (const body of [{}, { error: "revoked" }, { code: "expired" }]) {
     const errors: ApiError[] = []
@@ -234,6 +305,78 @@ test("subscribeLive uses a stream body and falls back to polling without one", a
   await polled
   assert.equal(streamHits, 1)
   assert.equal(fallbackPolls, 2)
+})
+
+test("subscribeLive sends after on the probe and falls back on retryable stream errors", async () => {
+  const ac = new AbortController()
+  const urls: string[] = []
+  const streamed = subscribeLive({
+    baseUrl: "http://board.test/",
+    token: "tok",
+    after: 7,
+    signal: ac.signal,
+    onEvent: () => ac.abort(),
+    fetch: (input) => {
+      urls.push(String(input))
+      return Promise.resolve(sse(["event: hello\ndata: {\"seq\":8}\n\n"]) as Response)
+    },
+  })
+  await streamed
+  assert.deepEqual(urls, ["http://board.test/api/stream?after=7"])
+
+  for (const status of [429, 503]) {
+    const quiet = new AbortController()
+    const errors: ApiError[] = []
+    let polls = 0
+    let cancelled = false
+    const done = subscribeLive({
+      baseUrl: "http://board.test",
+      token: "tok",
+      after: 7,
+      intervalMs: 20,
+      signal: quiet.signal,
+      onEvent: () => { throw new Error("stream event") },
+      onError: (error) => errors.push(error),
+      onPoll: () => {
+        polls += 1
+        if (polls === 1) quiet.abort()
+      },
+      fetch: (input) => {
+        assert.match(String(input), /\/api\/stream\?after=7$/)
+        return Promise.resolve({
+          ok: false,
+          status,
+          headers: new Headers(),
+          body: new ReadableStream<Uint8Array>({
+            cancel() { cancelled = true },
+          }),
+          text: async () => JSON.stringify({ error: status === 429 ? "busy" : "down" }),
+        } as Response)
+      },
+    })
+    await done
+    assert.equal(polls, 1)
+    assert.equal(cancelled, true)
+    assert.equal(errors[0]?.status, status)
+    assert.equal(errors[0]?.retryable, true)
+    assert.equal(errors[0]?.kind, status === 429 ? "rate_limited" : "server")
+  }
+
+  const denied: ApiError[] = []
+  let polls = 0
+  const stopped = subscribeLive({
+    baseUrl: "http://board.test",
+    token: "tok",
+    onEvent: () => {},
+    onError: (error) => denied.push(error),
+    onPoll: () => { polls += 1 },
+    fetch: () => Promise.resolve(httpError(401, {}) as Response),
+  })
+  await stopped
+  await new Promise((resolve) => setTimeout(resolve, 40))
+  assert.equal(polls, 0)
+  assert.equal(denied[0]?.kind, "unauthorized")
+  assert.equal(denied[0]?.retryable, false)
 })
 
 test("subscribeStream receives hello from a live board and aborts cleanly", async (t) => {

@@ -46,6 +46,14 @@ async function readJson(res: Response): Promise<{ ok: true; value: unknown } | {
   }
 }
 
+function transportFailure(error: unknown, signal: AbortSignal | undefined, timedOut: boolean): ApiError {
+  if (error instanceof ApiError) return error
+  if (signal?.aborted) return new ApiError("aborted", false, "aborted")
+  if (timedOut) return new ApiError("timeout", true, "timeout")
+  if (isAbortError(error)) return new ApiError("aborted", false, "aborted")
+  return new ApiError("network", true, error instanceof Error ? error.message : "network")
+}
+
 export function actionResult(status: number, body: unknown): ActionResult {
   const record = body && typeof body === "object" ? body as Record<string, unknown> : {}
   const sentence = typeof record.sentence === "string" ? record.sentence : ""
@@ -95,12 +103,15 @@ export function createTransport(options: ClientOptions): Transport {
             signal: controller.signal,
           })
         } catch (error) {
-          if (init?.signal?.aborted) throw new ApiError("aborted", false, "aborted")
-          if (timedOut) throw new ApiError("timeout", true, "timeout")
-          if (isAbortError(error)) throw new ApiError("aborted", false, "aborted")
-          throw new ApiError("network", true, error instanceof Error ? error.message : "network")
+          throw transportFailure(error, init?.signal, timedOut)
         }
-        const parsed = await readJson(res)
+        let parsed: Awaited<ReturnType<typeof readJson>>
+        try {
+          if (controller.signal.aborted) throw Object.assign(new Error("The operation was aborted"), { name: "AbortError" })
+          parsed = await readJson(res)
+        } catch (error) {
+          throw transportFailure(error, init?.signal, timedOut)
+        }
         if (!parsed.ok) throw new ApiError("invalid_json", false, "invalid_json", res.status)
         if (init?.action) return actionResult(res.status, parsed.value) as T
         if (!res.ok) throw httpError(res.status, parsed.value)

@@ -19,6 +19,11 @@ test("parses frames split across bytes and lines", () => {
   assert.deepEqual(lf, [{ id: "9", event: "reset", data: "{\"seq\":2}" }])
 })
 
+test("CRLF split across two chunks parses as one frame", () => {
+  const frames = feed(["event: hello\r", "\ndata: {\"seq\":1}\r", "\n\r", "\n"])
+  assert.deepEqual(frames, [{ event: "hello", data: "{\"seq\":1}" }])
+})
+
 test("joins multiline data and ignores comments", () => {
   const frames = feed([
     "id: 4\n",

@@ -86,6 +86,7 @@ test("maps HTTP, JSON, network, timeout, and abort failures onto ApiError", asyn
     { status: 403, body: { error: "http_decisions_disabled" }, kind: "http_decisions_disabled", retryable: false },
     { status: 404, body: { error: "not_found" }, kind: "not_found", retryable: false },
     { status: 409, body: { error: "stale" }, kind: "conflict", retryable: false },
+    { status: 429, body: { error: "busy" }, kind: "rate_limited", retryable: true },
     { status: 500, body: { error: "boom" }, kind: "server", retryable: true },
     { status: 503, body: { error: "down" }, kind: "server", retryable: true },
   ]
@@ -117,6 +118,34 @@ test("maps HTTP, JSON, network, timeout, and abort failures onto ApiError", asyn
   assert.equal(aborted.retryable, false)
 })
 
+test("abort and timeout during response body read throw ApiError", async () => {
+  const hangingBody = (onRead?: () => void) => install((call) => ({
+    ok: true,
+    status: 200,
+    headers: new Headers(),
+    body: null,
+    text: () => new Promise<string>((_resolve, reject) => {
+      const fail = () => reject(abortError())
+      if (call.signal?.aborted) fail()
+      else call.signal?.addEventListener("abort", fail, { once: true })
+      onRead?.()
+    }),
+  }))
+  const timed = await catchApi(() => client(hangingBody().fetchImpl, { timeoutMs: 30 }).getHealth())
+  assert.equal(timed.kind, "timeout")
+  assert.equal(timed.retryable, true)
+  const external = new AbortController()
+  let release: () => void = () => {}
+  const reading = new Promise<void>((resolve) => { release = resolve })
+  const raced = catchApi(() => client(hangingBody(release).fetchImpl, { timeoutMs: 5_000 }).getHealth({ signal: external.signal }))
+  await reading
+  external.abort()
+  const aborted = await raced
+  assert.equal(aborted.kind, "aborted")
+  assert.equal(aborted.retryable, false)
+  assert.equal(aborted.name, "ApiError")
+})
+
 test("reads each board endpoint", async () => {
   const { calls, fetchImpl } = install(() => response(200, "{\"ok\":true}"))
   const api = client(fetchImpl)
@@ -135,7 +164,6 @@ test("reads each board endpoint", async () => {
     ["/api/context", () => api.getContext()],
     ["/api/views", () => api.getViews()],
     ["/api/setup", () => api.getSetup()],
-    ["/api/instance", () => api.getInstance()],
   ]
   for (const [path, run] of reads) {
     const body = await run()

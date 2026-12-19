@@ -38,6 +38,7 @@ export function createSseParser() {
         const cr = buffer.indexOf("\r")
         if (nl === -1 && cr === -1) break
         const cut = nl === -1 ? cr : cr === -1 ? nl : Math.min(nl, cr)
+        if (buffer.charCodeAt(cut) === 13 && cut + 1 === buffer.length) break
         const line = buffer.slice(0, cut)
         const width = buffer.startsWith("\r\n", cut) ? 2 : 1
         buffer = buffer.slice(cut + width)
