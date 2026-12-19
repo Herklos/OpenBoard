@@ -19,6 +19,8 @@ export type SwitchListInput = {
 
 const MODEL_ID = /^[^/\s]+\/\S+$/
 
+export const unknownModelNote = "Not in opencode models."
+
 export function providerOf(model: string): string {
   return model.split("/")[0] ?? model
 }
@@ -227,7 +229,7 @@ export function buildSwitchList(input: SwitchListInput): { rows: SwitchRow[]; cu
   const known = new Set([input.current, ...input.fallbacks, ...input.catalog])
   const customBlock = MODEL_ID.test(typed) ? disableReason(typed, input) : undefined
   const custom = MODEL_ID.test(typed) && !known.has(typed)
-    ? { model: typed, reason: customBlock ?? "Not in opencode models: it may fail with model_unavailable.", ...(customBlock ? { disabled: true } : {}) }
+    ? { model: typed, reason: customBlock ?? unknownModelNote, ...(customBlock ? { disabled: true } : {}) }
     : undefined
   return { ...(custom ? { custom } : {}), rows }
 }

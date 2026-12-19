@@ -68,7 +68,7 @@ export function FallbackSettingsCard() {
       if (undo && announce.startsWith("Removed")) toast(announce, undo)
     }).catch((error: Error & { code?: string }) => {
       if (genRef.current === mine) adopt(previous)
-      setErr(error.code === "settings_stale" ? "Config changed since you opened this. Reload" : error.message)
+      setErr(error.code === "settings_stale" ? "Config changed. Reload" : error.message)
     })
   }
   const yamlRoles: Record<string, string[]> = {}

@@ -389,11 +389,11 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
       const dialog = document.querySelector("[data-switch-model]")
       const options = [...dialog.querySelectorAll("[role=option]")]
       const last = options.at(-1)
-      return { disabled: last?.getAttribute("aria-disabled"), reason: last?.innerText || "", count: options.length }
-    })()`) as { disabled: string | null; reason: string; count: number }
+      return { disabled: last?.getAttribute("aria-disabled"), reason: last?.innerText || "", count: options.length, scope: [...dialog.querySelectorAll(".sw-scope small")].map((node) => (node.textContent || "").trim()) }
+    })()`) as { disabled: string | null; reason: string; count: number; scope: string[] }
     assert.equal(pop.disabled, "true")
     assert.match(pop.reason, /paused/)
-    assert.ok(pop.count > 1)
+    assert.ok(pop.count > 1 && /^Then back to /.test(pop.scope[0] ?? "") && /Sets builder's model\./.test(pop.scope[1] ?? ""))
     const rows = await page.read(`(() => {
       const dialog = document.querySelector("[data-switch-model]")
       const options = [...dialog.querySelectorAll("[role=option]")]

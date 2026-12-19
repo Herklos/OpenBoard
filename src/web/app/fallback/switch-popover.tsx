@@ -116,7 +116,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     const finish = (text: string, queued?: boolean) => { setBusy(false); onDone(text, queued) }
     const fail = (reason: string, code?: string) => {
       setBusy(false)
-      if (code === "settings_stale") { setStale(true); setErr("Config changed since you opened this. Reload"); return }
+      if (code === "settings_stale") { setStale(true); setErr("Config changed. Reload"); return }
       if (code === "independence" || /different family/.test(reason)) { setErr(reason.endsWith(".") ? reason : `${reason}.`); return }
       setErr(`Couldn't resume ${request.role}: ${reason}.`)
     }
@@ -151,7 +151,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
       if (!result.ok) {
         if (resumeKeepsSettings(result.code)) {
           setBusy(false)
-          setErr("Settings were saved. Resume is still pending.")
+          setErr("Saved. Resume is still pending.")
           return
         }
         try {
@@ -215,6 +215,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
         class="sw-pop"
         id="switch-model-pop"
         data-switch-model
+        data-switch-pop
         role="dialog"
         aria-modal={mobile ? "true" : "false"}
         aria-labelledby={titleId}
@@ -273,8 +274,8 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
         </div>
         <fieldset class="sw-scope">
           <legend class="vh">How long</legend>
-          <label><input type="radio" name={`${listId}-scope`} value="until" checked={scope === "until"} onChange={() => setScope("until")} /><span>{untilLabel ? `Until ${untilLabel}` : "Until I change it"}</span></label>
-          <label><input type="radio" name={`${listId}-scope`} value="save" checked={scope === "save"} onChange={() => setScope("save")} /><span>Make default</span></label>
+          <label><input type="radio" name={`${listId}-scope`} value="until" checked={scope === "until"} onChange={() => setScope("until")} /><span>{untilLabel ? `Until ${untilLabel}` : "Until I change it"}</span>{current ? <small>Then back to {shortModel(current)}.</small> : null}</label>
+          <label><input type="radio" name={`${listId}-scope`} value="save" checked={scope === "save"} onChange={() => setScope("save")} /><span>Make default</span><small>{current ? `Sets ${request.role}'s model. ${shortModel(current)} becomes its first fallback.` : `Sets ${request.role}'s model.`}</small></label>
         </fieldset>
         {err ? <p class="sw-err" role="alert">{err} {stale || !snap ? <button type="button" class="linkish" onClick={() => { setErr(""); setStale(false); void loadFallback().then(setSnap).catch(() => setErr(switchLoadAlert(true))) }}>Reload</button> : <button type="button" class="linkish" onClick={submit}>Try again</button>}</p> : null}
         <div class="sw-foot">

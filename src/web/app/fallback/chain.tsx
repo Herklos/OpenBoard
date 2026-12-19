@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
-import { familyPill, otherFamilySuggestions, providerOf, shortModel } from "./model.ts"
+import { familyPill, otherFamilySuggestions, providerOf, shortModel, unknownModelNote } from "./model.ts"
 
 const MODEL_ID = /^[^/\s]+\/\S+$/
 
@@ -103,7 +103,7 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
                   {chainTool(`Move ${model} down`, index === models.length - 1, "M4 6l4 4 4-4", () => move(index, 1))}
                   {chainTool(`Remove ${model}`, false, "M4.5 4.5l7 7m0-7-7 7", () => remove(index))}
                 </span>
-                {warn ? <span class="fb-flag">{warn}</span> : unknown ? <span class="fb-flag">Not in opencode models: it may fail with model_unavailable.</span> : null}
+                {warn ? <span class="fb-flag">{warn}</span> : unknown ? <span class="fb-flag">{unknownModelNote}</span> : null}
               </li>
             )
           })}
@@ -143,7 +143,7 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
               <div role="option" id={`${listId}-${index}`} class="sw-opt" aria-selected={index === active ? "true" : "false"} onMouseDown={(event) => { event.preventDefault(); add(model) }}>
                 <span class="sw-id"><span class="p">{providerOf(model)}/</span>{shortModel(model)}</span>
                 <span class="pill pill-neutral">{familyPill(model, families, "?")}</span>
-                {model === custom ? <span class="sw-why warn">Not in opencode models: it may fail with model_unavailable.</span> : null}
+                {model === custom ? <span class="sw-why warn">{unknownModelNote}</span> : null}
               </div>
             ))}
           </div>

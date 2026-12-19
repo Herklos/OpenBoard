@@ -214,7 +214,7 @@ export function Shell() {
     let armed = false
     const onKey = (event: KeyboardEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null
-      if (document.querySelector("[aria-modal=true]") || target?.closest("[role=dialog],[aria-modal=true]")) return
+      if (document.querySelector("[data-switch-pop]")) return
       const typing = Boolean(target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable))
       const meta = event.metaKey || event.ctrlKey
       const metaK = meta && event.key.toLowerCase() === "k"

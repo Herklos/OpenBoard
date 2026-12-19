@@ -75,7 +75,7 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
     fallback.tried.push(model ?? provider ?? "the configured model")
     break
   }
-  if (!override && disk && disk !== live && model === disk) override = modelOverride(disk)
+  if (!override && live && disk && disk !== live && model === disk) override = modelOverride(disk)
   const session: ActiveSession = {
     role, lastActivity: startedAt, startedAt, steps: 0, noneInARow: 0, progress: false, stepLimit: bounds.max_steps_per_session,
     denials: new Map(), provider, model, fallback, override, card: override ? verifierTarget?.id : undefined,
