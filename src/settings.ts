@@ -303,7 +303,10 @@ function editConfig(text: string, change: SettingsChange): string {
     while (start > 0 && text[start - 1] !== "\n") start--
     let end = value.range[2]
     if (text[end - 1] !== "\n" && text[end] === "\n") end++
-    return text.slice(0, start) + text.slice(end)
+    let out = text.slice(0, start) + text.slice(end)
+    const empty = /^([ \t]*)\S+:\n(?!\1 )/gm
+    for (let i = 0; i < 4; i++) out = out.replace(empty, "")
+    return out
   }
   const valueNode = found.pair?.value as Node | undefined
   if (valueNode?.range && !formatInline(change.value).includes("\n")) {

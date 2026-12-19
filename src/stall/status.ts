@@ -308,7 +308,7 @@ export function runnerStall(board: StallBoard, opts: { now?: Date; stopFile?: bo
     usageStopped: usage.stopped,
     blockers,
     summary,
-    pausedProviders: pausedProviders(board.events, now.getTime()),
+    pausedProviders: pausedProviders(board.events, now.getTime(), board.runner.suspended),
     overrides: overrideRows(board.runner, now.getTime()),
   }
 }

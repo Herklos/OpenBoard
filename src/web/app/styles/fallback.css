@@ -241,7 +241,7 @@
   .sw-handle { display: block; width: 36px; height: 4px; margin: 8px auto 0; border-radius: 999px; background: var(--border-strong); }
   .sw-list { max-height: 40vh; }
   .sw-opt { min-height: 48px; }
-  .sw-pop button, .sw-pop input, .fb-add .sw-input, .fb-add .btn, .fb-role > button, .fb-tools .btn { min-height: 44px; }
+  .sw-pop button, .sw-pop .sw-setup, .sw-pop input, .fb-add .sw-input, .fb-add .btn, .fb-role > button, .fb-tools .btn { min-height: 44px; }
   .sw-input, .fb-add .sw-input { height: 44px; font-size: 16px; }
   .sw-scope { grid-template-columns: 1fr; }
   .sw-scope input { width: 44px; height: 44px; margin: 0; }

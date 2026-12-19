@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { makeCause, type Cause } from "../cause.ts"
-import { loadRunnerConfig, type RunnerConfig } from "../config.ts"
+import { familyOf, loadRunnerConfig, type RunnerConfig } from "../config.ts"
 import { usageStopReport } from "../stats.ts"
 import { openRunnerSessions } from "../status.ts"
 import type { BoardRecord } from "../store.ts"
@@ -179,7 +179,7 @@ export class Runner {
     const families: Record<string, string | undefined> = {}
     for (const [role, def] of Object.entries(board.config.roles)) {
       if (!def.independent_of) continue
-      families[role] = await this.deps.familyOfAgent(role).catch(() => undefined)
+      families[role] = await schedulingFamily(this, role)
     }
     while (board.writable && this.active.size < cfg.max_concurrent
       && (board.runner.days[now().toISOString().slice(0, 10)] ?? 0) < cfg.max_sessions_per_day) {
@@ -234,7 +234,7 @@ export class Runner {
     if (this.active.size >= cfg.max_concurrent) return { ok: false, code: "busy", message: "The runner is at max_concurrent.", next: "Wait for a session to finish." }
     let eligible = board.eligible(role)
     if (spec.independent_of) {
-      const family = await this.deps.familyOfAgent(role).catch(() => undefined)
+      const family = await schedulingFamily(this, role)
       if (family === undefined) return { ok: false, code: "family_unknown", message: `Role ${role} has no readable model family.`, next: "Set the agent model, then retry openboard start." }
       eligible = eligible.filter(({ run }) => run.last && run.last.family !== family)
     }
@@ -288,6 +288,14 @@ for (const bag of [start, watch, halt]) {
   for (const [key, fn] of Object.entries(bag)) {
     if (typeof fn === "function") (Runner.prototype as unknown as Record<string, unknown>)[key] = fn
   }
+}
+
+async function schedulingFamily(runner: Runner, role: string): Promise<string | undefined> {
+  const { board, now } = runner.deps
+  const row = board.runner.overrides?.[role]
+  if (row?.model && !(row.until && Date.parse(row.until) <= now().getTime()))
+    return familyOf(row.model, board.config.families)
+  return runner.deps.familyOfAgent(role).catch(() => undefined)
 }
 
 export function attachRunner(runner: Runner) {

@@ -61,7 +61,7 @@ export async function modelsPayload(root: string, env: NodeJS.ProcessEnv) {
       families,
       familyRules: config.families.map((rule) => ({ contains: rule.contains, family: rule.family })),
       checkedAt: catalog.checkedAt,
-      pausedProviders: pausedProviders(board.events, nowMs),
+      pausedProviders: pausedProviders(board.events, nowMs, board.runner.suspended),
       overrides: overrideRows(board.runner, nowMs),
       roles,
     }

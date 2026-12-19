@@ -418,7 +418,8 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
       return label
     })()`) as string
     assert.equal(popLabel, "Resume builder on openai/gpt-5-codex")
-    assert.equal(await page.until(`document.querySelector("#stall")?.innerText?.includes("Saved offline")`), true)
+    assert.equal(await page.until(`document.querySelector("#stall")?.innerText?.includes("Resumed on")`), true)
+    assert.equal(await page.read(`document.querySelector("#stall")?.innerText?.includes("Saved offline")`), false)
     lock.release()
     const { drainInbox } = await import("../../src/inbox.ts")
     const applied = Board.open(project.log, loadConfig(join(project.dir, ".board")), () => now)

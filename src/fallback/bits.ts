@@ -13,7 +13,7 @@ function causeKindOf(data: Record<string, unknown>): string {
   return ""
 }
 
-export function pausedProviders(events: readonly Ev[], nowMs: number): ProviderPause[] {
+export function pausedProviders(events: readonly Ev[], nowMs: number, suspended?: RunnerState["suspended"]): ProviderPause[] {
   const rows = new Map<string, ProviderPause | undefined>()
   for (const event of events) {
     const provider = typeof event.data.provider === "string" ? event.data.provider : ""
@@ -22,6 +22,12 @@ export function pausedProviders(events: readonly Ev[], nowMs: number): ProviderP
     if (event.type === "runner_provider_resumed") rows.set(key, undefined)
     if (event.type === "runner_provider_paused" && typeof event.data.until === "string")
       rows.set(key, { provider, until: event.data.until, cause: causeKindOf(event.data) })
+  }
+  for (const held of Object.values(suspended ?? {})) {
+    const provider = held.cause?.kind === "auth" ? held.cause.provider : undefined
+    if (!provider || rows.has(provider.toLowerCase())) continue
+    if (held.until && Date.parse(held.until) <= nowMs) continue
+    rows.set(provider.toLowerCase(), { provider, until: held.until, cause: "auth" })
   }
   return [...rows.values()].filter((row): row is ProviderPause => !!row && !(row.until && Date.parse(row.until) <= nowMs))
 }

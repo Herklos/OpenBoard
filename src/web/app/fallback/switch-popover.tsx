@@ -172,7 +172,8 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
       move(event.key === "ArrowDown" ? 1 : -1)
       return
     }
-    if (event.key === "Enter" && (event.target as HTMLElement).tagName !== "BUTTON") { event.preventDefault(); submit() }
+    const tag = (event.target as HTMLElement).tagName
+    if (event.key === "Enter" && tag !== "BUTTON" && tag !== "A") { event.preventDefault(); submit() }
     cycle(event)
   }
   const activeId = picked ? `${listId}-${picked.replace(/[^a-z0-9]+/gi, "-")}` : ""
@@ -246,7 +247,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
                 <div class="sw-group">{request.role}'s fallbacks <span>· {own ? "own chain" : "default chain"}</span></div>
                 {fallbackRows.map((row) => option(row.model, row.disabled, row.reason, ++fallbackIndex))}
               </div>
-            ) : !filter.trim() && !fallbacks.length ? <div class="sw-group">No fallbacks for {request.role} <a href={`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`} onClick={(event) => { event.preventDefault(); onClose(); go(`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`) }}>Set up ›</a></div> : null}
+            ) : !filter.trim() && !fallbacks.length ? <div class="sw-group">No fallbacks for {request.role} <a class="sw-setup" href={`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`} onClick={(event) => { event.preventDefault(); onClose(); go(`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`) }}>Set up ›</a></div> : null}
             {shownOthers.length || currentRow ? (
               <div role="group" aria-label="Other models · from opencode">
                 <div class="sw-group">Other models <span>· from opencode</span></div>

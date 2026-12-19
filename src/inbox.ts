@@ -1,4 +1,3 @@
-// Durable requests from the CLI. The writing server applies them. The journal is the truth.
 import { createHash, randomBytes } from "node:crypto"
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync, watch, type FSWatcher } from "node:fs"
 import { userInfo } from "node:os"
@@ -23,7 +22,7 @@ import { clip } from "./text.ts"
 import { resolveRelation, specCite } from "./relations.ts"
 import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachments/apply.ts"
 import { applyRoutingAction } from "./routing/inbox.ts"
-import { resumeRole } from "./fallback/resume.ts"
+import { assertResumeModel, resumeRole } from "./fallback/resume.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
@@ -544,6 +543,7 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
       return result
     }
     if (item.action === "runner_resume") {
+      if (item.args.model !== undefined && typeof item.args.role === "string") assertResumeModel(board, item.args.role, item.args.model)
       const stopPath = join(hooks.boardDir, "runner.stop")
       let cleared = false
       if (existsSync(stopPath)) {

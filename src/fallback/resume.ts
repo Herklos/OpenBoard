@@ -26,23 +26,28 @@ const CLEAR = {
   via: undefined, item: undefined, by: undefined, proposalId: undefined, click: undefined,
 }
 
+export function assertResumeModel(board: Board, role: string, model: unknown): void {
+  if (typeof model !== "string" || !MODEL.test(model))
+    throw new BoardError("schema_invalid", "model must be provider/model.", "Use provider/model, e.g. openai/gpt-5.")
+  const target = board.config.roles[role]?.independent_of
+  const targetModel = target ? effectiveModel(board, target) : undefined
+  if (target && targetModel && familyOf(model, board.config.families) === familyOf(targetModel, board.config.families)) {
+    const family = familyOf(model, board.config.families)
+    throw new BoardError("independence", `${role} must use a different family than ${target} (${family}).`)
+  }
+}
+
 export function resumeRole(board: Board, role: string, model: unknown, via: string): void {
+  let configured: string | undefined
   if (model !== undefined) {
-    if (typeof model !== "string" || !MODEL.test(model))
-      throw new BoardError("schema_invalid", "model must be provider/model.", "Use provider/model, e.g. openai/gpt-5.")
-    const target = board.config.roles[role]?.independent_of
-    const targetModel = target ? effectiveModel(board, target) : undefined
-    if (target && targetModel && familyOf(model, board.config.families) === familyOf(targetModel, board.config.families)) {
-      const family = familyOf(model, board.config.families)
-      throw new BoardError("independence", `${role} must use a different family than ${target} (${family}).`)
-    }
-    if (Object.hasOwn(board.runner.suspended, role)) {
-      const configured = readAgentModels(projectRoot(board), [role])[role]
+    assertResumeModel(board, role, model)
+    configured = readAgentModels(projectRoot(board), [role])[role]
+    if (model === configured || Object.hasOwn(board.runner.suspended, role)) {
       const until = model === configured
         ? new Date(boardNow(board)).toISOString()
         : board.runner.suspended[role]?.until ?? ""
       board.note("runner_model_override", { role, model, until, ...CLEAR })
     }
   }
-  board.runnerResume(role, via)
+  if (model === undefined || model !== configured || Object.hasOwn(board.runner.suspended, role)) board.runnerResume(role, via)
 }

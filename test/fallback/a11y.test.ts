@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync } from "node:fs"
+import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -59,6 +59,7 @@ function installDom(): void {
     const node = {
       nodeType: type,
       nodeName: type === 3 ? "#text" : name.toUpperCase(),
+      tagName: type === 3 ? "#text" : name.toUpperCase(),
       parentNode: null,
       childNodes: [] as Node[],
       attributes: new Map<string, string>(),
@@ -281,6 +282,96 @@ test("Make default with failed resume rolls settings back", async () => {
   assert.equal(rolled.find((change) => change.key === "models.builder")?.value, "anthropic/claude-sonnet-4-5")
   assert.equal(rolled.find((change) => change.key === "roles.builder.providers")?.value, null)
   assert.match(root.textContent, /Couldn't resume builder/)
+  ui.render(null, root)
+})
+
+test("a connected 202 for runner_resume is applied, and a later refusal rolls back", async () => {
+  let actionStatus = 202
+  const previous = globalThis.fetch
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const path = String(input)
+    const method = init?.method ?? "GET"
+    calls.push({ method, path, ...(typeof init?.body === "string" ? { body: init.body } : {}) })
+    if (path === "/api/action") {
+      const refused = actionStatus === 409
+      return new Response(JSON.stringify(refused ? { error: "independence", message: "builder must use a different family" } : { queued: "x" }), { status: actionStatus, headers: { "content-type": "application/json" } })
+    }
+    if (path === "/api/settings" && method === "GET") {
+      return new Response(JSON.stringify({
+        version: "1", path: ".board/config.yaml", versions: {},
+        values: { providers: ["openai/gpt-5-codex", "google/gemini-2.5-pro"] },
+        models: { builder: { model: "anthropic/claude-sonnet-4-5" } },
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    if (path === "/api/models") return new Response(JSON.stringify({ models: ["openai/gpt-5-codex", "google/gemini-2.5-pro"], roles: {} }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+  }) as typeof fetch
+  const done: { text: string; queued?: boolean }[] = []
+  const root = (globalThis as { document: DocumentNode }).document.createElement("div")
+  ;(globalThis as { document: DocumentNode }).document.body.appendChild(root)
+  calls.length = 0
+  ui.render(ui.h(ui.SwitchPopover, {
+    request: { role: "builder", until: "2026-12-09T18:00:00.000Z", cause: "quota", model: "anthropic/claude-sonnet-4-5" },
+    onClose: () => {},
+    onDone: (text: string, queued?: boolean) => { done.push({ text, ...(queued ? { queued } : {}) }) },
+  }), root)
+  await flush()
+  const save = byAttr(root, "value", "save")[0]!
+  save.dispatch("change")
+  await flush()
+  byAttr(root, "data-switch-submit")[0]!.click()
+  await flush()
+  await flush()
+  assert.equal(done[0]?.queued, undefined)
+  assert.match(done[0]?.text ?? "", /now uses/)
+  assert.doesNotMatch(root.textContent, /Saved offline/)
+  actionStatus = 409
+  calls.length = 0
+  byAttr(root, "data-switch-submit")[0]!.click()
+  await flush()
+  await flush()
+  assert.match(root.textContent, /different family/)
+  assert.equal(calls.filter((call) => call.method === "PUT").length >= 2, true)
+  globalThis.fetch = previous
+  ui.render(null, root)
+})
+
+test("Enter on Set up opens settings and the phone sheet gives the link a 44px target", async () => {
+  const css = readFileSync(new URL("../../src/web/app/styles/fallback.css", import.meta.url), "utf8")
+  assert.match(css, /max-width: 479px[\s\S]*\.sw-pop \.sw-setup[\s\S]*min-height: 44px/)
+  const previous = globalThis.fetch
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const path = String(input)
+    const method = init?.method ?? "GET"
+    calls.push({ method, path, ...(typeof init?.body === "string" ? { body: init.body } : {}) })
+    if (path === "/api/settings" && method === "GET") {
+      return new Response(JSON.stringify({ version: "1", path: ".board/config.yaml", versions: {}, values: {}, models: { builder: { model: "" } } }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    if (path === "/api/models") return new Response(JSON.stringify({ models: [], roles: { builder: { model: "" } } }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+  }) as typeof fetch
+  ;(globalThis as { location: { hash: string } }).location = { hash: "" }
+  const root = (globalThis as { document: DocumentNode }).document.createElement("div")
+  ;(globalThis as { document: DocumentNode }).document.body.appendChild(root)
+  calls.length = 0
+  ui.render(ui.h(ui.SwitchPopover, { request: { role: "builder", cause: "quota" }, onClose: () => {}, onDone: () => {} }), root)
+  await flush()
+  let link: (Node & { l?: Record<string, (event: { preventDefault: () => void; key?: string; target?: Node }) => void> }) | undefined
+  walk(root, (node) => { if (node.nodeName === "A" && node.textContent.includes("Set up")) link = node })
+  assert.ok(link)
+  const pop = byAttr(root, "id", "switch-model-pop")[0] as Node & { l?: Record<string, (event: { key?: string; target: Node; preventDefault: () => void }) => void> }
+  let prevented = false
+  const onKey = pop.l?.keydownfalse
+  assert.equal(typeof onKey, "function")
+  onKey!({ key: "Enter", target: link!, preventDefault() { prevented = true } })
+  assert.equal(prevented, false)
+  assert.equal(calls.some((call) => call.path === "/api/action"), false)
+  const onClick = link!.l?.clickfalse ?? link!.l?.click
+  assert.equal(typeof onClick, "function")
+  onClick!({ preventDefault() {} })
+  await flush()
+  assert.match((globalThis as { location: { hash: string } }).location.hash, /settings\?focus=fallbacks/)
+  globalThis.fetch = previous
   ui.render(null, root)
 })
 

@@ -1,4 +1,5 @@
 import { getJson, postAction, token } from "../data.ts"
+import { deliverStall } from "../stall/act.ts"
 
 export type FallbackRole = {
   name: string
@@ -104,12 +105,8 @@ export async function saveFallback(snapshot: FallbackSnapshot, changes: { key: s
 }
 
 export async function resumeRole(role: string, model?: string): Promise<{ ok: boolean; reason: string; code?: string; queued?: boolean }> {
-  try {
-    const result = await postAction({ action: "runner_resume", role, ...(model ? { model } : {}) })
-    const queued = result.status === 202
-    const ok = result.status === 200 || queued
-    return { ok, ...(queued ? { queued: true } : {}), reason: ok ? "" : result.outcome, ...(result.code ? { code: result.code } : {}) }
-  } catch (error) {
-    return { ok: false, reason: error instanceof Error ? error.message : "the board server didn't answer" }
-  }
+  const result = await deliverStall({ action: "runner_resume", role, ...(model ? { model } : {}) })
+  if (result.queued) return { ok: true, queued: true, reason: "" }
+  const ok = result.status === 200 || result.status === 202
+  return { ok, reason: ok ? "" : result.outcome, ...(result.code ? { code: result.code } : {}) }
 }
