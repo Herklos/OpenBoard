@@ -5,6 +5,8 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { appendActivity } from "../../src/activity.ts"
 import { fileGen, noteSessionId, pruneTranscripts, readTranscript, sessionPath } from "../../src/session-log/read.ts"
+import { noteLife } from "../../src/session-log/life.ts"
+import { childSessionEnded, LOG_EVENT_TYPES } from "../../src/session-log/events.ts"
 import { clipBytes, redactSecrets } from "../../src/session-log/redact.ts"
 import { FILE_CAP } from "../../src/session-log/types.ts"
 import { Runner } from "../../src/runner/class.ts"
@@ -140,6 +142,7 @@ test("a shrunken transcript resets the cursor and pruning drops sidecar ids", ()
   assert.equal(again?.lines.some((line) => line.type === "text" && line.add === "two"), true)
   assert.equal(again?.lines.some((line) => line.type === "text" && line.add === "one"), false)
   noteSessionId(dir, "ses/odd")
+  noteLife(dir, "ses/odd", { created: "2020-01-01T00:00:00.000Z" })
   const old = sessionPath(dir, "ses/odd")
   writeFileSync(old, "{}\n")
   const past = new Date("2020-01-01T00:00:00.000Z")
@@ -148,6 +151,8 @@ test("a shrunken transcript resets the cursor and pruning drops sidecar ids", ()
   assert.equal(existsSync(old), false)
   const ids = readFileSync(join(dir, "state", "sessions", ".ids"), "utf8")
   assert.equal(ids.includes("ses/odd"), false)
+  const life = readFileSync(join(dir, "state", "sessions", ".life"), "utf8")
+  assert.equal(life.includes("ses/odd"), false)
 })
 
 test("a cap on a later page still merges daily tools and stays in order", () => {
@@ -261,7 +266,7 @@ test("fallback cursor, mixed budget, capped terminal tools, live empty, and stab
 
 test("flag assignments stay redacted on always-on bash target and cmd", () => {
   const dir = board()
-  const w = writer(dir, [])
+  const w = writer(dir, ["output"])
   const command = `login --password=hunter22secretVALUE --token="abc def" --api-key=sk-live-secret`
   w.onEvent({
     type: "message.part.updated",
@@ -369,4 +374,112 @@ test("the cap record is stored when the file is one byte under 2 MB", () => {
   assert.match(raw, /"type":"cap"/)
   assert.equal(raw.includes("overflow-line.ts"), false)
   w.close()
+})
+
+test("the output gate keeps cmd off disk and off the live stream", async () => {
+  const dir = board()
+  const w = writer(dir, ["text"])
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "t", callID: "c", type: "tool", tool: "bash", state: { status: "completed", input: { command: "echo SECRETCMD" } } } } })
+  w.flush()
+  const raw = readFileSync(sessionPath(dir, "ses_ok"), "utf8")
+  const stored = JSON.parse(raw.trim()) as { cmd?: string }
+  assert.equal(stored.cmd, undefined)
+  w.close()
+  const file = sessionPath(dir, "ses_old")
+  writeFileSync(file, JSON.stringify({ ts: "2026-06-01T00:00:00.000Z", id: "old", type: "tool", tool: "bash", status: "completed", cmd: "echo LEAK" }) + "\n")
+  const events: { cmd?: string }[][] = []
+  const watch = watchSessionLogs(dir, (event) => events.push(event.lines), { readOnly: () => false, roots: [], show: () => ["text"] })
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  appendFileSync(file, JSON.stringify({ ts: "2026-06-01T00:00:01.000Z", id: "new", type: "tool", tool: "bash", status: "completed", cmd: "echo LEAK2" }) + "\n")
+  let hit = false
+  for (let i = 0; i < 30 && !hit; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    hit = events.some((lines) => lines.some((line) => line.cmd === undefined && JSON.stringify(line).includes("bash")))
+  }
+  watch.close()
+  assert.equal(hit, true)
+  assert.equal(events.some((lines) => lines.some((line) => JSON.stringify(line).includes("LEAK"))), false)
+  const page = readTranscript(dir, "ses_old", 0, undefined, { show: ["text"], readOnly: false, roots: [] })
+  assert.equal(page?.lines.some((line) => line.type === "tool" && line.cmd), false)
+})
+
+test("a finished child keeps a live grandchild", () => {
+  const t = tmpBoard()
+  const now = new Date("2026-06-01T00:00:00.000Z")
+  const runner = new Runner({
+    board: t.board, boardDir: t.dir, now: () => now, sandbox: "on", env: {},
+    familyOfAgent: async () => "openai",
+    client: { create: async () => "nope", prompt: async () => {}, wait: async () => {}, interrupt: async () => {} },
+  })
+  const session = { role: "builder", lastActivity: 0, startedAt: now.getTime(), steps: 1, noneInARow: 0, progress: true, stepLimit: 30 } as ActiveSession
+  runner.active.set("parent", session)
+  runner.noteChild("parent", "child")
+  runner.noteChild("child", "grand")
+  runner.childDone("child")
+  assert.equal(runner.tracking("child"), false)
+  assert.equal(runner.owns("child"), false)
+  assert.equal(runner.tracking("grand"), true)
+  assert.equal(runner.owns("grand"), true)
+  runner.childDone("grand")
+  assert.equal(runner.tracking("grand"), false)
+  assert.equal(runner.owns("grand"), false)
+})
+
+test("session.idle and session.execution.ended seal open parts and unlink the child", () => {
+  for (const type of ["session.idle", "session.error", "session.deleted", "session.status", "session.execution.ended"]) {
+    assert.equal(LOG_EVENT_TYPES.includes(type), true)
+  }
+  assert.equal(childSessionEnded("session.idle"), true)
+  assert.equal(childSessionEnded("session.execution.ended"), true)
+  assert.equal(childSessionEnded("session.status", { status: "idle" }), true)
+  const dir = board()
+  const w = writer(dir, ["text"])
+  w.onEvent({ type: "session.text.started", data: { sessionID: "child", assistantMessageID: "m" } })
+  w.onEvent({ type: "session.text.delta", data: { sessionID: "child", assistantMessageID: "m", ordinal: 1, delta: "open-tail" } })
+  w.flush()
+  const mid = existsSync(sessionPath(dir, "child")) ? readFileSync(sessionPath(dir, "child"), "utf8") : ""
+  assert.equal(mid.includes("open-tail"), false)
+  w.onEvent({ type: "session.idle", data: { sessionID: "child" } })
+  w.flush()
+  const idle = readFileSync(sessionPath(dir, "child"), "utf8")
+  assert.match(idle, /open-tail/)
+  assert.match(idle, /"end":true/)
+  assert.equal(w.peek().parts, 0)
+  w.onEvent({ type: "session.text.started", data: { sessionID: "child", assistantMessageID: "n" } })
+  w.onEvent({ type: "session.text.delta", data: { sessionID: "child", assistantMessageID: "n", ordinal: 1, delta: "second-tail" } })
+  w.onEvent({ type: "session.execution.ended", data: { sessionID: "child" } })
+  w.flush()
+  const ended = readFileSync(sessionPath(dir, "child"), "utf8")
+  assert.match(ended, /second-tail/)
+  assert.equal(w.peek().parts, 0)
+  w.close()
+  const t = tmpBoard()
+  const now = new Date("2026-06-01T00:00:00.000Z")
+  const runner = new Runner({
+    board: t.board, boardDir: t.dir, now: () => now, sandbox: "on", env: {},
+    familyOfAgent: async () => "openai",
+    client: { create: async () => "nope", prompt: async () => {}, wait: async () => {}, interrupt: async () => {} },
+  })
+  const session = { role: "builder", lastActivity: 0, startedAt: now.getTime(), steps: 0, noneInARow: 0, progress: false, stepLimit: 30 } as ActiveSession
+  runner.active.set("parent", session)
+  runner.noteChild("parent", "child")
+  assert.equal(runner.tracking("child"), true)
+  if (childSessionEnded("session.idle") && (runner.children.has("child") || runner.retained.has("child"))) runner.childDone("child")
+  assert.equal(runner.tracking("child"), false)
+  assert.equal(runner.owns("child"), false)
+})
+
+test("space flags, json fields, and npm tokens are redacted", () => {
+  const flag = redactSecrets("run --password secret --token secret --api-key secret")
+  assert.equal(flag.includes("secret"), false)
+  assert.match(flag, /--password \[redacted\]/)
+  assert.match(flag, /--token \[redacted\]/)
+  assert.match(flag, /--api-key \[redacted\]/)
+  const json = redactSecrets(`{"password":"secret","api_key": "secret","token": "secret"}`)
+  assert.equal(json.includes("secret"), false)
+  assert.match(json, /"password":"\[redacted\]"/)
+  assert.match(json, /"api_key": "\[redacted\]"/)
+  const npm = redactSecrets("//registry.npmjs.org/:_authToken=secret")
+  assert.equal(npm.includes("secret"), false)
+  assert.match(npm, /:_authToken=\[redacted\]/)
 })

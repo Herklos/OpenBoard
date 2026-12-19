@@ -77,6 +77,9 @@ export function redactSecrets(value: string, extra: readonly string[] = []): str
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, "[redacted]")
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
     .replace(/(^|\s)(-*[A-Za-z_][A-Za-z0-9_-]*)=(?:"([^"]*)"|'([^']*)'|(\S*))/gm, (all, lead: string, name: string, quoted: string, single: string, raw: string) => secretKey(name) && (quoted ?? single ?? raw) ? `${lead}${name}=[redacted]` : all)
+    .replace(/(^|[\s,{])(-{1,2}[A-Za-z_][A-Za-z0-9_-]*)(\s+)(?:"[^"]*"|'[^']*'|\S+)/g, (all, lead: string, name: string, gap: string) => secretKey(name) ? `${lead}${name}${gap}[redacted]` : all)
+    .replace(/"((?:\\.|[^"\\])*)"(\s*:\s*)"((?:\\.|[^"\\])*)"/g, (all, name: string, gap: string) => secretKey(name) ? `"${name}"${gap}"[redacted]"` : all)
+    .replace(/(:_authToken=)\S+/g, "$1[redacted]")
   text = text.replace(/(?<![\w+/])[\da-f]{40}(?![\w+/=])/gi, (id) => id.slice(0, 7))
   return text
     .replace(/\b[a-fA-F0-9]{32,}\b/g, "[redacted]")

@@ -166,6 +166,18 @@ function knownChild(boardDir: string, id: string, cache: Map<string, boolean>): 
   return ok
 }
 
+/** Drop gated bodies after parse. `cmd` follows the output gate for old lines too. */
+export function presentLines(boardDir: string, rows: LogLine[], opts: { readOnly: boolean; show: readonly string[] }): LogLine[] {
+  const gates = gatesOf(opts.show)
+  return showChildren(boardDir, rows.map((line) => {
+    const next = opts.readOnly ? maskReadOnly(line, gates) : line
+    if (gates.output || next.type !== "tool" || !next.cmd) return next
+    const hidden = { ...next }
+    delete hidden.cmd
+    return hidden
+  }))
+}
+
 export function showChildren(boardDir: string, lines: LogLine[]): LogLine[] {
   const cache = new Map<string, boolean>()
   return lines.map((line) => {
@@ -238,13 +250,7 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
   if (!slice && !daily.length) return null
   const gates = gatesOf(opts.show)
   const output = gates.output && !opts.readOnly
-  const shown = (rows: LogLine[]) => showChildren(boardDir, rows.map((line) => {
-    const next = opts.readOnly ? maskReadOnly(line, gates) : line
-    if (gates.output || next.type !== "tool" || !next.cmd) return next
-    const hidden = { ...next }
-    delete hidden.cmd
-    return hidden
-  }))
+  const shown = (rows: LogLine[]) => presentLines(boardDir, rows, opts)
   if (!slice) {
     const lines = shown(synthesize(daily, gates, opts.roots, output))
     const head = applyLife(headOf(daily), boardDir, id)
@@ -349,5 +355,16 @@ export function pruneTranscripts(boardDir: string, keepDays = 14, now = new Date
       try { return !dropped.has((JSON.parse(line) as { k?: string }).k ?? "") } catch { return false }
     })
     writeFileSync(map, kept.length ? `${kept.join("\n")}\n` : "")
+  } catch { /* no sidecar */ }
+  const life = join(boardDir, "state", "sessions", ".life")
+  try {
+    const kept = readFileSync(life, "utf8").split("\n").filter((line) => {
+      if (!line) return false
+      try {
+        const id = (JSON.parse(line) as { id?: string }).id ?? ""
+        return !!id && !dropped.has(id) && !dropped.has(sessionKey(id))
+      } catch { return false }
+    })
+    writeFileSync(life, kept.length ? `${kept.join("\n")}\n` : "")
   } catch { /* no sidecar */ }
 }

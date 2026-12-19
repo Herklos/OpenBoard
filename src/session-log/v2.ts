@@ -65,7 +65,7 @@ export function handleV2(ev: { type?: string; data?: unknown }, host: V2Host): b
   const data = bag(ev)
   if (!data) return true
   const id = sid(data)
-  if (ended(type, data)) { forget(id); return true }
+  if (ended(type, data)) { host.finishSession(id); forget(id); return true }
   if (type === "session.created") {
     const parent = data.parentID
     if (typeof parent === "string" && id) host.adopt(parent, id)

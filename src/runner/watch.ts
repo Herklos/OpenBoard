@@ -49,12 +49,9 @@ export function keepChildren(this: Runner, id: string): void {
   for (const [child, parent] of this.children) if (parent === id) this.retained.add(child)
 }
 export function childDone(this: Runner, id: string): void {
-  const drop = [id]
-  for (let i = 0; i < drop.length; i++) {
-    const cur = drop[i]!
-    for (const [child, parent] of this.children) if (parent === cur && !drop.includes(child)) drop.push(child)
-  }
-  for (const key of drop) { this.children.delete(key); this.retained.delete(key) }
+  this.children.delete(id)
+  this.retained.delete(id)
+  for (const [child, parent] of this.children) if (parent === id) this.retained.add(child)
 }
 export function cardOf(this: Runner, id: string): string | undefined {
   const session = this.active.get(id)

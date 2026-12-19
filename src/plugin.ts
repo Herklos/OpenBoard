@@ -18,7 +18,7 @@ import { Primary } from "./primary.ts"
 import { pruneActivity, shortenTarget } from "./activity.ts"
 import { publicHostPath } from "./session-log/shape.ts"
 import { attachTranscript } from "./session-log/writer.ts"
-import { activityText, LOG_EVENT_TYPES } from "./session-log/events.ts"
+import { activityText, childSessionEnded, LOG_EVENT_TYPES } from "./session-log/events.ts"
 import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
@@ -348,7 +348,7 @@ export default {
           board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
           config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, credentialFingerprint, providerOf, modelOf, modelProblem: modelProblemOf,
           activityText: () => board.config.observability?.show.includes("text") === true,
-          onSessionEnd: () => { try { transcript?.flush() } catch { /* transcript flush */ } },
+          onSessionEnd: (id) => { try { transcript?.finishSession(id) } catch { /* transcript finish */ } try { transcript?.flush() } catch { /* transcript flush */ } },
         })
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())
@@ -376,9 +376,8 @@ export default {
           if (text) live.noteText(id, text.body, text.final)
           try { transcript?.onEvent(ev) } catch { /* one session cannot stop the subscription */ }
           const kind = ev?.type
-          const status = (ev?.data as { status?: unknown; state?: unknown } | undefined)
-          const idle = kind === "session.status" && (status?.status === "idle" || status?.state === "idle")
-          if ((idle || kind === "session.idle" || kind === "session.error" || kind === "session.deleted" || kind === "session.execution.ended" || kind === "session.execution.succeeded" || kind === "session.execution.failed" || kind === "session.execution.interrupted") && (live.children.has(id) || live.retained.has(id))) live.childDone(id)
+          const status = ev?.data as { status?: unknown; state?: unknown } | undefined
+          if (childSessionEnded(kind, status) && (live.children.has(id) || live.retained.has(id))) live.childDone(id)
         }
       })().catch(() => {})
       }
@@ -739,11 +738,13 @@ export default {
     })
     return async () => {
       configWatch.close(); stop.abort(); writerStop.abort(); inboxWatch.close()
+      transcript?.close(); transcript = undefined
       const stopping = runner?.halt(presence.mode === "writer" && presence.board.writable, stopReason())
       await presence.close(); await stopping
     }
     } catch (e) {
       configWatch?.close(); stop.abort(); writerStop.abort(); inboxWatch?.close()
+      transcript?.close(); transcript = undefined
       const stopping = runner?.halt(!!presence && presence.mode === "writer" && presence.board.writable, stopReason())
       await presence?.close(); await stopping
       throw e

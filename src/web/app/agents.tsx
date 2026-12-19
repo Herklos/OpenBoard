@@ -102,7 +102,7 @@ export function AgentsScreen() {
               </header>
               <p data-why>{agent.why}</p>
               </a>
-              {agent.session ? <a class="linkish" {...logLink(agent.session, agent.card?.id)}>View log{last?.kind === "tool" ? ` · ${last.verb}${last.target ? ` ${last.target}` : ""}` : ""}</a> : last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
+              {agent.session ? <a class="linkish" {...logLink(agent.session, agent.card?.id)}>View log{last ? ` · ${last.verb}${last.target ? ` ${last.target}` : ""}` : ""}</a> : last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
               <ul class="events">
                 {(agent.recentEvents ?? []).slice(-4).map((event) => (
                   <li key={event.seq ?? event.t}>

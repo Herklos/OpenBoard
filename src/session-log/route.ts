@@ -1,7 +1,7 @@
 import { closeSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, statSync, watch, type FSWatcher } from "node:fs"
 import { join } from "node:path"
 import type { ServerResponse } from "node:http"
-import { fileGen, gatesOf, maskReadOnly, parseLogLines, readTranscript, sessionAlias, showChildren, type ReadOpts } from "./read.ts"
+import { fileGen, gatesOf, maskReadOnly, parseLogLines, presentLines, readTranscript, sessionAlias, type ReadOpts } from "./read.ts"
 import type { LogLine, LogSseEvent } from "./types.ts"
 
 const PATH = /^\/api\/session\/([^/]+)\/log$/
@@ -129,7 +129,7 @@ export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) =>
     if (!read) { offsets.delete(path); return }
     const show = opts.show?.()
     const output = !opts.readOnly() && (show ? show.includes("output") : true)
-    const lines = showChildren(boardDir, parseLogLines(read.text, opts.roots, output))
+    const lines = presentLines(boardDir, parseLogLines(read.text, opts.roots, output), { readOnly: opts.readOnly(), show: show ?? ["output"] })
     if (!lines.length) return
     const key = name.slice(0, -".ndjson".length)
     const event: LogSseEvent = { session: sessionAlias(boardDir, key), from: read.from, next: read.next, lines, gen: read.gen }

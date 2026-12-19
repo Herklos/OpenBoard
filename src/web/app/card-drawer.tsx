@@ -26,6 +26,7 @@ function useLogEntry(s: string): ComponentType<LogProps> | null {
   const [V, setV] = useState<ComponentType<LogProps> | null>(null)
   useEffect(() => {
     if (!s) return
+    document.getElementById("lc") || document.head.insertAdjacentHTML("beforeend", "<link id=lc rel=stylesheet href=/log.css>")
     let on = true
     void import("./log/entry.tsx").then((m) => { if (on) setV(() => m.LogEntry) })
     return () => { on = false }
@@ -269,7 +270,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       panel.value = "new"
     }
   }
-  if (openSession.value) return LogEntry ? <LogEntry session={openSession.value} card={id} onClose={close} /> : <Drawer title="Session log" view="log" onClose={close}><link id="lc" rel="stylesheet" href="/log.css" />{logBones()}</Drawer>
+  if (openSession.value) return LogEntry ? <LogEntry session={openSession.value} card={id} onClose={close} /> : <Drawer title="Session log" onClose={close}>{logBones()}</Drawer>
   return (
     <Drawer title={ready ? title : id} labelledBy={ready ? "card-title" : undefined} focusSelector={ready ? "#card-title" : undefined} onClose={close}>
       <div class="drawer-head">

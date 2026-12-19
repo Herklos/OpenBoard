@@ -8,7 +8,7 @@ import { noteLife } from "./life.ts"
 import { handleV2, type V2Host } from "./v2.ts"
 
 type SessionBuf = { parts: Map<string, OpenPart>; tools: Map<string, ToolMem>; known: Map<string, boolean>; roles: Map<string, MsgRole>; step: number; capped: boolean; drop: boolean; timer?: ReturnType<typeof setTimeout>; lines: string[] }
-export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { onEvent(ev: unknown): void; flush(): void; close(): void; peek(): { sessions: number; parts: number; tools: number; raw: number; writes: number } } {
+export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { onEvent(ev: unknown): void; finishSession(id: string): void; flush(): void; close(): void; peek(): { sessions: number; parts: number; tools: number; raw: number; writes: number } } {
   const sessions = new Map<string, SessionBuf>()
   const cappedIds = new Set<string>()
   const steps = new Map<string, number>()
@@ -330,6 +330,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
   return {
     onEvent(ev: unknown) { try { ingest(ev) } catch { /* one session cannot stop the rest */ } },
     peek,
+    finishSession(id: string) { finishSession(id) },
     flush() { for (const id of sessions.keys()) flushSession(id, false) },
     close() {
       for (const [id, buf] of sessions) {

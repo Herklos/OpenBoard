@@ -24,5 +24,5 @@ export function LogEntry(p: P) {
     return () => { on = false }
   }, [n])
   if (View) return <View key={p.session} {...p} />
-  return <Drawer title="Session log" view="log" onClose={p.onClose}>{bad ? <p>Couldn't load this log. The board server didn't answer. <button type="button" onClick={() => { setBad(false); setN(n + 1) }}>Retry</button></p> : logBones()}</Drawer>
+  return <Drawer title="Session log" onClose={p.onClose}>{bad ? <p>Couldn't load this log. The board server didn't answer. <button type="button" onClick={() => { setBad(false); setN(n + 1) }}>Retry</button></p> : logBones()}</Drawer>
 }

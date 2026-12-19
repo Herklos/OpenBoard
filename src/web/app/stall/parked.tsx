@@ -101,7 +101,7 @@ export function ParkCallout({ id, parked, role, limit, record }: { id: string; p
       <details class="park-tries">
         <summary>Attempts · {n}</summary>
         <ol>
-          {(sessions.length ? sessions : ["session"]).map((session, index) => {
+          {sessions.map((session, index) => {
             const stamp = parked.attemptTimes?.[index] ?? parked.last
             const at = stamp ? formatReset(stamp) : ""
             return (
