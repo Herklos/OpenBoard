@@ -77,6 +77,32 @@ test("bootWebSession keeps the in-memory token when storage and history throw", 
   assert.equal(boot.redirectPath, "/board")
 })
 
+test("bootWebSession extracts and strips the hash token when sessionStorage throws", async () => {
+  const replaced: string[] = []
+  const win = {
+    location: { pathname: "/x/", search: "", hash: "#/needs&t=locked-token" },
+    history: {
+      replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) },
+    },
+    get sessionStorage(): Storage {
+      throw new Error("storage locked")
+    },
+  }
+  const previous = (globalThis as { window?: unknown }).window
+  ;(globalThis as { window?: unknown }).window = win
+  try {
+    // Fresh module instance so this boot does not share the cached browser session.
+    const { bootWebSession: bootFresh } = await import(`../../apps/openboard/src/auth/hash-boot.ts?storage-throw=1`)
+    const boot = bootFresh()
+    assert.equal(boot.token, "locked-token")
+    assert.equal(boot.redirectPath, "/needs")
+    assert.deepEqual(replaced, ["/x/"])
+  } finally {
+    if (previous === undefined) delete (globalThis as { window?: unknown }).window
+    else (globalThis as { window?: unknown }).window = previous
+  }
+})
+
 test("browser boot is once and redirect survives until consumeRedirect", () => {
   const store = new Map<string, string>()
   const hash = { value: "#/needs&t=once-token" }

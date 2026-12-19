@@ -63,20 +63,21 @@ export function hashToAppPath(hash: string): string | null {
 const browserEnv = (): BootEnv | null => {
   const win = (globalThis as { window?: Window }).window
   if (!win?.location || typeof win.history?.replaceState !== "function") return null
-  let storage: Storage
+  let storage: BootEnv["storage"]
   try {
-    storage = win.sessionStorage
-    if (!storage) return null
+    const live = win.sessionStorage
+    if (!live) return null
+    storage = {
+      getItem: (key) => live.getItem(key),
+      setItem: (key, value) => live.setItem(key, value),
+    }
   } catch {
-    return null
+    storage = { getItem: () => null, setItem: () => {} }
   }
   return {
     location: { pathname: win.location.pathname, search: win.location.search, hash: win.location.hash },
     history: { replaceState: (data, title, url) => win.history.replaceState(data, title, url) },
-    storage: {
-      getItem: (key) => storage.getItem(key),
-      setItem: (key, value) => storage.setItem(key, value),
-    },
+    storage,
   }
 }
 

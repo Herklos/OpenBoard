@@ -20,7 +20,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const items = getNavItems(viewport.navMode, Platform.OS)
   const phone = viewport.navMode === "tabs"
 
-  const go = (href: NavItem["href"]) => router.push(href)
+  const go = (href: NavItem["href"]) => router.replace(href)
 
   const brand = (
     <Pressable
