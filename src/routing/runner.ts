@@ -15,6 +15,7 @@ export function syncRoutingQuestions(board: Board, boardDir: string, now: Date):
   for (const record of board.records()) {
     if (done(record)) continue
     for (const q of plannerOpenQuestions(board.events, record.id)) {
+      if (q.audience === "owner") continue
       const hit = autoEscalateRule(board, boardDir, record, q)
       if (hit) board.escalate(record.id, q.ref, hit.why, hit.rule)
       else if (Number.isFinite(Date.parse(q.at)) && now.getTime() - Date.parse(q.at) >= cfg.timeout_minutes * 60_000)
@@ -48,6 +49,6 @@ export function escalateFailedQuestions(board: Board, refs: readonly { id: strin
   if (boardDir && loadRoutingConfig(boardDir).questions !== "planner_first") return
   for (const { id, ref } of refs) {
     const open = plannerOpenQuestions(board.events, id).find((item) => item.ref === ref && item.state === "open")
-    if (open) board.escalate(id, ref, "Planner session failed before answering.", "planner_failed")
+    if (open && open.audience !== "owner") board.escalate(id, ref, "Planner session failed before answering.", "planner_failed")
   }
 }

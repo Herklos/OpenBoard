@@ -27,10 +27,11 @@ function ruledBoard(state: Face) {
   }
 }
 
-export function ownerSeesQuestion(mode: string, board: ReturnType<typeof ruledBoard>, boardDir: string, record: Ruled, thread: Pick<QuestionThread, "state" | "topic" | "question">): boolean {
+export function ownerSeesQuestion(mode: string, board: ReturnType<typeof ruledBoard>, boardDir: string, record: Ruled, thread: Pick<QuestionThread, "state" | "topic" | "question" | "audience">): boolean {
   if (thread.state === "answered") return false
-  if (mode !== "planner_first") return true
-  return thread.state === "escalated" || !!autoEscalateRule(board, boardDir, record, thread)
+  if (thread.audience === "owner") return true
+  if (thread.audience === "planner" || mode === "planner_first") return thread.state === "escalated" || !!autoEscalateRule(board, boardDir, record, thread)
+  return true
 }
 
 export function needsQuestionState(state: Face, boardDir: string | undefined, record: Ruled): { blocks: NeedBlock[]; question?: OwnerQuestion; questions: OwnerQuestion[] } {

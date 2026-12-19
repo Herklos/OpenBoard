@@ -1,0 +1,171 @@
+import assert from "node:assert/strict"
+import { writeFileSync } from "node:fs"
+import { join } from "node:path"
+import test from "node:test"
+import { A, approvedSpecAndTask, readyTask, tmpBoard } from "../helpers.ts"
+import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
+import { foldQuestions } from "../../src/routing/questions.ts"
+import { syncRoutingQuestions } from "../../src/routing/runner.ts"
+import { inSettledWeek, settledView } from "../../src/routing/settled.ts"
+import { needsQuestionState } from "../../src/routing/views.ts"
+import { viewsFromBoard } from "../../src/views.ts"
+import { needSection } from "../../src/web/app/model.ts"
+import { activeFilter, inboxDisposition, overruleImpact, postDisposition, questionFormKey, questionReplacesCard, settledFilterOptions, settledRowKey, showsSettled } from "../../src/web/app/settled/copy.ts"
+
+const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
+
+function routing(dir: string, questions: "owner" | "planner_first") {
+  writeFileSync(join(dir, "config.yaml"), `routing:\n  questions: ${questions}\n  timeout_minutes: 30\n`)
+}
+
+test("queued, failed, and refused dispositions stay distinct from applied", () => {
+  assert.equal(postDisposition(202, "abc"), "queued")
+  assert.equal(postDisposition(202, undefined), "failed")
+  assert.equal(postDisposition(500, "abc"), "failed")
+  assert.equal(postDisposition(202, "abc", true), "failed")
+  assert.equal(inboxDisposition("queued", false), "pending")
+  assert.equal(inboxDisposition("done", false), "applied")
+  assert.equal(inboxDisposition("applied", false), "applied")
+  assert.equal(inboxDisposition("queued", true), "refused")
+})
+
+test("question form key changes when the snapshot replaces the question", () => {
+  assert.notEqual(questionFormKey("T-1", 4), questionFormKey("T-1", 9))
+  assert.equal(questionFormKey("T-1", undefined), "T-1:")
+})
+
+test("legacy settled rows with one seq keep separate ref identities", () => {
+  const t = tmpBoard()
+  routing(t.dir, "planner_first")
+  const id = readyTask(t, "Legacy")
+  t.board.claim("builder", A, id)
+  t.board.block(A.session, id, "question", "First?", "technical")
+  t.board.block(A.session, id, "question", "Second?", "technical")
+  t.board.release(A.session, id)
+  t.board.note("unblock", { id, note: "both", role: "planner" })
+  const view = settledView(t.board, t.dir)
+  assert.equal(view.rows.length, 2)
+  assert.equal(view.rows[0]?.seq, view.rows[1]?.seq)
+  assert.notEqual(view.rows[0]?.ref, view.rows[1]?.ref)
+  assert.notEqual(settledRowKey(view.rows[0]!.seq, view.rows[0]!.ref), settledRowKey(view.rows[1]!.seq, view.rows[1]!.ref))
+  t.board.close()
+})
+
+test("open questions keep the route recorded when they were filed", () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  routing(t.dir, "owner")
+  const ownerId = readyTask(t, "Owner route")
+  t.board.claim("builder", A, ownerId)
+  t.board.block(A.session, ownerId, "question", "Which parser?", "technical")
+  t.board.release(A.session, ownerId)
+  assert.equal(foldQuestions(t.board.events, ownerId)[0]?.audience, "owner")
+  routing(boardDir, "planner_first")
+  const ownerFace = needsQuestionState(t.board, t.dir, t.board.get(ownerId))
+  assert.equal(ownerFace.question?.text, "Which parser?")
+  assert.deepEqual(syncRoutingQuestions(t.board, t.dir, new Date()).pending.map((item) => item.id), [])
+
+  routing(t.dir, "planner_first")
+  const plannerId = readyTask(t, "Planner route")
+  t.board.claim("builder", A, plannerId)
+  t.board.block(A.session, plannerId, "question", "Which cache?", "technical")
+  t.board.release(A.session, plannerId)
+  assert.equal(foldQuestions(t.board.events, plannerId)[0]?.audience, "planner")
+  routing(t.dir, "owner")
+  assert.equal(needsQuestionState(t.board, t.dir, t.board.get(plannerId)).question, undefined)
+  assert.deepEqual(syncRoutingQuestions(t.board, t.dir, new Date()).pending, [])
+  routing(t.dir, "planner_first")
+  assert.equal(syncRoutingQuestions(t.board, t.dir, new Date()).pending.some((item) => item.id === plannerId), true)
+
+  const legacy = needsQuestionState({
+    events: [{ seq: 1, ts: "2026-06-01T00:00:00.000Z", type: "block", data: { id: "T-9", kind: "question", cause: "Old?", role: "builder", topic: "technical" } }],
+    get: () => ({ id: "T-9", kind: "task", fields: {}, cites: [], links: [] }),
+  }, t.dir, { id: "T-9", kind: "task", fields: {}, cites: [], links: [] })
+  assert.equal(legacy.question, undefined)
+  routing(t.dir, "owner")
+  const legacyOwner = needsQuestionState({
+    events: [{ seq: 1, ts: "2026-06-01T00:00:00.000Z", type: "block", data: { id: "T-9", kind: "question", cause: "Old?", role: "builder", topic: "technical" } }],
+    get: () => ({ id: "T-9", kind: "task", fields: {}, cites: [], links: [] }),
+  }, t.dir, { id: "T-9", kind: "task", fields: {}, cites: [], links: [] })
+  assert.equal(legacyOwner.question?.text, "Old?")
+  t.board.close()
+})
+
+test("a question on an approval card stays on that card", () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  routing(boardDir, "owner")
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A, task.id)
+  t.board.block(A.session, task.id, "question", "Ship it?", "product")
+  t.board.requestApproval(A.session, task.id, "the check is not green")
+  const needs = viewsFromBoard(t.board, { now: new Date(), boardDir, view: "needs" }).needs as { items: Record<string, unknown>[] }
+  const row = needs.items.find((item) => item.id === task.id)
+  assert.ok(row)
+  assert.equal((row!.question as { text?: string }).text, "Ship it?")
+  assert.equal(questionReplacesCard(row!), false)
+  assert.equal(row!.seen != null || row!.requeueable === true || row!.gate === true, true)
+  assert.ok(needSection(row!))
+  t.board.close()
+})
+
+test("the seven-day trust cohort uses the snapshot clock", () => {
+  const now = new Date("2026-06-15T00:00:00.000Z")
+  assert.equal(inSettledWeek("2026-06-08T00:00:00.000Z", now), true)
+  assert.equal(inSettledWeek("2026-06-07T23:59:59.999Z", now), false)
+  const dir = tmpBoard().dir
+  const id = "T-1"
+  const events = [1, 2].map((seq) => ({
+    seq, type: "unblock", ts: seq === 1 ? "2026-06-01T00:00:00.000Z" : "2026-06-14T00:00:00.000Z",
+    data: { id, ref: seq, note: "yes", answeredBy: "planner", routed: "planner" },
+  }))
+  const view = settledView({ events, records: [{ id, title: id, run: { phase: "queued" } }] }, dir, now)
+  assert.equal(view.stats.settled, 2)
+  assert.equal(view.week.settled, 1)
+  assert.equal(view.week.overruled, 0)
+  const overruled = settledView({
+    events: [
+      ...events,
+      { seq: 3, type: "unblock", ts: "2026-06-14T01:00:00.000Z", data: { id, ref: 2, note: "no", answeredBy: "owner", supersedes: 2 } },
+    ],
+    records: [{ id, title: id, status: "done", run: { phase: "done" } }],
+  }, dir, now)
+  assert.equal(overruled.week.settled, 1)
+  assert.equal(overruled.week.overruled, 1)
+  assert.equal(overruled.rows.find((row) => row.ref === 1)?.cardPhase, "done")
+  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "done" }), /is done/)
+  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "done" }), /cannot show whether/)
+  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "queued" }), /cannot show whether/)
+  assert.match(overruleImpact({ id, canSendBack: true, cardPhase: "held" }), /Ready/)
+})
+
+test("settled filter options keep All exclusive of the settled count", () => {
+  const options = settledFilterOptions([{ id: "question", label: "Questions", count: 2 }], 4)
+  assert.deepEqual(options.map((row) => row.id), ["all", "question", "settled"])
+  assert.equal(options[0]?.count, 2)
+  assert.equal(options[2]?.count, 4)
+  assert.equal(activeFilter("nope", options), "all")
+  assert.equal(activeFilter("settled", options), "settled")
+  assert.equal(showsSettled("all"), true)
+  assert.equal(showsSettled("question"), false)
+  assert.equal(showsSettled("settled"), true)
+  assert.equal(settledFilterOptions([{ id: "question", label: "Questions", count: 1 }], 0).some((row) => row.id === "all"), false)
+})
+
+test("checked send-back returns the card to Ready", () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  routing(boardDir, "planner_first")
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A, task.id)
+  t.board.block(A.session, task.id, "question", "Hold this?", "technical")
+  const ref = foldQuestions(t.board.events, task.id)[0]!.ref
+  t.board.requestApproval(A.session, task.id, "the check is not green")
+  t.board.decide(task.id, "reject", "not yet")
+  plannerAnswerQuestion(t.board, boardDir, task.id, ref, "Yes.", PLANNER)
+  const row = settledView(t.board, boardDir).rows[0]!
+  assert.equal(row.canSendBack, true)
+  t.board.overrule({ id: task.id, ref, seq: row.seq, text: "No.", sendBack: true })
+  assert.equal(t.board.get(task.id).run.phase, "queued")
+  t.board.close()
+})

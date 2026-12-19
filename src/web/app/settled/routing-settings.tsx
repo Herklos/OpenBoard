@@ -1,62 +1,95 @@
-import { useEffect, useState } from "preact/hooks"
-import { needs, token, writeMode } from "../data.ts"
+import { h, type ComponentChildren } from "preact"
+import { useEffect, useRef, useState } from "preact/hooks"
+import { token, writeMode } from "../data.ts"
 import { toast } from "../ui/toast.tsx"
 
+type Mode = "planner_first" | "owner"
 type Body = { version?: string; path?: string; values?: Record<string, unknown>; defaults?: Record<string, unknown> }
+
+const el = (tag: string, props: Record<string, unknown> | null, ...kids: ComponentChildren[]) => h(tag, props, ...kids)
+const KEY = "routing.questions"
+const SAVE = "Couldn't save. Try again"
+const STALE = "Settings changed. Reload"
+
+function savedMode(next: Body): Mode | null {
+  const value = next.values?.[KEY] ?? next.defaults?.[KEY]
+  return value === "owner" || value === "planner_first" ? value : null
+}
+
+function headers(json = false) {
+  const out = new Headers(json ? { "Content-Type": "application/json" } : undefined)
+  if (token) out.set("Authorization", `Bearer ${token}`)
+  return out
+}
 
 export function RoutingSettings() {
   const [body, setBody] = useState<Body | null>(null)
-  const [mode, setMode] = useState<"planner_first" | "owner">("planner_first")
+  const [mode, setMode] = useState<Mode>("planner_first")
   const [error, setError] = useState("")
-  const stats = needs.value.settled?.stats
-  const settled = stats?.settled ?? 0
-  const overruled = stats?.overruled ?? 0
-  const pct = settled > 0 ? Math.round((stats?.overruleRate ?? overruled / settled) * 100) : 0
-  useEffect(() => {
-    const headers = new Headers()
-    if (token) headers.set("Authorization", `Bearer ${token}`)
-    void fetch("/api/settings", { headers }).then(async (res) => {
-      if (!res.ok) return
-      const next = await res.json() as Body
-      const value = next.values?.["routing.questions"] ?? next.defaults?.["routing.questions"]
-      setBody(next)
-      if (value === "owner" || value === "planner_first") setMode(value)
-    }).catch(() => {})
-  }, [])
-  const save = (value: "planner_first" | "owner") => {
-    if (!writeMode.value || !body?.version || !body.path) return
-    setMode(value)
+  const [retry, setRetry] = useState<Mode | null>(null)
+  const [saving, setSaving] = useState(false)
+  const flight = useRef(false)
+  const pending = useRef<Mode | null>(null)
+  const bodyRef = useRef<Body | null>(null)
+  const apply = (next: Body) => {
+    bodyRef.current = next
+    setBody(next)
+    const value = savedMode(next)
+    if (value) setMode(value)
+  }
+  const load = async () => {
+    const res = await fetch("/api/settings", { headers: headers() })
+    if (!res.ok) return
+    apply(await res.json() as Body)
+  }
+  useEffect(() => { void load().catch(() => {}) }, [])
+  const commit = (value: Mode) => {
+    const current = bodyRef.current
+    if (!writeMode.value || !current?.version || !current.path) return
+    if (flight.current) { pending.current = value; return }
+    if (value === mode && !retry) return
+    flight.current = true
+    setSaving(true)
     setError("")
-    const headers = new Headers({ "Content-Type": "application/json" })
-    if (token) headers.set("Authorization", `Bearer ${token}`)
-    void fetch("/api/settings", { method: "PUT", headers, body: JSON.stringify({ files: { [body.path]: body.version }, changes: [{ key: "routing.questions", value }] }) }).then(async (res) => {
+    setRetry(null)
+    void fetch("/api/settings", { method: "PUT", headers: headers(true), body: JSON.stringify({ files: { [current.path]: current.version }, changes: [{ key: KEY, value }] }) }).then(async (res) => {
       const payload = await res.json().catch(() => null) as { files?: { version?: string }[]; error?: string } | null
       if (!res.ok) {
-        setError(res.status === 409 || payload?.error === "settings_stale" ? "Settings changed since you opened this. Reload" : "Couldn't save. Try again")
+        setRetry(value)
+        const stale = res.status === 409 || payload?.error === "settings_stale"
+        setError(stale ? STALE : SAVE)
+        if (stale) await load().catch(() => {})
         return
       }
       const version = payload?.files?.[0]?.version
-      if (version) setBody({ ...body, version, values: { ...body.values, "routing.questions": value } })
-      toast(value === "planner_first" ? "Questions now go to the planner first." : "Every question now comes to you.")
-    }).catch(() => setError("Couldn't save. Try again"))
+      apply({ ...current, ...(version ? { version } : {}), values: { ...current.values, [KEY]: value } })
+      toast(value === "planner_first" ? "Planner answers first." : "Every question now comes to you.")
+    }).catch(() => { setRetry(value); setError(SAVE) }).finally(() => {
+      flight.current = false
+      setSaving(false)
+      const next = pending.current
+      pending.current = null
+      if (next && next !== value) commit(next)
+    })
   }
   if (!body) return null
-  return (
-    <div data-questions-settings>
-      <h2>Questions</h2>
-      <fieldset class="radio-set">
-        <legend class="vh">Who answers agent questions first</legend>
-        <label class="opt"><input type="radio" name="routing.questions" value="planner_first" checked={mode === "planner_first"} disabled={!writeMode.value} aria-describedby="q-plan" onChange={() => save("planner_first")} />
-          <span><b>Planner first <span class="pill pill-neutral">Default</span></b><span id="q-plan">The planner answers what the spec, rules and context already settle, and passes product calls on to you. You can check its answers in Needs me.</span></span>
-        </label>
-        <label class="opt"><input type="radio" name="routing.questions" value="owner" checked={mode === "owner"} disabled={!writeMode.value} aria-describedby="q-own" onChange={() => save("owner")} />
-          <span><b>Always ask me</b><span id="q-own">Every agent question comes to you. The card waits until you answer.</span></span>
-        </label>
-      </fieldset>
-      <p class="meta">routing.questions · applies to new questions. Questions already waiting stay where they are.</p>
-      {settled >= 1 ? <p class="meta">Last 7 days: the planner settled {settled} and you overruled {overruled} ({pct}%).</p> : null}
-      {writeMode.value ? null : <p class="meta">Read-only board</p>}
-      {error ? <p class="q-err" role="alert">{error}</p> : null}
-    </div>
+  const choice = (value: Mode, title: ComponentChildren, copy: string, described: string) => el("label", { class: "opt" },
+    el("input", { type: "radio", name: KEY, value, checked: mode === value, "aria-describedby": described, onChange: () => commit(value) }),
+    el("span", null, el("b", null, title), el("span", { id: described }, copy)),
+  )
+  return el("div", { "data-questions-settings": true },
+    el("h2", null, "Questions"),
+    el("fieldset", { class: "radio-set", disabled: saving || !writeMode.value },
+      el("legend", { class: "vh" }, "Who answers first"),
+      choice("planner_first", ["Planner first ", el("span", { class: "pill pill-neutral" }, "Default")], "Known calls stay with the planner. Product calls come to you.", "q-plan"),
+      choice("owner", "Always ask me", "Every question comes to you.", "q-own"),
+    ),
+    el("p", { class: "meta" }, `${KEY} · new questions only.`),
+    writeMode.value ? null : el("p", { class: "meta" }, "Read-only board"),
+    error ? el("p", { class: "q-err", role: "alert" },
+      error,
+      retry ? el("button", { type: "button", "data-settings-retry": true, onClick: () => commit(retry) }, "Retry") : null,
+      error.includes("Reload") ? el("button", { type: "button", "data-settings-reload": true, onClick: () => { void load().catch(() => {}) } }, "Reload") : null,
+    ) : null,
   )
 }

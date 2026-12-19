@@ -1,10 +1,24 @@
-import { useState } from "preact/hooks"
-import { go, needs, openId, postAction, writeMode } from "../data.ts"
-import { IdChip } from "../ui/id-chip.tsx"
+import { useRef, useState } from "preact/hooks"
+import { go, needs, openId, writeMode } from "../data.ts"
+import { focusAfterLeave } from "../ui/action.ts"
 import { say } from "../ui/use-action.tsx"
 import { toast } from "../ui/toast.tsx"
+import { el, overruleImpact, settledRowKey } from "./copy.ts"
+import { useBoardAction } from "./follow.tsx"
 
 type Row = NonNullable<NonNullable<typeof needs.value.settled>["rows"]>[number]
+
+const NEED_TEXT = "Write your answer, or pick a different choice."
+const tell = (message: string) => say(message, "polite")
+const on = (open: boolean) => open ? "true" : "false"
+
+function btn(className: string, label: string, props: Record<string, unknown>, text: string) {
+  return el("button", { type: "button", class: className, "aria-label": label, ...props }, text)
+}
+
+function pair(term: string, value: unknown) {
+  return el("div", null, el("dt", null, term), el("dd", null, value as string))
+}
 
 function clock(iso?: string): string {
   if (!iso) return ""
@@ -13,104 +27,118 @@ function clock(iso?: string): string {
   return date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false })
 }
 
+function stop(event: Event, hash: string) {
+  event.preventDefault()
+  go(hash)
+}
+
 export function SettledSection() {
   const view = needs.value.settled
   const rows = view?.rows ?? []
-  const [open, setOpen] = useState<number | null>(null)
-  const [form, setForm] = useState<number | null>(null)
-  const [drafts, setDrafts] = useState<Record<number, string>>({})
-  const [sendBack, setSendBack] = useState<Record<number, boolean>>({})
-  const [error, setError] = useState("")
+  const [open, setOpen] = useState<string | null>(null)
+  const [form, setForm] = useState<string | null>(null)
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [sendBack, setSendBack] = useState<Record<string, boolean>>({})
+  const [localError, setLocalError] = useState("")
+  const action = useBoardAction("Fine")
+  const overruleAction = useBoardAction("Overruled")
+  const overruleButton = useRef<HTMLButtonElement>(null)
   if (!rows.length) return null
   const pending = rows.filter((row) => row.state === "open").length
-  const stats = view?.stats
-  const settled = stats?.settled ?? rows.length
-  const overruled = stats?.overruled ?? rows.filter((row) => row.state === "overruled").length
-  const pct = settled > 0 ? Math.round((stats?.overruleRate ?? overruled / settled) * 100) : 0
-  const ack = async (row: Row) => {
-    const result = await postAction({ action: "settled_ack", seq: row.seq })
-    if (result.status !== 202) return
-    toast("Marked fine.")
-    say(`Marked fine. ${Math.max(0, pending - 1)} left to check.`, "polite")
+  const week = view?.week
+  const settled = week?.settled ?? 0
+  const overruled = week?.overruled ?? 0
+  const pct = settled > 0 ? Math.round((week?.overruleRate ?? overruled / settled) * 100) : 0
+  const ack = (row: Row) => {
+    const card = document.getElementById(`sr-${settledRowKey(row.seq, row.ref)}`)
+    void action.send({ action: "settled_ack", seq: row.seq }, () => {
+      if (card) focusAfterLeave(card)
+      toast("Marked fine.")
+      tell("Marked fine.")
+    })
   }
-  const overrule = async (row: Row, field: HTMLTextAreaElement | null) => {
-    const text = (field?.value || drafts[row.seq] || "").trim()
+  const overrule = (row: Row, key: string) => {
+    const text = (drafts[key] || "").trim()
     if (!text) {
-      setError("Write your answer, or pick a different choice.")
-      say("Write your answer, or pick a different choice.", "polite")
+      setLocalError(NEED_TEXT)
+      tell(NEED_TEXT)
       return
     }
-    setError("")
-    const result = await postAction({ action: "overrule", seq: row.seq, id: row.id, ...(typeof row.ref === "number" ? { ref: row.ref } : {}), text, ...(sendBack[row.seq] ? { sendBack: true } : {}) })
-    if (result.status !== 202) { setError(result.sentence || "Couldn't save. Try again."); return }
-    setForm(null)
-    toast(`Overruled. ${row.askedBy || "The asker"} notified.`)
-    say(`Overruled. ${row.id} updated, ${row.askedBy || "the asker"} notified.`, "polite")
+    setLocalError("")
+    const card = document.getElementById(`sr-${key}`)
+    const asker = row.askedBy || "the asker"
+    void overruleAction.send({ action: "overrule", seq: row.seq, id: row.id, ...(typeof row.ref === "number" ? { ref: row.ref } : {}), text, ...(sendBack[key] ? { sendBack: true } : {}) }, () => {
+      setForm(null)
+      setDrafts((prev) => ({ ...prev, [key]: "" }))
+      if (card) focusAfterLeave(card)
+      const line = `Overruled. ${asker} notified.`
+      toast(line)
+      tell(line)
+    })
   }
-  return (
-    <section class="settled">
-      <div class="s-head">
-        <h2 id="settled-h">Settled without you{pending ? <span class="count">{pending}</span> : null}</h2>
-        {settled >= 1 ? <p class="trust"><span class="bar" aria-hidden="true"><i style={`width:${pct}%`} /></span><span>Last 7 days: {settled} settled · you overruled {overruled} ({pct}%)</span></p> : null}
-      </div>
-      <p class="s-cap">The planner answered these from the spec, rules and context, and the agents went ahead. Check them when you have a moment.</p>
-      {settled >= 5 && pct >= 20 ? <p class="s-hint">You overruled {overruled} of {settled} this week. The planner may be missing context. <a href="#/product/context" onClick={(event) => { event.preventDefault(); go("#/product/context") }}>Edit context</a> · <a href="#/settings" onClick={(event) => { event.preventDefault(); go("#/settings") }}>Always ask me</a></p> : null}
-      <ul class="card s-list" aria-labelledby="settled-h">
-        {rows.map((row) => {
-          const asker = row.askedBy || "agent"
-          const shown = open === row.seq
-          const editing = form === row.seq
-          return (
-            <li class="srow" key={row.seq} data-st={row.state}>
-              <article aria-labelledby={`sh-${row.seq}`}>
-                <div class="s-line">
-                  <button type="button" class="idchip" onClick={() => { openId.value = row.id }}>{row.id}</button>
-                  <div>
-                    <h3 class="s-q" id={`sh-${row.seq}`}>{row.question}</h3>
-                    {row.state === "overruled" ? null : <p class="s-a"><span class="vh">Planner answered: </span>{row.answer}</p>}
-                  </div>
-                  <span class="s-meta">{asker} asked · <time>{clock(row.at)}</time>{row.model ? <span class="s-model"> · planner · {row.model}</span> : null}</span>
-                  <div class="s-acts">
-                    <button type="button" class="btn btn-ghost" aria-expanded={shown ? "true" : "false"} aria-controls={`sd-${row.seq}`} aria-label={`Details: ${row.id}`} onClick={() => setOpen(shown ? null : row.seq)}>Details</button>
-                    {writeMode.value && row.state === "open" ? <button type="button" class="btn btn-ghost" aria-label={`Fine: ${row.id}`} onClick={() => { void ack(row) }}>Fine</button> : null}
-                    {writeMode.value && row.state !== "overruled" ? <button type="button" class="btn btn-secondary" aria-expanded={editing ? "true" : "false"} aria-label={`Overrule: ${row.id}`} onClick={() => { setError(""); setForm(editing ? null : row.seq) }}>Overrule</button> : null}
-                    {row.state === "fine" ? <span class="pill pill-ok">Fine</span> : null}
-                    {row.state === "overruled" ? <span class="pill pill-info">Overruled</span> : null}
-                  </div>
-                </div>
-                {shown ? (
-                  <dl class="s-dl" id={`sd-${row.seq}`}>
-                    <div><dt>Question</dt><dd>{row.question}</dd></div>
-                    <div><dt>Planner answered</dt><dd>{row.answer}</dd></div>
-                    {row.model ? <div><dt>Session</dt><dd>{row.model}</dd></div> : null}
-                  </dl>
-                ) : null}
-                {editing && writeMode.value ? (
-                  <div class="s-form">
-                    <p class="callout callout-warn" role="note">{row.canSendBack ? `${row.id} has moved on. Overruling can send ${row.id} back to Ready with your answer.` : `${asker} hasn't used this answer yet. Yours replaces it before it does.`}</p>
-                    <label class="qf"><span>Your answer <span class="hint-i">· replaces the planner's. Required.</span></span>
-                      <textarea rows={2} placeholder={`What should ${asker} do instead?`} value={drafts[row.seq] ?? ""} onInput={(event) => setDrafts({ ...drafts, [row.seq]: (event.currentTarget as HTMLTextAreaElement).value })} />
-                    </label>
-                    {row.canSendBack ? <label><input type="checkbox" checked={sendBack[row.seq] === true} onChange={(event) => setSendBack({ ...sendBack, [row.seq]: (event.currentTarget as HTMLInputElement).checked })} /> Send card back to Ready</label> : null}
-                    {error ? <p class="q-err" role="alert">{error}</p> : null}
-                    <div class="actions">
-                      <button type="button" class="btn btn-accent" onClick={(event) => { void overrule(row, (event.currentTarget as HTMLElement).closest(".s-form")?.querySelector("textarea") ?? null) }}>Overrule</button>
-                      <button type="button" class="btn btn-ghost" onClick={() => { setForm(null); setError("") }}>Cancel</button>
-                    </div>
-                  </div>
-                ) : null}
-                {row.state === "overruled" ? (
-                  <div class="s-over">
-                    <p><del><span class="vh">Planner's answer, replaced: </span>{row.answer}</del><span class="s-who">Planner · {clock(row.at)}</span></p>
-                    <p><ins><span class="vh">Your answer: </span>{row.overruledText}</ins><span class="s-who">You</span></p>
-                  </div>
-                ) : null}
-              </article>
-            </li>
-          )
-        })}
-      </ul>
-      {writeMode.value ? null : <p class="meta">Read-only board</p>}
-    </section>
+  const error = localError || action.error || overruleAction.error
+  const writable = writeMode.value
+  return el("section", { class: "settled" },
+    el("div", { class: "s-head" },
+      el("h2", { id: "settled-h" }, "Settled without you", pending ? el("span", { class: "count" }, pending) : null),
+      settled >= 1 ? el("p", { class: "trust" }, el("span", { class: "bar", "aria-hidden": "true" }, el("i", { style: `width:${pct}%` })), `Last 7 days: ${settled} settled · you overruled ${overruled} (${pct}%)`) : null,
+    ),
+    el("p", { class: "s-cap" }, "The planner answered these. Check them when you can."),
+    settled >= 5 && pct >= 20 ? el("p", { class: "s-hint" },
+      `You overruled ${overruled} of ${settled} this week. The planner may be missing context. `,
+      el("a", { href: "#/product/context", onClick: (event: Event) => stop(event, "#/product/context") }, "Edit context"),
+      " · ",
+      el("a", { href: "#/settings", onClick: (event: Event) => stop(event, "#/settings") }, "Always ask me"),
+    ) : null,
+    el("ul", { class: "card s-list", "aria-labelledby": "settled-h" },
+      rows.map((row) => {
+        const key = settledRowKey(row.seq, row.ref)
+        const asker = row.askedBy || "agent"
+        const shown = open === key
+        const editing = form === key
+        return el("li", { class: "srow", key, "data-st": row.state },
+          el("article", { id: `sr-${key}`, "data-row": true, "data-id": row.id, tabIndex: -1, "aria-labelledby": `sh-${key}` },
+            el("div", { class: "s-line" },
+              el("button", { type: "button", class: "idchip", onClick: () => { openId.value = row.id } }, row.id),
+              el("div", null,
+                el("h3", { class: "s-q", id: `sh-${key}` }, row.question),
+                row.state === "overruled" ? null : el("p", { class: "s-a" }, el("span", { class: "vh" }, "Planner answered: "), row.answer),
+              ),
+              el("span", { class: "s-meta" }, `${asker} asked · `, el("time", null, clock(row.at)), row.model ? ` · planner · ${row.model}` : ""),
+              el("div", { class: "s-acts" },
+                btn("btn btn-ghost", `Details: ${row.id}`, { "aria-expanded": on(shown), "aria-controls": `sd-${key}`, onClick: () => setOpen(shown ? null : key) }, "Details"),
+                writable && row.state === "open" ? btn("btn btn-ghost", `Fine: ${row.id}`, { disabled: action.busy, onClick: () => ack(row) }, action.busy ? "Queued…" : "Fine") : null,
+                writable && row.state !== "overruled" ? btn("btn btn-secondary", `Overrule: ${row.id}`, { ref: editing ? overruleButton : undefined, "aria-expanded": on(editing), onClick: () => { setLocalError(""); overruleAction.setError(""); setForm(editing ? null : key) } }, overruleAction.busy && editing ? "Queued…" : "Overrule") : null,
+                row.state === "fine" ? el("span", { class: "pill pill-ok" }, "Fine") : null,
+                row.state === "overruled" ? el("span", { class: "pill pill-info" }, "Overruled") : null,
+              ),
+            ),
+            shown ? el("dl", { class: "s-dl", id: `sd-${key}` },
+              pair("Question", row.question),
+              pair("Planner answered", row.answer),
+              row.model ? pair("Session", row.model) : null,
+            ) : null,
+            editing && writable ? el("div", { class: "s-form" },
+              el("p", { class: "callout callout-warn", role: "note" }, overruleImpact(row)),
+              el("label", { class: "qf" },
+                el("span", null, "Your answer"),
+                el("textarea", { rows: 2, placeholder: `What should ${asker} do instead?`, disabled: overruleAction.busy, value: drafts[key] ?? "", onInput: (event: Event) => setDrafts({ ...drafts, [key]: (event.currentTarget as HTMLTextAreaElement).value }) }),
+              ),
+              row.canSendBack ? el("label", null, el("input", { type: "checkbox", checked: sendBack[key] === true, onChange: (event: Event) => setSendBack({ ...sendBack, [key]: (event.currentTarget as HTMLInputElement).checked }) }), " Send card back to Ready") : null,
+              error ? el("p", { class: "q-err", role: "alert" }, error) : null,
+              el("div", { class: "actions" },
+                btn("btn btn-accent", "Overrule", { disabled: overruleAction.busy, onClick: () => overrule(row, key) }, overruleAction.phase === "queued" ? "Queued…" : "Overrule"),
+                btn("btn btn-ghost", "Cancel", { onClick: () => { setForm(null); setLocalError(""); overruleAction.setError(""); overruleButton.current?.focus() } }, "Cancel"),
+              ),
+            ) : null,
+            row.state === "overruled" ? el("div", { class: "s-over" },
+              el("p", null, el("del", null, el("span", { class: "vh" }, "Planner's answer, replaced: "), row.answer), el("span", { class: "s-who" }, "Planner · ", clock(row.at))),
+              el("p", null, el("ins", null, el("span", { class: "vh" }, "Your answer: "), row.overruledText), el("span", { class: "s-who" }, "You")),
+            ) : null,
+          ),
+        )
+      }),
+    ),
+    writable ? null : el("p", { class: "meta" }, "Read-only board"),
   )
 }

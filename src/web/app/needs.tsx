@@ -15,7 +15,8 @@ import { EmptyState } from "./states.tsx"
 import { ActionButton } from "./ui/action-button.tsx"
 import { approveBody, bulkLine, focusAfterLeave, remainingAfter, whenDone } from "./ui/action.ts"
 import { runner, say } from "./ui/use-action.tsx"
-import { QuestionCard } from "./settled/question-card.tsx"
+import { activeFilter, el, questionFormKey, questionReplacesCard, settledFilterOptions, showsSettled } from "./settled/copy.ts"
+import { QuestionCard, QuestionForm } from "./settled/question-card.tsx"
 import { SettledSection } from "./settled/settled-section.tsx"
 import { toast } from "./ui/toast.tsx"
 
@@ -32,14 +33,12 @@ function ContextRulesRow() {
   const age = Number.isFinite(oldest) ? ageLabel(Math.max(0, (Date.now() - oldest) / 1000)) : ""
   const meta = `${shown.join(" · ")}${extra > 0 ? ` · +${extra} more` : ""}${age ? ` · oldest ${age}` : ""}`
   const review = () => { go("#/product/context"); window.setTimeout(() => document.getElementById("suggestions")?.scrollIntoView(), 50) }
-  return (
-    <section>
-      <h2>Context & rules {count}</h2>
-      <article class="need sugg" data-suggestions-need>
-        <div class="t"><b>{count === 1 ? "1 suggestion" : `${count} suggestions`}</b><span>{meta}</span></div>
-        <button type="button" class="btn btn-ghost" onClick={review}>Review</button>
-      </article>
-    </section>
+  return el("section", null,
+    el("h2", null, "Context & rules ", count),
+    el("article", { class: "need sugg", "data-suggestions-need": true },
+      el("div", { class: "t" }, el("b", null, count === 1 ? "1 suggestion" : `${count} suggestions`), el("span", null, meta)),
+      el("button", { type: "button", class: "btn btn-ghost", onClick: review }, "Review"),
+    ),
   )
 }
 
@@ -61,24 +60,18 @@ function Body({ item }: { item: NeedRow }) {
     const goal = typeof item.goal === "string" ? item.goal.trim() : ""
     const acceptance = list(item.acceptance).map((row) => String(row.text ?? row).trim()).filter(Boolean)
     if (!goal && !acceptance.length) return null
-    return (
-      <div class="split">
-        {goal ? <section><h3>Goal</h3><p>{goal}</p></section> : null}
-        {acceptance.length ? <section><h3>Acceptance</h3><ul>{acceptance.map((text) => <li>{text}</li>)}</ul></section> : null}
-      </div>
+    return el("div", { class: "split" },
+      goal ? el("section", null, el("h3", null, "Goal"), el("p", null, goal)) : null,
+      acceptance.length ? el("section", null, el("h3", null, "Acceptance"), el("ul", null, acceptance.map((text) => el("li", null, text)))) : null,
     )
   }
   const options = list(item.options)
   if (kind === "decision" && options.length) {
-    return (
-      <div class="split">
-        {options.map((option) => (
-          <section class="option">
-            {option.recommended ? <span class="pill pill-ok">Recommended</span> : null}
-            <p>{String(option.label ?? "")}</p>
-          </section>
-        ))}
-      </div>
+    return el("div", { class: "split" },
+      options.map((option) => el("section", { class: "option" },
+        option.recommended ? el("span", { class: "pill pill-ok" }, "Recommended") : null,
+        el("p", null, String(option.label ?? "")),
+      )),
     )
   }
   const blockers = list(item.blockers)
@@ -86,62 +79,58 @@ function Body({ item }: { item: NeedRow }) {
     const lines = needSentences(item)
     const summary = typeof item.summary === "string" ? item.summary : ""
     if (!summary || lines.includes(summary)) return null
-    return <p>{summary}</p>
+    return el("p", null, summary)
   }
-  return (
-    <ul class="blockers">
-      {blockers.map((row) => (
-        <li>
-          <span class="pill pill-neutral">{String(row.kind ?? "other")}</span>
-          <span>{String(row.cause ?? "")}</span>
-          <span class="meta">{blockerAge(row.since ?? item.sinceUtc, item.ageSeconds)}</span>
-        </li>
-      ))}
-    </ul>
+  return el("ul", { class: "blockers" },
+    blockers.map((row) => el("li", null,
+      el("span", { class: "pill pill-neutral" }, String(row.kind ?? "other")),
+      el("span", null, String(row.cause ?? "")),
+      el("span", { class: "meta" }, blockerAge(row.since ?? item.sinceUtc, item.ageSeconds)),
+    )),
   )
 }
 
 function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { item: NeedRow; left: number; picked: boolean; onPick: (id: string) => void; causedBy?: string; blockers?: StallBlocker[] }) {
   const id = String(item.id ?? "")
-  if (item.question && typeof item.question === "object") return <QuestionCard item={item} />
+  const asked = item.question && typeof item.question === "object" ? item : null
+  const form = asked ? <QuestionForm key={questionFormKey(id, (asked.question as { ref?: number }).ref)} item={asked} /> : null
+  if (asked && questionReplacesCard(item)) return el(QuestionCard, { item })
   const face = stuckFace(item, blockers)
   if (face) {
     const role = id.startsWith("runner:") ? id.slice("runner:".length) : ""
-    const blocker = blockers.find((row) => row.reason === "daily_limit" && id === "runner:daily_limit")
-      ?? blockers.find((row) => row.reason === "usage_stopped" && id === "runner:usage")
-      ?? blockers.find((row) => row.reason === "paused" && id === "runner:paused")
-      ?? blockers.find((row) => row.reason === "suspended" && row.roles !== "all" && row.roles.includes(role))
-      ?? blockers.find((row) => row.triggerCard?.id === id)
+    const blocker = blockers.find((row) =>
+      (row.reason === "daily_limit" && id === "runner:daily_limit")
+      || (row.reason === "usage_stopped" && id === "runner:usage")
+      || (row.reason === "paused" && id === "runner:paused")
+      || (row.reason === "suspended" && row.roles !== "all" && row.roles.includes(role))
+      || row.triggerCard?.id === id)
     const one = blocker && blocker.reason === "suspended" && blocker.roles !== "all" ? { ...blocker, roles: [role] } : blocker
-    return <StuckNeed item={item} face={face} causedBy={causedBy} blocker={one} onOpen={face.loop ? () => { openId.value = id } : undefined} />
+    return el("div", { class: "need-mix" }, el(StuckNeed, { item, face, causedBy, blocker: one, onOpen: face.loop ? () => { openId.value = id } : undefined }), form)
   }
   const section = needSection(item)
   const tag = groupTag(item)
   const card = useRef<HTMLElement>(null)
-  return (
-    <article ref={card} class="need" data-row data-id={id} data-stall={section === "stuck" ? "runner" : undefined} data-caused-by={causedBy} tabIndex={-1} onClick={() => { if (!id.startsWith("provider:") && !id.startsWith("runner:") && !id.startsWith("login:") && !id.startsWith("breaker:")) openId.value = id }}>
-      <header class="need-head">
-        {section === "approval" ? <input type="checkbox" aria-label={`Select ${id}`} checked={picked} onClick={(event) => event.stopPropagation()} onChange={() => onPick(id)} /> : null}
-        <IdChip id={id} />
-        {decisionTag(item) ? <span class="pill pill-info">{decisionTag(item)}</span> : null}
-        <h3>{needSentences(item)[0] || cardTitle(item)}</h3>
-        <span class="age">{ageLabel(item.ageSeconds)}</span>
-      </header>
-      <div class="status-line">
-        <Pill kind={PILL[section]} />
-        <span>{needSentences(item).slice(1).join(" ")}</span>
-        {tag ? <span class="pill pill-neutral">{tag}</span> : null}
-      </div>
-      {meta(item) ? <p class="meta">{meta(item)}</p> : null}
-      <Body item={item} />
-      <ActionRow item={item} left={left} onExit={() => { if (card.current) focusAfterLeave(card.current) }} />
-      {(() => {
-        const pending = inboxItems.value.find((row) => row.state === "queued" && row.targetId === id)
-        if (!pending) return null
-        const state = actionState({ writerAlive: writerAlive.value }, Date.now(), Date.now() - (pending.ageMs ?? 0))
-        return <PendingAction action={pending.action} state={state} onCancel={pending.requestId ? () => { void cancelQueued(pending.requestId) } : undefined} />
-      })()}
-    </article>
+  const lines = needSentences(item)
+  const openable = !/^(provider|runner|login|breaker):/.test(id)
+  const pending = inboxItems.value.find((row) => row.state === "queued" && row.targetId === id)
+  return el("article", { ref: card, class: "need", "data-row": true, "data-id": id, "data-stall": section === "stuck" ? "runner" : undefined, "data-caused-by": causedBy, tabIndex: -1, onClick: () => { if (openable) openId.value = id } },
+    el("header", { class: "need-head" },
+      section === "approval" || item.seen != null ? el("input", { type: "checkbox", "aria-label": `Select ${id}`, checked: picked, onClick: (event: Event) => event.stopPropagation(), onChange: () => onPick(id) }) : null,
+      el(IdChip, { id }),
+      decisionTag(item) ? el("span", { class: "pill pill-info" }, decisionTag(item)) : null,
+      el("h3", null, lines[0] || cardTitle(item)),
+      el("span", { class: "age" }, ageLabel(item.ageSeconds)),
+    ),
+    el("div", { class: "status-line" },
+      el(Pill, { kind: PILL[section] }),
+      el("span", null, lines.slice(1).join(" ")),
+      tag ? el("span", { class: "pill pill-neutral" }, tag) : null,
+    ),
+    meta(item) ? el("p", { class: "meta" }, meta(item)) : null,
+    el(Body, { item }),
+    el(ActionRow, { item, left, onExit: () => { if (card.current) focusAfterLeave(card.current) } }),
+    form,
+    pending ? el(PendingAction, { action: pending.action, state: actionState({ writerAlive: writerAlive.value }, Date.now(), Date.now() - (pending.ageMs ?? 0)), onCancel: pending.requestId ? () => { void cancelQueued(pending.requestId) } : undefined }) : null,
   )
 }
 
@@ -149,8 +138,9 @@ export function NeedsScreen() {
   const items = (needs.value.items ?? []) as NeedRow[]
   const blockers = asBlockers(needs.value.blockers)
   const orderedStuck = stuckOrder(items, blockers)
-  const filters = kindFilters(items).map((row) => row.id === "stuck" ? { ...row, count: orderedStuck.length } : row)
+  const categories = kindFilters(items).filter((row) => row.id !== "all").map((row) => row.id === "stuck" ? { ...row, count: orderedStuck.length } : row)
   const settledCount = needs.value.settled?.rows?.length ?? 0
+  const filterOptions = settledFilterOptions(categories, settledCount)
   const [filter, setFilter] = useState("all")
   const [selected, setSelected] = useState<string[]>([])
   const [bar, setBar] = useState("")
@@ -165,70 +155,71 @@ export function NeedsScreen() {
     const row = seen as { phase?: unknown; step?: unknown; pendingHash?: unknown }
     if (typeof row.phase !== "string" || typeof row.step !== "string" || typeof row.pendingHash !== "string") return []
     const version = typeof item.version === "number" ? item.version : undefined
-    return [{ id, seen: { phase: row.phase, step: row.step, pendingHash: row.pendingHash } as Seen, baseVersion: version }]
+    return [{ id, seen: row as Seen, baseVersion: version }]
   })
-  const active = filter === "settled" || filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
+  const active = activeFilter(filter, filterOptions)
   const visible = active === "all" ? items : active === "settled" ? [] : items.filter((item) => needSection(item) === active)
-  const filterOptions = [...filters.map((row) => ({ id: row.id, label: `${row.label} ${row.count}` })), ...(settledCount > 0 ? [{ id: "settled", label: `Settled ${settledCount}` }] : [])]
   const sections: SectionId[] = ["approval", "blocked", "question"]
   const stuckRows = (active === "all" || active === "stuck") ? orderedStuck : []
-  return (
-    <div data-needs-page>
-      <header class="page-head">
-        <h1 data-screen-name data-needs-title>Needs me</h1>
-        <span data-needs-count>{needsCount.value}</span>
-        {oldestLine(items) ? <span data-needs-age>{oldestLine(items)}</span> : null}
-      </header>
-      {filterOptions.length > 1 ? <Segmented label="Filters" value={active} options={filterOptions} onChange={setFilter} /> : null}
-      {selected.length ? <div class="actions" data-bulk><span>{bar || `${selected.length} selected`}</span>{bar ? <progress data-bulk-progress value={mark} aria-label={bar} max={selected.length} /> : null}{bar ? <button type="button" data-bulk-stop onClick={() => { stop.current = true }}>Stop after this one</button> : null}<ActionButton cardId="needs-bulk" action="bulk_approve" label={`Approve ${selected.length}`} send={async () => {
-        stop.current = false
-        const rows = rowsOf()
-        const result = await bulkLine(rows, async (row) => {
-          const source = rows.find((item) => item.id === row.id)!
-          const clickId = clickIds.current.get(row.id) ?? crypto.randomUUID()
-          clickIds.current.set(row.id, clickId)
-          const outcome = await whenDone(runner.start.bind(runner), {
-            cardId: row.id, action: "approve", label: "Approve", baseVersion: row.baseVersion, left: 0,
-            payload: approveBody(decidePayload("approve", row.id, source.seen), row.baseVersion, clickId),
-          })
-          if (outcome.ok) clickIds.current.delete(row.id)
-          return outcome
-        }, { onStep: (text) => { setBar(text); setMark(Number(/^Approving (\d+)/.exec(text)?.[1] ?? 0)) }, stopAfter: () => stop.current })
-        setBar("")
-        setMark(0)
-        setSelected(result.failed)
-        toast(result.toast)
-        say(result.live, "polite")
-        return { status: 202 }
-      }} /></div> : null}
-      {items.length === 0 && !(needs.value.suggestions?.count) ? <EmptyState kind="needs" /> : null}
-      <div data-list>
-        {stuckRows.length ? (
-          <section key="stuck">
-            <h2>{sectionLabel("stuck")} <span class="count">{stuckRows.length}</span></h2>
-            {stuckRows.map(({ item, causedBy }) => {
-              const id = String(item.id ?? "")
-              return <NeedCard key={`${id}-${causedBy ?? ""}`} item={item} causedBy={causedBy} blockers={blockers} left={0} picked={selected.includes(id)} onPick={pick} />
-            })}
-          </section>
-        ) : null}
-        {sections.flatMap((section) => {
-          const rows = visible.filter((item) => needSection(item) === section)
-          const block = rows.length ? (
-            <section key={section}>
-              <h2>{sectionLabel(section)}</h2>
-              {rows.map((item) => {
-                const id = String(item.id ?? "")
-                return <NeedCard key={id} item={item} left={remainingAfter(visible.indexOf(item), visible.length)} picked={selected.includes(id)} onPick={pick} />
-              })}
-            </section>
-          ) : null
-          return block
-        })}
-        <ContextRulesRow key="context-rules" />
-        <SettledSection />
-      </div>
-      <RejectedCard />
-    </div>
+  const approve = async () => {
+    stop.current = false
+    const rows = rowsOf()
+    const result = await bulkLine(rows, async (row) => {
+      const source = rows.find((item) => item.id === row.id)!
+      const clickId = clickIds.current.get(row.id) ?? crypto.randomUUID()
+      clickIds.current.set(row.id, clickId)
+      const outcome = await whenDone(runner.start.bind(runner), {
+        cardId: row.id, action: "approve", label: "Approve", baseVersion: row.baseVersion, left: 0,
+        payload: approveBody(decidePayload("approve", row.id, source.seen), row.baseVersion, clickId),
+      })
+      if (outcome.ok) clickIds.current.delete(row.id)
+      return outcome
+    }, { onStep: (text) => { setBar(text); setMark(Number(/^Approving (\d+)/.exec(text)?.[1] ?? 0)) }, stopAfter: () => stop.current })
+    setBar("")
+    setMark(0)
+    setSelected(result.failed)
+    toast(result.toast)
+    say(result.live, "polite")
+    return { status: 202 }
+  }
+  const age = oldestLine(items)
+  return el("div", { "data-needs-page": true },
+    el("header", { class: "page-head" },
+      el("h1", { "data-screen-name": true, "data-needs-title": true }, "Needs me"),
+      el("span", { "data-needs-count": true }, needsCount.value),
+      age ? el("span", { "data-needs-age": true }, age) : null,
+    ),
+    filterOptions.length > 1 ? el(Segmented, { label: "Filters", value: active, options: filterOptions, onChange: setFilter }) : null,
+    selected.length ? el("div", { class: "actions", "data-bulk": true },
+      el("span", null, bar || `${selected.length} selected`),
+      bar ? el("progress", { "data-bulk-progress": true, value: mark, "aria-label": bar, max: selected.length }) : null,
+      bar ? el("button", { type: "button", "data-bulk-stop": true, onClick: () => { stop.current = true } }, "Stop after this one") : null,
+      el(ActionButton, { cardId: "needs-bulk", action: "bulk_approve", label: `Approve ${selected.length}`, send: approve }),
+    ) : null,
+    items.length === 0 && !needs.value.suggestions?.count ? el(EmptyState, { kind: "needs" }) : null,
+    el("div", { "data-list": true },
+      stuckRows.length ? el("section", { key: "stuck" },
+        el("h2", null, sectionLabel("stuck"), " ", el("span", { class: "count" }, stuckRows.length)),
+        stuckRows.map(({ item, causedBy }) => {
+          const id = String(item.id ?? "")
+          return el(NeedCard, { key: `${id}-${causedBy ?? ""}`, item, causedBy, blockers, left: 0, picked: selected.includes(id), onPick: pick })
+        }),
+      ) : null,
+      sections.flatMap((section) => {
+        const rows = visible.filter((item) => needSection(item) === section)
+        if (!rows.length) return []
+        return el("section", { key: section },
+          el("h2", null, sectionLabel(section)),
+          rows.map((item) => {
+            const id = String(item.id ?? "")
+            const ref = (item.question as { ref?: number } | undefined)?.ref
+            return el(NeedCard, { key: questionFormKey(id, ref), item, left: remainingAfter(visible.indexOf(item), visible.length), picked: selected.includes(id), onPick: pick })
+          }),
+        )
+      }),
+      el(ContextRulesRow, { key: "context-rules" }),
+      showsSettled(active) ? el(SettledSection, null) : null,
+    ),
+    el(RejectedCard, null),
   )
 }

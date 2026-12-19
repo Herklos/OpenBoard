@@ -23,17 +23,18 @@ export function DrawerQuestions({ questions }: { questions: unknown }) {
           const current = typeof item.answer === "string" ? item.answer : ""
           const when = clock(item.answeredAt ?? item.at)
           const model = typeof item.model === "string" ? item.model : ""
+          const note = `answered without you${model ? ` · ${model}` : ""}${when ? ` · ${when}` : ""}`
           return (
             <li key={String(item.ref ?? item.question)}>
               <p><b>{String(item.askedBy ?? "")}</b> · {item.state === "answered" ? "answered" : "open"}</p>
               <p>{String(item.question ?? "")}</p>
               {struck ? (
                 <>
-                  <p><del><span class="vh">Planner's answer, replaced: </span>{struck}</del> <span class="mark">answered without you{model ? ` · ${model}` : ""}{when ? ` · ${when}` : ""}</span></p>
+                  <p><del><span class="vh">Planner's answer, replaced: </span>{struck}</del> <span class="mark">{note}</span></p>
                   {current ? <p><b>You</b> {current}</p> : null}
                 </>
               ) : current ? (
-                <p><b>{String(item.answeredBy ?? "")}</b> {current}{planner ? <span class="mark"> · answered without you{model ? ` · ${model}` : ""}{when ? ` · ${when}` : ""}</span> : null}</p>
+                <p><b>{String(item.answeredBy ?? "")}</b> {current}{planner ? <span class="mark"> · {note}</span> : null}</p>
               ) : null}
             </li>
           )
