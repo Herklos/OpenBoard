@@ -1,5 +1,6 @@
 node_modules
 dist/
+.expo/
 release-out/
 .board/state/
 .board/records/

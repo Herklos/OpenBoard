@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "OpenBoard",
+    "slug": "openboard",
+    "scheme": "openboard",
+    "userInterfaceStyle": "automatic",
+    "web": { "output": "static" },
+    "plugins": ["expo-router"],
+    "experiments": { "baseUrl": "/x" }
+  }
+}
