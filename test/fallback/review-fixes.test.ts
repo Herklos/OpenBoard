@@ -256,7 +256,93 @@ test("an expired override follows the board clock, not the last journal timestam
   board.close()
 })
 
-test("a quota failure pauses the provider and a quota suspension synthesizes the pause", async () => {
+test("runner_resume applies a model override when the role is unsuspended and the breaker has a tally", async () => {
+  const opened = tmpProject()
+  assert.equal(opened.cli(["init"]).code, 0)
+  writeFileSync(join(opened.dir, ".opencode/agents/builder.md"), "---\ndescription: builder\nmodel: openai/gpt-5\n---\n")
+  const boardDir = join(opened.dir, ".board")
+  const board = Board.open(opened.log, loadConfig(boardDir), () => now)
+  board.note("runner_stopped", {
+    role: "builder", session: null, reason: "start_failed", outcome: "failed",
+    cause: { kind: "start_failed", message: "down" },
+  })
+  assert.equal(board.runner.suspended.builder, undefined)
+  assert.equal(board.runner.breaker.starts > 0, true)
+  deposit(boardDir, "runner_resume", { role: "builder", model: "google/gemini-2.5-pro" })
+  await drainInbox(board, boardDir)
+  assert.equal(board.runner.overrides?.builder?.model, "google/gemini-2.5-pro")
+  assert.equal(existsSync(join(boardDir, "inbox/rejected")), false)
+  board.close()
+})
+
+test("a reviewer retry stays on the intended card and skips that card's author family", async () => {
+  let clock = new Date("2026-12-09T10:00:00Z")
+  const t = tmpBoard(() => clock)
+  const first = readyTask(t, "earlier")
+  t.board.claim("builder", { session: "s-g", model: "google/gemini-2.5-pro", agent: "builder" }, first)
+  t.board.submit("s-g", first, { evidence: PASS })
+  const second = readyTask(t, "later")
+  t.board.claim("builder", { session: "s-o", model: "openai/gpt-5", agent: "builder" }, second)
+  t.board.submit("s-o", second, { evidence: PASS })
+  t.board.config.roles.reviewer!.providers = ["openai/gpt-5", "google/gemini-2.5-pro"]
+  const created: string[] = []
+  let n = 0
+  const runner = new Runner({
+    board: t.board,
+    boardDir: join(t.dir, "b"),
+    now: () => clock,
+    sandbox: "on",
+    env: { OPENBOARD_RUNNER: "1" },
+    modelOf: async () => "anthropic/claude-sonnet-4-5",
+    config: () => t.board.config.runner,
+    client: {
+      async create(_agent: string, _title: string, _directory?: string, model?: { providerID: string; id: string }) {
+        n++
+        if (n === 1) {
+          const error = new Error("down")
+          error.name = "APIError"
+          throw error
+        }
+        created.push(model ? `${model.providerID}/${model.id}` : "implicit")
+        return "ses-review"
+      },
+      async prompt() {},
+      wait: () => new Promise(() => {}),
+      async interrupt() {},
+    },
+  })
+  const started = await runner.startBody("reviewer", undefined, undefined, undefined, undefined, undefined, second)
+  assert.equal(started, "ses-review")
+  assert.deepEqual(created, ["google/gemini-2.5-pro"])
+  assert.deepEqual([...runner.reserved.values()], [second])
+  assert.equal([...runner.reserved.values()].includes(first), false)
+  t.board.close()
+})
+
+test("resetting providers on an inline role mapping keeps the other fields", () => {
+  const opened = tmpProject()
+  assert.equal(opened.cli(["init"]).code, 0)
+  const configPath = join(opened.dir, ".board/config.yaml")
+  const text = readFileSync(configPath, "utf8").replace(
+    /^roles:[\s\S]*?(?=^families:)/m,
+    "roles: { builder: { class: executor, providers: [openai/gpt-5], description: hi } }\n",
+  )
+  writeFileSync(configPath, text)
+  writeSettings(opened.dir, {
+    files: { ".board/config.yaml": hash(text) },
+    changes: [{ key: "roles.builder.providers", reset: true }],
+  })
+  const next = readFileSync(configPath, "utf8")
+  const parsed = loadConfig(join(opened.dir, ".board"))
+  assert.equal(parsed.runner.error, undefined)
+  assert.equal(parsed.roles.builder?.class, "executor")
+  assert.match(parsed.roles.builder?.description ?? "", /hi/)
+  assert.equal(parsed.roles.builder?.providers, undefined)
+  assert.equal(next.includes("providers"), false)
+  assert.match(next, /description/)
+})
+
+test("a quota failure does not pause the provider for six hours, and a quota suspension synthesizes the pause", async () => {
   let clock = new Date("2026-12-09T10:00:00Z")
   const t = tmpBoard(() => clock)
   readyTask(t)
@@ -286,9 +372,7 @@ test("a quota failure pauses the provider and a quota suspension synthesizes the
     },
   })
   await runner.startBody("builder")
-  const paused = t.board.events.find((event) => event.type === "runner_provider_paused")
-  assert.equal(paused?.data.provider, "anthropic")
-  assert.equal((paused?.data.cause as { kind?: string } | undefined)?.kind, "quota")
+  assert.equal(t.board.events.some((event) => event.type === "runner_provider_paused"), false)
   const until = "2099-01-01T00:00:00.000Z"
   const rows = pausedProviders([], clock.getTime(), {
     builder: { ts: clock.toISOString(), failures: 1, until, level: 1, cause: { kind: "quota", message: "quota", provider: "openai" } },

@@ -551,21 +551,19 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
         cleared = true
       }
       const role = item.args.role
+      const named = typeof role === "string" && !!role
       const tally = board.runner.breaker
       const breakerBusy = !!tally && (!!tally.tripped || tally.starts > 0 || tally.exhausted > 0)
-      if (typeof role === "string" && role && Object.hasOwn(board.runner.suspended, role)) {
-        resumeRole(board, role, item.args.model, item.via ?? "cli")
-        const result = { resumed: role, ...(cleared ? { clearedStop: true } : {}) }
+      const suspended = named && Object.hasOwn(board.runner.suspended, role)
+      const withModel = named && item.args.model !== undefined
+      if (withModel || suspended) resumeRole(board, role, item.args.model, item.via ?? "cli")
+      if (breakerBusy) board.note("runner_breaker_reset", { role: named ? role : "" })
+      if (suspended || cleared || breakerBusy || withModel) {
+        const result = { ...(suspended || withModel ? { resumed: role } : {}), ...(cleared ? { clearedStop: true } : {}), ...(breakerBusy ? { breaker: "reset" } : {}) }
         board.note("inbox_applied", { item: item.id, action: item.action, result })
         return result
       }
-      if (breakerBusy) board.note("runner_breaker_reset", { role: typeof role === "string" ? role : "" })
-      if (cleared || breakerBusy) {
-        const result = { ...(cleared ? { clearedStop: true } : {}), ...(breakerBusy ? { breaker: "reset" } : {}) }
-        board.note("inbox_applied", { item: item.id, action: item.action, result })
-        return result
-      }
-      if (typeof role !== "string" || !role) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
+      if (!named) throw invalid("schema_invalid", "A role is required.", "Pass the role.")
       resumeRole(board, role, item.args.model, item.via ?? "cli")
       const result = { resumed: role }
       board.note("inbox_applied", { item: item.id, action: item.action, result })

@@ -31,8 +31,8 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
   const [mobile, setMobile] = useState(false)
   const role = snap?.roles.find((row) => row.name === request.role)
   const current = snap ? switchShownModel(request.role, snap.roles, snap.overrides, request.model) : request.model || ""
-  const own = role?.providers
-  const fallbacks = own ?? snap?.providers ?? []
+  const chain = role?.effectiveProviders ?? role?.providers ?? snap?.providers ?? []
+  const fallbacks = chain
   const paused = snap?.paused ?? []
   const authFailed = paused.filter((row) => row.cause === "auth").map((row) => row.provider)
   const other = role?.independentOf
@@ -133,7 +133,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     const snapNow = snap
     const prevModel = role?.model ?? ""
     const previous = prevModel || current
-    const base = own ?? snap.providers
+    const base = role?.effectiveProviders ?? role?.providers ?? snap.providers
     const nextChain = chainWithPrevious(previous, base, picked)
     const prevProviders = role?.providers ?? null
     void (async () => {
@@ -258,7 +258,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
             ) : null}
             {!listed.custom && !rows.length ? <div class="sw-none">No match.</div> : null}
           </div>
-          {hidden > 0 ? <button type="button" class="linkish sw-more" onClick={() => setAll(true)}>Show all {others.length} other models</button> : null}
+          {hidden > 0 ? <button type="button" class="linkish sw-more" onClick={() => { setAll(true); inputRef.current?.focus() }}>Show all {others.length} other models</button> : null}
         </div>
         <fieldset class="sw-scope">
           <legend class="vh">How long</legend>

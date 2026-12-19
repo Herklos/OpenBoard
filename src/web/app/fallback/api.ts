@@ -8,6 +8,7 @@ export type FallbackRole = {
   family?: string
   independentOf?: string
   providers: string[] | null
+  effectiveProviders?: string[]
 }
 
 export type FallbackSnapshot = {
@@ -28,7 +29,8 @@ type SettingsBody = {
   path?: string
   versions?: Record<string, string>
   values?: Record<string, unknown>
-  models?: Record<string, { model?: string; family?: string }>
+  models?: Record<string, { model?: string; family?: string; providers?: string[] }>
+  files?: { path?: string; version?: string }[]
 }
 
 type ModelsBody = {
@@ -65,6 +67,7 @@ export async function loadFallback(): Promise<FallbackSnapshot> {
     const fromModels = models.roles?.[name]
     const fromSettings = settings.models?.[name]
     const own = list(values[`roles.${name}.providers`])
+    const effectiveProviders = list(fromSettings?.providers) ?? list(fromModels?.providers)
     const independent = fromModels?.independent_of ?? (typeof values[`roles.${name}.independent_of`] === "string" ? String(values[`roles.${name}.independent_of`]) : "")
     return {
       name,
@@ -72,6 +75,7 @@ export async function loadFallback(): Promise<FallbackSnapshot> {
       ...(fromModels?.family || fromSettings?.family ? { family: fromModels?.family || fromSettings?.family } : {}),
       ...(independent ? { independentOf: independent } : {}),
       providers: own,
+      ...(effectiveProviders ? { effectiveProviders } : {}),
     }
   })
   return {
@@ -100,7 +104,19 @@ export async function saveFallback(snapshot: FallbackSnapshot, changes: { key: s
     error.code = body?.error
     throw error
   }
-  return loadFallback()
+  const body = await res.json().catch(() => null) as SettingsBody | null
+  try {
+    return await loadFallback()
+  } catch {
+    const versions = { ...snapshot.versions, ...(body?.versions ?? {}) }
+    let version = body?.version || snapshot.version
+    for (const file of body?.files ?? []) {
+      if (!file?.path || !file.version) continue
+      versions[file.path] = file.version
+      if (!snapshot.path || file.path === snapshot.path) version = file.version
+    }
+    return { ...snapshot, version, versions }
+  }
 }
 
 type PollItem = { requestId?: string; state?: string; message?: string; code?: string; error?: { message?: string; code?: string } | string }

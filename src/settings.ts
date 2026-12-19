@@ -265,12 +265,10 @@ function pairIn(map: YAMLMap | null | undefined, name: string): Pair | undefined
 
 function nodeAt(doc: Document, parts: string[]): { parent: YAMLMap | null; pair?: Pair; missing: string[] } {
   let parent = isMap(doc.contents) ? doc.contents : null
-  const walked: string[] = []
-  for (const part of parts) {
-    const pair = pairIn(parent, part)
-    walked.push(part)
-    if (!pair) return { parent, missing: parts.slice(walked.length - 1) }
-    if (walked.length === parts.length) return { parent, pair, missing: [] }
+  for (let i = 0; i < parts.length; i++) {
+    const pair = pairIn(parent, parts[i]!)
+    if (!pair) return { parent, missing: parts.slice(i) }
+    if (i === parts.length - 1) return { parent, pair, missing: [] }
     parent = isMap(pair.value) ? pair.value as YAMLMap : null
   }
   return { parent, missing: [] }
@@ -280,9 +278,7 @@ function directIndent(text: string, parent: YAMLMap | null): string {
   const pair = parent?.items.find((item) => isPair(item))
   const start = pair && isPair(pair) ? (pair.key as Node | undefined)?.range?.[0] : undefined
   if (start === undefined) return parent ? "  " : ""
-  let at = start
-  while (at > 0 && text[at - 1] !== "\n") at--
-  return text.slice(at, start)
+  let at = start; while (at > 0 && text[at - 1] !== "\n") at--; return text.slice(at, start)
 }
 
 function render(parts: string[], value: unknown, indent: string): string {
@@ -295,32 +291,35 @@ function editConfig(text: string, change: SettingsChange): string {
   const parts = change.key.split(".")
   const found = nodeAt(doc, parts)
   if (change.reset || change.value === null) {
+    const key0 = found.pair?.key as Node | undefined
+    const at = key0?.range?.[0]
+    let line = at ?? 0; if (at !== undefined) while (line > 0 && text[line - 1] !== "\n") line--
+    if (at !== undefined && (found.pair?.value as Node | undefined)?.range && (found.parent?.flow || text.slice(line, at).trim())) {
+      doc.deleteIn(parts)
+      for (let n = parts.length - 1; n > 0; n--) { const node = doc.getIn(parts.slice(0, n), true); if (!(isMap(node) && node.items.length === 0)) break; doc.deleteIn(parts.slice(0, n)) }
+      return doc.toString()
+    }
     let out = text
     for (let n = parts.length; n > 0; n--) {
       const pair = nodeAt(parseDocument(out), parts.slice(0, n)).pair
       const value = pair?.value as Node | null | undefined
-      const vacant = value == null || (isMap(value) && value.items.length === 0) || (isScalar(value) && value.value == null)
-      if (n < parts.length && !vacant) break
       const key = pair?.key as Node | undefined
-      if (!key?.range || (n === parts.length && !(value as Node | undefined)?.range)) return n === parts.length ? text : out
+      if (n < parts.length && !(value == null || (isMap(value) && value.items.length === 0) || (isScalar(value) && value.value == null))) break
+      if (!key?.range || (n === parts.length && !value?.range)) return n === parts.length ? text : out
       let start = key.range[0]; while (start > 0 && out[start - 1] !== "\n") start--
-      let end = (value as Node | undefined)?.range?.[2] ?? key.range[2]; if (out[end - 1] !== "\n" && out[end] === "\n") end++
+      let end = value?.range?.[2] ?? key.range[2]; if (out[end - 1] !== "\n" && out[end] === "\n") end++
       out = out.slice(0, start) + out.slice(end)
     }
     return out
   }
   const valueNode = found.pair?.value as Node | undefined
   if (valueNode?.range && !formatInline(change.value).includes("\n")) {
-    const inline = formatInline(change.value)
-    const start = valueNode.range[0]
-    const end = valueNode.range[1]
+    const start = valueNode.range[0], end = valueNode.range[1], inline = formatInline(change.value)
     const needsBreak = text.slice(start, end).includes("\n") && text[end] !== "\n"
     return text.slice(0, start) + inline + (needsBreak ? "\n" : "") + text.slice(end)
   }
   if (!found.missing.length) throw new SettingsError("settings_invalid", `${change.key} cannot be replaced in place`, { key: change.key })
-  const parent = found.parent
-  const indent = directIndent(text, parent)
-  const block = render(found.missing, change.value, indent)
+  const parent = found.parent, indent = directIndent(text, parent), block = render(found.missing, change.value, indent)
   const at = parent?.range ? parent.range[2] : text.length
   const pad = at > 0 && text[at - 1] !== "\n" ? "\n" : ""
   return text.slice(0, at) + pad + block + text.slice(at)

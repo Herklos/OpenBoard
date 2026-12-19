@@ -215,7 +215,7 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
   }
   const cfg = this.config()
   this.armBreaker(cfg)
-  if (cause?.kind === "auth" || cause?.kind === "quota") await this.pauseProvider(role, cause)
+  if (cause?.kind === "auth") await this.pauseProvider(role, cause)
   if (cause?.kind !== "auth" && !parked && !Object.hasOwn(board.runner.suspended, role)) {
     if (outcome === "failed" || modelStop) {
       const failures = board.runner.failures[role] ?? 0

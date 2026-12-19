@@ -38,15 +38,14 @@ export function assertResumeModel(board: Board, role: string, model: unknown): v
 
 export function resumeRole(board: Board, role: string, model: unknown, via: string): void {
   let configured: string | undefined
+  const held = Object.hasOwn(board.runner.suspended, role)
   if (model !== undefined) {
     assertResumeModel(board, role, model)
     configured = readAgentModels(projectRoot(board), [role])[role]
-    if (model === configured || Object.hasOwn(board.runner.suspended, role)) {
-      const until = model === configured
-        ? new Date(boardNow(board)).toISOString()
-        : board.runner.suspended[role]?.until ?? ""
-      board.note("runner_model_override", { role, model, until, ...CLEAR })
-    }
+    const until = model === configured
+      ? new Date(boardNow(board)).toISOString()
+      : held ? board.runner.suspended[role]?.until ?? "" : ""
+    board.note("runner_model_override", { role, model, until, ...CLEAR })
   }
-  if (model === undefined || model !== configured || Object.hasOwn(board.runner.suspended, role)) board.runnerResume(role, via)
+  if (held || model === undefined) board.runnerResume(role, via)
 }

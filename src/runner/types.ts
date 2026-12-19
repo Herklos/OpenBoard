@@ -53,6 +53,7 @@ export type Fallback = {
   counted: boolean
   card?: string
   preferId?: string
+  intend?: string
   skill?: string
   probe?: string
 }
