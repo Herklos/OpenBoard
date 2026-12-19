@@ -47,6 +47,9 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
   const feature = readyTask({ board } as never, "Ship the ledger")
   board.link(feature, { type: "part_of", target: epic.id })
   const loose = readyTask({ board } as never, "Loose card")
+  const allBoardRecords = board.list()
+  const expectedTotal = allBoardRecords.length
+  const expectedOpenIds = allBoardRecords.filter((r) => r.status !== "done").map((r) => r.id).sort().join(",")
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
@@ -70,12 +73,18 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
       return text
     }
     assert.match(await openMenu("epic"), /No epic/)
-    await page.read(`document.querySelector("[data-menu='epic'] [data-option='${epic.id}']")?.click()`)
+    const optionReady = Date.now() + 8_000
+    while (Date.now() < optionReady && !await page.read(`Boolean(document.querySelector("[data-menu='epic'] [data-option='${epic.id}']"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-menu='epic'] [data-option='${epic.id}']"))`), true)
+    await page.read(`document.querySelector("[data-menu='epic'] [data-option='${epic.id}']").click()`)
     await page.read(`document.querySelector("[data-menu='epic']").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`)
     await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("epic="), false)
     await openMenu("epic")
-    await page.read(`document.querySelector("[data-menu='epic'] [data-option='${epic.id}']")?.click()`)
+    const optionReadyAgain = Date.now() + 8_000
+    while (Date.now() < optionReadyAgain && !await page.read(`Boolean(document.querySelector("[data-menu='epic'] [data-option='${epic.id}']"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-menu='epic'] [data-option='${epic.id}']"))`), true)
+    await page.read(`document.querySelector("[data-menu='epic'] [data-option='${epic.id}']").click()`)
     await page.read(`document.querySelector("[data-menu='epic'] [data-apply]")?.click()`)
     const hashed = Date.now() + 8_000
     while (Date.now() < hashed && !String(await page.read("location.hash")).includes("epic=")) await new Promise((resolve) => setTimeout(resolve, 50))
@@ -96,18 +105,55 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     const cleared = Date.now() + 8_000
     while (Date.now() < cleared && String(await page.read("location.hash")).includes("epic=")) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("epic="), false)
+    const unfilteredUntil = Date.now() + 8_000
+    let unfiltered = { count: "", ids: "" }
+    while (Date.now() < unfilteredUntil) {
+      unfiltered = await page.read(`({
+        count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
+        ids: [...document.querySelectorAll("[data-board] .bcard-id")].map((node) => (node.textContent || "").trim()).sort().join(","),
+      })`) as typeof unfiltered
+      if (unfiltered.count === `${expectedTotal} cards` && unfiltered.ids === expectedOpenIds) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(unfiltered.count, `${expectedTotal} cards`)
+    assert.equal(unfiltered.ids, expectedOpenIds)
+    const total = expectedTotal
     assert.match(await openMenu("agent"), /builder/)
     await page.read(`document.querySelector("[data-menu='agent'] [data-option='builder']")?.click()`)
     await page.read(`document.querySelector("[data-menu='agent'] [data-apply]")?.click()`)
     const agent = Date.now() + 8_000
-    while (Date.now() < agent && !String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
-    assert.match(String(await page.read("location.hash")), /agent=builder/)
+    const expectedIds = [feature, loose].sort().join(",")
+    let filtered = { hash: "", count: "", ids: "" }
+    while (Date.now() < agent) {
+      filtered = await page.read(`({
+        hash: location.hash,
+        count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
+        ids: [...document.querySelectorAll("[data-board] .bcard-id")].map((node) => (node.textContent || "").trim()).sort().join(","),
+      })`) as typeof filtered
+      if (filtered.hash.includes("agent=builder") && filtered.count === `2 of ${total} cards` && filtered.ids === expectedIds) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.match(filtered.hash, /agent=builder/)
+    assert.equal(filtered.count, `2 of ${total} cards`)
+    assert.equal(filtered.ids, expectedIds)
     await page.read(`document.querySelector("[data-clear-filters]")?.click()`)
     const gone = Date.now() + 8_000
     while (Date.now() < gone && String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("agent="), false)
-    assert.match(String(await page.read(`document.querySelector("[data-board-count]")?.textContent || ""`)), /\d+ cards/)
-    assert.match(String(await page.read(`document.querySelector("[data-done-line]")?.textContent || ""`)), /Last 7 days|No cards done yet/)
+    const restored = Date.now() + 8_000
+    let summary = { count: "", done: "", ids: "" }
+    while (Date.now() < restored) {
+      summary = await page.read(`({
+        count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
+        done: document.querySelector("[data-done-line]")?.textContent || "",
+        ids: [...document.querySelectorAll("[data-board] .bcard-id")].map((node) => (node.textContent || "").trim()).sort().join(","),
+      })`) as typeof summary
+      if (summary.count === `${total} cards` && summary.ids === expectedOpenIds && /Last 7 days|No cards done yet/.test(summary.done)) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(summary.count, `${total} cards`)
+    assert.equal(summary.ids, expectedOpenIds)
+    assert.match(summary.done, /Last 7 days|No cards done yet/)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
     await new Promise((resolve) => setTimeout(resolve, 50))
     const phone = await page.read(`(() => ({

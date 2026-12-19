@@ -9,7 +9,7 @@ import { loadConfig } from "../src/config.ts"
 import { addAgentNote } from "../src/context.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
-import { A, B, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject, openChromeSession } from "./helpers.ts"
+import { A, B, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject, openChromeSession, waitForMounted } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -632,12 +632,16 @@ test("a finished checklist keeps its header and Context type matches the artboar
         assert.deepEqual(axe, [], `checklist ${theme} ${width}`)
       }
     }
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
-    assert.equal(await page.until(`document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && document.querySelector(".note-row")`), true)
+    const contextReady = `document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && Boolean(document.querySelector(".note-row")) && document.querySelector("main")?.getAttribute("data-dim") !== "true"`
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=context#t=${web.token}&domain=general&dscreen=context` })
+    assert.equal(await waitForMounted(page, contextReady, { search: "?v=context", timeout: 30_000 }), true)
     for (const width of [1280, 390] as const) {
       for (const theme of ["dark", "light"] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        assert.equal(await waitForMounted(page, contextReady, { search: "?v=context", timeout: 15_000 }), true, `context ${theme} ${width} ready`)
         await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        await page.read(stylesReadySource)
+        assert.equal(await page.until(themeReadySource(theme)), true, `context ${theme} ${width} theme`)
         const box = await page.read(measure) as {
           rows: { name: string; size: number; weight: number; gap: number; countSize: number | null; countColor: string | null; controlBottom: number }[]
           gaps: number[]
@@ -668,7 +672,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
         assert.equal(box.text.size, 13)
         assert.equal(box.text.clamp, "2")
         assert.deepEqual(box.deletePaths, ["M18 6 6 18", "m6 6 12 12"])
-        await page.read(stylesReadySource)
+        if (!await page.read(`typeof window.axe === "object"`)) await page.read(axeSource)
         const axe = await page.read(axeRun) as string[]
         assert.deepEqual(axe, [], `context ${theme} ${width}`)
       }

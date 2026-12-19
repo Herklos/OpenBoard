@@ -206,7 +206,7 @@ export const stylesReadySource = `(async () => {
       link.addEventListener("error", () => resolve(true), { once: true })
     }))
   }
-  await Promise.all(pending)
+  await Promise.race([Promise.all(pending), new Promise((resolve) => setTimeout(resolve, 2000))])
   const deadline = performance.now() + 2000
   const pendingMotion = () => document.getAnimations().some((anim) => {
     const timing = anim.effect && anim.effect.getTiming ? anim.effect.getTiming() : null
@@ -219,10 +219,45 @@ export const stylesReadySource = `(async () => {
 
 type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
 
+const startupErrorTrap = `(() => { const runtime = window.__obRuntimeErrors = []; const scripts = window.__obScriptErrors = []; addEventListener("error", (e) => { if (e instanceof ErrorEvent) runtime.push(e.message || "error"); else if (e.target && e.target.tagName === "SCRIPT") scripts.push(e.target.getAttribute?.("src") || e.target.src || "") }, true); addEventListener("unhandledrejection", (e) => { runtime.push(String(e.reason)) }); if (typeof window.fetch === "function") { const orig = window.fetch; window.fetch = function(input, init) { const url = typeof input === "string" ? input : input?.href || input?.url || ""; if (/\\/api\\//.test(url)) window.__obApiStarted = true; return orig.call(this, input, init) } } })()`
+
+
+type ScriptLoadEntry = { reqs: Map<string, { url: string; type: string; httpError: boolean }>; scriptHttpError: boolean; scriptFailed: boolean; appRequested: boolean }
+type CdpParams = {
+  frame?: { id?: string; parentId?: string; loaderId?: string }
+  frameId?: string
+  loaderId?: string
+  requestId?: string
+  type?: string
+  canceled?: boolean
+  request?: { url?: string }
+  response?: { url?: string; status?: number }
+}
+const scriptLoadTrackers = new WeakMap<(method: string, params?: object) => Promise<unknown>, () => { scriptHttpError: boolean; scriptFailed: boolean; appRequested: boolean } | undefined>()
+
 export async function openChromeSession(url: string, release: () => Promise<void>, setup: [string, object?][] = []) {
   const ws = await openChromeSocket(url, release)
   let seq = 0
   let closed = false
+  let mainFrameId = ""
+  let currentLoaderId = ""
+  const loaders = new Map<string, ScriptLoadEntry>()
+  const requestToLoader = new Map<string, string>()
+  const isScript = (type: string | undefined, reqType: string | undefined, url: string) => type === "Script" || reqType === "Script" || /(?:^|\/)[^/?#]+\.js(?:$|\?)/.test(url)
+  const boundSet = <K, V>(map: Map<K, V>, key: K, value: V, max: number) => {
+    if (map.has(key)) map.delete(key)
+    map.set(key, value)
+    while (map.size > max) {
+      const oldest = map.keys().next().value
+      if (oldest === undefined) break
+      map.delete(oldest)
+    }
+  }
+  const ensure = (id: string) => {
+    const entry = loaders.get(id) ?? { reqs: new Map(), scriptHttpError: false, scriptFailed: false, appRequested: false }
+    boundSet(loaders, id, entry, 20)
+    return entry
+  }
   const pending = new Map<number, { resolve: (message: ChromeReply) => void; reject: (error: Error) => void; method: string; timer: NodeJS.Timeout }>()
   ws.addEventListener("close", () => {
     closed = true
@@ -233,8 +268,47 @@ export async function openChromeSession(url: string, release: () => Promise<void
     pending.clear()
   })
   ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as ChromeReply & { id?: number; error?: { message?: string } }
-    if (typeof message.id !== "number") return
+    const message = JSON.parse(String(event.data)) as ChromeReply & { id?: number; error?: { message?: string }; method?: string; params?: CdpParams }
+    if (typeof message.id !== "number") {
+      const params = message.params
+      if (message.method && params) {
+        if (message.method === "Page.frameNavigated" && params.frame && !params.frame.parentId) {
+          if (params.frame.id) mainFrameId = params.frame.id
+          if (params.frame.loaderId) {
+            currentLoaderId = params.frame.loaderId
+            ensure(params.frame.loaderId)
+          }
+        } else if (message.method === "Network.requestWillBeSent") {
+          if (params.type === "Document" && params.loaderId && (!mainFrameId || params.frameId === mainFrameId)) currentLoaderId = params.loaderId
+          const loaderId = params.loaderId
+          const requestId = params.requestId
+          if (loaderId && requestId) {
+            const entry = ensure(loaderId)
+            const url = params.request?.url ?? ""
+            entry.reqs.set(requestId, { url, type: params.type ?? "", httpError: false })
+            boundSet(requestToLoader, requestId, loaderId, 200)
+            if (/(?:^|\/)app\.js(?:$|\?)/.test(url)) entry.appRequested = true
+          }
+        } else if (message.method === "Network.responseReceived") {
+          const requestId = params.requestId
+          const loaderId = (requestId && requestToLoader.get(requestId)) || params.loaderId
+          const entry = loaderId ? loaders.get(loaderId) : undefined
+          const req = requestId ? entry?.reqs.get(requestId) : undefined
+          const url = req?.url || params.response?.url || ""
+          if (entry && isScript(params.type, req?.type, url) && (params.response?.status ?? 0) >= 400) {
+            entry.scriptHttpError = true
+            if (req) req.httpError = true
+          }
+        } else if (message.method === "Network.loadingFailed" && params.requestId) {
+          const loaderId = requestToLoader.get(params.requestId)
+          const entry = loaderId ? loaders.get(loaderId) : undefined
+          const req = entry?.reqs.get(params.requestId)
+          const url = req?.url ?? ""
+          if (entry && loaderId === currentLoaderId && isScript(params.type, req?.type, url) && !req?.httpError) entry.scriptFailed = true
+        }
+      }
+      return
+    }
     const item = pending.get(message.id)
     if (!item) return
     pending.delete(message.id)
@@ -256,13 +330,14 @@ export async function openChromeSession(url: string, release: () => Promise<void
     pending.set(id, { resolve, reject, method, timer })
     ws.send(JSON.stringify({ id, method, params }))
   })
+  scriptLoadTrackers.set(send, () => (currentLoaderId ? loaders.get(currentLoaderId) : undefined))
   const read = async (expression: string) => (await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })).result?.result?.value
   let timer: NodeJS.Timeout | undefined
   try {
     const ready = (async () => {
         await send("Runtime.enable")
         await send("Page.enable")
-        for (const [method, params] of setup) await send(method, params)
+        for (const [method, params] of [["Network.enable"], ["Network.setCacheDisabled", { cacheDisabled: true }], ["Page.addScriptToEvaluateOnNewDocument", { source: startupErrorTrap }], ...setup] as [string, object?][]) await send(method, params)
       })()
       ready.catch(() => undefined)
       await Promise.race([ready, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("debugger setup timed out")), 10_000) })])
@@ -407,4 +482,50 @@ export async function killFixtureChildren(...args: string[]): Promise<void> {
     assert.ok(Date.now() < deadline, "fixture processes did not exit")
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
+}
+
+export async function waitForMounted(
+  page: { read: (expr: string) => Promise<unknown>; send: (method: string, params?: object) => Promise<unknown> },
+  check: string,
+  options: { search?: string; timeout?: number; interval?: number; allowRetry?: boolean } = {},
+): Promise<boolean> {
+  const { search, timeout = 20_000, interval = 60, allowRetry = true } = options
+  const until = Date.now() + timeout
+  let reloads = 0
+  let emptySince = 0
+  while (Date.now() < until) {
+    const cdp = scriptLoadTrackers.get(page.send)?.()
+    const canReload = Boolean(emptySince && Date.now() - emptySince >= 1_500 && reloads < 2 && cdp && !cdp.scriptHttpError && (!cdp.appRequested || cdp.scriptFailed))
+    const step = await page.read(`(() => {
+      if (${JSON.stringify(Boolean(search))} && location.search !== ${JSON.stringify(search ?? "")}) return "nav"
+      if ((window.__obRuntimeErrors || []).length) return "error"
+      if (window.__obReloading) return "nav"
+      if (document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? -1) === 0) {
+        if (${canReload}) {
+          const booted = Boolean(window.__obApiStarted) || (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
+          const appFailed = (window.__obScriptErrors || []).some((s) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(String(s))) || !(performance.getEntriesByType?.("resource") || []).some((e) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(e.name))
+          const hasAppTag = [...document.querySelectorAll('script[type="module"][src]')].some((el) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(el.getAttribute("src") || el.src || ""))
+          if (hasAppTag && appFailed && !booted) {
+            window.__obReloading = true
+            location.reload()
+            return "reload"
+          }
+        }
+        return "empty"
+      }
+      if (${check}) return "ok"
+      if (${allowRetry} && !window.__obRetried) {
+        const b = document.querySelector("[data-view-error] button, [data-offline] button")
+        if (b) { window.__obRetried = true; b.click() }
+      }
+      return "wait"
+    })()`)
+    if (step === "error") return false
+    if (step === "ok") return true
+    if (step === "reload") { reloads += 1; emptySince = 0 }
+    else if (step === "empty") { if (!emptySince) emptySince = Date.now() }
+    else emptySince = 0
+    await new Promise((resolve) => setTimeout(resolve, interval))
+  }
+  return false
 }

@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { addAgentNote } from "../src/context.ts"
 import { Board } from "../src/store.ts"
-import { A, B, PASS, attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSession } from "./helpers.ts"
+import { A, B, PASS, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject, waitFor, waitForMounted, openChromeSession } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -122,18 +122,16 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
   addAgentNote(boardDir, "planner", "How the build works", "see <b>zeta</b> before tests")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
+  let nav = 0
   const openSearch = async (theme: "dark" | "light", width: number) => {
+    nav += 1
+    const search = `?nav=${nav}`
     await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
-    const until = Date.now() + 20_000
-    let ready = false
-    while (Date.now() < until) {
-      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
-      const heading = String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "")
-      if (heading.includes("Home") && String(await page.read(`document.documentElement.dataset.theme || ""`)) === theme) { ready = true; break }
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
-    assert.equal(ready, true, `${theme} ${width}`)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&screen=home` })
+    const home = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return (document.querySelector("h1")?.textContent || "").includes("Home") && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
+    assert.equal(await waitForMounted(page, home, { search, timeout: 20_000, interval: 80 }), true, `${theme} ${width}`)
+    await page.read(stylesReadySource)
+    assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `${theme} ${width} theme`)
     await page.read(`document.querySelector("[data-slot='search'] button")?.click()`)
     const shown = Date.now() + 10_000
     while (Date.now() < shown) {
@@ -242,9 +240,10 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
         if (width === 1280) assert.ok(Math.abs(box.top - 80) < 2, `${theme} top ${box.top}`)
         if (width === 390) assert.equal(box.sheet, true, theme)
         assert.equal(box.above, true, `${theme} ${width}`)
+        await page.read(stylesReadySource)
+        assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `${theme} ${width} theme`)
         const contrast = await page.read(contrastOf) as string[]
         assert.deepEqual(contrast, [], `${theme} ${width} ${contrast?.join("; ")}`)
-        await page.read(stylesReadySource)
         await page.read(axeSource)
         const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
@@ -321,6 +320,8 @@ test("phone search is a sheet with a Close button above the field", { skip: chro
       await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; document.querySelector("[data-slot='search'] button")?.click(); true`)
       const open = Date.now() + 5_000
       while (Date.now() < open && !await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
+      await page.read(stylesReadySource)
+      assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, theme)
       const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
       assert.deepEqual(axe, [], theme)
       await page.read(`document.querySelector("button[aria-label='Close']")?.click()`)
