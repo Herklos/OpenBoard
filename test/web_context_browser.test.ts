@@ -245,7 +245,9 @@ test("save stays disabled until the first context load finishes", { skip: chrome
         const url = typeof input === "string" ? input : input?.url || ""
         if (String(url).includes("/api/context") && !window.__contextReleased) {
           window.__contextHeld += 1
-          return new Promise((resolve, reject) => { queue.push(() => real(input, init).then(resolve, reject)) })
+          const pending = real(input, init)
+          pending.catch(() => {})
+          return new Promise((resolve, reject) => { queue.push(() => pending.then(resolve, reject)) })
         }
         return real(input, init)
       }
@@ -268,7 +270,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
       pitch = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
       return pitch === "Keep me"
     }, { timeout: 60_000, interval: 50 })
-    assert.equal(pitch, "Keep me")
+    assert.equal(pitch, "Keep me", pitch === "Keep me" ? "" : String(await page.read(`document.querySelector("[data-save-receipt]")?.textContent || ""`) ?? ""))
     assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), false)
   } finally {
     await page.close()

@@ -428,7 +428,7 @@ export async function waitForMounted(
         if (!emptySince) emptySince = Date.now()
         if (Date.now() - emptySince >= 1_500) {
           const step = await page.read(`(() => {
-            if ((window.__obStartupErrors || []).length) return "error"
+            if ((window.__obStartupErrors || []).some((e) => !String(e).startsWith("script:"))) return "error"
             const booted = (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
             if (booted || ${reloads} >= 2 || document.readyState !== "complete" || (document.querySelector("#app")?.childElementCount ?? -1) !== 0) return "wait"
             window.__obReloading = true

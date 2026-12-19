@@ -91,6 +91,8 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
     }
     await openCard(main)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    assert.equal(await page.until(`Boolean(document.querySelector(".lrow"))`), true)
+    await page.read(stylesReadySource)
     const touch = Number(await page.read(`document.querySelector(".lrow")?.getBoundingClientRect().height || 0`))
     assert.ok(touch >= 44, String(touch))
     await scan("links")
