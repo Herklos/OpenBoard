@@ -89,9 +89,18 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   const liveRoot = join(project.dir, ".board")
   const liveTs = new Date().toISOString()
   appendFileSync(join(liveRoot, `state/activity/${liveTs.slice(0, 10)}.ndjson`), JSON.stringify({ ts: liveTs, session: "ses_live", role: "builder", type: "start", model: "gpt-5.5", card: "T-9" }) + "\n")
-  writeFileSync(join(liveRoot, "state/sessions/ses_live.ndjson"), JSON.stringify({ ts: liveTs, id: "p", type: "text", add: `${"- row\n".repeat(40)}marker-a`, end: true }) + "\n")
+  writeFileSync(join(liveRoot, "state/sessions/ses_live.ndjson"), [
+    JSON.stringify({ ts: liveTs, id: "p", type: "text", add: `${"- row\n".repeat(40)}marker-a`, end: true }),
+    JSON.stringify({ ts: liveTs, id: "c", type: "tool", tool: "bash", status: "completed", target: "echo live", input: "echo live --full", output: "ok" }),
+    "",
+  ].join("\n"))
   await read(`location.hash = "#/activity&session=ses_live"`)
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("marker-a")), true)
+  const opened = await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); node.style.maxHeight = "120px"; node.scrollTop = node.scrollHeight; node.dispatchEvent(new Event("scroll", { bubbles: true })); document.querySelector("button.tc-row")?.click(); return node.scrollTop })()`) as number
+  appendFileSync(join(liveRoot, "state/sessions/ses_live.ndjson"), JSON.stringify({ ts: new Date().toISOString(), id: "o", type: "text", add: "marker-open", end: true }) + "\n")
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("marker-open")), true)
+  const stayed = await read(`document.querySelector("[aria-label='Session log']").scrollTop`) as number
+  assert.ok(Math.abs(stayed - opened) < 4)
   const paused = await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); node.style.maxHeight = "120px"; node.scrollTop = node.scrollHeight; node.dispatchEvent(new Event("scroll", { bubbles: true })); node.scrollTop = Math.max(0, node.scrollHeight - node.clientHeight - 8); node.dispatchEvent(new Event("scroll", { bubbles: true })); return node.scrollTop })()`) as number
   appendFileSync(join(liveRoot, "state/sessions/ses_live.ndjson"), JSON.stringify({ ts: new Date().toISOString(), id: "q", type: "text", add: "marker-b", end: true }) + "\n")
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("marker-b")), true)

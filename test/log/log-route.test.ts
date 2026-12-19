@@ -166,6 +166,51 @@ test("legacy sessions, pruning and read-only stripping apply to HTTP and SSE", a
   } finally { await web.close() }
 })
 
+test("read-only links strip reasoning and tool bodies even when show allows them", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const configPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(configPath, `${readFileSync(configPath, "utf8")}\nobservability:\n  show: [text, reasoning, output]\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: false })
+  try {
+    const dir = join(p.dir, ".board", "state", "sessions")
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, "ses_mask.ndjson")
+    const stream = await openStream(web.port, web.token)
+    await delay(50)
+    writeFileSync(file, [
+      JSON.stringify({ ts: "2026-06-03T00:00:02.000Z", id: "r", type: "reasoning", start: true, add: "secret thought" }),
+      JSON.stringify({ ts: "2026-06-03T00:00:03.000Z", id: "t", type: "tool", tool: "bash", status: "completed", target: "npm test", input: "command: npm test", output: "hidden-output", diff: "+secret", err: "exit line" }),
+      JSON.stringify({ ts: "2026-06-03T00:00:04.000Z", id: "x", type: "text", add: "visible prose" }),
+      "",
+    ].join("\n"))
+    let hit = ""
+    for (let i = 0; i < 40 && !hit.includes("ses_mask"); i++) {
+      hit = stream.events.find((event) => event.includes("event: log") && event.includes("ses_mask")) ?? ""
+      if (!hit) await delay(50)
+    }
+    stream.close()
+    const data = JSON.parse(hit.split("data: ")[1] ?? "{}")
+    assert.equal(data.lines.find((line: { type: string }) => line.type === "reasoning").add, undefined)
+    const tool = data.lines.find((line: { type: string }) => line.type === "tool")
+    assert.equal(tool.input, undefined)
+    assert.equal(tool.output, undefined)
+    assert.equal(tool.diff, undefined)
+    assert.equal(tool.target, "npm test")
+    assert.equal(data.lines.find((line: { type: string }) => line.type === "text").add, "visible prose")
+    const http = JSON.parse((await call(web.port, "/api/session/ses_mask/log", web.token)).body)
+    assert.equal(http.readOnly, true)
+    assert.equal(http.gates.text, true)
+    assert.equal(http.gates.reasoning, true)
+    assert.equal(http.gates.output, true)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "reasoning").add, undefined)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").input, undefined)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").output, undefined)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").diff, undefined)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "text").add, "visible prose")
+  } finally { await web.close() }
+})
+
 test("sse log events use the client session id when the file name is hashed", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)

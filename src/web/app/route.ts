@@ -204,3 +204,17 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   if (overlay) return routeOf(PATHS["/board"]!, rows)
   return routeOf(PATHS["/"]!, rows)
 }
+
+export function newKindLabel(kind: string | undefined): string {
+  if (kind === "epic") return "New epic"
+  if (kind === "idea") return "New signal"
+  if (kind === "decision") return "New decision"
+  if (kind === "task") return "New task"
+  return "New"
+}
+
+export function domainTitle(name: string, title?: string): string {
+  const text = title?.trim()
+  if (text) return text
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Domain"
+}

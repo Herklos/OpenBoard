@@ -10,5 +10,5 @@ export function LogEntry(props: Props) {
     void import("./log-view.tsx").then((mod) => { if (!stop) setView(() => mod.LogView) })
     return () => { stop = true }
   }, [])
-  return View ? <View {...props} /> : <p role="status">Loading log</p>
+  return View ? <View key={props.session} {...props} /> : <p role="status">Loading log</p>
 }

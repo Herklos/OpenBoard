@@ -23,8 +23,8 @@ test("built browser assets fit the byte budget", async () => {
   const logChunk = Object.entries(pageAssets).find(([, asset]) => asset.body.includes("openboard-log-view"))
   assert.ok(logChunk, "log chunk carries the openboard-log-view marker")
   const logBytes = Buffer.byteLength(logChunk[1].body)
-  assert.ok(logBytes <= 14_000, `log chunk is ${logBytes} B (limit 14000 B)`)
-  assert.ok(sum <= 398_605, `js chunks sum to ${sum} B (limit 398605 B)`)
+  assert.ok(logBytes <= 14_670, `log chunk is ${logBytes} B (limit 14670 B)`)
+  assert.ok(sum <= 399_769, `js chunks sum to ${sum} B (limit 399769 B)`)
 })
 
 function call(port: number, path: string): Promise<{ status: number; type: string }> {

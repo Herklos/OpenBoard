@@ -6,7 +6,7 @@ import type { SetupPayload } from "./model.ts"
 import { agentSearchMeta } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
 import { takeLog } from "./log/bus.ts"
-import { canonicalHash, resolveRoute, takeHashToken } from "./route.ts"
+import { canonicalHash, domainTitle, newKindLabel, resolveRoute, takeHashToken } from "./route.ts"
 import { refusedRows, type RefusedFile } from "./rejected/model.ts"
 import { showSkeleton, statusPill, type StatusInput, SKELETON_AFTER_MS } from "./states.ts"
 
@@ -141,7 +141,16 @@ export async function getJson(path: string, init?: RequestInit): Promise<unknown
   if (token) headers.set("Authorization", `Bearer ${token}`)
   const res = await fetch(path, { ...init, headers })
   const text = await res.text()
-  if (!res.ok) { const error = new Error(String(res.status)) as Error & { keepDays?: number }; if (text && res.status === 404) try { const days = (JSON.parse(text) as { keepDays?: number }).keepDays; if (typeof days === "number") error.keepDays = days } catch { /* status is enough */ } throw error }
+  if (!res.ok) {
+    const error = new Error(String(res.status)) as Error & { keepDays?: number }
+    if (text && res.status === 404) {
+      try {
+        const days = (JSON.parse(text) as { keepDays?: number }).keepDays
+        if (typeof days === "number") error.keepDays = days
+      } catch { /* status is enough */ }
+    }
+    throw error
+  }
   return text ? JSON.parse(text) as unknown : {}
 }
 
@@ -189,20 +198,6 @@ export async function loadCardEvents(id: string, after?: number): Promise<{ even
   return await api(`/api/cards/${encodeURIComponent(id)}/events${query}`) as { events: { seq: number; t: string; session?: string; verb: string; target?: string; durationMs?: number; kind?: string }[]; next?: number; truncated?: boolean }
 }
 
-function labelFor(kind: string | undefined): string {
-  if (kind === "epic") return "New epic"
-  if (kind === "idea") return "New signal"
-  if (kind === "decision") return "New decision"
-  if (kind === "task") return "New task"
-  return "New"
-}
-
-function titleOf(name: string, title?: string): string {
-  const text = title?.trim()
-  if (text) return text
-  return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Domain"
-}
-
 let routeApplied = false
 
 function applyRoute(rows: DomainRow[]): void {
@@ -211,7 +206,7 @@ function applyRoute(rows: DomainRow[]): void {
   routeKey.value = next.key
   routeName.value = next.name
   domainName.value = next.domain
-  newLabel.value = labelFor(next.newKind)
+  newLabel.value = newKindLabel(next.newKind)
   const nextHash = canonicalHash(location.hash, next.key)
   if (nextHash !== location.hash) history.replaceState(null, "", `${location.pathname}${location.search}${nextHash}`)
 }
@@ -287,7 +282,7 @@ export async function refresh(): Promise<void> {
     const rows: DomainRow[] = (domainView?.items ?? []).map((row) => ({
       name: row.name,
       scope: row.scope,
-      title: titleOf(row.name, row.title),
+      title: domainTitle(row.name, row.title),
       icon: row.icon,
       waiting: waiting.get(row.name) ?? 0,
       defaultNew: row.default_new,

@@ -81,7 +81,7 @@ test("PEM blocks, env values and assignment lines are redacted", () => {
 test("untyped deltas stay buffered until the part type is known", () => {
   const dir = board()
   const hidden = writer(dir, ["text"])
-  hidden.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", delta: "hidden-reason-9" } })
+  hidden.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field: "text", delta: "hidden-reason-9" } })
   hidden.flush()
   assert.equal(hidden.peek().parts, 1)
   let raw = ""
@@ -95,7 +95,7 @@ test("untyped deltas stay buffered until the part type is known", () => {
   assert.doesNotMatch(raw, /"type":"text"/)
   hidden.close()
   const shown = writer(dir, ["reasoning"])
-  shown.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "q", delta: "see-me-think" } })
+  shown.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "q", field: "text", delta: "see-me-think" } })
   shown.flush()
   shown.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "q", type: "reasoning", time: { start: 1, end: 4 } } } })
   shown.flush()
@@ -104,6 +104,29 @@ test("untyped deltas stay buffered until the part type is known", () => {
   assert.match(body, /see-me-think/)
   assert.doesNotMatch(body, /"type":"text"/)
   shown.close()
+})
+
+test("a streamed private key stays held across the flush window", () => {
+  const dir = board()
+  const w = writer(dir)
+  const body = "A".repeat(320)
+  const pem = `-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----`
+  assert.ok(pem.length > 300)
+  for (let i = 0; i < pem.length; i += 20) {
+    w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "pem", field: "text", delta: pem.slice(i, i + 20), part: { type: "text" } } })
+    w.flush()
+    let mid = ""
+    try { mid = readRaw(dir) } catch { mid = "" }
+    assert.equal(mid.includes("-----BEGIN"), false)
+    assert.equal(mid.includes("AAAAAAAA"), false)
+  }
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "pem", type: "text", time: { end: 1 } } } })
+  w.flush()
+  const raw = readRaw(dir)
+  assert.doesNotMatch(raw, /BEGIN PRIVATE KEY/)
+  assert.equal(raw.includes(body), false)
+  assert.match(raw, /\[redacted\]/)
+  w.close()
 })
 
 test("a credential that crosses the text cap is redacted before clipping", () => {
@@ -311,12 +334,12 @@ test("a credential that crosses a flush boundary is redacted whole", () => {
   const w = writer(dir)
   const token = "ghp_" + "abcDEF1234567890"
   const head = "ok ".repeat(120) + "Bearer " + token.slice(0, 6)
-  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p1", field: "text", delta: head } })
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p1", field: "text", delta: head, part: { type: "text" } } })
   w.flush()
   const mid = readRaw(dir)
   assert.doesNotMatch(mid, /ghp_/)
   assert.doesNotMatch(mid, /Bearer [^[\s]/)
-  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p1", field: "text", delta: token.slice(6) + " tail" } })
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p1", field: "text", delta: token.slice(6) + " tail", part: { type: "text" } } })
   w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p1", type: "text", time: { end: 1 } } } })
   w.flush()
   const raw = readRaw(dir)
@@ -333,7 +356,7 @@ test("a credential that crosses a flush boundary is redacted whole", () => {
 test("gated bodies are dropped, clipped buffers stay bounded, and finished parts retire", () => {
   const dir = board()
   const hidden = writer(dir, [])
-  hidden.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "tx", field: "text", delta: "x".repeat(4000) } })
+  hidden.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "tx", field: "text", delta: "x".repeat(4000), part: { type: "text" } } })
   hidden.flush()
   assert.equal(hidden.peek().raw, 0)
   hidden.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "tx", type: "text", time: { end: 1 } } } })
@@ -343,11 +366,11 @@ test("gated bodies are dropped, clipped buffers stay bounded, and finished parts
   const shown = writer(dir)
   let blob = ""
   while (Buffer.byteLength(blob) < 20_000) blob += "abcd\n"
-  for (let i = 0; i < 4; i++) shown.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "big", field: "text", delta: blob } })
+  for (let i = 0; i < 4; i++) shown.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "big", field: "text", delta: blob, part: { type: "text" } } })
   shown.flush()
   const bounded = shown.peek().raw
   assert.ok(bounded <= 16 * 1024 + 64)
-  for (let i = 0; i < 4; i++) shown.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "big", field: "text", delta: blob } })
+  for (let i = 0; i < 4; i++) shown.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "big", field: "text", delta: blob, part: { type: "text" } } })
   shown.flush()
   assert.equal(shown.peek().raw, bounded)
   shown.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "big", type: "text", time: { end: 1 } } } })

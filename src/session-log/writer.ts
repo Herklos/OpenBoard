@@ -4,6 +4,17 @@ import { clipBytes, isSensitiveReadPath, logBlock } from "./redact.ts"
 import { noteSessionId, sessionPath } from "./read.ts"
 
 const TARGET_KEYS = ["filePath", "file", "path", "command", "pattern", "url", "query", "description"]
+const PEM_BEGIN = "-----BEGIN "
+
+function heldTail(raw: string, ended: boolean, clipped: boolean, cap: number): string {
+  if (ended || clipped || !raw) return ""
+  let at = Math.max(0, raw.length - HOLD_BACK)
+  const begin = raw.lastIndexOf(PEM_BEGIN)
+  if (begin >= 0 && begin < at && !/-----END [A-Z0-9 ]+-----/.test(raw.slice(begin))) {
+    if (Buffer.byteLength(raw.slice(begin)) <= cap) at = begin
+  }
+  return raw.slice(at)
+}
 
 export type TranscriptAttach = {
   owns(id: string): boolean
@@ -114,7 +125,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     }
     if (!part.gate) part.raw = ""
     const cap = part.kind === "text" ? TEXT_CAP : REASONING_CAP
-    const hold = part.ended || part.clipped ? "" : part.raw.slice(Math.max(0, part.raw.length - HOLD_BACK))
+    const hold = heldTail(part.raw, part.ended, part.clipped, cap)
     const redFull = part.gate && part.raw ? logBlock(part.raw, 1 << 20, [], roots(id)).text : ""
     const redHold = hold ? logBlock(hold, 1 << 20, [], roots(id)).text : ""
     let stable = redFull
@@ -269,7 +280,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       const partId = String(data.partID ?? data.partId ?? "")
       if (!partId || typeof data.delta !== "string") return
       const hinted = data.part && typeof data.part === "object" ? (data.part as { type?: unknown }).type : undefined
-      const kind: PartKind = hinted === "reasoning" || field === "reasoning" ? "reasoning" : field === "text" || hinted === "text" ? "text" : "unknown"
+      const kind: PartKind = hinted === "reasoning" || field === "reasoning" ? "reasoning" : hinted === "text" ? "text" : "unknown"
       const open = partOf(id, partId, kind)
       open.deltas = true
       if (!open.clipped && (open.kind === "unknown" || open.gate)) open.raw += data.delta

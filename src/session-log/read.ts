@@ -53,12 +53,11 @@ export function maskReadOnly(line: LogLine, gates: LogGates): LogLine {
     return next
   }
   if (line.type === "reasoning") {
-    if (gates.reasoning) return line
     const next = { ...line }
     delete next.add
     return next
   }
-  if (line.type === "tool" && !gates.output) {
+  if (line.type === "tool") {
     const next = { ...line }
     delete next.input
     delete next.output

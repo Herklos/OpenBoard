@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { mdBlocks, linkHrefs } from "../../src/web/app/log/md.ts"
+import { linkHrefs, mdBlocks } from "../../src/web/app/log/md.ts"
 import { logHello, takeLog } from "../../src/web/app/log/bus.ts"
 import { applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, helloCatchUp, liveOutcome, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
 import { isSensitiveReadPath } from "../../src/session-log/redact.ts"
@@ -112,8 +112,10 @@ test("board calls become milestone lines unless they failed", () => {
 })
 
 test("markdown blocks and http links", () => {
-  const blocks = mdBlocks("Hello\n\n# Title\n\n- one\n- two\n\n```ts\nconst n = 1\n```\n")
-  assert.deepEqual(blocks.map((block) => block.type), ["p", "h", "ul", "code"])
+  const blocks = mdBlocks("Hello\n\n# Title\n\n- one\n- two\n\n1. first\n\n```ts\nconst n = 1\n\nnext\n```\n")
+  assert.deepEqual(blocks.map((block) => block.type), ["p", "h", "ul", "ol", "code"])
+  const code = blocks.find((block) => block.type === "code")
+  assert.equal(code && code.type === "code" ? code.text : "", "const n = 1\n\nnext")
   assert.equal(linkHrefs("see https://example.com/a and javascript:alert(1)").join(","), "https://example.com/a")
 })
 

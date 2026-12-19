@@ -37,6 +37,10 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const boot = useRef(true)
   const lastTop = useRef(0)
   const helloSeen = useRef(logHello.value)
+  const sessionRef = useRef(props.session)
+  sessionRef.current = props.session
+  const stopped = useRef(false)
+  const stale = () => stopped.current || sessionRef.current !== props.session
   useEffect(() => {
     if (document.getElementById("lc")) return
     document.head.append(Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" }))
@@ -45,6 +49,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     let from = after
     for (let hop = 0; hop < 32; hop++) {
       const body = await getJson(`/api/session/${encodeURIComponent(props.session)}/log?after=${from}`) as Page
+      if (stale()) return
       setPage(body)
       const merged = mergeFetched(nextRef.current, linesRef.current, from, body, hop === 0 && replace)
       if (merged.retry) { from = merged.cursor; continue }
@@ -57,17 +62,17 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     }
   }
   useEffect(() => {
-    let stop = false
+    stopped.current = false
     boot.current = true
     knownFails.current = null
     setPhase("loading"); linesRef.current = []; setLines([]); setPage(null); nextRef.current = 0
     void take(0, true).catch((error: unknown) => {
-      if (stop) return
+      if (stale()) return
       const days = (error as { keepDays?: number }).keepDays
       if (error instanceof Error && error.message === "404") { setKeep(typeof days === "number" ? days : 14); setPhase("missing") }
       else setPhase("error")
     })
-    return () => { stop = true }
+    return () => { stopped.current = true }
   }, [props.session])
   useEffect(() => {
     const event = logEvents.value
@@ -76,7 +81,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     if (seen.current === key) return
     seen.current = key
     const merged = mergeSse(nextRef.current, linesRef.current, event)
-    if (merged.refetch) { void take(nextRef.current, false).catch(() => setPhase("error")); return }
+    if (merged.refetch) { void take(nextRef.current, false).catch(() => { if (!stale()) setPhase("error") }); return }
     linesRef.current = merged.lines
     nextRef.current = merged.cursor
     setLines(merged.lines)
@@ -140,20 +145,20 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     h("p", { class: "vh", role: "status", "aria-live": "polite" }, live),
     h(div, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log", onScroll },
       phase === "loading" ? h(div, { class: "skeleton", role: "status", "aria-label": "Loading log" }, h(span, null), h(span, null), h(span, null)) : null,
-      phase === "error" ? h("p", { class: "callout callout-danger" }, "Load failed. ", press("btn btn-secondary", () => { setPhase("loading"); void take(0, true).catch(() => setPhase("error")) }, "", "Retry")) : null,
+      phase === "error" ? h("p", { class: "callout callout-danger" }, "Load failed. ", press("btn btn-secondary", () => { setPhase("loading"); void take(0, true).catch(() => { if (!stale()) setPhase("error") }) }, "", "Retry")) : null,
       phase === "missing" ? h(div, { class: "callout" }, h("strong", null, "This log was deleted."), h(span, null, deletedNote(keep))) : null,
       ready ? [
         gates ? note(gates) : null,
         page?.readOnly ? note("Read-only.") : null,
         page?.legacy ? note("Recorded before full logs.") : null,
-        h(LogBlocks, { parts, legacy: Boolean(page?.legacy), output: Boolean(page?.gates.output), open, onToggle: (id: string) => setOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else next.add(id); return next }) }),
+        h(LogBlocks, { parts, legacy: Boolean(page?.legacy), output: Boolean(page?.gates.output), open, onToggle: (id: string) => setOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else { next.add(id); setFollow(false) }; return next }) }),
         running && parts.length ? note("Working…") : null,
       ] : null,
     ),
     h(div, { class: "drawer-foot" },
       running && !follow ? press("jump", () => { setFollow(true); setTimeout(() => box.current?.focus()) }, "", "Jump to latest") : null,
       press("btn btn-secondary", () => { void copyText(exportMarkdown(head ?? {}, parts), "Log copied.") }, "", "Copy log"),
-      page ? press("btn btn-ghost quiet", () => { void copyText(`opencode session export ${sh(props.session)}`, "Command copied.") }, "", "Copy CLI") : null,
+      page?.id === props.session ? press("btn btn-ghost quiet", () => { void copyText(`opencode session export ${sh(props.session)}`, "Command copied.") }, "", "Copy CLI") : null,
     ),
   ] })
 }

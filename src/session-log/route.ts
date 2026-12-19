@@ -50,6 +50,18 @@ export function trySessionLog(method: string, path: string, search: URLSearchPar
   return true
 }
 
+export function sessionDirStamp(dir: string): string {
+  let names: string[] = []
+  try { names = readdirSync(dir) } catch { names = [] }
+  const bits = names.map((name) => {
+    try {
+      const st = statSync(join(dir, name))
+      return `${name}:${st.size}:${st.mtimeMs}:${st.ino}`
+    } catch { return `${name}:gone` }
+  })
+  return bits.sort().join("|")
+}
+
 export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) => void, opts: { readOnly: () => boolean; roots: Array<string | undefined>; show?: () => readonly string[] }): { close(): void } {
   const dir = join(boardDir, "state", "sessions")
   try { mkdirSync(dir, { recursive: true }) } catch { /* ignore */ }
