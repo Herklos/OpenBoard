@@ -14,13 +14,64 @@ export function needsModelCheck(this: Runner, id: string): boolean {
   return !session.stopping && !session.modelChecked && this.config().require_configured_model !== false
 }
 export function owns(this: Runner, id: string): boolean {
-  const session = this.active.get(id)
-  return !!session && !session.stopping
+  const seen = new Set<string>()
+  let cur = id
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    if (this.retained.has(cur)) return true
+    const session = this.active.get(cur)
+    if (session) return cur !== id || !session.stopping
+    const parent = this.children.get(cur)
+    if (!parent) return false
+    cur = parent
+  }
+  return false
+}
+export function tracking(this: Runner, id: string): boolean {
+  const seen = new Set<string>()
+  let cur = id
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    if (this.active.has(cur) || this.retained.has(cur)) return true
+    const parent = this.children.get(cur)
+    if (!parent) return false
+    cur = parent
+  }
+  return false
+}
+const CHILD_ID = /^[A-Za-z0-9_.:-]{1,200}$/
+export function noteChild(this: Runner, parent: string, child: string): void {
+  if (!child || child === parent || !CHILD_ID.test(child) || !this.tracking(parent)) return
+  if (!this.active.has(parent) && !this.children.has(parent) && !this.retained.has(parent)) return
+  this.children.set(child, parent)
+}
+export function keepChildren(this: Runner, id: string): void {
+  const card = this.active.get(id)?.card || this.retained.get(id) || ""
+  for (const [child, parent] of this.children) if (parent === id) this.retained.set(child, card)
+}
+export function childDone(this: Runner, id: string): void {
+  const parent = this.children.get(id)
+  const card = this.cardOf(id) || this.retained.get(id) || ""
+  this.children.delete(id)
+  this.retained.delete(id)
+  for (const [child, owner] of this.children) {
+    if (owner !== id) continue
+    if (parent && parent !== child && this.tracking(parent)) this.children.set(child, parent)
+    else { this.retained.set(child, card); this.children.delete(child) }
+  }
 }
 export function cardOf(this: Runner, id: string): string | undefined {
-  const session = this.active.get(id)
-  if (!session || session.stopping) return
-  return session.card
+  const seen = new Set<string>()
+  let cur: string | undefined = id
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    const session = this.active.get(cur)
+    if (session && (cur !== id || !session.stopping)) return session.card
+    const held = this.retained.get(cur)
+    if (held) return held
+    if (cur !== id && !this.children.has(cur) && !this.retained.has(cur)) return
+    cur = this.children.get(cur)
+  }
 }
 export function directoryOf(this: Runner, id: string): string | undefined {
   const card = this.cardOf(id)
@@ -70,7 +121,7 @@ export function noteText(this: Runner, id: string, text: string, final = false):
   const recordText = typeof this.deps.activityText === "function" ? this.deps.activityText() : this.deps.activityText
   if (!recordText) return
   const session = this.active.get(id)
-  if (!session || session.stopping) return
+  if (!session || (session.stopping && !final)) return
   const body = text.trim()
   if (!body) return
   const now = this.deps.now().getTime()
@@ -79,9 +130,15 @@ export function noteText(this: Runner, id: string, text: string, final = false):
   this.act({ session: id, role: session.role, type: "text", text: body })
 }
 export function noteActivity(this: Runner, id: string): void {
-  const session = this.active.get(id)
-  if (!session || session.stopping) return
-  session.lastActivity = this.deps.now().getTime()
+  const now = this.deps.now().getTime()
+  const seen = new Set<string>()
+  let cur: string | undefined = id
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    const session = this.active.get(cur)
+    if (session && !session.stopping) session.lastActivity = now
+    cur = this.children.get(cur)
+  }
 }
 export function noteDenial(this: Runner, id: string, pending: { action: string; resource: string }, via: "plugin" | "client" = "plugin"): void {
   const session = this.active.get(id)
@@ -121,13 +178,23 @@ function holdCard(runner: Runner, id: string, session: ActiveSession): string | 
   }
 }
 
-export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number }): void {
+export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number; call?: string }): void {
   try {
     const session = this.active.get(id)
-    if (!session || session.stopping) return
+    if (!session) return
     session.lastActivity = this.deps.now().getTime()
     session.lastTool = tool
     this.deps.board.note("runner_tool", { session: id, tool: sanitizeProviderText(tool, 80) })
+    const target = extra?.target ? shortenTarget(extra.target, [this.deps.project, this.directoryOf(id)]) : undefined
+    if (session.stopping) {
+      this.act({
+        session: id, role: session.role, type: "tool", tool, ok,
+        ...(target ? { target } : {}),
+        ...(typeof extra?.ms === "number" ? { ms: extra.ms } : {}),
+        ...(extra?.call ? { call: extra.call } : {}),
+      })
+      return
+    }
     session.steps++
     session.stepLimit = limitsFor(this.config(), this.deps.board.config.roles[session.role]).max_steps_per_session
     if (ok && ["board_submit", "board_verify", "board_request_approval", "board_answer", "board_escalate"].includes(tool)) session.progress = true
@@ -139,11 +206,11 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
       session.noneInARow = none ? session.noneInARow + 1 : 0
       if (!none) this.noteClaim(id)
     }
-    const target = extra?.target ? shortenTarget(extra.target, [this.deps.project, this.directoryOf(id)]) : undefined
     this.act({
       session: id, role: session.role, type: "tool", tool, ok,
       ...(target ? { target } : {}),
       ...(typeof extra?.ms === "number" ? { ms: extra.ms } : {}),
+      ...(extra?.call ? { call: extra.call } : {}),
     })
     const reason = session.noneInARow >= 2 ? "claim_none"
       : session.steps >= session.stepLimit ? "step_limit" : undefined

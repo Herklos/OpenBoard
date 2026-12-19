@@ -1,9 +1,9 @@
 import { useEffect, useState } from "preact/hooks"
 import { formatCost, countPhrase } from "../../text.ts"
 import { connected, getJson, go, openId, revision } from "./data.ts"
-import { formatHash, hashParams } from "./route.ts"
+import { formatHash, hashParams, logLink } from "./route.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"
-import { activityVerb, dayHeading, eventLabel, hourAxis, hourChart, lastActivityCopy, problemsLabel, sessionsCaption, toolFold } from "./present.ts"
+import { activityVerb, dayHeading, hourAxis, hourChart, lastActivityCopy, problemsLabel, sessionsCaption } from "./present.ts"
 import { Button } from "./ui/button.tsx"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
@@ -32,6 +32,7 @@ type Row = {
   pill?: { code: string; label: string }
   reason?: string
   events?: number
+  session?: string
   tools?: { total: number; byName: Record<string, number> }
   signal?: string
   costUsd?: number
@@ -119,7 +120,6 @@ export function ActivityScreen() {
   const [page, setPage] = useState<Page | null>(null)
   const [rows, setRows] = useState<Row[]>([])
   const [cursor, setCursor] = useState<string | undefined>()
-  const [open, setOpen] = useState<string | null>(null)
 
   const live = connected.value
   const tick = revision.value
@@ -137,7 +137,6 @@ export function ActivityScreen() {
       setPage(next)
       setRows(next.rows)
       setCursor(next.cursor)
-      setOpen(null)
     }).catch(() => { if (!stop) { setPage(null); setRows([]); setCursor(undefined) } })
     return () => { stop = true }
   }, [query.range, query.filter, query.q, live, tick])
@@ -228,18 +227,16 @@ export function ActivityScreen() {
           <h2 class="day-head">{dayHeading(group.day)}<span>{countPhrase(group.items, "item")} · {formatCost(group.costUsd)}</span></h2>
           <ul class="feed">
             {group.rows.map((row, index) => {
-              const key = `${row.ts}-${row.card ?? ""}-${index}`
-              const opened = open === key
+              const steps = row.tools?.total ?? 0
               return (
-                <li key={key}>
+                <li key={`${row.ts}-${row.card ?? ""}-${index}`}>
                   <article class="feed-row">
                     <p class="feed-line"><span class="type-tile" aria-hidden="true">{(row.who?.name || row.actor).slice(0, 1)}</span><Sentence row={row} /><span class="feed-end">{row.pill ? <Pill kind={row.pill.code} label={row.pill.label} /> : null} <time>{row.clock}</time></span></p>
                     <p class="feed-sub">
                       {row.reason ? <span>{row.reason}</span> : null}
                       {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)}
-                      {row.tools && row.tools.total > 0 && row.events && row.events > 1 ? <button type="button" class="linkish" aria-expanded={opened} onClick={() => setOpen(opened ? null : key)}>{eventLabel(row.events)}</button> : null}
+                      {row.session ? <a class="linkish" {...logLink(row.session, row.card || undefined)}>View log · {steps} steps</a> : null}
                     </p>
-                    {opened && row.tools ? <p class="tool-fold">{toolFold(row.tools)}</p> : null}
                   </article>
                 </li>
               )

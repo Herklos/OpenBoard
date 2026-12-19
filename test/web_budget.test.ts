@@ -16,11 +16,58 @@ test("built browser assets fit the byte budget", async () => {
   for (const [path, limit] of [
     ["/app.css", 93_922],
     ["/app.js", 117_469],
+    ["/log.css", 6_000],
   ] as const) {
     const bytes = Buffer.byteLength(pageAssets[path]!.body)
     assert.ok(bytes <= limit, `${path} is ${bytes} B (limit ${limit} B)`)
   }
-  assert.ok(sum <= 397_843, `js chunks sum to ${sum} B (limit 397843 B)`)
+  const appJs = pageAssets["/app.js"]!.body
+  const logChunk = Object.entries(pageAssets).find(([, asset]) => asset.body.includes("openboard-log-view"))
+  assert.ok(logChunk, "log chunk carries the openboard-log-view marker")
+  const staticOf = (body: string) => [...body.matchAll(/(?:from|import)["'](?:\.\/|\/)?(chunk-[A-Z0-9]+\.js)["']/g)].map((match) => match[1]!)
+  const linked = (body: string) => [...body.matchAll(/["'](?:\.\/|\/)?(chunk-[A-Z0-9]+\.js)["']/g)].map((match) => match[1]!)
+  const reach = (start: string, read: (body: string) => string[]) => {
+    const seen = new Set<string>()
+    const stack = [start]
+    while (stack.length) {
+      const name = stack.pop()!
+      if (!name || seen.has(name)) continue
+      seen.add(name)
+      const body = name === "app.js" ? appJs : pageAssets[`/${name}`]?.body
+      if (body) for (const dep of read(body)) stack.push(dep)
+    }
+    return seen
+  }
+  const fromApp = reach("app.js", staticOf)
+  const logName = logChunk[0].replace(/^\//, "")
+  const logRoots = Object.entries(pageAssets)
+    .filter(([path, asset]) => path.endsWith(".js") && !fromApp.has(path.replace(/^\//, "")) && (asset.body.includes("openboard-log-view") || asset.body.includes("/log.css")))
+    .map(([path]) => path.replace(/^\//, ""))
+  assert.ok(logRoots.includes(logName), "log view chunk is a log root")
+  assert.equal(fromApp.has(logName), false, "/app.js statically imports the log chunk")
+  for (const name of logRoots) assert.equal(fromApp.has(name), false, `/app.js statically imports ${name}`)
+  for (const name of fromApp) {
+    const body = name === "app.js" ? appJs : pageAssets[`/${name}`]?.body ?? ""
+    for (const marker of ["openboard-log-view", "Web search", "Log copied.", "Thought for", "Updating todos"]) {
+      assert.equal(body.includes(marker), false, `${name} contains ${marker}`)
+    }
+  }
+  const fromLog = new Set<string>()
+  for (const root of logRoots) for (const name of reach(root, linked)) fromLog.add(name)
+  const logMark = /openboard-log-view|Web search|Log copied\.|Thought for|Updating todos/
+  let logBytes = 0
+  for (const name of fromLog) {
+    const body = pageAssets[`/${name}`]!.body
+    const sharedStartup = name !== logName && fromApp.has(name) && !logMark.test(body)
+    if (sharedStartup) continue
+    logBytes += Buffer.byteLength(body)
+  }
+  let startup = 0
+  for (const name of fromApp) startup += Buffer.byteLength(name === "app.js" ? appJs : pageAssets[`/${name}`]?.body ?? "")
+  assert.ok(startup <= 270_877, `startup js is ${startup} B (limit 270877 B)`)
+  // Locked combined lazy chunk budget for entry + log-view.
+  assert.ok(logBytes <= 19_099, `log chunk is ${logBytes} B (limit 19099 B)`)
+  assert.ok(sum <= 417_128, `js chunks sum to ${sum} B (limit 417128 B)`)
 })
 
 function call(port: number, path: string): Promise<{ status: number; type: string }> {

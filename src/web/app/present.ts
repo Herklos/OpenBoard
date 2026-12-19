@@ -4,7 +4,7 @@ import { eventSentence } from "../event-label.ts"
 import type { TodayFacts } from "../live.ts"
 import { homePill, humanDuration } from "./model.ts"
 
-export type LiveEvent = { seq?: number; t: string; verb: string; target?: string; session?: string; reason?: string }
+export type LiveEvent = { seq?: number; t: string; verb: string; target?: string; session?: string; reason?: string; kind?: string }
 export type LiveAgent = {
   role: string
   state?: string
@@ -228,12 +228,6 @@ export function hourAxis(count: number, now = new Date()): string[] {
     })
   }
   return count > 1 ? ["", "Now"] : ["Now"]
-}
-
-export function toolFold(tools: { total: number; byName: Record<string, number> }): string {
-  const parts = Object.entries(tools.byName).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
-  const names = parts.map(([name, count]) => `${name} ${count}`).join(" · ")
-  return names ? `${countPhrase(tools.total, "tool call")} · ${names}` : countPhrase(tools.total, "tool call")
 }
 
 function prettyDay(iso: string): string {

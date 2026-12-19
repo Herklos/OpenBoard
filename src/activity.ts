@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { TokenUse } from "./cause.ts"
+import { pruneTranscripts } from "./session-log/read.ts"
 import { logText } from "./tail.ts"
 
 export type ActivityType = "start" | "claim" | "tool" | "text" | "end"
@@ -17,6 +18,7 @@ export type ActivityLine = {
   target?: string
   ok?: boolean
   ms?: number
+  call?: string
   text?: string
   outcome?: string
   steps?: number
@@ -96,6 +98,8 @@ export function appendActivity(boardDir: string, line: Omit<ActivityLine, "ts">,
       put("target", 80)
       if (typeof line.ok === "boolean") out.ok = line.ok
       if (typeof line.ms === "number") out.ms = line.ms
+      const call = clean(line.call, 64)
+      if (call) out.call = call
     }
     if (line.type === "text") put("text", 200)
     if (line.type === "end") {
@@ -162,6 +166,7 @@ export function interruptActivity(boardDir: string, now: Date): void {
 }
 
 export function pruneActivity(boardDir: string, keepDays = 14, now = new Date()): void {
+  pruneTranscripts(boardDir, keepDays, now)
   const dir = join(boardDir, "state", "activity")
   let names: string[] = []
   try { names = readdirSync(dir) } catch { return }

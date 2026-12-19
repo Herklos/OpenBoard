@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { viewsFromBoard } from "../src/views.ts"
 import { readyTask, tmpBoard } from "./helpers.ts"
 import { homePill } from "../src/web/app/model.ts"
-import { dayHeading, epicGroups, eventLabel, hourBars, hourChart, kindChips, lastActivityCopy, metaLine, moveRow, pillKind, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, toolFold, usageName, windowRange } from "../src/web/app/present.ts"
+import { dayHeading, epicGroups, eventLabel, hourBars, hourChart, kindChips, lastActivityCopy, metaLine, moveRow, pillKind, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, usageName, windowRange } from "../src/web/app/present.ts"
 
 test("board columns map engine columns and hide zero kind chips", () => {
   assert.equal(placeColumn({ column: "queued", status: "open" }), "draft")
@@ -80,7 +80,6 @@ test("an hourly chart keeps empty hours as stubs", () => {
   const none = hourChart([{ minutes: 0 }, { minutes: 0 }])
   assert.equal(none.empty, true)
   assert.ok(none.bars.every((bar) => bar.stub))
-  assert.equal(toolFold({ total: 18, byName: { search: 6, Read: 12 } }), "18 tool calls · Read 12 · search 6")
   assert.equal(dayHeading("2026-12-16", new Date("2026-12-16T12:00:00Z")), "Today · Wed 16 Dec")
   assert.match(lastActivityCopy("2026-12-14T18:20:00Z", "24h").body, /Mon 14 Dec at 18:20/)
   assert.match(lastActivityCopy("2026-12-14T18:20:00Z", "24h").title, /24 hours/)

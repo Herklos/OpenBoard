@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { Bot, Ellipsis, Home, Inbox, Plus, Search as SearchIcon, X } from "lucide-preact"
 import { HELP_GROUPS, helpHint, helpNote, helpTitle } from "../text.ts"
-import { bootState, go, home, liveAgents, needs, needsCount, newLabel, offline, openId, panel, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
+import { bootState, go, home, liveAgents, needs, needsCount, newLabel, offline, openId, openSession, panel, restarted, retryIn, routeKey, routeName, shellStatus, skeletonOn, statusKind, viewErrorPath, viewErrorStatus, writeMode } from "./data.ts"
 import { stallActive } from "./stall/copy.ts"
 import { StallStrip } from "./stall/strip.tsx"
 import { limitRaise, stallHeld } from "./stall/hold.ts"
@@ -233,14 +233,15 @@ export function Shell() {
         else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
       }
       if (metaK) { event.preventDefault(); panel.value = "search"; return }
-      if (menuRef.current === "agents" && !panel.value && !openId.value && document.querySelector("[data-agents-pop]") && !meta && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "j", "k", "n", "N", "/", "a", "d", "c", "A", "D", "C"].includes(event.key)) { event.stopPropagation(); return }
-      if (!typing && !openId.value && !meta && !event.altKey && event.key === "?" && finePointer() && (panel.value === "" || panel.value === "help")) {
+      const logOpen = openId.value || openSession.value
+      if (menuRef.current === "agents" && !panel.value && !logOpen && document.querySelector("[data-agents-pop]") && !meta && ["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "j", "k", "n", "N", "/", "a", "d", "c", "A", "D", "C"].includes(event.key)) { event.stopPropagation(); return }
+      if (!typing && !logOpen && !meta && !event.altKey && event.key === "?" && finePointer() && (panel.value === "" || panel.value === "help")) {
         event.preventDefault()
         panel.value = panel.value === "help" ? "" : "help"
         return
       }
       if (isOrchestratorShortcut(event)) { event.preventDefault(); noteDrawerOpener(document.activeElement); panel.value = "orchestrator"; return }
-      if (typing || panel.value || openId.value) { armed = false; return }
+      if (typing || panel.value || logOpen) { armed = false; return }
       const goKey = event.key.toLowerCase()
       if (armed) {
         armed = false
@@ -387,7 +388,7 @@ export function Shell() {
       {hint && fine ? <p class="list-hint">{helpHint}</p> : null}
       {panel.value === "orchestrator" ? <Orchestrator onClose={() => { panel.value = "" }} /> : null}
       {panel.value === "new" ? <Composer onClose={() => { panel.value = "" }} /> : null}
-      {openId.value ? <CardDrawer id={openId.value} onClose={() => { openId.value = "" }} /> : null}
+      {openId.value || openSession.value ? <CardDrawer id={openId.value} onClose={() => { openId.value = "" }} /> : null}
       <ToastHost />
       <LiveRegion />
     </>

@@ -30,6 +30,7 @@ export type RunnerDeps = {
   modelProblem?: (role: string) => Promise<string | undefined>
   modelOf?: (role: string) => Promise<string | undefined>
   activityText?: boolean | (() => boolean)
+  onSessionEnd?: (id: string) => void
   /** Main checkout. Required for isolation: worktree. */
   project?: string
 }

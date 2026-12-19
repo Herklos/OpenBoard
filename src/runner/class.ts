@@ -36,6 +36,10 @@ export interface Runner {
   causeOf(value: unknown, rejected: boolean): Cause | undefined
   needsModelCheck(id: string): boolean
   owns(id: string): boolean
+  tracking(id: string): boolean
+  noteChild(parent: string, child: string): void
+  keepChildren(id: string): void
+  childDone(id: string): void
   cardOf(id: string): string | undefined
   directoryOf(id: string): string | undefined
   noteClaim(id: string): void
@@ -44,7 +48,7 @@ export interface Runner {
   noteActivity(id: string): void
   noteDenial(id: string, pending: { action: string; resource: string }, via?: "plugin" | "client"): void
   permissionPending(id: string, pending: { tool: string; action: string; resource: string }): void
-  toolCalled(id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number }): void
+  toolCalled(id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number; call?: string }): void
   sweep(): Promise<void>
   leaseDropped(id: string, session: ActiveSession): boolean
   stop(id: string, session: ActiveSession, reason: string, cause?: Cause, why?: string, probe?: boolean): Promise<void>
@@ -62,6 +66,8 @@ export interface Runner {
 export class Runner {
   readonly deps: RunnerDeps
   active = new Map<string, ActiveSession>()
+  children = new Map<string, string>()
+  retained = new Map<string, string>()
   reserved = new Map<string, string>()
   refused = new Set<string>()
   chain = Promise.resolve()
@@ -91,6 +97,7 @@ export class Runner {
   /** Stop sessions. `write` records `runner_stopped` while this process still owns the journal. */
   halt(write: boolean, reason = "demoted"): Promise<void> {
     const live = [...this.active]
+    for (const id of [...this.children.keys()]) this.childDone(id)
     for (const [, session] of live) session.stopping = true
     if (write) for (const [id, session] of live) void this.finish(id, session, reason)
     else this.active.clear()
