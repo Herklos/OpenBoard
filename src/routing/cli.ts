@@ -5,7 +5,7 @@ import { deposit, NO_SERVER, waitForItem } from "../inbox.ts"
 import { Board } from "../store.ts"
 import { loadConfig } from "../config.ts"
 import { loadRoutingConfig } from "./config.ts"
-import { openQuestions, plannerOpenQuestions } from "./questions.ts"
+import { openQuestions, plannerOpenQuestions, questionAudience } from "./questions.ts"
 import type { QuestionEvent } from "./questions.ts"
 import { sanitizeAnswerNote } from "./answer.ts"
 import { settledView } from "./settled.ts"
@@ -130,13 +130,14 @@ export async function runSettledCli(rest: string[], boardDir: string, out: (s: s
 }
 
 export function routingStatusLines(board: { events: readonly QuestionEvent[]; records(): { id: string; title?: string; status?: string; run: { phase: string; pending?: { gate?: boolean } } }[] }, boardDir: string): string[] {
-  if (loadRoutingConfig(boardDir).questions !== "planner_first") return []
+  const mode = loadRoutingConfig(boardDir).questions
   const settled = settledView(board, boardDir)
   let k = 0
   for (const record of board.records()) {
     if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") continue
-    k += plannerOpenQuestions(board.events, record.id).length
+    k += plannerOpenQuestions(board.events, record.id).filter((item) => questionAudience(item, mode) === "planner").length
   }
+  if (mode !== "planner_first" && k === 0) return []
   return [
     `Settled without you: ${settled.stats.settled} (${settled.unacked} not reviewed)`,
     `Planner answering: ${k} ${k === 1 ? "question" : "questions"}`,
@@ -151,15 +152,21 @@ function skillStale(path: string, tokens: string[]): boolean {
 
 export function openQuestionWarnings(board: { events: readonly QuestionEvent[]; records(): { id: string; status?: string; run?: { phase?: string } }[] }, root?: string): string[] {
   const lines: string[] = []
+  const routingCfg = root ? loadRoutingConfig(join(root, ".board")) : undefined
+  const mode = routingCfg?.questions ?? "owner"
   for (const record of board.records()) {
     if (record.status === "done" || record.status === "cancelled" || record.run?.phase === "done" || record.run?.phase === "cancelled") continue
     const open = openQuestions(board.events, record.id)
     if (!open.length) continue
     const noun = open.length === 1 ? "question" : "questions"
-    lines.push(`${record.id} has ${open.length} open ${noun}. Answer with openboard answer ${record.id} "<text>"`)
+    const refs = open.map((item) => item.ref).filter((ref) => ref > 0)
+    const flag = refs.length > 1 ? " --question <ref>" : refs.length === 1 ? ` --question ${refs[0]}` : ""
+    const answer = `openboard answer ${record.id}${flag} "<text>"`
+    const planner = open.filter((item) => item.state !== "escalated" && questionAudience(item, mode) === "planner").length
+    const who = planner === 0 ? `Answer with ${answer}` : planner === open.length ? `The planner answers ${open.length === 1 ? "it" : "them"}. The owner can still answer with ${answer}` : `${open.length - planner} for you, ${planner} for the planner. Answer with ${answer}`
+    lines.push(`${record.id} has ${open.length} open ${noun}. ${who}`)
   }
-  if (!root) return lines
-  const routingCfg = loadRoutingConfig(join(root, ".board"))
+  if (!root || !routingCfg) return lines
   if (routingCfg.error) lines.push(routingCfg.error)
   if (routingCfg.questions !== "planner_first") return lines
   const plan = join(root, ".opencode/skills/plan/SKILL.md")

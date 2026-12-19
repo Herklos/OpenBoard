@@ -13,6 +13,7 @@ import { processAlive, processStart, sameProcessStart } from "../lock.ts"
 import { claimOrder, filingDomain, selectWorkflow } from "./workflow.ts"
 import { applyBreaker, applyRunner, countFor, repairSnapshotCuts, replayDays, rollBreaker, setRunnerValue, validRunnerV2, validRunnerV3 } from "./runner-state.ts"
 import { checkedTopic } from "../routing/answer.ts"
+import { loadRoutingConfig } from "../routing/config.ts"
 import { openQuestions } from "../routing/questions.ts"
 import { acceptanceItem, acceptanceWithStates, checkedCriteria, checkedFields, checkedRule, decisionNote, duplicateLink, evidenceField, invalidLink, linkType, normalizeTag, OWNER_VIAS, roleOfEntry } from "./fields.ts"
 import { BOARD_FORMAT, BoardError, PREFIX, boundText, checkedNeedsReason, emptyBreaker, emptyRunner, emptyState, hasNew, historyActorOf, historyByOf, isCount, isObject, limits, sameLink, snapshotSum, stepLabel, type Actor, type BoardRecord, type Fields, type FileInput, type History, type Lease, type Link, type NeedsReason, type OwnerNote, type Phase, type ReviewNote, type Run, type RunnerState, type SnapshotState, type HistoryEntry, type Open, type PreparedFile, type State, type Submission, type SuspendedRole } from "./types.ts"
@@ -73,7 +74,8 @@ export function register(op: Ops) {
   if (typeof cause !== "string" || !cause.trim() || cause.length > limits.SUMMARY_MAX)
     throw new BoardError("too_large", `A block cause is at most ${limits.SUMMARY_MAX} characters.`, `Shorten the cause to ${limits.SUMMARY_MAX} characters or fewer.`)
   const keptTopic = checkedTopic(kind, topic)
-  op.commit(self, "block", { id, kind, cause, ...(keptTopic ? { topic: keptTopic } : {}), role: lease.role, session })
+  const audience = kind === "question" ? (loadRoutingConfig(dirname(dirname(self.log.path))).questions === "owner" ? "owner" : "planner") : undefined
+  op.commit(self, "block", { id, kind, cause, ...(keptTopic ? { topic: keptTopic } : {}), ...(audience ? { audience } : {}), role: lease.role, session })
   return op.rec(self, id)
 }
   op.unblock = function fn_unblock(self: Open, session: string, id: string, note?: unknown): BoardRecord{

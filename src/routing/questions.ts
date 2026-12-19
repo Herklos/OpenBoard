@@ -14,9 +14,11 @@ export type QuestionThread = {
   answerSeq?: number
   routed?: string
   model?: string
+  audience?: "owner" | "planner"
   escalated?: { why: string; rule: string; at: string; role?: string; session?: string }
   supersededBy?: number
   overruledAnswer?: string
+  plannerAnswer?: string
 }
 
 const textOf = (value: unknown): string | undefined => typeof value === "string" && value ? value : undefined
@@ -41,11 +43,13 @@ export function foldQuestions(events: readonly QuestionEvent[], id: string): Que
     const seq = typeof event.seq === "number" ? event.seq : ++next
     if (event.type === "block" && event.data.kind === "question" && typeof event.data.cause === "string") {
       const topic = textOf(event.data.topic)
+      const audience = event.data.audience === "owner" || event.data.audience === "planner" ? event.data.audience : undefined
       open.push({
         id, ref: seq, question: event.data.cause,
         askedBy: typeof event.data.role === "string" ? event.data.role : "",
         at: event.ts ?? "", state: "open",
         ...(topic ? { topic } : {}),
+        ...(audience ? { audience } : {}),
       })
       continue
     }
@@ -71,6 +75,7 @@ export function foldQuestions(events: readonly QuestionEvent[], id: string): Que
       if (prior) {
         prior.supersededBy = event.seq
         if (answer) {
+          if (prior.answer && !prior.plannerAnswer) prior.plannerAnswer = prior.answer
           prior.overruledAnswer = answer
           prior.answer = answer
         }
@@ -92,6 +97,12 @@ export function foldQuestions(events: readonly QuestionEvent[], id: string): Que
 
 export function openQuestions(events: readonly QuestionEvent[], id: string): QuestionThread[] {
   return foldQuestions(events, id).filter((item) => item.state === "open" || item.state === "escalated")
+}
+
+export function questionAudience(thread: { audience?: string }, mode: string): "owner" | "planner" {
+  if (mode === "owner") return "owner"
+  if (mode === "planner_first") return thread.audience === "owner" ? "owner" : "planner"
+  return thread.audience === "planner" ? "planner" : "owner"
 }
 
 export function plannerOpenQuestions(events: readonly QuestionEvent[], id: string): QuestionThread[] {

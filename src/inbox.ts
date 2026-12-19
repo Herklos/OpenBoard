@@ -773,6 +773,7 @@ export type OverlayItem = {
   state: "queued" | "refused" | "done" | "unreadable"
   ageMs: number
   seenHash8?: string
+  sentBack?: boolean
   error?: InboxError
   file?: string
   path?: string
@@ -793,7 +794,6 @@ export type InboxOverlay = {
 }
 
 const DONE_KEEP = 20
-
 function ageMsOf(createdAt: string | undefined, mtimeMs: number, now: Date): number {
   const parsed = createdAt ? Date.parse(createdAt) : NaN
   const start = Number.isFinite(parsed) ? parsed : mtimeMs
@@ -882,6 +882,7 @@ export function inboxOverlay(boardDir: string, now = new Date()): InboxOverlay {
           state: "done",
           ageMs: ageMsOf(created, file.mtimeMs, now),
           ...(seen ? { seenHash8: seen } : {}),
+          ...(isObject(parsed.result) && typeof parsed.result.sentBack === "boolean" ? { sentBack: parsed.result.sentBack } : {}),
         })
       } catch {
         items.push({ requestId: "", action: "", state: "unreadable", ageMs: ageMsOf(undefined, file.mtimeMs, now), file: name })

@@ -39,6 +39,7 @@ export type NeedItem = {
   submitter?: { role?: string } | null
   owner_role?: string
   waitingReason?: { kind?: string }
+  question?: { ref?: number; text?: string; askedBy?: string; route?: string; why?: string }
 }
 export type ActivityEvent = { ts?: string; verb?: string; sentence?: string; actor?: string; record?: string | null }
 export type HomeView = {
@@ -56,12 +57,14 @@ export type NeedsView = {
   latestHandoff?: Handoff
   usageStop?: { stopped?: boolean; key?: string; used?: number; limit?: number }
   blockers?: unknown[]
+  settled?: { mode?: "owner" | "planner_first"; unacked?: number; rows?: { seq: number; id: string; title?: string; ref?: number; question?: string; answer?: string; askedBy?: string; model?: string; at?: string; state?: "open" | "fine" | "overruled"; overruledText?: string; canSendBack?: boolean; cardPhase?: string }[]; stats?: { asked?: number; settled?: number; escalated?: number; overruled?: number; overruleRate?: number }; week?: { settled?: number; overruled?: number; overruleRate?: number } }
 }
 export type InboxItem = {
   requestId: string
   action: string
   targetId?: string
   state?: string
+  sentBack?: boolean
   ageMs?: number
   file?: string
   path?: string

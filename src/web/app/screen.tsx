@@ -1,6 +1,8 @@
 import { routeKey, routeName } from "./data.ts"
-import { NeedsScreen } from "./needs.tsx"
+import { loadScreen } from "./states.tsx"
 import { Card } from "./ui/card.tsx"
+
+const NeedsScreen = loadScreen(() => import("./needs.tsx").then((mod) => ({ default: mod.NeedsScreen })))
 
 export function Screen() {
   if (routeKey.value === "needs") return <NeedsScreen />

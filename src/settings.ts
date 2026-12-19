@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { isMap, isPair, isScalar, parse, parseDocument, type Document, type Node, type Pair, type YAMLMap } from "yaml"
 import { familyOf, loadConfig, parseRole, type Config, type RoleClass } from "./config.ts"
+import { parseRoutingConfig, ROUTING_LIVE, routingDefaultValues } from "./routing/config.ts"
 import { listDomains } from "./domain.ts"
 import { unified } from "./fallback/diff.ts"
 import { providerProblem } from "./fallback/providers.ts"
@@ -20,7 +21,7 @@ const LIVE = [
   "runner.base_branch", "runner.worktrees_dir", "approvals.delegate", "approvals.keep",
   "observability.terminal", "observability.show", "observability.keep_days", "observability.log_file",
   "usage.warn", "usage.stop", "usage.warn.tokens", "usage.warn.cost", "usage.stop.tokens", "usage.stop.cost",
-  "families", "attachments.commit",
+  "families", "attachments.commit", ...ROUTING_LIVE,
   ...LIMIT_CLASSES.flatMap((name) => [
     `runner.limits.${name}.max_steps_per_session`,
     `runner.limits.${name}.idle_stop_seconds`,
@@ -110,7 +111,7 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     "usage.warn.cost": absent(warn?.cost),
     "usage.stop.tokens": absent(stop?.tokens),
     "usage.stop.cost": absent(stop?.cost),
-    "families": cfg.families, "attachments.commit": false, "providers": absent(cfg.providers),
+    "families": cfg.families, "attachments.commit": false, ...routingDefaultValues(), "providers": absent(cfg.providers),
     "server.lock_retry_seconds": cfg.lockRetrySeconds,
   }
   for (const name of LIMIT_CLASSES) {
@@ -336,10 +337,7 @@ function editModel(text: string, model: string, key: string): string {
   return text.slice(0, fence.index) + block + text.slice(fence.index + fence[0].length)
 }
 
-function keyFrom(message: string, keys: string[]): string {
-  const ranked = [...keys].sort((a, b) => b.length - a.length)
-  return ranked.find((key) => message.includes(key)) ?? keys[0] ?? "config"
-}
+const keyFrom = (message: string, keys: string[]) => [...keys].sort((a, b) => b.length - a.length).find((key) => message.includes(key)) ?? keys[0] ?? "config"
 
 function checkConfig(root: string, text: string, keys: string[]): Config {
   const staged = mkdtempSync(join(tmpdir(), "ob-settings-"))
@@ -353,6 +351,9 @@ function checkConfig(root: string, text: string, keys: string[]): Config {
     try {
       const cfg = loadConfig(staged)
       if (cfg.runner.error) throw new SettingsError("settings_invalid", cfg.runner.error, { key: keyFrom(cfg.runner.error, keys) })
+      const raw = parse(text) as { routing?: unknown } | null
+      const routingError = raw && typeof raw === "object" ? parseRoutingConfig(raw.routing).error : undefined
+      if (routingError) throw new SettingsError("settings_invalid", routingError, { key: keyFrom(routingError, keys) })
       return cfg
     } catch (error) {
       if (error instanceof SettingsError) throw error
@@ -444,8 +445,7 @@ export function writeSettings(root: string, input: SettingsWrite): { files: Sett
 
 export function setPaused(root: string, paused: boolean): { paused: boolean } {
   const path = join(root, ".board", "runner.stop")
-  mkdirSync(join(root, ".board"), { recursive: true })
-  if (paused) writeAtomic(path, "")
-  else rmSync(path, { force: true })
+  mkdirSync(dirname(path), { recursive: true })
+  if (paused) writeAtomic(path, ""); else rmSync(path, { force: true })
   return { paused: existsSync(path) }
 }

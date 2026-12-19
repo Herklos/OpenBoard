@@ -7,7 +7,14 @@ export type RoutingConfig = { questions: "owner" | "planner_first"; timeout_minu
 const QUESTIONS = ["owner", "planner_first"] as const
 
 function defaults(): RoutingConfig {
-  return { questions: "owner", timeout_minutes: 30 }
+  return { questions: "planner_first", timeout_minutes: 30 }
+}
+
+export const ROUTING_LIVE = ["routing.questions", "routing.timeout_minutes"] as const
+
+export function routingDefaultValues(): Record<string, unknown> {
+  const base = defaults()
+  return { "routing.questions": base.questions, "routing.timeout_minutes": base.timeout_minutes }
 }
 
 export function parseRoutingConfig(raw: unknown): RoutingConfig {

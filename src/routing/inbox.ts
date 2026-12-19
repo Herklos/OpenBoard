@@ -87,7 +87,11 @@ export function recoverOverruleSendBack(board: Board, item: { action: string; id
     board.runStamped(stamp, () => { board.note("inbox_applied", { item: item.id, action: item.action, result: { sentBack: false } }) })
     return true
   }
-  if (mine().some((event) => event.type === "requeued")) return true
+  const cardId = typeof answered.data.id === "string" ? answered.data.id : undefined
+  if (mine().some((event) => event.type === "requeued" && (cardId === undefined || event.data.id === cardId))) {
+    board.runStamped(stamp, () => { board.note("inbox_applied", { item: item.id, action: item.action, result: { sentBack: true } }) })
+    return true
+  }
   const id = answered.data.id
   const ref = answered.data.ref
   if (typeof id !== "string" || typeof ref !== "number") return true
