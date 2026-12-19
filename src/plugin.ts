@@ -16,6 +16,7 @@ import { Projections } from "./projections.ts"
 import { ChatStore } from "./chat.ts"
 import { Primary } from "./primary.ts"
 import { pruneActivity, shortenTarget } from "./activity.ts"
+import { attachTranscript } from "./session-log/writer.ts"
 import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
@@ -89,7 +90,7 @@ async function sessionFacts(ctx: any, sessionID: string): Promise<Record<string,
 function toolTarget(input: unknown, roots: Array<string | undefined> = []): string | undefined {
   if (!input || typeof input !== "object") return
   const row = input as Record<string, unknown>
-  for (const key of ["filePath", "file", "path", "command", "pattern"]) {
+  for (const key of ["filePath", "file", "path", "command", "pattern", "url", "query", "description"]) {
     if (typeof row[key] === "string" && row[key]) return shortenTarget(row[key], roots)
   }
 }
@@ -141,7 +142,6 @@ export default {
     try { principal = realpathSync(root) } catch { /* the checkout is not on disk yet */ }
     const isPrincipal = here === principal
     const boardDir = join(root, ".board")
-    // One server process = one writer. The log is the truth; opening it replays it and drops a torn last line.
     const logPath = join(boardDir, "log", "events.ndjson")
     const initialConfig = loadConfig(boardDir)
     const config = () => presence?.board.config ?? initialConfig
@@ -151,9 +151,11 @@ export default {
     let configWatch!: ReturnType<typeof watchConfig>
     let inboxWatch!: { close(): void }
     let runner: Runner | undefined
+    let transcript: ReturnType<typeof attachTranscript> | undefined
     try {
     const forms = new Map<string, { sessionID: string; formID: string }>()
     const locationRunner = () => isPrincipal ? runner : writerFor(principal)?.runner
+    const fileRoot = (sid: string) => locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
     let projections: Projections | undefined
     const facts = () => {
       const gate = runner ? runner.gate() : runnerAvailability(config().runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
@@ -196,7 +198,6 @@ export default {
     const guarded = protectedPaths(root, process.env)
     const readRules = () => readDenies(process.env, config().sandbox.deny_read, config().sandbox.allow_read)
 
-    // Tier 3 is mandatory: without a usable sandbox no work agent starts, unless the owner opts out.
     const sandbox = sandboxStatus(config().sandbox)
     const readModel = async (id: string) => (await ctx.agent.get({ agentID: id }))?.data?.model
     let families = await independentFamilies(initialConfig.roles, initialConfig.families, readModel)
@@ -291,7 +292,6 @@ export default {
       : `no sandbox is built for ${process.platform}`
     const noSandbox = () => refusal("sandbox_unavailable", `Shell commands and claims are refused because ${sandboxProblem}${config().sandbox.network === "deny" ? " with sandbox.network: deny" : ""}.`, "Use a host with a working sandbox, or start the server with OPENBOARD_UNSAFE_NO_SANDBOX=1.")
 
-    // ---- changed events and approval forms -------------------------------------------------------------------------
     let reg: any
     const sig = (r: ReturnType<Board["get"]>) => `${r.run.phase}|${r.status}|${r.run.pos}`
     const known = new Map<string, string>()
@@ -375,16 +375,21 @@ export default {
       if (config().push.enabled) push.seed(board.list({ needsYou: true }), board)
       writerStop = new AbortController()
       const live = runner
-      if (live) void (async () => {
-        for await (const ev of ctx.event.subscribe({ types: ["message.updated", "message.part.updated"], signal: writerStop.signal })) {
+      transcript?.close()
+      if (live) {
+      transcript = attachTranscript(boardDir, { owns: (sid) => live.owns(sid), show: () => config().observability.show, roots: (sid) => [fileRoot(sid), root] })
+      void (async () => {
+        for await (const ev of ctx.event.subscribe({ types: ["message.updated", "message.part.updated", "message.part.delta"], signal: writerStop.signal })) {
           const data = ev?.data as { sessionID?: string; info?: { sessionID?: string } } | undefined
           const id = data?.sessionID ?? data?.info?.sessionID
           if (typeof id !== "string") continue
           live.noteActivity(id)
           const text = activityText(ev)
           if (text) live.noteText(id, text.body, text.final)
+          try { transcript?.onEvent(ev) } catch { /* one session cannot stop the subscription */ }
         }
       })().catch(() => {})
+      }
       void (async () => {
         for await (const ev of ctx.event.subscribe({ types: ["form.replied"], signal: writerStop.signal })) {
           const d: any = ev.data
@@ -416,6 +421,8 @@ export default {
       onDemote: async (board, write) => {
         forgetWriter(principal, board)
         writerStop.abort()
+        transcript?.close()
+        transcript = undefined
         await runner?.halt(write, stopReason())
         projections?.detach()
         for (const open of forms.values())
@@ -430,14 +437,12 @@ export default {
           void notice.sync("resume")
         })
       },
-      onSweep: async () => { await flush(); await runner?.sweep() },
+      onSweep: async () => { await flush(); await runner?.sweep(); try { pruneActivity(boardDir, config().observability?.keep_days ?? 14) } catch { /* keep sweeping */ } },
     })
     bindStatus(presence.board, facts)
     if (isPrincipal) publishPrincipal(principal, async () => { await presence.claim(); return presence.board })
     await notice.sync("start")
 
-    const fileRoot = (sid: string) => locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
-    // ---- tools -------------------------------------------------------------------------------------------------------
     await ctx.tool.transform((editor: any) => {
       for (const def of [...TOOLS, ...OWNER_TOOLS])
         editor.add({
@@ -524,7 +529,6 @@ export default {
         })
     })
 
-    // ---- read-only RPC for other clients; nothing here decides ----------------------------------------------------
     reg = await ctx.rpc.register(BoardRpc, {
       list: async (i: any) => strict({ records: currentBoard().list({ needsYou: i?.needs_you, status: i?.status }).map(view) }),
       get: async (i: any) => {
@@ -575,8 +579,6 @@ export default {
       },
     })
 
-    // ---- approval forms: a reply decides ---------------------------------------------------------------------------
-    // ---- enforcement -------------------------------------------------------------------------------------------------
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     const toolStarts = new Map<string, { at: number; target?: string }>()
     const guardsFor = (sid: string) => {
@@ -596,7 +598,7 @@ export default {
         throw refusal("outside_project", "A runner session can write only inside its worktree.", "Write inside the worktree.")
       }
       if (runner && typeof e.tool === "string" && !e.tool.startsWith("board_"))
-        toolStarts.set(`${sid}\0${e.tool}`, { at: Date.now(), target: toolTarget(e.input, [base, root]) })
+        toolStarts.set(typeof e.id === "string" && e.id ? e.id : `${sid}\0${e.tool}`, { at: Date.now(), target: toolTarget(e.input, [base, root]) })
       if (writesProtected(base, guardsFor(sid), e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
       if (sandbox === "on" && READ_ROLES.has(String(e.agent ?? "")) && FILE_READ_TOOLS.has(String(e.tool ?? ""))) {
         try { enforceReadTools({ sandbox, role: String(e.agent), tool: String(e.tool), root: base, input: e.input, allow: readToolAllow(root) }) }
@@ -609,11 +611,11 @@ export default {
       const sid = String(e.sessionID ?? "")
       const runner = locationRunner()
       if (!runner || typeof e.tool !== "string" || e.tool.startsWith("board_")) return
-      const key = `${sid}\0${e.tool}`
+      const key = typeof e.id === "string" && e.id ? e.id : `${sid}\0${e.tool}`
       const started = toolStarts.get(key)
       toolStarts.delete(key)
       const ok = e.ok === false || e.error ? false : true
-      try { runner.toolCalled(sid, e.tool, ok, undefined, { target: started?.target ?? toolTarget(e.input, [fileRoot(sid), root]), ...(started ? { ms: Date.now() - started.at } : {}) }) } catch {}
+      try { runner.toolCalled(sid, e.tool, ok, undefined, { target: started?.target ?? toolTarget(e.input, [fileRoot(sid), root]), ...(started ? { ms: Date.now() - started.at } : {}), ...(typeof e.id === "string" && e.id ? { call: e.id } : {}) }) } catch {}
     })
     await ctx.shell.hook("create.before", (e: any) => {
       const sb = config().sandbox
@@ -691,7 +693,6 @@ export default {
       }
     })
 
-    // ---- startup and timer ------------------------------------------------------------------------------------------
     inboxWatch = watchInbox({
       boardDir,
       holding: () => presence.mode === "writer",

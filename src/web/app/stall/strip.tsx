@@ -6,6 +6,7 @@ import { runStallAction } from "./act.ts"
 import { rankBlockers, stallActive, stallFallbackNote, stallStrip } from "./copy.ts"
 import { limitRaise, stallHeld } from "./hold.ts"
 import { asBlockers, type StallBlocker } from "./types.ts"
+import { ACCENT, AH, BT, Btn, Div, GHOST, Spn } from "../log/dom.tsx"
 
 function onInspect(id: string) {
   openId.value = id
@@ -16,10 +17,10 @@ function Cause({ text, card }: { text: string; card?: string }) {
   return (
     <>
       {bits.map((bit, index) => {
-        if (bit.startsWith("(in ")) return <span class="stall-in" key={index}>{bit}</span>
+        if (bit.startsWith("(in ")) return <Spn class="stall-in" key={index}>{bit}</Spn>
         if (!card || !bit.includes(card)) return bit
         const [before, after] = bit.split(card)
-        return <span key={index}>{before}<a class="stall-card" href={`#card=${encodeURIComponent(card)}`} onClick={(e) => { e.preventDefault(); onInspect(card) }}>{card}</a>{after}</span>
+        return <Spn key={index}>{before}<a class="stall-card" href={`#card=${encodeURIComponent(card)}`} onClick={(e) => { e.preventDefault(); onInspect(card) }}>{card}</a>{after}</Spn>
       })}
     </>
   )
@@ -45,17 +46,17 @@ function PlannedActs({ plan, pending, onPress, open, setOpen, request, onClose, 
   const face = (label: string) => {
     const faces = resumeButtonFaces(label)
     if (!faces) return label
-    return <><span class="stall-long">{faces.long}</span><span class="stall-short">{faces.short}</span></>
+    return <><Spn class="stall-long">{faces.long}</Spn><Spn class="stall-short">{faces.short}</Spn></>
   }
   return (
     <>
       {labels.map((label) => label.startsWith("Switch model") ? (
-        <span class="sw-anchor" key={label}>
-          <button id="switch-model" data-switch-trigger type="button" class={label === plan.primary ? "btn btn-accent" : "btn btn-secondary"} aria-haspopup="dialog" aria-expanded={open ? "true" : "false"} aria-controls="switch-model-pop" disabled={pending} onClick={() => setOpen(!open)}>Switch model ▾</button>
+        <Spn class="sw-anchor" key={label}>
+          <Btn id="switch-model" data-switch-trigger {...BT} class={label === plan.primary ? "btn btn-accent" : "btn btn-secondary"} aria-haspopup="dialog" aria-expanded={open ? "true" : "false"} aria-controls="switch-model-pop" disabled={pending} onClick={() => setOpen(!open)}>Switch model ▾</Btn>
           {open && request ? <SwitchPopover request={request} onClose={onClose} onDone={onDone} /> : null}
-        </span>
+        </Spn>
       ) : (
-        <button type="button" key={label} class={label === plan.primary ? "btn btn-accent" : "btn btn-ghost"} disabled={pending} onClick={() => onPress(label.startsWith("Inspect") ? "inspect_card" : "resume_role", label)}>{face(label)}</button>
+        <Btn {...BT} key={label} class={label === plan.primary ? "btn btn-accent" : "btn btn-ghost"} disabled={pending} onClick={() => onPress(label.startsWith("Inspect") ? "inspect_card" : "resume_role", label)}>{face(label)}</Btn>
       ))}
     </>
   )
@@ -124,23 +125,23 @@ export function StallStrip() {
   const pausedInfo = !raised && phase !== "resolved" && blocker?.reason === "paused"
   return (
     <section class={pausedInfo ? "banner banner-info stall" : "banner banner-warn stall"} data-stall={raised ? "daily_limit" : model?.reason} data-phase={phase === "resolved" || raised ? "resolved" : undefined} id="stall" tabIndex={-1} aria-label="Board stalled">
-      <span class="stall-icon" aria-hidden="true">{pausedInfo ? "‖" : "!"}</span>
-      <div class="stall-copy">
+      <Spn class="stall-icon" {...AH}>{pausedInfo ? "‖" : "!"}</Spn>
+      <Div class="stall-copy">
         {raised ? <p><strong>Limit raised to {raised.limit}.</strong> Starting {raised.ready} Ready cards…</p> : phase === "queued" ? <p><strong>Saved offline.</strong> Will send when back online.</p> : phase === "resolved" ? <p><strong>{switched || "Resumed."}</strong> Starting {n} Ready cards…</p> : <p><strong>{model?.lead}</strong> <Cause text={model?.cause ?? ""} card={trigger?.id} /></p>}
         {raised || phase === "resolved" || phase === "queued" ? null : fallbackNote ? <p class="stall-also stall-fallback"><Cause text={fallbackNote.text} card={trigger?.id} />{fallbackNote.addLink && role ? <> <a class="fb-link" href={`#/settings?focus=fallbacks&role=${encodeURIComponent(role)}`} onClick={(event) => { event.preventDefault(); go(`#/settings?focus=fallbacks&role=${encodeURIComponent(role)}`) }}>Add fallbacks</a></> : null}</p> : model?.note ? <p class="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}
         {raised || phase === "resolved" || phase === "queued" ? null : model?.also ? <p class="stall-also">Also: <Cause text={model.also} /></p> : null}
         {raised || phase === "resolved" || phase === "queued" || !model?.more ? null : <p class="stall-also">+{model.more} more in Agents</p>}
-        {phase === "error" && !raised ? <p class="stall-err">{err} <button type="button" onClick={() => press(model?.primary?.id ?? "resume_role", "Try again")}>Try again</button></p> : null}
-      </div>
-      <div class="stall-acts">
+        {phase === "error" && !raised ? <p class="stall-err">{err} <Btn {...BT} onClick={() => press(model?.primary?.id ?? "resume_role", "Try again")}>Try again</Btn></p> : null}
+      </Div>
+      <Div class="stall-acts">
         {planned && !raised && phase !== "resolved" ? <PlannedActs plan={planned} pending={phase === "pending"} onPress={press} open={switchOpen} setOpen={setSwitchOpen} request={request} onClose={closeSwitch} onDone={(text, queued) => { setSwitchOpen(false); if (queued) { setSwitched(""); setPhase("queued"); return } setSwitched(text); setPhase("resolved") }} /> : (
           <>
-            {primary ? <button type="button" class="btn btn-accent" aria-label={phase === "pending" ? pending : primary.aria ?? primary.label} disabled={phase === "pending"} onClick={() => press(primary.id, primary.label)}>{labelOf(primary.id, primary.label)}</button> : null}
-            {secondary ? <button type="button" class="btn btn-ghost" aria-label={secondary.aria ?? secondary.label} disabled={phase === "pending"} onClick={() => press(secondary.id, secondary.label)}>{labelOf(secondary.id, secondary.label)}</button> : null}
+            {primary ? <Btn {...BT} class={ACCENT} aria-label={phase === "pending" ? pending : primary.aria ?? primary.label} disabled={phase === "pending"} onClick={() => press(primary.id, primary.label)}>{labelOf(primary.id, primary.label)}</Btn> : null}
+            {secondary ? <Btn {...BT} class={GHOST} aria-label={secondary.aria ?? secondary.label} disabled={phase === "pending"} onClick={() => press(secondary.id, secondary.label)}>{labelOf(secondary.id, secondary.label)}</Btn> : null}
           </>
         )}
         <a class="stall-link" href="#/agents" onClick={(event) => { event.preventDefault(); go("#/agents") }}>Agents ›</a>
-      </div>
+      </Div>
     </section>
   )
 }

@@ -1,11 +1,14 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, agents, getJson, go, home, liveAgents, openId, runner, shellStatus, token } from "./data.ts"
 import { fallbackCountsForRows, fallbackCountsFromSources, fallbackLinkText, overrideUntil, untilClock } from "./fallback/model.ts"
+import { logHref, openLog } from "./log/open.ts"
+import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { activityLines } from "../event-label.ts"
 import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
 import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
+import { Btn, Div, Spn } from "./log/dom.tsx"
 
 function useNow(): number {
   const [now, setNow] = useState(Date.now())
@@ -69,15 +72,15 @@ export function AgentsScreen() {
   const on = runner.value.state === "on"
   const runnerRows = activityLines(activityEvents.value.filter((row) => (row.verb ?? "").startsWith("runner_")).slice(-8))
   return (
-    <div data-agents>
+    <Div data-agents>
       <h1 data-screen-name>Agents</h1>
       <p class="sub">Live. Updates as events arrive.</p>
-      <div class="metrics">
-        <Card><span>Running</span><b>{running.length}</b><span class="quiet">{running.map((agent) => agent.role).join(" · ") || "none"}</span></Card>
-        <Card><span>Waiting for you</span><b class={waiting.length ? "hot" : ""}>{waiting.length}</b><span class="quiet">{waiting.map((agent) => agent.role).join(" · ") || "none"}</span></Card>
-        <Card><span>Failed today</span><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? facts.failures : "n/a"}</b><span class="quiet">{facts?.failureNote || (facts ? "" : "not reported")}</span></Card>
-        <Card><span>Runner</span><b class={on ? "ok" : ""}>{on ? "On" : "Off"}</b><span class={capText === "n/a" ? "na" : "quiet"}>{capText}</span></Card>
-      </div>
+      <Div class="metrics">
+        <Card><Spn>Running</Spn><b>{running.length}</b><Spn class="quiet">{running.map((agent) => agent.role).join(" · ") || "none"}</Spn></Card>
+        <Card><Spn>Waiting for you</Spn><b class={waiting.length ? "hot" : ""}>{waiting.length}</b><Spn class="quiet">{waiting.map((agent) => agent.role).join(" · ") || "none"}</Spn></Card>
+        <Card><Spn>Failed today</Spn><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? facts.failures : "n/a"}</b><Spn class="quiet">{facts?.failureNote || (facts ? "" : "not reported")}</Spn></Card>
+        <Card><Spn>Runner</Spn><b class={on ? "ok" : ""}>{on ? "On" : "Off"}</b><Spn class={capText === "n/a" ? "na" : "quiet"}>{capText}</Spn></Card>
+      </Div>
       {active.map((agent) => {
         const lease = leaseView(agent.startedAt, agent.lease?.expiresAt, now)
         const elapsed = agent.state === "running" && agent.startedAt ? formatElapsed(now - Date.parse(agent.startedAt)) : ""
@@ -90,20 +93,20 @@ export function AgentsScreen() {
                 <b>{agent.role}</b>
                 <Pill kind={pillKind(agent)} />
                 {agent.card?.id ? <IdChip id={agent.card.id} /> : null}
-                <span>{agent.card?.title}</span>
-                <span class="grow" />
-                <span class="quiet">{agent.model ?? "n/a"} · {agent.provider ?? "n/a"}</span>
-                {until ? <span class="pill pill-neutral">until {untilClock(until)}</span> : null}
-                {elapsed ? <span>{elapsed}</span> : null}
-                <span class={lease.warn ? "lease warn" : "lease"}>{lease.left === "no lease" ? <span>no lease</span> : <><span class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></span><span>{lease.left}</span></>}</span>
+                <Spn>{agent.card?.title}</Spn>
+                <Spn class="grow" />
+                <Spn class="quiet">{agent.model ?? "n/a"} · {agent.provider ?? "n/a"}</Spn>
+                {until ? <Spn class="pill pill-neutral">until {untilClock(until)}</Spn> : null}
+                {elapsed ? <Spn>{elapsed}</Spn> : null}
+                <Spn class={lease.warn ? "lease warn" : "lease"}>{lease.left === "no lease" ? <Spn>no lease</Spn> : <><Spn class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></Spn><Spn>{lease.left}</Spn></>}</Spn>
               </header>
               <p data-why>{agent.why}</p>
-              {last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
+              {agent.session ? <a class="linkish" href={logHref(agent.session, agent.card?.id)} onClick={(event) => { event.preventDefault(); event.stopPropagation(); noteDrawerOpener(event.currentTarget); openLog(agent.session!, agent.card?.id, event.currentTarget) }}>View log</a> : last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
               <ul class="events">
                 {(agent.recentEvents ?? []).slice(-4).map((event) => (
                   <li key={event.seq ?? event.t}>
-                    <span class="quiet">{eventOffset(event, agent.startedAt)}</span>
-                    <span>{event.verb}</span>
+                    <Spn class="quiet">{eventOffset(event, agent.startedAt)}</Spn>
+                    <Spn>{event.verb}</Spn>
                     {event.target ? <code>{event.target}</code> : null}
                   </li>
                 ))}
@@ -123,12 +126,12 @@ export function AgentsScreen() {
             const until = overrideUntil(overrides, agent.role)
             return (
               <li key={agent.role} data-agent={agent.role}>
-                <button tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
+                <Btn tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
                   <b>{agent.role}</b>
-                  <span data-why>{agent.why}</span>
-                  <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>
-                  {until ? <span class="pill pill-neutral">until {untilClock(until)}</span> : null}
-                </button>
+                  <Spn data-why>{agent.why}</Spn>
+                  <Spn class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</Spn>
+                  {until ? <Spn class="pill pill-neutral">until {untilClock(until)}</Spn> : null}
+                </Btn>
                 {fallbacks ? <FallbackLink role={agent.role} count={fallbacks[agent.role] ?? 0} /> : null}
               </li>
             )
@@ -143,6 +146,6 @@ export function AgentsScreen() {
           {runnerRows.length ? null : <li class="quiet">No runner events.</li>}
         </ul>
       </Card>
-    </div>
+    </Div>
   )
 }

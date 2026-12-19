@@ -5,6 +5,7 @@ import { connected, getJson, go, revision } from "./data.ts"
 import { formatHash, hashParams } from "./route.ts"
 import { shownStat, statsTiles, timeEmpty, tokenHeadline, usageName, usagePartial } from "./present.ts"
 import { Segmented } from "./ui/segmented.tsx"
+import { AH, Div, Spn } from "./log/dom.tsx"
 
 type UsageRow = Record<string, unknown>
 type View = {
@@ -80,30 +81,30 @@ export function StatsScreen() {
   return (
     <section>
       <header class="page-head">
-        <div>
+        <Div>
           <a class="back-home" href="#/" onClick={(event) => { event.preventDefault(); go("#/") }}>‹ Home</a>
           <h1 data-screen-name>Stats</h1>
           <p class="sub">Opened from Home</p>
-        </div>
+        </Div>
         <Segmented label="Stats range" value={since} options={[{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }]} onChange={setRange} />
       </header>
-      <div class="kpis">
-        <p><span>{kpiCards}</span><strong title={tiles.cards}>{formatTokenCount(Number(tiles.cards) || 0)}</strong>{tiles.kinds ? <small>{tiles.kinds}</small> : null}</p>
-        <p><span>{kpiCycle}</span><strong>{tiles.cycle}</strong>{tiles.cycleNote ? <small>{tiles.cycleNote}</small> : null}</p>
-        <p><span>{kpiTokens}</span><strong title={tokenTitle}>{tokenText}</strong>{tokenNote ? <small>{tokenNote}</small> : null}</p>
-        <p><span>{kpiSpend}</span><strong>{tiles.spend}</strong>{tiles.spendNote ? <small>{tiles.spendNote}</small> : null}{partial && !tiles.spendNote ? <small>partial</small> : null}</p>
-      </div>
-      <div class="stats-grid">
+      <Div class="kpis">
+        <p><Spn>{kpiCards}</Spn><strong title={tiles.cards}>{formatTokenCount(Number(tiles.cards) || 0)}</strong>{tiles.kinds ? <small>{tiles.kinds}</small> : null}</p>
+        <p><Spn>{kpiCycle}</Spn><strong>{tiles.cycle}</strong>{tiles.cycleNote ? <small>{tiles.cycleNote}</small> : null}</p>
+        <p><Spn>{kpiTokens}</Spn><strong title={tokenTitle}>{tokenText}</strong>{tokenNote ? <small>{tokenNote}</small> : null}</p>
+        <p><Spn>{kpiSpend}</Spn><strong>{tiles.spend}</strong>{tiles.spendNote ? <small>{tiles.spendNote}</small> : null}{partial && !tiles.spendNote ? <small>partial</small> : null}</p>
+      </Div>
+      <Div class="stats-grid">
         <section class="panel">
           <h2>{throughputTitle}</h2>
-          {days.length === 0 ? <p class="empty">n/a</p> : <div class="daybars" aria-label="Cards per day">{days.map((count, index) => <span key={index} style={{ height: `${Math.max(4, Math.round((Number(count) || 0) / peak * 100))}%` }} title={String(count)} />)}</div>}
-          <p><span title={typeof view.requeued === "number" ? String(view.requeued) : undefined}>{requeued.text}</span> requeued · <span title={typeof view.held === "number" ? String(view.held) : undefined}>{held.text}</span> held</p>
+          {days.length === 0 ? <p class="empty">n/a</p> : <Div class="daybars" aria-label="Cards per day">{days.map((count, index) => <Spn key={index} style={{ height: `${Math.max(4, Math.round((Number(count) || 0) / peak * 100))}%` }} title={String(count)} />)}</Div>}
+          <p><Spn title={typeof view.requeued === "number" ? String(view.requeued) : undefined}>{requeued.text}</Spn> requeued · <Spn title={typeof view.held === "number" ? String(view.held) : undefined}>{held.text}</Spn> held</p>
         </section>
         <section class="panel">
           <h2>{timeTitle}</h2>
-          {noTime ? <div class="stack" aria-hidden="true" /> : <div class="stack" aria-hidden="true">{parts.filter(([, value]) => value > 0).map(([label, value]) => <span key={label} style={{ flex: value }} title={label} />)}</div>}
+          {noTime ? <Div class="stack" {...AH} /> : <Div class="stack" {...AH}>{parts.filter(([, value]) => value > 0).map(([label, value]) => <Spn key={label} style={{ flex: value }} title={label} />)}</Div>}
           {noTime ? <p>no time recorded</p> : null}
-          <ul class="time-rows">{parts.map(([label, value]) => <li key={label}><span>{label}</span><span>{noTime ? "n/a" : duration(value)}</span></li>)}</ul>
+          <ul class="time-rows">{parts.map(([label, value]) => <li key={label}><Spn>{label}</Spn><Spn>{noTime ? "n/a" : duration(value)}</Spn></li>)}</ul>
         </section>
         <section class="panel">
           <h2>{usageByModel}{partial ? " · partial" : ""}</h2>
@@ -117,10 +118,10 @@ export function StatsScreen() {
                 return (
                   <tr key={name}>
                     <td>{named.model}</td>
-                    <td>{named.provider === "not reported" ? named.provider : <span class="chip">{named.provider}</span>}</td>
+                    <td>{named.provider === "not reported" ? named.provider : <Spn class="chip">{named.provider}</Spn>}</td>
                     <td title={typeof row.total === "number" ? String(row.total) : undefined}>{amount(row.total)}</td>
                     <td>{cost.text}{cost.reason ? <small>{cost.reason}</small> : null}</td>
-                    <td><span class="share"><span style={{ width: `${share}%` }} /></span></td>
+                    <td><Spn class="share"><Spn style={{ width: `${share}%` }} /></Spn></td>
                   </tr>
                 )
               })}
@@ -129,10 +130,10 @@ export function StatsScreen() {
         </section>
         <section class="panel">
           <h2>{occupancyTitle}</h2>
-          {occ.length === 0 ? <p class="empty">n/a</p> : <div class="occ" aria-label="Occupancy">{occ.map((count, index) => <span key={index} style={{ opacity: 0.25 + (Number(count) || 0) / occMax * 0.75 }} title={String(count)} />)}</div>}
+          {occ.length === 0 ? <p class="empty">n/a</p> : <Div class="occ" aria-label="Occupancy">{occ.map((count, index) => <Spn key={index} style={{ opacity: 0.25 + (Number(count) || 0) / occMax * 0.75 }} title={String(count)} />)}</Div>}
           <p>Max parallel {shownStat(view.chart?.maxParallel).text}</p>
         </section>
-      </div>
+      </Div>
     </section>
   )
 }

@@ -376,7 +376,7 @@ export function parseApprovals(raw: unknown): ApprovalsConfig {
   return { delegate: delegate as string[], keep }
 }
 
-export type ObservabilityShow = "sessions" | "tools" | "flow" | "config" | "text"
+export type ObservabilityShow = "sessions" | "tools" | "flow" | "config" | "text" | "reasoning" | "output"
 export type ObservabilityConfig = {
   terminal: "quiet" | "normal" | "verbose"
   show: ObservabilityShow[]
@@ -384,7 +384,7 @@ export type ObservabilityConfig = {
   log_file: string
 }
 
-const SHOW_GROUPS: ObservabilityShow[] = ["sessions", "tools", "flow", "config", "text"]
+const SHOW_GROUPS: ObservabilityShow[] = ["sessions", "tools", "flow", "config", "text", "reasoning", "output"]
 
 export function parseObservability(raw: unknown): ObservabilityConfig {
   const defaults: ObservabilityConfig = { terminal: "normal", show: ["sessions", "tools", "flow", "config"], keep_days: 14, log_file: "" }
@@ -400,7 +400,7 @@ export function parseObservability(raw: unknown): ObservabilityConfig {
   let show = defaults.show
   if (row.show !== undefined) {
     if (!Array.isArray(row.show) || !row.show.every((item) => typeof item === "string" && SHOW_GROUPS.includes(item as ObservabilityShow)))
-      throw new Error("observability.show must be a list of sessions, tools, flow, config or text.")
+      throw new Error("observability.show must be a list of sessions, tools, flow, config, text, reasoning or output.")
     show = [...new Set(row.show)] as ObservabilityShow[]
   }
   const keep = row.keep_days === undefined ? defaults.keep_days : row.keep_days

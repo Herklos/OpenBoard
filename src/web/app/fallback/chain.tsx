@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
 import { familyPill, otherFamilySuggestions, providerOf, shortModel, unknownModelNote } from "./model.ts"
+import { AH, BT, Btn, Div, GHOST, SEC, Spn } from "../log/dom.tsx"
 
 const MODEL_ID = /^[^/\s]+\/\S+$/
 
@@ -16,7 +17,7 @@ type Props = {
 }
 
 function chainTool(label: string, disabled: boolean, path: string, onClick: () => void) {
-  return <button type="button" class="btn btn-ghost" aria-label={label} disabled={disabled} onClick={onClick}><svg viewBox="0 0 16 16" aria-hidden="true"><path d={path} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></button>
+  return <Btn {...BT} class={GHOST} aria-label={label} disabled={disabled} onClick={onClick}><svg viewBox="0 0 16 16" {...AH}><path d={path} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg></Btn>
 }
 
 export function FallbackChain({ label, models, catalog, lead, warnOf, families, fieldId, bind, onChange }: Props) {
@@ -89,32 +90,32 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
     <div ref={bind}>
       {models.length ? (
         <ol class="fb-chain" aria-label={label}>
-          <li class="fb-row fb-own"><span class="fb-n" aria-hidden="true">0</span><span><b>{lead}</b></span></li>
+          <li class="fb-row fb-own"><Spn class="fb-n" {...AH}>0</Spn><Spn><b>{lead}</b></Spn></li>
           {models.map((model, index) => {
             const warn = warnOf?.(model)
             const unknown = catalog && !catalog.includes(model)
             return (
               <li class="fb-row" key={model} data-model={model}>
-                <span class="fb-n" aria-hidden="true">{index + 1}</span>
-                <code class="fb-id"><span class="p">{providerOf(model)}/</span>{shortModel(model)}</code>
-                <span class="pill pill-neutral">{familyPill(model, families, "?")}</span>
-                <span class="fb-tools">
+                <Spn class="fb-n" {...AH}>{index + 1}</Spn>
+                <code class="fb-id"><Spn class="p">{providerOf(model)}/</Spn>{shortModel(model)}</code>
+                <Spn class="pill pill-neutral">{familyPill(model, families, "?")}</Spn>
+                <Spn class="fb-tools">
                   {chainTool(`Move ${model} up`, index === 0, "M4 10 8 6l4 4", () => move(index, -1))}
                   {chainTool(`Move ${model} down`, index === models.length - 1, "M4 6l4 4 4-4", () => move(index, 1))}
                   {chainTool(`Remove ${model}`, false, "M4.5 4.5l7 7m0-7-7 7", () => remove(index))}
-                </span>
-                {warn ? <span class="fb-flag">{warn}</span> : unknown ? <span class="fb-flag">{unknownModelNote}</span> : null}
+                </Spn>
+                {warn ? <Spn class="fb-flag">{warn}</Spn> : unknown ? <Spn class="fb-flag">{unknownModelNote}</Spn> : null}
               </li>
             )
           })}
         </ol>
       ) : (
-        <div class="fb-empty">
+        <Div class="fb-empty">
           <p>No fallback models. A role that hits quota or an outage stops until you resume it.</p>
-          {chips.length ? <div class="fb-sugg"><span class="meta">From other families:</span>{chips.map((model) => <button type="button" class="fb-chip" aria-label={`Add ${model}`} onClick={() => add(model)}>{model}</button>)}</div> : null}
-        </div>
+          {chips.length ? <Div class="fb-sugg"><Spn class="meta">From other families:</Spn>{chips.map((model) => <Btn {...BT} class="fb-chip" aria-label={`Add ${model}`} onClick={() => add(model)}>{model}</Btn>)}</Div> : null}
+        </Div>
       )}
-      <div class="fb-add">
+      <Div class="fb-add">
         <label class="vh" for={inputId}>Add model</label>
         <input
           ref={inputRef}
@@ -136,19 +137,19 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
           onFocus={() => setOpen(true)}
           onKeyDown={onKey}
         />
-        <button type="button" class="btn btn-secondary" data-fallback-add-btn onClick={() => { const cur = (inputRef.current?.value ?? query).trim(); const picked = active >= 0 ? options[active] : undefined; add(picked || cur) }}>Add</button>
+        <Btn {...BT} class={SEC} data-fallback-add-btn onClick={() => { const cur = (inputRef.current?.value ?? query).trim(); const picked = active >= 0 ? options[active] : undefined; add(picked || cur) }}>Add</Btn>
         {open && options.length ? (
-          <div class="fb-pop" role="listbox" id={listId} aria-label="Models">
+          <Div class="fb-pop" role="listbox" id={listId} aria-label="Models">
             {options.map((model, index) => (
-              <div role="option" id={`${listId}-${index}`} class="sw-opt" aria-selected={index === active ? "true" : "false"} onMouseDown={(event) => { event.preventDefault(); add(model) }}>
-                <span class="sw-id"><span class="p">{providerOf(model)}/</span>{shortModel(model)}</span>
-                <span class="pill pill-neutral">{familyPill(model, families, "?")}</span>
-                {model === custom ? <span class="sw-why warn">{unknownModelNote}</span> : null}
-              </div>
+              <Div role="option" id={`${listId}-${index}`} class="sw-opt" aria-selected={index === active ? "true" : "false"} onMouseDown={(event) => { event.preventDefault(); add(model) }}>
+                <Spn class="sw-id"><Spn class="p">{providerOf(model)}/</Spn>{shortModel(model)}</Spn>
+                <Spn class="pill pill-neutral">{familyPill(model, families, "?")}</Spn>
+                {model === custom ? <Spn class="sw-why warn">{unknownModelNote}</Spn> : null}
+              </Div>
             ))}
-          </div>
+          </Div>
         ) : null}
-      </div>
+      </Div>
       {hint ? <p class={hint.err ? "fb-hint err" : "fb-hint"}>{hint.text}</p> : null}
     </div>
   )

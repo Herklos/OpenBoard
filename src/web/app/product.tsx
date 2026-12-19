@@ -10,6 +10,7 @@ import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 import { toast } from "./ui/toast.tsx"
+import { BT, Btn, Div, Spn } from "./log/dom.tsx"
 
 const TABS = [["new", "New"], ["progress", "In progress"], ["shipped", "Shipped"], ["closed", "Closed"]] as const
 const FILTERS = [["", "All", "all"], ["needs", "Needs you", "needs"], ["decided", "Decided", "decided"], ["superseded", "Superseded", "superseded"]] as const
@@ -37,7 +38,7 @@ function KindIcon({ kind }: { kind: string }) {
 }
 
 function Rich({ text }: { text: string }) {
-  return <div class="signal-body">{text.split("\n").map((row, index) => <p key={index}>{inlineParts(row).map((part, i) => part.kind === "code" ? <code key={i}>{part.text}</code> : part.kind === "strong" ? <strong key={i}>{part.text}</strong> : part.kind === "em" ? <em key={i}>{part.text}</em> : part.text)}</p>)}</div>
+  return <Div class="signal-body">{text.split("\n").map((row, index) => <p key={index}>{inlineParts(row).map((part, i) => part.kind === "code" ? <code key={i}>{part.text}</code> : part.kind === "strong" ? <strong key={i}>{part.text}</strong> : part.kind === "em" ? <em key={i}>{part.text}</em> : part.text)}</p>)}</Div>
 }
 
 export function SignalsScreen() {
@@ -115,43 +116,43 @@ export function SignalsScreen() {
     : ""
   const tabLabel = TABS.find(([id]) => id === status)?.[1] ?? "New"
   return (
-    <div class="signal-screen">
-      <div class="status-tabs" role="group" aria-label="Signal status">
-        {TABS.map(([id, label]) => <button type="button" key={id} aria-pressed={status === id ? "true" : "false"} onClick={() => { setStatus(id); setSelected("") }}>{label} {counts[id] ?? 0}</button>)}
-      </div>
-      <div class="signal-split" data-detail={detailOn && narrow ? "on" : undefined}>
-        <div class="signal-list">
+    <Div class="signal-screen">
+      <Div class="status-tabs" role="group" aria-label="Signal status">
+        {TABS.map(([id, label]) => <Btn {...BT} key={id} aria-pressed={status === id ? "true" : "false"} onClick={() => { setStatus(id); setSelected("") }}>{label} {counts[id] ?? 0}</Btn>)}
+      </Div>
+      <Div class="signal-split" data-detail={detailOn && narrow ? "on" : undefined}>
+        <Div class="signal-list">
           {items.length ? (
             <ul class="rows">
               {items.map((row) => (
                 <li key={row.id}>
-                  <button type="button" class="row signal-row" data-id={row.id} aria-current={item && row.id === item.id ? "true" : undefined} onClick={(event) => { setSelected(row.id); if (event.detail === 0) openId.value = row.id }}>
-                    <span class="signal-main"><KindIcon kind={row.kind} /><IdChip id={row.id} /><span class="row-title">{row.title}</span></span>
-                    <span class="row-meta">{row.kind} · {row.domain ?? "board"} · {ago(row.age)}</span>
-                  </button>
+                  <Btn {...BT} class="row signal-row" data-id={row.id} aria-current={item && row.id === item.id ? "true" : undefined} onClick={(event) => { setSelected(row.id); if (event.detail === 0) openId.value = row.id }}>
+                    <Spn class="signal-main"><KindIcon kind={row.kind} /><IdChip id={row.id} /><Spn class="row-title">{row.title}</Spn></Spn>
+                    <Spn class="row-meta">{row.kind} · {row.domain ?? "board"} · {ago(row.age)}</Spn>
+                  </Btn>
                 </li>
               ))}
             </ul>
           ) : (
-            <div class="empty-state">
+            <Div class="empty-state">
               <p>{status === "new" ? "No new signals. Agents and people file ideas, feedback and risks here." : `No signals are ${tabLabel}.`}</p>
               {status === "new" ? <Button label="New signal" variant="accent" disabled={!write} title={write ? "New signal" : readOnlyReason} onClick={() => { panel.value = "new" }} /> : null}
-            </div>
+            </Div>
           )}
-        </div>
+        </Div>
         {detailOn && item ? (
-          <div class="signal-detail">
+          <Div class="signal-detail">
             <Card>
               <article data-signal-detail>
-                {narrow ? <button type="button" class="back-home" onClick={() => setSelected("")}>Back</button> : null}
+                {narrow ? <Btn {...BT} class="back-home" onClick={() => setSelected("")}>Back</Btn> : null}
                 <header class="signal-head"><KindIcon kind={item.kind} /><IdChip id={item.id} /><Pill kind={item.status} /></header>
                 <h2>{item.title}</h2>
                 <p class="meta">{item.kind} · {item.domain ?? "board"} · {ago(item.age)}{item.note ? ` · ${item.note}` : ""}</p>
-                {follow ? <div class="callout"><p>{follow}</p><button type="button" class="linkish" onClick={() => { openId.value = driver! }}>Open {driver}</button></div> : <p class="dash-box">No spec yet.</p>}
+                {follow ? <Div class="callout"><p>{follow}</p><Btn {...BT} class="linkish" onClick={() => { openId.value = driver! }}>Open {driver}</Btn></Div> : <p class="dash-box">No spec yet.</p>}
                 {body ? <Rich text={body} /> : null}
-                <div class="triage">
+                <Div class="triage">
                   <Button label="Create spec C" variant="accent" disabled={blocked} title={blockTitle || "Create spec C"} onClick={openCreate} />
-                  <span class="pop-anchor">
+                  <Spn class="pop-anchor">
                     <Button label="Decline D" disabled={blocked} title={blockTitle || "Decline D"} onClick={() => { setReason(REASONS[0]!); setNote(""); setMode(mode === "decline" ? "" : "decline") }} />
                     {mode === "decline" && !blocked ? (
                       <form class="pop" onSubmit={(event) => { event.preventDefault(); decline() }}>
@@ -160,23 +161,23 @@ export function SignalsScreen() {
                         <Button label="Decline" variant="accent" onClick={decline} />
                       </form>
                     ) : null}
-                  </span>
-                </div>
+                  </Spn>
+                </Div>
               </article>
             </Card>
-          </div>
+          </Div>
         ) : null}
-      </div>
+      </Div>
       {mode === "create" && item && !blocked ? (
         <Dialog title={`Create from ${item.id}`} onClose={() => setMode("")} bare>
           <form class="signal-file" onSubmit={(event) => { event.preventDefault(); file() }}>
             <Segmented label="Kind" value={kind} options={[{ id: "spec_row", label: "Spec" }, { id: "epic", label: "Epic" }]} onChange={setKind} />
             <Field label="Title" value={title} onChange={setTitle} />
-            <div class="dialog-actions"><Button label="Cancel" onClick={() => setMode("")} /><Button label="Create" variant="accent" onClick={file} /></div>
+            <Div class="dialog-actions"><Button label="Cancel" onClick={() => setMode("")} /><Button label="Create" variant="accent" onClick={file} /></Div>
           </form>
         </Dialog>
       ) : null}
-    </div>
+    </Div>
   )
 }
 
@@ -196,10 +197,10 @@ export function DecisionsScreen() {
     return () => { stop = true }
   }, [live])
   return (
-    <div data-decisions>
-      <div class="chips" role="group" aria-label="Decision status">
-        {FILTERS.map(([id, label, count]) => <button type="button" key={count} data-decision-filter aria-pressed={status === id ? "true" : "false"} onClick={() => setStatus(id)}>{label} {counts[count] ?? 0}</button>)}
-      </div>
+    <Div data-decisions>
+      <Div class="chips" role="group" aria-label="Decision status">
+        {FILTERS.map(([id, label, count]) => <Btn {...BT} key={count} data-decision-filter aria-pressed={status === id ? "true" : "false"} onClick={() => setStatus(id)}>{label} {counts[count] ?? 0}</Btn>)}
+      </Div>
       {items.length ? (
         <table class="decisions">
           <colgroup><col style={{ width: "50%" }} /><col style={{ width: "18%" }} /><col style={{ width: "14%" }} /><col style={{ width: "18%" }} /></colgroup>
@@ -214,6 +215,6 @@ export function DecisionsScreen() {
         </table>
       ) : <p class="empty-state">No decisions yet.</p>}
       <p class="meta">Decided records never change: a new decision supersedes them.</p>
-    </div>
+    </Div>
   )
 }

@@ -6,6 +6,7 @@ import type { ScanView, Sug } from "./suggestions/model.ts"
 import { useScan } from "./suggestions/scan-bar.tsx"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
+import { Div } from "./log/dom.tsx"
 
 type Rule = { id: string; text: string; status: string; note?: string }
 type Body = { version?: string; versionNum?: number; nextRuleId?: string; rules?: Rule[]; suggestions?: Sug[]; refused?: Sug[]; scan?: ScanView; otherScanBusy?: boolean }
@@ -54,10 +55,10 @@ export function RulesSection() {
     <section class="card rules" aria-labelledby="rules-title">
       <header class="card-head">
         <h2 id="rules-title">Rules agents follow</h2>
-        {write ? <div class="card-actions">
+        {write ? <Div class="card-actions">
           {scan.action}
           <Button label="Add rule" icon={Plus} variant="accent" size="sm" onClick={() => { setEdit("new"); setRuleId(""); setText(""); setNote(""); setErr("") }} />
-        </div> : null}
+        </Div> : null}
         {scan.status}
       </header>
       <p class="sub">Standard set from OpenBoard, plus this repo's changes. Reviewers cite a rule id when they send work back. Saved in .board/rules.yaml.</p>

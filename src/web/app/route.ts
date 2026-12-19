@@ -1,3 +1,7 @@
+import { signal } from "@preact/signals"
+
+export const openSession = signal("")
+
 export type RouteScreen = { id: string; title: string; builtin?: string; kind?: string }
 export type RouteRow = { name: string; scope?: string; defaultNew?: string; screens: RouteScreen[] }
 export type RouteCurrent = { key: string; domain: string }
@@ -93,13 +97,30 @@ export function formatHash(path: string, params: URLSearchParams): string {
   return path === "/" ? `#/?${query}` : `#${path}&${query}`
 }
 
+let drawerOpener: HTMLElement | null = null
+export function noteDrawerOpener(node: EventTarget | null): void {
+  if (node instanceof HTMLElement) drawerOpener = node
+}
+export function takeDrawerOpener(): HTMLElement | null {
+  const node = drawerOpener
+  drawerOpener = null
+  return node
+}
+
+export function decodeHashPart(raw: string): string {
+  if (/%(?![0-9A-Fa-f]{2})/.test(raw)) return ""
+  try { return decodeURIComponent(raw) } catch { return "" }
+}
+
 export function canonicalHash(hash: string, key: string): string {
   if (key === "states") return hash.startsWith("#") ? hash : `#${hash}`
   const path = KEY_PATH[key]
   if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
   const params = hashParams(hash)
+  const embedded = /^\/log\/([^/]+)$/.exec(hashPath(hash))
+  if (embedded && !params.get("session")) params.set("session", decodeHashPart(embedded[1]!))
   const next = new URLSearchParams()
-  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released", "focus", "role"]) {
+  for (const name of ["card", "record", "session", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released", "focus", "role"]) {
     const value = params.get(name)
     if (value) next.set(name, value)
   }
@@ -171,9 +192,14 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   const screen = params.get("screen")
   const domainParam = params.get("domain")
   const dscreen = params.get("dscreen")
-  const overlay = Boolean(params.get("card") || params.get("record"))
+  const overlay = Boolean(params.get("card") || params.get("record") || path.startsWith("/log/"))
   const boardRow = rows.find((item) => item.scope !== "global" && item.screens.some((itemScreen) => itemScreen.id === "board" || itemScreen.builtin === "board"))
   const domain = domainParam || (path === "/board" ? boardRow?.name : undefined)
+  if (path === "/log" || path.startsWith("/log/")) {
+    const stay = current ? known(current.key, rows, current.domain) : null
+    if (stay) return stay
+    return routeOf(PATHS["/"]!, rows)
+  }
   if (path) {
     const spec = PATHS[path]
     if (spec) return routeOf(spec, rows, domain)
@@ -192,4 +218,13 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   }
   if (overlay) return routeOf(PATHS["/board"]!, rows)
   return routeOf(PATHS["/"]!, rows)
+}
+
+const KIND_LABEL: Record<string, string> = { epic: "New epic", idea: "New signal", decision: "New decision", task: "New task" }
+export function newKindLabel(kind?: string): string {
+  return (kind && KIND_LABEL[kind]) || "New"
+}
+
+export function domainTitle(name: string, title?: string): string {
+  return title?.trim() || (name ? name.charAt(0).toUpperCase() + name.slice(1) : "Domain")
 }

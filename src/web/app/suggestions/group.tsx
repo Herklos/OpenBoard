@@ -5,6 +5,7 @@ import { say } from "../ui/use-action.tsx"
 import { stale, type Sug } from "./model.ts"
 import { RefusedList } from "./refused-list.tsx"
 import { SuggestionRow } from "./row.tsx"
+import { ACCENT, BT, Btn, Div, Spn } from "../log/dom.tsx"
 
 export function SuggestionGroup(props: {
   mode: "rules" | "context"
@@ -101,21 +102,21 @@ export function SuggestionGroup(props: {
     <>
       {props.mode === "context" && (props.rows.length || leftNote) ? (
         <section class="card" id="suggestions" aria-labelledby={head} data-suggestions>
-          <div class="note-head">
-            <h3 id={head} tabIndex={-1}>{leftNote && !props.rows.length ? "No suggestions left." : <>Suggestions <span class="count">{props.rows.length}</span></>}</h3>
-            <span class="sub">From agents. Nothing changes until you approve.</span>
-            {fresh ? <button type="button" class="btn btn-accent" onClick={() => { void approveAll() }}>Approve all {props.rows.length}</button> : null}
-          </div>
+          <Div class="note-head">
+            <h3 id={head} tabIndex={-1}>{leftNote && !props.rows.length ? "No suggestions left." : <>Suggestions <Spn class="count">{props.rows.length}</Spn></>}</h3>
+            <Spn class="sub">From agents. Nothing changes until you approve.</Spn>
+            {fresh ? <Btn {...BT} class={ACCENT} onClick={() => { void approveAll() }}>Approve all {props.rows.length}</Btn> : null}
+          </Div>
           {props.rows.map((row) => <SuggestionRow key={row.id} row={{ ...row, from: props.currentOf ? props.currentOf(row) : row.from }} version={props.version} write={props.write} gone={props.gone?.(row) === true} stale={stale(row, props.version)} changedAt={props.changedAt} nextRuleId={props.nextRuleId} busy={busy[row.id] ?? ""} error={errors[row.id] ?? ""} prefill="" onApprove={(text) => approve(row, text)} onNote={(text) => note(row, text)} onRefuse={(reason) => refuse(row, reason)} onCancelRevision={() => cancel(row)} />)}
         </section>
       ) : null}
       {props.mode === "rules" && props.rows.length ? (
-        <div class="sug-pending" role="region" aria-labelledby={head}>
-          <p class="sub" id={head} tabIndex={-1}>Suggested · not sent to agents <span class="count">{props.rows.length}</span></p>
+        <Div class="sug-pending" role="region" aria-labelledby={head}>
+          <p class="sub" id={head} tabIndex={-1}>Suggested · not sent to agents <Spn class="count">{props.rows.length}</Spn></p>
           {props.cap && props.rows.length >= props.cap ? <p class="sub">10 suggestions waiting. Agents stop suggesting until you decide some.</p> : null}
-          {fresh ? <button type="button" class="btn btn-accent" onClick={() => { void approveAll() }}>Approve all {props.rows.length}</button> : null}
+          {fresh ? <Btn {...BT} class={ACCENT} onClick={() => { void approveAll() }}>Approve all {props.rows.length}</Btn> : null}
           {props.rows.map((row) => <SuggestionRow key={row.id} row={{ ...row, from: props.currentOf ? props.currentOf(row) : row.from }} version={props.version} write={props.write} gone={props.gone?.(row) === true} stale={stale(row, props.version)} changedAt={props.changedAt} nextRuleId={props.nextRuleId} busy={busy[row.id] ?? ""} error={errors[row.id] ?? ""} prefill="" onApprove={(text) => approve(row, text)} onNote={(text) => note(row, text)} onRefuse={(reason) => refuse(row, reason)} onCancelRevision={() => cancel(row)} />)}
-        </div>
+        </Div>
       ) : null}
       <RefusedList rows={props.refused} write={props.write} onRestore={(id) => {
         void run(id, "restore", { action: "suggestion.restore", id }, () => { toast("Restored."); say("Restored.", "polite") })

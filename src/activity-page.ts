@@ -28,7 +28,6 @@ export type ActivityWho = { kind: "agent" | "you" | "system"; name: string }
 export type ActivityPill = { code: string; label: string }
 
 export type ActivityTools = { total: number; byName: Record<string, number> }
-
 export type ActivityRow = {
   ts: string
   day: string
@@ -53,6 +52,7 @@ export type ActivityRow = {
   tools?: ActivityTools
   signal?: string
   costUsd?: number
+  session?: string
 }
 
 export type ActivityDay = { day: string; items: number; costUsd: number }
@@ -601,7 +601,7 @@ export function activityPage(input: {
       summary, eventCount: Math.max(1, sess.eventCount), ...(sess.problem ? { problem: true as const } : {}),
       verb: "worked", ...(reason ? { reason } : {}), ...(tools ? { tools } : {}),
       ...(typeof sess.cost === "number" ? { costUsd: cents(sess.cost) } : {}),
-      sort: `s|${sess.id}`,
+      sort: `s|${sess.id}`, session: sess.id,
     })
   }
 
