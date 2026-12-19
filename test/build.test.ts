@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp } from "./helpers.ts"
 
-const FIXED = ["BUILD.json", "app.css", "app.js", "cli.js", "index.html", "log.css", "plugin.js", "tui.js"]
+const FIXED = ["BUILD.json", "app.css", "app.js", "cli.js", "expo-app.json", "index.html", "log.css", "plugin.js", "tui.js"]
 const listed = (dir: string) => readdirSync(dir).sort()
 const chunksOf = (names: string[]) => names.filter((name) => /^chunk-[A-Z0-9]+\.js$/.test(name))
 

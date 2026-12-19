@@ -16,13 +16,15 @@
     "dist",
     "templates"
   ],
+  "workspaces": ["apps/*", "packages/*"],
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:app": "node scripts/build-app.mjs --force",
     "test": "node --test --test-reporter=spec \"test/**/*.test.ts\"",
     "conformance": "node conformance/run.ts",
     "check": "node --test \"test/**/*.test.ts\"",
     "lint": "node scripts/check-size.mjs",
-    "typecheck": "tsc -p clients/tsconfig.json && tsc -p tsconfig.src.json",
+    "typecheck": "tsc -p clients/tsconfig.json && tsc -p tsconfig.src.json && tsc -p apps/openboard/tsconfig.json --noEmit",
     "test:tear": "tear test test/tear/*.tear.ts --runs 50 --concurrency 1 && tear test test/tear/inbox.tear.ts --runs 50 --concurrency 2",
     "sync:skills": "node scripts/sync-skills.mjs"
   },

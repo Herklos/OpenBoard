@@ -119,3 +119,25 @@ test("the runner lives in src/runner and is off the size baseline", () => {
   }
   assert.equal(run(ROOT).status, 0, out(run(ROOT)))
 })
+
+test("apps and packages are in scope with the same limits", () => {
+  for (const scope of ["apps", "packages"]) {
+    const dir = tree()
+    mkdirSync(join(dir, scope, "x/src"), { recursive: true })
+    mkdirSync(join(dir, scope, "x/test"), { recursive: true })
+    writeFileSync(join(dir, scope, "x/src/ok.ts"), lines(400))
+    writeFileSync(join(dir, scope, "x/test/ok.test.ts"), lines(600))
+    assert.equal(run(dir).status, 0, out(run(dir)))
+    writeFileSync(join(dir, scope, "x/src/big.ts"), lines(401))
+    writeFileSync(join(dir, scope, "x/test/big.test.ts"), lines(601))
+    const pack = join(dir, scope, "x/pack")
+    mkdirSync(pack)
+    for (let i = 0; i < 16; i++) writeFileSync(join(pack, `f${i}.ts`), "export {}\n")
+    const r = run(dir)
+    assert.notEqual(r.status, 0)
+    assert.match(out(r), new RegExp(`${scope}/x/src/big\\.ts has 401`))
+    assert.match(out(r), new RegExp(`${scope}/x/test/big\\.test\\.ts has 601`))
+    assert.match(out(r), new RegExp(`${scope}/x/pack has 16`))
+  }
+})
+

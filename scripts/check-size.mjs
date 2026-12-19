@@ -4,8 +4,9 @@ import { join } from "node:path"
 const LIMIT_FILES = 15
 const LIMIT_SOURCE = 400
 const LIMIT_TEST = 600
-const SCOPES = ["src", "test", "scripts", "clients"]
-const SKIP_DIRS = new Set(["fixtures", "evidence", "node_modules", "dist", "spikes"])
+const SCOPES = ["src", "test", "scripts", "clients", "apps", "packages"]
+const TEST_FILE = /\.test\.[cm]?[jt]sx?$/
+const SKIP_DIRS = new Set(["fixtures", "evidence", "node_modules", "dist", "spikes", ".expo"])
 const SOURCE = /\.(tsx?|jsx?|mjs|cjs|css|sh)$/
 const root = process.cwd()
 const baselinePath = join(root, "scripts/size-baseline.json")
@@ -36,7 +37,7 @@ const scan = () => {
       count++
       if (!SOURCE.test(ent.name)) continue
       const lines = lineCount(join(dir, ent.name))
-      const limit = child.startsWith("test/") ? LIMIT_TEST : LIMIT_SOURCE
+      const limit = TEST_FILE.test(ent.name) || child.startsWith("test/") ? LIMIT_TEST : LIMIT_SOURCE
       if (lines > limit) violations[child] = { lines }
     }
     if (rel && count > LIMIT_FILES) violations[rel] = { files: count }

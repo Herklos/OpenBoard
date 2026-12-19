@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { shellLang } from "../src/web/text.ts"
+import { buildExpoApp } from "./build-app.mjs"
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const out = resolve(process.argv[2] ?? join(root, "dist"))
@@ -135,6 +136,7 @@ try {
     logLevel: "warning",
   })
   writeFileSync(join(stage, "BUILD.json"), `${JSON.stringify(stamp)}\n`)
+  buildExpoApp(join(stage, "expo-app.json"))
   const next = new Set(readdirSync(stage))
   for (const name of readdirSync(out)) {
     if (/^chunk-[A-Z0-9]+\.js$/.test(name) && !next.has(name)) rmSync(join(out, name))

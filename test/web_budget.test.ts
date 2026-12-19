@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs"
 import http from "node:http"
 import { join } from "node:path"
 import { test } from "node:test"
+import { gzipSync } from "node:zlib"
 import { built, tmpProject } from "./helpers.ts"
 
 test("built browser assets fit the byte budget", async () => {
@@ -110,4 +111,30 @@ test("every built chunk is in the page asset table and the server returns it", a
   } finally {
     await web.close()
   }
+})
+
+test("built Expo web assets fit the byte budget", () => {
+  const dist = built()
+  const manifest = JSON.parse(readFileSync(join(dist, "expo-app.json"), "utf8")) as {
+    csp: unknown
+    assets: Record<string, { encoding?: string; body: string } | string>
+  }
+  assert.ok(manifest.assets["/index.html"])
+  assert.ok(manifest.assets["/+not-found.html"])
+  let raw = 0
+  let gzipped = 0
+  let scripts = 0
+  for (const [path, asset] of Object.entries(manifest.assets)) {
+    if (!path.endsWith(".js")) continue
+    const body = typeof asset === "string" ? asset : asset.body
+    const encoding = typeof asset === "string" ? "utf8" : asset.encoding === "base64" ? "base64" : "utf8"
+    assert.equal(typeof body, "string")
+    const bytes = Buffer.from(body, encoding)
+    raw += bytes.length
+    gzipped += gzipSync(bytes).length
+    scripts += 1
+  }
+  assert.ok(scripts >= 1)
+  assert.ok(raw <= 1_350_000, `raw js is ${raw} B`)
+  assert.ok(gzipped <= 360_000, `gzipped js is ${gzipped} B`)
 })
