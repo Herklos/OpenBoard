@@ -3,7 +3,7 @@ import { formatCost, countPhrase } from "../../text.ts"
 import { connected, getJson, go, openId, revision } from "./data.ts"
 import { formatHash, hashParams } from "./route.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"
-import { openLog } from "./log/open.ts"
+import { logHref } from "./log/open.ts"
 import { activityVerb, dayHeading, hourAxis, hourChart, lastActivityCopy, problemsLabel, sessionsCaption } from "./present.ts"
 import { Button } from "./ui/button.tsx"
 import { Card } from "./ui/card.tsx"
@@ -228,7 +228,7 @@ export function ActivityScreen() {
           <h2 class="day-head">{dayHeading(group.day)}<span>{countPhrase(group.items, "item")} · {formatCost(group.costUsd)}</span></h2>
           <ul class="feed">
             {group.rows.map((row, index) => {
-              const steps = row.events ?? row.tools?.total ?? 0
+              const steps = row.tools?.total ?? 0
               return (
                 <li key={`${row.ts}-${row.card ?? ""}-${index}`}>
                   <article class="feed-row">
@@ -236,7 +236,7 @@ export function ActivityScreen() {
                     <p class="feed-sub">
                       {row.reason ? <span>{row.reason}</span> : null}
                       {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)}
-                      {row.session ? <button type="button" class="linkish" onClick={() => openLog(row.session!, row.card ?? undefined)}>View log · {steps} steps</button> : null}
+                      {row.session ? <a class="linkish" href={logHref(row.session)}>View log · {steps} steps</a> : null}
                     </p>
                   </article>
                 </li>

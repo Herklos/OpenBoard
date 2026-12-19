@@ -1,5 +1,5 @@
 import { openId } from "../data.ts"
-import { formatHash, hashParams, hashPath, openSession } from "../route.ts"
+import { decodeHashPart, formatHash, hashParams, hashPath, openSession } from "../route.ts"
 
 function write(mode: "pushState" | "replaceState", hash: string, state: unknown): void {
   history[mode](state, "", location.pathname + location.search + hash)
@@ -12,7 +12,7 @@ function read(hash: string): [URLSearchParams, string] {
 export function sessionInHash(hash: string): { session: string; card: string } {
   const [params, path] = read(hash)
   const embedded = /^\/log\/([^/]+)$/.exec(path)
-  return { session: embedded ? decodeURIComponent(embedded[1]!) : (params.get("session") ?? ""), card: params.get("card") || params.get("record") || "" }
+  return { session: embedded ? decodeHashPart(embedded[1]!) : (params.get("session") ?? ""), card: params.get("card") || params.get("record") || "" }
 }
 
 export function armCss(): Promise<void> {

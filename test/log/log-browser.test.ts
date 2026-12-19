@@ -68,7 +68,7 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   }
   await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=activity` })
   assert.equal(await waitFor(async () => Boolean(await read(`document.body.innerText.includes("View log")`))), true)
-  await read(`[...document.querySelectorAll("button")].find((node) => (node.textContent || "").includes("View log"))?.click()`)
+  await read(`[...document.querySelectorAll("a,button")].find((node) => (node.textContent || "").includes("View log"))?.click()`)
   assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("[aria-label='Session log']")`))), true)
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("Hello log")), true)
   assert.equal(await read(`document.querySelector(".slg .md .h")?.textContent`), "Title")

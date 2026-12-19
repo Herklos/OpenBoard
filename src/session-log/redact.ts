@@ -80,11 +80,42 @@ export function redactSecrets(value: string, extra: readonly string[] = []): str
 
 export function clipBytes(text: string, max: number): string {
   const buf = Buffer.from(text)
+  if (max <= 0) return ""
   if (buf.length <= max) return text
   let end = max
-  while (end > 0 && (buf[end - 1]! & 0xc0) === 0x80) end--
-  if (end > 0 && (buf[end - 1]! & 0xc0) === 0xc0) end--
-  return buf.subarray(0, Math.max(0, end)).toString("utf8")
+  while (end > 0 && end < buf.length && (buf[end]! & 0xc0) === 0x80) end--
+  return buf.subarray(0, end).toString("utf8")
+}
+
+const SPANS = [
+  /Bearer\s+\S+/gi, /Basic\s+[A-Za-z0-9+/=]+/gi, /\bsk-[A-Za-z0-9_\-]{4,}\b/g,
+  /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+  /\bgh[pousr]_[A-Za-z0-9_]{10,}\b/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, /\bAKIA[0-9A-Z]{16}\b/g,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+  /(?<![\w+/])[\da-f]{40}(?![\w+/=])/gi, /\b[A-Za-z0-9+/]{40,}={0,2}\b/g,
+  /(^|\n)([A-Za-z_][A-Za-z0-9_]*)=(\S*)/g,
+]
+
+/** Pull a cut left so a finished secret is never split across a flush. */
+export function coverSecrets(raw: string, at: number): number {
+  if (at <= 0 || at >= raw.length) return at
+  for (const secret of secretValues()) {
+    const i = raw.lastIndexOf(secret, at - 1)
+    if (i >= 0 && i < at && i + secret.length > at) at = i
+  }
+  for (const re of SPANS) {
+    re.lastIndex = 0
+    let hit: RegExpExecArray | null
+    while ((hit = re.exec(raw))) {
+      const name = hit[2]
+      if (name !== undefined && !SECRET_NAME.test(name)) continue
+      const start = name !== undefined ? hit.index + hit[1]!.length : hit.index
+      const end = hit.index + hit[0].length
+      if (start < at && end > at) at = start
+      if (re.lastIndex === hit.index) re.lastIndex++
+    }
+  }
+  return at
 }
 
 export function clipHeadTail(value: string, maxBytes: number, headBytes = OUTPUT_HEAD, tailBytes = OUTPUT_TAIL): { text: string; clipped?: string } {

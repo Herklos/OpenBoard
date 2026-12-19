@@ -386,7 +386,7 @@ export default {
           live.noteActivity(id)
           const text = activityText(ev)
           if (text) live.noteText(id, text.body, text.final)
-          transcript?.onEvent(ev)
+          try { transcript?.onEvent(ev) } catch { /* one session cannot stop the subscription */ }
         }
       })().catch(() => {})
       }
@@ -437,7 +437,7 @@ export default {
           void notice.sync("resume")
         })
       },
-      onSweep: async () => { await flush(); await runner?.sweep() },
+      onSweep: async () => { await flush(); await runner?.sweep(); try { pruneActivity(boardDir, config().observability?.keep_days ?? 14) } catch { /* keep sweeping */ } },
     })
     bindStatus(presence.board, facts)
     if (isPrincipal) publishPrincipal(principal, async () => { await presence.claim(); return presence.board })

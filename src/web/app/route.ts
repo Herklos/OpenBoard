@@ -97,13 +97,28 @@ export function formatHash(path: string, params: URLSearchParams): string {
   return path === "/" ? `#/?${query}` : `#${path}&${query}`
 }
 
+let drawerOpener: HTMLElement | null = null
+export function noteDrawerOpener(node: EventTarget | null): void {
+  if (node instanceof HTMLElement) drawerOpener = node
+}
+export function takeDrawerOpener(): HTMLElement | null {
+  const node = drawerOpener
+  drawerOpener = null
+  return node
+}
+
+export function decodeHashPart(raw: string): string {
+  if (/%(?![0-9A-Fa-f]{2})/.test(raw)) return ""
+  try { return decodeURIComponent(raw) } catch { return "" }
+}
+
 export function canonicalHash(hash: string, key: string): string {
   if (key === "states") return hash.startsWith("#") ? hash : `#${hash}`
   const path = KEY_PATH[key]
   if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
   const params = hashParams(hash)
   const embedded = /^\/log\/([^/]+)$/.exec(hashPath(hash))
-  if (embedded && !params.get("session")) params.set("session", decodeURIComponent(embedded[1]!))
+  if (embedded && !params.get("session")) params.set("session", decodeHashPart(embedded[1]!))
   const next = new URLSearchParams()
   for (const name of ["card", "record", "session", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released", "focus", "role"]) {
     const value = params.get(name)

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync } from "node:fs"
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { logBlock } from "./redact.ts"
@@ -103,7 +103,7 @@ function synthesize(lines: ActivityLine[], gates: LogGates, roots: Array<string 
         ...(typeof line.ms === "number" ? { ms: line.ms } : {}),
       }
     } else if (line.type === "text" && line.text && gates.text) {
-      row = { ts: line.ts, id: `text-${index}`, type: "text", add: line.text, end: true }
+      row = { ts: line.ts, id: `text-${index}`, type: "text", add: line.text, end: true, ...(line.text.length >= 200 ? { clipped: true } : {}) }
     } else if (line.type === "claim") {
       row = {
         ts: line.ts, id: `claim-${index}`, type: "tool", tool: "board_claim", status: "completed",
@@ -148,10 +148,11 @@ export function parseLogLines(text: string, roots: Array<string | undefined>): L
   return lines
 }
 
-function readSlice(path: string, after: number, maxBytes: number): { text: string; next: number; size: number; capped: boolean; more: boolean } | undefined {
+function readSlice(path: string, after: number, maxBytes: number): { text: string; next: number; size: number; capped: boolean; more: boolean; reset: boolean } | undefined {
   let size = 0
   try { size = statSync(path).size } catch { return }
-  const start = Number.isFinite(after) && after > 0 ? Math.min(after, size) : 0
+  const reset = Number.isFinite(after) && after > size
+  const start = reset || !(Number.isFinite(after) && after > 0) ? 0 : after
   const len = Math.max(0, Math.min(maxBytes, size - start))
   const buf = Buffer.alloc(len)
   if (len) {
@@ -159,7 +160,7 @@ function readSlice(path: string, after: number, maxBytes: number): { text: strin
     try { readSync(fd, buf, 0, len, start) } finally { closeSync(fd) }
   }
   let end = buf.lastIndexOf(0x0a)
-  if (end < 0) return { text: "", next: start, size, capped: false, more: false }
+  if (end < 0) return { text: "", next: start, size, capped: false, more: false, reset }
   const chunk = buf.subarray(0, end)
   let capped = chunk.includes(Buffer.from('"type":"cap"'))
   if (!capped && start > 0) {
@@ -170,7 +171,7 @@ function readSlice(path: string, after: number, maxBytes: number): { text: strin
     capped = probe.includes(Buffer.from('"type":"cap"'))
   }
   const next = start + end + 1
-  return { text: chunk.toString("utf8"), next, size, capped, more: next > start && next < size }
+  return { text: chunk.toString("utf8"), next, size, capped, more: next > start && next < size, reset }
 }
 
 export function readTranscript(boardDir: string, id: string, after = 0, maxBytes = PAGE_BYTES, opts: ReadOpts): TranscriptPage | null {
@@ -189,7 +190,7 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
   if (!slice) {
     return {
       id, head: headOf(daily), gates, readOnly: opts.readOnly, lines: shown(synthesize(daily, gates, opts.roots)),
-      next: 0, legacy: true, capped: false, size: 0, more: false,
+      next: 0, legacy: true, capped: false, size: 0, more: false, reset: after > 0,
     }
   }
   const lines = parseLogLines(slice.text, opts.roots)
@@ -212,13 +213,13 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
     const older = daily.filter((line) => line.ts < first)
     lines.unshift(...synthesize(older, gates, opts.roots))
   }
-  if (after <= 0 && capped) {
+  if (capped) {
     const seen = new Set(lines.flatMap((line) => line.type === "tool" ? [line.id] : []))
     for (const row of synthesize(daily, gates, opts.roots)) if (row.type === "tool" && !seen.has(row.id)) lines.push(row)
   }
   return {
     id, head: headOf(daily), gates, readOnly: opts.readOnly, lines: shown(lines), next: slice.next,
-    legacy: false, capped, size: slice.size, more: slice.more,
+    legacy: false, capped, size: slice.size, more: slice.more, reset: slice.reset,
   }
 }
 
@@ -227,9 +228,23 @@ export function pruneTranscripts(boardDir: string, keepDays = 14, now = new Date
   let names: string[] = []
   try { names = readdirSync(dir) } catch { return }
   const cutoff = now.getTime() - keepDays * 86_400_000
+  const dropped = new Set<string>()
   for (const name of names) {
     if (!name.endsWith(".ndjson")) continue
     const path = join(dir, name)
-    try { if (statSync(path).mtimeMs < cutoff) rmSync(path) } catch { /* already gone */ }
+    try {
+      if (statSync(path).mtimeMs >= cutoff) continue
+      rmSync(path)
+      dropped.add(name.slice(0, -".ndjson".length))
+    } catch { /* already gone */ }
   }
+  if (!dropped.size) return
+  const map = idMapPath(boardDir)
+  try {
+    const kept = readFileSync(map, "utf8").split("\n").filter((line) => {
+      if (!line) return false
+      try { return !dropped.has((JSON.parse(line) as { k?: string }).k ?? "") } catch { return false }
+    })
+    writeFileSync(map, kept.length ? `${kept.join("\n")}\n` : "")
+  } catch { /* no sidecar */ }
 }

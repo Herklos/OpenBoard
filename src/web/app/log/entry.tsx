@@ -7,10 +7,12 @@ type Props = { session: string; card: string; onClose: () => void }
 
 export function LogEntry(props: Props) {
   const [View, setView] = useState<ComponentType<Props> | null>(null)
+  const [bad, setBad] = useState(0)
   useEffect(() => {
     let stop = false
-    void Promise.all([import("./log-view.tsx"), armCss()]).then(([mod]) => { if (!stop) setView(() => mod.LogView) })
+    void Promise.all([import("./log-view.tsx"), armCss()]).then(([mod]) => { if (!stop) setView(() => mod.LogView) }).catch(() => { if (!stop) setBad(1) })
     return () => { stop = true }
-  }, [])
-  return View ? <View key={props.session} {...props} /> : <Drawer title="Session log" view="log" onClose={props.onClose}>{logBones()}</Drawer>
+  }, [bad])
+  if (View) return <View key={props.session} {...props} />
+  return <Drawer title="Session log" view="log" onClose={props.onClose}>{bad ? <p>Couldn't load this log. The board server didn't answer. <button onClick={() => setBad(bad + 1)}>Retry</button></p> : logBones()}</Drawer>
 }

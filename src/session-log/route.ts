@@ -72,15 +72,29 @@ export function sessionDirStamp(dir: string): string {
   return bits.sort().join("|")
 }
 
+function committed(path: string): { at: number; ino: number } | undefined {
+  try {
+    const st = statSync(path)
+    if (!st.size) return { at: 0, ino: st.ino }
+    const n = Math.min(st.size, 65536)
+    const buf = Buffer.alloc(n)
+    const fd = openSync(path, "r")
+    try { readSync(fd, buf, 0, n, st.size - n) } finally { closeSync(fd) }
+    const cut = buf.lastIndexOf(0x0a)
+    return { at: cut < 0 ? 0 : st.size - n + cut + 1, ino: st.ino }
+  } catch { return }
+}
+
 export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) => void, opts: { readOnly: () => boolean; roots: Array<string | undefined>; show?: () => readonly string[] }): { close(): void } {
   const dir = join(boardDir, "state", "sessions")
   try { mkdirSync(dir, { recursive: true }) } catch { /* ignore */ }
-  const offsets = new Map<string, number>()
+  const offsets = new Map<string, { at: number; ino: number }>()
   try {
     for (const name of readdirSync(dir)) {
       if (!name.endsWith(".ndjson")) continue
       const path = join(dir, name)
-      try { offsets.set(path, statSync(path).size) } catch { /* gone */ }
+      const mark = committed(path)
+      if (mark) offsets.set(path, mark)
     }
   } catch { /* missing */ }
   let watcher: FSWatcher | undefined
@@ -91,28 +105,33 @@ export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) =>
     const path = join(dir, name)
     try {
       let size = 0
-      try { size = statSync(path).size } catch (error) {
+      let ino = 0
+      try {
+        const st = statSync(path)
+        size = st.size
+        ino = st.ino
+      } catch (error) {
         if (gone(error)) { offsets.delete(path); return }
-        throw error
+        return
       }
-      const from = offsets.get(path) ?? 0
-      const start = size < from ? 0 : from
-      if (size <= start) return
-      const buf = Buffer.alloc(size - start)
+      const prev = offsets.get(path)
+      const replaced = !!prev && prev.ino !== ino
+      const from = !prev || replaced || size < prev.at ? 0 : prev.at
+      if (size <= from) { offsets.set(path, { at: from, ino }); return }
+      const buf = Buffer.alloc(size - from)
       const fd = openSync(path, "r")
-      try { readSync(fd, buf, 0, buf.length, start) } finally { closeSync(fd) }
+      try { readSync(fd, buf, 0, buf.length, from) } finally { closeSync(fd) }
       const end = buf.lastIndexOf(0x0a)
-      if (end < 0) return
-      const next = start + end + 1
-      offsets.set(path, next)
+      if (end < 0) { offsets.set(path, { at: from, ino }); return }
+      const next = from + end + 1
+      offsets.set(path, { at: next, ino })
       const lines = parseLogLines(buf.subarray(0, end).toString("utf8"), opts.roots)
       if (!lines.length) return
       const key = name.slice(0, -".ndjson".length)
-      const event: LogSseEvent = { session: sessionAlias(boardDir, key), from: start, next, lines }
+      const event: LogSseEvent = { session: sessionAlias(boardDir, key), from, next, lines }
       emit(opts.readOnly() ? stripReadOnlyEvent(event, opts.show?.() ?? []) : event)
     } catch (error) {
-      if (gone(error)) { offsets.delete(path); return }
-      throw error
+      if (gone(error)) offsets.delete(path)
     }
   }
   const flush = () => {
