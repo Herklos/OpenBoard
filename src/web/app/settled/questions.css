@@ -1,5 +1,5 @@
 .route{display:flex;flex-wrap:wrap;align-items:center;margin:0;padding:0;list-style:none;color:var(--ink-2);font:500 var(--t-meta) var(--font-sans)}
-.route li+li::before{content:"›" / "";margin:0 8px;color:var(--ink-3)}
+.route li+li::before{content:"›"/"";margin:0 8px;color:var(--ink-3)}
 .route b,.route .you{font-weight:650}
 .route .you{color:var(--ink)}
 .q-text{margin:0;font:400 var(--t-card) var(--font-sans)}
@@ -8,7 +8,7 @@
 .q-why a{color:var(--accent)}
 .q-ask{display:grid;gap:4px;padding:12px 14px;border-radius:10px;background:var(--surface-2)}
 .q-label{margin:0}
-.q-h,.q-text,.q-why,.s-dl dd,.s-over{overflow-wrap:anywhere;word-break:break-word;min-width:0}
+.q-h,.q-text,.q-why,.s-dl dd,.s-over,.s-meta{overflow-wrap:anywhere;min-width:0}
 .qf{display:grid}
 .qf>span{margin:0 0 6px;color:var(--ink-2);font:600 var(--t-meta) var(--font-sans)}
 .hint-i{color:var(--ink-3);font-weight:400}

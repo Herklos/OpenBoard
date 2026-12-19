@@ -1,6 +1,6 @@
 import { h } from "preact"
 import { useState } from "preact/hooks"
-import { needs, openId, writeMode } from "../data.ts"
+import { openId, writeMode } from "../data.ts"
 import { focusAfterLeave } from "../ui/action.ts"
 import { ageLabel, cardTitle, type NeedRow } from "../model.ts"
 import { IdChip } from "../ui/id-chip.tsx"
@@ -33,7 +33,9 @@ export function QuestionForm({ item }: { item: NeedRow }) {
     setError("")
     void action.send({ action: "answer", id, ...(typeof ref === "number" ? { ref } : {}), text: answer }, () => {
       const node = document.querySelector<HTMLElement>(`article.need.q[data-id="${id}"]`)
+      const next = document.querySelector<HTMLElement>(`[data-needs-page] article:not([data-id="${id}"])`)
       if (node) focusAfterLeave(node)
+      else (next ?? document.querySelector<HTMLElement>("[data-needs-page] article, [data-needs-title]"))?.focus()
       toast("Answer sent.")
       tell(`Answer sent to ${asker}.`)
       setDraft("")
@@ -44,7 +46,7 @@ export function QuestionForm({ item }: { item: NeedRow }) {
     writeMode.value
       ? ec("label", "qf",
         en("span", "Your answer"),
-        el("textarea", { rows: 2, placeholder: "Write your answer", value: draft, disabled: action.busy, onInput: (event: Event) => setDraft((event.currentTarget as HTMLTextAreaElement).value) }),
+        el("textarea", { rows: 2, value: draft, disabled: action.busy, onInput: (event: Event) => setDraft((event.currentTarget as HTMLTextAreaElement).value) }),
       )
       : ec("p", "meta", "Read-only board"),
     ec("div", "actions q-acts",
@@ -60,9 +62,8 @@ export function QuestionCard({ item }: { item: NeedRow }) {
   const id = String(item.id ?? "")
   const asker = question.askedBy || "agent"
   const text = question.text || ""
-  const title = (typeof item.summary === "string" && item.summary.trim()) || text.split(/(?<=[.!?])\s/)[0] || cardTitle(item)
+  const title = (typeof item.summary === "string" && item.summary.trim()) || text || cardTitle(item)
   const passed = Boolean(question.why || (typeof question.route === "string" && question.route.includes("passed")))
-  const mode = needs.value.settled?.mode
   const refAttr = typeof question.ref === "number" ? String(question.ref) : ""
   return el("article", { class: "need q", "data-row": true, "data-id": id, "data-qref": refAttr, tabIndex: -1, "aria-labelledby": `qh-${id}` },
     ec("header", "need-head",
@@ -70,14 +71,12 @@ export function QuestionCard({ item }: { item: NeedRow }) {
       el("h3", { class: "q-h", id: `qh-${id}`, tabIndex: -1 }, title),
       ec("span", "age", ageLabel(item.ageSeconds)),
     ),
-    el("ol", { class: "route", "aria-label": "How this reached you" },
+    el("ol", { class: "route" },
       en("li", en("b", asker), " asked"),
       passed ? en("li", en("b", "planner"), " passed it on") : null,
       ec("li", "you", "you"),
     ),
-    question.why
-      ? ec("p", "q-why", en("b", "Planner:"), " “", question.why, "”")
-      : mode === "owner" ? ec("p", "q-why", "Sent to you · ", el("a", { href: "#/settings" }, "Always ask me")) : null,
+    question.why ? ec("p", "q-why", en("b", "Planner:"), " “", question.why, "”") : null,
     ec("div", "status-line", h(Pill, { kind: "question" }), en("span", asker, " is waiting on this")),
     ec("div", "q-ask",
       ec("p", "q-label", asker, " asks · written by the agent"),

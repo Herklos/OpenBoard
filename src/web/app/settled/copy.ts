@@ -19,7 +19,7 @@ export const settledRowKey = (seq: number, ref?: number) => questionFormKey(Stri
 
 export function overruleImpact(row: { id: string; canSendBack?: boolean; cardPhase?: string }): string {
   if (row.canSendBack) return `${row.id} has moved on. Send it back to Ready.`
-  return `${row.id} is ${row.cardPhase || "unknown"}. The board cannot show whether the answer was used.`
+  return `${row.id} is ${row.cardPhase || "unknown"}. cannot show whether it was used.`
 }
 
 export type FilterOption = { id: string; label: string; count: number }
@@ -41,9 +41,21 @@ export function showsSettled(filter: string): boolean {
   return filter === "all" || filter === "settled"
 }
 
-export function questionReplacesCard(item: { question?: unknown; seen?: unknown; gate?: unknown; requeueable?: unknown; blocked?: unknown }): boolean {
+export function questionReplacesCard(item: { question?: unknown; seen?: unknown; gate?: unknown; requeueable?: unknown; blocked?: unknown; blockers?: unknown }): boolean {
   if (!item.question || typeof item.question !== "object") return false
+  if (Array.isArray(item.blockers) && item.blockers.some((row) => !!row && typeof row === "object" && (row as { kind?: unknown }).kind !== "question")) return false
   return item.seen == null && item.gate !== true && item.requeueable !== true && typeof item.blocked !== "string"
+}
+
+export function bulkApprovable(item: { seen?: unknown }): boolean {
+  const seen = item.seen
+  if (!seen || typeof seen !== "object") return false
+  return (seen as { phase?: unknown }).phase === "awaiting_approval"
+}
+
+export function overruleNotice(sendBack: boolean, sentBack: boolean | undefined, id: string, asker: string): string {
+  if (!sendBack) return `Overruled. ${asker} notified.`
+  return sentBack === false ? `Overruled. ${id} could not be sent back.` : `Overruled. ${id} sent back to Ready.`
 }
 
 export function postDisposition(status: number, requestId: string | undefined, thrown = false): "queued" | "failed" {
@@ -58,17 +70,23 @@ export function inboxDisposition(state: string | undefined, refused: boolean, mi
   return "pending"
 }
 
-export type WatchSnap = { id: string; seen: boolean }
+export type WatchSnap = { id: string; seen: boolean; polls?: number }
 
-export function stepWatches(watches: readonly WatchSnap[], items: readonly { requestId?: string; state?: string }[], refusedIds: readonly string[]): { watches: WatchSnap[]; events: { id: string; outcome: "applied" | "refused" | "cancelled" }[] } {
+const WATCH_BOUND = 3
+
+export function stepWatches(watches: readonly WatchSnap[], items: readonly { requestId?: string; state?: string }[], refusedIds: readonly string[], settledIds: readonly string[] = []): { watches: WatchSnap[]; events: { id: string; outcome: "applied" | "refused" | "cancelled" }[] } {
   const events: { id: string; outcome: "applied" | "refused" | "cancelled" }[] = []
   const next: WatchSnap[] = []
   for (const watch of watches) {
     const hit = items.find((row) => row.requestId === watch.id)
     const refused = refusedIds.includes(watch.id)
-    const outcome = inboxDisposition(hit?.state, refused, watch.seen && !hit && !refused)
-    if (outcome === "pending") { next.push({ id: watch.id, seen: watch.seen || !!hit }); continue }
-    events.push({ id: watch.id, outcome })
+    if (refused) { events.push({ id: watch.id, outcome: "refused" }); continue }
+    if (hit?.state === "done" || hit?.state === "applied") { events.push({ id: watch.id, outcome: "applied" }); continue }
+    if (hit) { next.push({ id: watch.id, seen: true, polls: 0 }); continue }
+    if (settledIds.includes(watch.id)) { events.push({ id: watch.id, outcome: "applied" }); continue }
+    const polls = (watch.polls ?? 0) + 1
+    if (watch.seen || polls >= WATCH_BOUND) { events.push({ id: watch.id, outcome: "cancelled" }); continue }
+    next.push({ id: watch.id, seen: false, polls })
   }
   return { watches: next, events }
 }

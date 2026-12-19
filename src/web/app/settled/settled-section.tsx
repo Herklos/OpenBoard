@@ -1,13 +1,13 @@
 import { useRef, useState } from "preact/hooks"
-import { go, needs, openId, writeMode } from "../data.ts"
+import { needs, openId, writeMode } from "../data.ts"
 import { focusAfterLeave } from "../ui/action.ts"
 import { toast } from "../ui/toast.tsx"
-import { clock, eb, ec, el, en, overruleImpact, settledRowKey } from "./copy.ts"
+import { clock, eb, ec, el, en, overruleImpact, overruleNotice, settledRowKey } from "./copy.ts"
 import { tell, useActionWatch, useBoardAction } from "./follow.tsx"
 
 type Row = NonNullable<NonNullable<typeof needs.value.settled>["rows"]>[number]
 
-const NEED_TEXT = "Write your answer, or pick a different choice."
+const NEED_TEXT = "Write an answer."
 
 function btn(className: string, label: string, props: Record<string, unknown>, text: string) {
   return eb(className, { "aria-label": label, ...props }, text)
@@ -15,11 +15,6 @@ function btn(className: string, label: string, props: Record<string, unknown>, t
 
 function pair(term: string, value: unknown) {
   return en("div", en("dt", term), en("dd", value as string))
-}
-
-function stop(event: Event, hash: string) {
-  event.preventDefault()
-  go(hash)
 }
 
 export function SettledSection() {
@@ -40,7 +35,6 @@ export function SettledSection() {
   const week = view?.week
   const settled = week?.settled ?? 0
   const overruled = week?.overruled ?? 0
-  const pct = settled > 0 ? Math.round((week?.overruleRate ?? overruled / settled) * 100) : 0
   const ack = (row: Row) => {
     const key = settledRowKey(row.seq, row.ref)
     setFineKey(key)
@@ -62,11 +56,12 @@ export function SettledSection() {
     setLocalError("")
     const card = document.getElementById(`sr-${key}`)
     const asker = row.askedBy || "the asker"
-    void overruleAction.send({ action: "overrule", seq: row.seq, id: row.id, ...(typeof row.ref === "number" ? { ref: row.ref } : {}), text, ...(sendBack[key] ? { sendBack: true } : {}) }, () => {
+    const wantBack = sendBack[key] === true
+    void overruleAction.send({ action: "overrule", seq: row.seq, id: row.id, ...(typeof row.ref === "number" ? { ref: row.ref } : {}), text, ...(wantBack ? { sendBack: true } : {}) }, (sentBack) => {
       setForm(null)
       setDrafts((prev) => ({ ...prev, [key]: "" }))
       if (card) focusAfterLeave(card)
-      const line = `Overruled. ${asker} notified.`
+      const line = overruleNotice(wantBack, sentBack, row.id, asker)
       toast(line)
       tell(line)
     })
@@ -76,15 +71,8 @@ export function SettledSection() {
   return ec("section", "settled",
     ec("div", "s-head",
       el("h2", { id: "settled-h" }, "Settled without you", pending ? ec("span", "count", pending) : null),
-      settled >= 1 ? ec("p", "trust", el("span", { class: "bar", "aria-hidden": true }, el("i", { style: `width:${pct}%` })), `Last 7 days: ${settled} settled · you overruled ${overruled} (${pct}%)`) : null,
+      settled >= 1 ? ec("p", "trust", `Last 7 days: ${settled} settled, ${overruled} overruled`) : null,
     ),
-    ec("p", "s-cap", "The planner answered these. Check them when you can."),
-    settled >= 5 && pct >= 20 ? ec("p", "s-hint",
-      `You overruled ${overruled} of ${settled} this week. The planner may be missing context. `,
-      el("a", { href: "#/product/context", onClick: (event: Event) => stop(event, "#/product/context") }, "Edit context"),
-      " · ",
-      el("a", { href: "#/settings", onClick: (event: Event) => stop(event, "#/settings") }, "Always ask me"),
-    ) : null,
     el("ul", { class: "card s-list", "aria-labelledby": "settled-h" },
       rows.map((row) => {
         const key = settledRowKey(row.seq, row.ref)
@@ -97,7 +85,7 @@ export function SettledSection() {
               eb("idchip", { onClick: () => { openId.value = row.id } }, row.id),
               en("div",
                 el("h3", { class: "s-q", id: `sh-${key}` }, row.question),
-                row.state === "overruled" ? null : ec("p", "s-a", ec("span", "vh", "Planner answered: "), row.answer),
+                row.state === "overruled" ? null : ec("p", "s-a", row.answer),
               ),
               ec("span", "s-meta", `${asker} asked · `, en("time", clock(row.at)), row.model ? ` · planner · ${row.model}` : ""),
               ec("div", "s-acts",
@@ -111,14 +99,14 @@ export function SettledSection() {
             ),
             shown ? el("dl", { class: "s-dl", id: `sd-${key}` },
               pair("Question", row.question),
-              pair("Planner answered", row.answer),
+              pair("Answer", row.answer),
               row.model ? pair("Session", row.model) : null,
             ) : null,
             editing && writable ? ec("div", "s-form",
               el("p", { class: "callout callout-warn", role: "note" }, overruleImpact(row)),
               ec("label", "qf",
                 en("span", "Your answer"),
-                el("textarea", { rows: 2, placeholder: `What should ${asker} do instead?`, disabled: overruleAction.busy, value: drafts[key] ?? "", onInput: (event: Event) => setDrafts({ ...drafts, [key]: (event.currentTarget as HTMLTextAreaElement).value }) }),
+                el("textarea", { rows: 2, disabled: overruleAction.busy, value: drafts[key] ?? "", onInput: (event: Event) => setDrafts({ ...drafts, [key]: (event.currentTarget as HTMLTextAreaElement).value }) }),
               ),
               row.canSendBack ? en("label", el("input", { type: "checkbox", checked: sendBack[key] === true, onChange: (event: Event) => setSendBack({ ...sendBack, [key]: (event.currentTarget as HTMLInputElement).checked }) }), " Send card back to Ready") : null,
               error ? el("p", { class: "q-err", role: "alert" }, error) : null,
@@ -128,8 +116,8 @@ export function SettledSection() {
               ),
             ) : null,
             row.state === "overruled" ? ec("div", "s-over",
-              en("p", en("del", ec("span", "vh", "Planner's answer, replaced: "), row.answer), ec("span", "s-who", "Planner · ", clock(row.at))),
-              en("p", en("ins", ec("span", "vh", "Your answer: "), row.overruledText), ec("span", "s-who", "You")),
+              en("p", en("del", row.answer), ec("span", "s-who", "Planner · ", clock(row.at))),
+              en("p", en("ins", row.overruledText), ec("span", "s-who", "You")),
             ) : null,
           ),
         )

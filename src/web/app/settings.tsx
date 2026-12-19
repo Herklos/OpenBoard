@@ -31,7 +31,7 @@ function RunnerLimit() {
   const facts = home.value.todayFacts
   const used = facts?.sessions
   const limit = facts?.limit
-  const hint = typeof used === "number" && typeof limit === "number" ? `Today: ${used} of ${limit} used. Raising it starts Ready cards right away.` : "Raising it starts Ready cards right away."
+  const hint = typeof used === "number" && typeof limit === "number" ? `Today: ${used} of ${limit} used. Starts Ready cards now.` : "Starts Ready cards now."
   useEffect(() => {
     const headers = new Headers()
     if (token) headers.set("Authorization", `Bearer ${token}`)

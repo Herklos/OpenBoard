@@ -270,7 +270,7 @@ test("syncRoutingQuestions is a no-op in owner mode and ignores a bad timestamp"
   const id = readyTask(t, "Quiet")
   ask(t.board, id, "Anything?", "technical")
   assert.deepEqual(syncRoutingQuestions(t.board, boardDir, new Date()), { enabled: false, pending: [] })
-  const events = [{ seq: 1, ts: "not-a-time", type: "block", data: { id: "T-9", kind: "question", cause: "When?", role: "builder", topic: "technical" } }]
+  const events = [{ seq: 1, ts: "not-a-time", type: "block", data: { id: "T-9", kind: "question", cause: "When?", role: "builder", topic: "technical", audience: "planner" } }]
   let escalated = 0
   const fake = {
     events,

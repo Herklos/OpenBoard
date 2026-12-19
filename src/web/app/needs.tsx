@@ -15,7 +15,7 @@ import { EmptyState } from "./states.tsx"
 import { ActionButton } from "./ui/action-button.tsx"
 import { approveBody, bulkLine, focusAfterLeave, remainingAfter, whenDone } from "./ui/action.ts"
 import { runner, say } from "./ui/use-action.tsx"
-import { eb, ec, el, en, questionFormKey, questionReplacesCard, settledFilterOptions } from "./settled/copy.ts"
+import { bulkApprovable, eb, ec, el, en, questionFormKey, questionReplacesCard, settledFilterOptions } from "./settled/copy.ts"
 import { QuestionCard, QuestionForm } from "./settled/question-card.tsx"
 import { useActionWatch } from "./settled/follow.tsx"
 import { SettledSection } from "./settled/settled-section.tsx"
@@ -102,6 +102,7 @@ function EmbeddedQuestion({ item }: { item: NeedRow }) {
 }
 
 function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { item: NeedRow; left: number; picked: boolean; onPick: (id: string) => void; causedBy?: string; blockers?: StallBlocker[] }) {
+  const card = useRef<HTMLElement>(null)
   const id = String(item.id ?? "")
   const asked = item.question && typeof item.question === "object" ? item : null
   const form = asked ? el(EmbeddedQuestion, { item }) : null
@@ -120,13 +121,12 @@ function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { ite
   }
   const section = needSection(item)
   const tag = groupTag(item)
-  const card = useRef<HTMLElement>(null)
   const lines = needSentences(item)
   const openable = !/^(provider|runner|login|breaker):/.test(id)
   const pending = inboxItems.value.find((row) => row.state === "queued" && row.targetId === id)
   return el("article", { ref: card, class: "need", "data-row": true, "data-id": id, "data-stall": section === "stuck" ? "runner" : undefined, "data-caused-by": causedBy, tabIndex: -1, onClick: () => { if (openable) openId.value = id } },
     ec("header", "need-head",
-      section === "approval" || item.seen != null ? el("input", { type: "checkbox", "aria-label": `Select ${id}`, checked: picked, onClick: (event: Event) => event.stopPropagation(), onChange: () => onPick(id) }) : null,
+      section === "approval" && bulkApprovable(item) ? el("input", { type: "checkbox", "aria-label": `Select ${id}`, checked: picked, onClick: (event: Event) => event.stopPropagation(), onChange: () => onPick(id) }) : null,
       el(IdChip, { id }),
       decisionTag(item) ? ec("span", "pill pill-info", decisionTag(item)) : null,
       en("h3", lines[0] || cardTitle(item)),
@@ -139,7 +139,7 @@ function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { ite
     ),
     meta(item) ? ec("p", "meta", meta(item)) : null,
     el(Body, { item }),
-    el(ActionRow, { item, left, onExit: () => { if (card.current) focusAfterLeave(card.current) } }),
+    <ActionRow item={item} left={left} onExit={() => { if (card.current) focusAfterLeave(card.current) }} />,
     form,
     pending ? el(PendingAction, { action: pending.action, state: actionState({ writerAlive: writerAlive.value }, Date.now(), Date.now() - (pending.ageMs ?? 0)), onCancel: pending.requestId ? () => { void cancelQueued(pending.requestId) } : undefined }) : null,
   )
@@ -197,16 +197,16 @@ export function NeedsScreen() {
   useActionWatch()
   return el("div", { "data-needs-page": true },
     ec("header", "page-head",
-      el("h1", { "data-screen-name": true, "data-needs-title": true }, "Needs me"),
+      el("h1", { "data-screen-name": true, "data-needs-title": true, tabIndex: -1 }, "Needs me"),
       el("span", { "data-needs-count": true }, needsCount.value),
       age ? el("span", { "data-needs-age": true }, age) : null,
     ),
     filterOptions.length > 1 ? el(Segmented, { label: "Filters", value: active, options: filterOptions, onChange: setFilter }) : null,
     selected.length ? el("div", { class: "actions", "data-bulk": true },
       en("span", bar || `${selected.length} selected`),
-      bar ? el("progress", { "data-bulk-progress": true, value: mark, "aria-label": bar, max: selected.length }) : null,
-      bar ? el("button", { type: "button", "data-bulk-stop": true, onClick: () => { stop.current = true } }, "Stop after this one") : null,
-      el(ActionButton, { cardId: "needs-bulk", action: "bulk_approve", label: `Approve ${selected.length}`, send: approve }),
+      bar ? <progress data-bulk-progress value={mark} aria-label={bar} max={selected.length} /> : null,
+      bar ? el("button", { type: "button", "data-bulk-stop": true, onClick: () => { stop.current = true } }, "Stop") : null,
+      <ActionButton cardId="needs-bulk" action="bulk_approve" label={`Approve ${selected.length}`} send={approve} />,
     ) : null,
     items.length === 0 && !needs.value.suggestions?.count ? el(EmptyState, { kind: "needs" }) : null,
     el("div", { "data-list": true },

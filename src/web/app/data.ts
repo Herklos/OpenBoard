@@ -62,6 +62,7 @@ export type InboxItem = {
   action: string
   targetId?: string
   state?: string
+  sentBack?: boolean
   ageMs?: number
   file?: string
   path?: string

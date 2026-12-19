@@ -100,8 +100,10 @@ export function openQuestions(events: readonly QuestionEvent[], id: string): Que
 }
 
 export function questionAudience(thread: { audience?: string }, mode: string): "owner" | "planner" {
-  if (thread.audience === "owner" || thread.audience === "planner") return thread.audience
-  return mode === "owner" ? "owner" : "planner"
+  if (thread.audience === "planner") return "planner"
+  if (thread.audience === "owner") return "owner"
+  void mode
+  return "owner"
 }
 
 export function plannerOpenQuestions(events: readonly QuestionEvent[], id: string): QuestionThread[] {

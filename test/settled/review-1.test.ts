@@ -10,7 +10,7 @@ import { inSettledWeek, settledView } from "../../src/routing/settled.ts"
 import { needsQuestionState } from "../../src/routing/views.ts"
 import { viewsFromBoard } from "../../src/views.ts"
 import { needSection } from "../../src/web/app/model.ts"
-import { activeFilter, fineErrorFor, inboxDisposition, overruleImpact, postDisposition, questionFormKey, questionReplacesCard, settledFilterOptions, settledRowKey, showsSettled, stepWatches } from "../../src/web/app/settled/copy.ts"
+import { activeFilter, bulkApprovable, fineErrorFor, inboxDisposition, overruleImpact, overruleNotice, postDisposition, questionFormKey, questionReplacesCard, settledFilterOptions, settledRowKey, showsSettled, stepWatches } from "../../src/web/app/settled/copy.ts"
 const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
 
 function routing(dir: string, questions: "owner" | "planner_first") {
@@ -40,6 +40,16 @@ test("a watch above the row reports applied after the row is gone, and a vanishe
   assert.equal(unseen.watches[0]?.seen, false)
   const cancelled = stepWatches([{ id: "b", seen: true }], [], [])
   assert.deepEqual(cancelled.events, [{ id: "b", outcome: "cancelled" }])
+  const late = stepWatches([{ id: "late", seen: false }], [], [], ["late"])
+  assert.deepEqual(late.events, [{ id: "late", outcome: "applied" }])
+  const dropped = stepWatches([{ id: "drop", seen: true }], [], [], ["drop"])
+  assert.deepEqual(dropped.events, [{ id: "drop", outcome: "applied" }])
+  let waiting = stepWatches([{ id: "miss", seen: false }], [], [])
+  assert.equal(waiting.events.length, 0)
+  waiting = stepWatches(waiting.watches, [], [])
+  assert.equal(waiting.events.length, 0)
+  const gaveUp = stepWatches(waiting.watches, [], [])
+  assert.deepEqual(gaveUp.events, [{ id: "miss", outcome: "cancelled" }])
   assert.equal(inboxDisposition(undefined, false, true), "cancelled")
   assert.equal(fineErrorFor("4:2", "4:2", "Couldn't save. Try again."), "Couldn't save. Try again.")
   assert.equal(fineErrorFor("4:9", "4:2", "Couldn't save. Try again."), "")
@@ -109,7 +119,7 @@ test("open questions keep the route recorded when they were filed", () => {
     events: [{ seq: 1, ts: "2026-06-01T00:00:00.000Z", type: "block", data: { id: "T-9", kind: "question", cause: "Old?", role: "builder", topic: "technical" } }],
     get: () => ({ id: "T-9", kind: "task", fields: {}, cites: [], links: [] }),
   }, t.dir, { id: "T-9", kind: "task", fields: {}, cites: [], links: [] })
-  assert.equal(legacy.question, undefined)
+  assert.equal(legacy.question?.text, "Old?")
   routing(t.dir, "owner")
   const legacyOwner = needsQuestionState({
     events: [{ seq: 1, ts: "2026-06-01T00:00:00.000Z", type: "block", data: { id: "T-9", kind: "question", cause: "Old?", role: "builder", topic: "technical" } }],
@@ -132,6 +142,10 @@ test("a question on an approval card stays on that card", () => {
   assert.ok(row)
   assert.equal((row!.question as { text?: string }).text, "Ship it?")
   assert.equal(questionReplacesCard(row!), false)
+  assert.equal(questionReplacesCard({ question: { text: "Who owns this?" }, blockers: [{ kind: "dependency", cause: "T-2" }] }), false)
+  assert.equal(questionReplacesCard({ question: { text: "Who owns this?" }, blockers: [{ kind: "question", cause: "Who?" }] }), true)
+  assert.equal(bulkApprovable({ seen: { phase: "held" } }), false)
+  assert.equal(bulkApprovable({ seen: { phase: "awaiting_approval" } }), true)
   assert.equal(row!.seen != null || row!.requeueable === true || row!.gate === true, true)
   assert.ok(needSection(row!))
   t.board.close()
@@ -195,5 +209,19 @@ test("checked send-back returns the card to Ready", () => {
   assert.equal(row.canSendBack, true)
   t.board.overrule({ id: task.id, ref, seq: row.seq, text: "No.", sendBack: true })
   assert.equal(t.board.get(task.id).run.phase, "queued")
+  assert.match(overruleNotice(true, true, task.id, "builder"), /sent back to Ready/)
+  const staleId = readyTask(t, "Finished")
+  t.board.claim("builder", A, staleId)
+  t.board.block(A.session, staleId, "question", "Already done?", "technical")
+  const staleRef = foldQuestions(t.board.events, staleId)[0]!.ref
+  t.board.release(A.session, staleId)
+  plannerAnswerQuestion(t.board, boardDir, staleId, staleRef, "Yes.", PLANNER)
+  t.board.cancel(staleId, "shipped")
+  const staleRow = settledView(t.board, boardDir).rows.find((item) => item.id === staleId)!
+  const stale = t.board.overrule({ id: staleId, ref: staleRef, seq: staleRow.seq, text: "No.", sendBack: true })
+  assert.equal(stale.sentBack, false)
+  assert.match(overruleNotice(true, stale.sentBack, staleId, "builder"), /could not be sent back/)
+  assert.match(overruleNotice(true, false, staleId, "builder"), /Saved|could not be sent back/)
+  assert.match(overruleNotice(false, false, staleId, "builder"), /notified/)
   t.board.close()
 })

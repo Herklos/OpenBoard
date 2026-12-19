@@ -152,15 +152,18 @@ function skillStale(path: string, tokens: string[]): boolean {
 
 export function openQuestionWarnings(board: { events: readonly QuestionEvent[]; records(): { id: string; status?: string; run?: { phase?: string } }[] }, root?: string): string[] {
   const lines: string[] = []
+  const routingCfg = root ? loadRoutingConfig(join(root, ".board")) : undefined
+  const mode = routingCfg?.questions ?? "owner"
   for (const record of board.records()) {
     if (record.status === "done" || record.status === "cancelled" || record.run?.phase === "done" || record.run?.phase === "cancelled") continue
-    const open = openQuestions(board.events, record.id).filter((item) => item.state === "escalated" || questionAudience(item, "owner") !== "planner")
+    const open = openQuestions(board.events, record.id).filter((item) => item.state === "escalated" || questionAudience(item, mode) === "owner")
     if (!open.length) continue
     const noun = open.length === 1 ? "question" : "questions"
-    lines.push(`${record.id} has ${open.length} open ${noun}. Answer with openboard answer ${record.id} "<text>"`)
+    const refs = open.map((item) => item.ref).filter((ref) => ref > 0)
+    const flag = refs.length > 1 ? " --question <ref>" : refs.length === 1 ? ` --question ${refs[0]}` : ""
+    lines.push(`${record.id} has ${open.length} open ${noun}. Answer with openboard answer ${record.id}${flag} "<text>"`)
   }
-  if (!root) return lines
-  const routingCfg = loadRoutingConfig(join(root, ".board"))
+  if (!root || !routingCfg) return lines
   if (routingCfg.error) lines.push(routingCfg.error)
   if (routingCfg.questions !== "planner_first") return lines
   const plan = join(root, ".opencode/skills/plan/SKILL.md")

@@ -13,7 +13,7 @@ import { A, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource
 
 const { startWeb } = await import("../../src/web/server.ts")
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
-const PLANNER = { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }
+const PLANNER = { session: "s-plan", model: "anthropic/claude-opus-5-5-unbroken-model-identifier-0123456789abcdef", agent: "planner" }
 
 function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
   if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
@@ -152,6 +152,7 @@ test("planner-first questions, settled review, drawer, and settings", { skip: sk
     await land()
     assert.equal(await page.until(`!(document.querySelector(".need.q")?.innerText || "").includes("Ship this week")`), true)
     assert.equal(foldQuestions(board.events, other.id).find((item) => item.question.startsWith("Ship this week?"))?.answer, "Not this week.")
+    assert.equal(await page.read(`document.activeElement && document.activeElement !== document.body`), true)
     const settled = String(await page.read(`document.querySelector(".settled")?.innerText || ""`))
     assert.match(settled, /Settled without you/)
     assert.match(settled, /Last 7 days:/)
@@ -212,6 +213,10 @@ test("planner-first questions, settled review, drawer, and settings", { skip: sk
     const qi = place.indexOf("Questions")
     assert.ok(qi > place.indexOf("Appearance") && qi < place.indexOf("Runner"))
     assert.equal(await page.read(`document.querySelector("[data-questions-settings] input[value='planner_first']")?.checked === true`), true)
+    assert.equal(await page.read(`document.querySelector("[data-timeout-minutes]")?.value`), "30")
+    await page.read(`(() => { const input = document.querySelector("[data-timeout-minutes]"); input.value = "15"; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("blur", { bubbles: true })); return true })()`)
+    assert.equal(await page.until(`(document.querySelector(".toast")?.textContent || "").includes("15 minutes")`), true)
+    assert.match(readFileSync(join(boardDir, "config.yaml"), "utf8"), /timeout_minutes: 15/)
     await page.read(`document.querySelector("[data-questions-settings] input[value='owner']").click(); true`)
     assert.equal(await page.until(`(document.querySelector(".toast")?.textContent || "").includes("comes to you")`), true)
     assert.match(readFileSync(join(boardDir, "config.yaml"), "utf8"), /questions: owner/)
