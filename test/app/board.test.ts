@@ -16,6 +16,7 @@ import {
   stageLabel,
 } from "../../apps/openboard/src/board/model.ts"
 import {
+  actionErrorMessage,
   extractAcceptance,
   extractCardSummary,
   extractEvidenceFiles,
@@ -165,6 +166,13 @@ test("fetchOlderCardEvents walks after 0 then page.next, stops when seq reaches 
   }, 100, 3)
   assert.equal(pages, 3)
   assert.deepEqual(capped.map((event) => event.seq), [0, 1, 2])
+})
+
+test("actionErrorMessage is null only for 202 and otherwise prefers sentence, then outcome", () => {
+  assert.equal(actionErrorMessage({ status: 202, sentence: "ok", outcome: "queued" }), null)
+  assert.equal(actionErrorMessage({ status: 409, sentence: "Stale card", outcome: "conflict" }), "Stale card")
+  assert.equal(actionErrorMessage({ status: 409, outcome: "conflict" }), "conflict")
+  assert.equal(actionErrorMessage({ status: 409, sentence: "", outcome: "" }), "Action failed")
 })
 
 test("card detail model helpers extract summary, acceptance, files, usage, timeline, and actions", () => {

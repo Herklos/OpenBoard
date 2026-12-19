@@ -1,4 +1,9 @@
-import type { BoardSeen, CardEvent } from "@openboard/api"
+import type { ActionResult, BoardSeen, CardEvent } from "@openboard/api"
+
+export function actionErrorMessage(result: Pick<ActionResult, "status" | "sentence" | "outcome">): string | null {
+  if (result.status === 202) return null
+  return result.sentence || result.outcome || "Action failed"
+}
 
 export function extractCardSummary(record: Record<string, unknown>): string {
   if (typeof record.goal === "string" && record.goal.trim()) return record.goal.trim()

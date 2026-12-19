@@ -5,6 +5,7 @@ import { Button, Card, Pill } from "../components/ui"
 import { useInstances } from "../instances/context"
 import { useTheme, useViewport } from "../theme"
 import { BoardCardItem } from "./BoardCardItem"
+import { actionErrorMessage } from "./card-model"
 import { buildFilterChips, buildOneTapPayload, DONE_PERIODS, extractCardJump, SCOPES, stageLabel } from "./model"
 import { useBoardData } from "./use-board-data"
 
@@ -63,8 +64,9 @@ export function BoardView({ query, onQuery, onSelect }: {
     setActionError(null)
     try {
       const result = await client.postAction(payload)
-      if (result.code && result.sentence) {
-        setActionError(result.sentence)
+      const failed = actionErrorMessage(result)
+      if (failed) {
+        setActionError(failed)
         return
       }
       refresh()
@@ -147,13 +149,15 @@ export function BoardView({ query, onQuery, onSelect }: {
         <Text style={meta}>No cards match these filters.</Text>
       ) : null}
       {!error && data && !isPhone ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[3], alignItems: "flex-start" }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[3], alignItems: "stretch" }}>
           {columns.map((column) => (
-            <View key={column.stage} style={{ width: 290, gap: theme.space[2] }}>
+            <View key={column.stage} style={{ width: 290, gap: theme.space[2], flex: 1 }}>
               <Text style={{ ...ink, fontWeight: "700" }}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
-              {column.cards.length ? column.cards.map((card) => (
-                <BoardCardItem key={card.id} card={card} onSelect={onSelect} onAct={() => { const action = card.attention?.action; if (action) act(card.id, action) }} />
-              )) : <Text style={meta}>Nothing here</Text>}
+              <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[3] }}>
+                {column.cards.length ? column.cards.map((card) => (
+                  <BoardCardItem key={card.id} card={card} onSelect={onSelect} onAct={() => { const action = card.attention?.action; if (action) act(card.id, action) }} />
+                )) : <Text style={meta}>Nothing here</Text>}
+              </ScrollView>
             </View>
           ))}
         </ScrollView>

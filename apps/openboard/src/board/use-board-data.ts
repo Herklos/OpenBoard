@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, subscribeLive, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
-import { fetchOlderCardEvents } from "./card-model"
+import { actionErrorMessage, fetchOlderCardEvents } from "./card-model"
 import { useInstances } from "../instances/context"
 
 function message(error: unknown): string {
@@ -201,8 +201,9 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     setActionError(null)
     try {
       const result = await client.postAction(payload)
-      if (result.code && result.sentence) {
-        setActionError(result.sentence)
+      const failed = actionErrorMessage(result)
+      if (failed) {
+        setActionError(failed)
         return
       }
       setTick((value) => value + 1)
