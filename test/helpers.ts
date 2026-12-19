@@ -219,7 +219,7 @@ export const stylesReadySource = `(async () => {
 
 type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
 
-const startupErrorTrap = `(() => { const errors = window.__obStartupErrors = []; addEventListener("error", (e) => { if (e instanceof ErrorEvent) errors.push(e.message || "error") }); addEventListener("unhandledrejection", (e) => { errors.push(String(e.reason)) }) })()`
+const startupErrorTrap = `(() => { const errors = window.__obStartupErrors = []; window.__obEntryScriptError = false; addEventListener("error", (e) => { if (e instanceof ErrorEvent) errors.push(e.message || "error"); else if (e.target && e.target.tagName === "SCRIPT" && /\\/app\\.js(\\?|$)/.test(e.target.getAttribute?.("src") || e.target.src || "")) window.__obEntryScriptError = true }, true); addEventListener("unhandledrejection", (e) => { errors.push(String(e.reason)) }) })()`
 
 export async function openChromeSession(url: string, release: () => Promise<void>, setup: [string, object?][] = []) {
   const ws = await openChromeSocket(url, release)
@@ -428,7 +428,7 @@ export async function waitForMounted(
         if (Date.now() - emptySince >= 1_500) {
           const step = await page.read(`(() => {
             if ((window.__obStartupErrors || []).length) return "error"
-            if (${reloads} >= 2 || document.readyState !== "complete" || (document.querySelector("#app")?.childElementCount ?? -1) !== 0) return "wait"
+            if (!window.__obEntryScriptError || ${reloads} >= 2 || document.readyState !== "complete" || (document.querySelector("#app")?.childElementCount ?? -1) !== 0) return "wait"
             window.__obReloading = true
             location.reload()
             return "reload"

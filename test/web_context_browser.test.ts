@@ -132,6 +132,20 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     const queued = existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
     assert.deepEqual(queued, [])
     await page.read(`(() => { const node = document.querySelector("#pitch"); node.value = "Round trip"; node.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#guidance").value = "Short"; document.querySelector("#guidance").dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
+    await page.read(`(() => {
+      window.__savedReceipt = null
+      const root = document.querySelector("[data-context]")
+      const check = () => {
+        const node = document.querySelector("[data-context] [data-save-receipt]")
+        const text = (node?.textContent || "").trim()
+        const role = node?.getAttribute("role") || ""
+        if (role === "status" && /^Saved · \\d{2}:\\d{2}$/.test(text)) { window.__savedReceipt = { text, role }; obs.disconnect() }
+      }
+      const obs = new MutationObserver(check)
+      if (root) obs.observe(root, { childList: true, subtree: true, characterData: true, attributes: true })
+      check()
+      return true
+    })()`)
     await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
     let foot = ""
     await waitFor(async () => {
@@ -142,16 +156,13 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     const boardDir = join(project.dir, ".board")
     const waitInbox = () => waitFor(async () => existsSync(inbox) && readdirSync(inbox).some((name) => name.endsWith(".json")), { timeout: 10_000, interval: 50 })
     assert.equal(await waitInbox(), true)
-    let receipt = { text: "", role: "" }
+    let receipt: { text: string; role: string } | null = null
     await waitFor(async () => {
-      receipt = await page.read(`(() => {
-        const node = document.querySelector("[data-context] [data-save-receipt]")
-        return { text: (node?.textContent || "").trim(), role: node?.getAttribute("role") || "" }
-      })()`) as typeof receipt
-      return receipt.role === "status" && /^Saved · \d{2}:\d{2}$/.test(receipt.text)
+      receipt = await page.read(`window.__savedReceipt`) as typeof receipt
+      return Boolean(receipt)
     }, { timeout: 10_000, interval: 30 })
-    assert.equal(receipt.role, "status")
-    assert.match(receipt.text, /^Saved · \d{2}:\d{2}$/)
+    assert.equal(receipt?.role, "status")
+    assert.match(receipt?.text ?? "", /^Saved · \d{2}:\d{2}$/)
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
     assert.match(readFileSync(join(boardDir, "context.yaml"), "utf8"), /pitch:\s*Round trip/)

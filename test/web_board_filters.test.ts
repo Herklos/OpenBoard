@@ -47,6 +47,9 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
   const feature = readyTask({ board } as never, "Ship the ledger")
   board.link(feature, { type: "part_of", target: epic.id })
   const loose = readyTask({ board } as never, "Loose card")
+  const allBoardRecords = board.list()
+  const expectedTotal = allBoardRecords.length
+  const expectedOpenIds = allBoardRecords.filter((r) => r.status !== "done").map((r) => r.id).sort().join(",")
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
@@ -103,14 +106,12 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
         count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
         ids: [...document.querySelectorAll("[data-board] .bcard-id")].map((node) => (node.textContent || "").trim()).sort().join(","),
       })`) as typeof unfiltered
-      const ids = unfiltered.ids ? unfiltered.ids.split(",") : []
-      if (/^\d+ cards$/.test(unfiltered.count) && ids.includes(feature) && ids.includes(loose)) break
+      if (unfiltered.count === `${expectedTotal} cards` && unfiltered.ids === expectedOpenIds) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    assert.match(unfiltered.count, /^\d+ cards$/)
-    assert.equal(unfiltered.ids.split(",").includes(feature), true, unfiltered.ids)
-    assert.equal(unfiltered.ids.split(",").includes(loose), true, unfiltered.ids)
-    const total = Number(/^(\d+)/.exec(unfiltered.count)?.[1])
+    assert.equal(unfiltered.count, `${expectedTotal} cards`)
+    assert.equal(unfiltered.ids, expectedOpenIds)
+    const total = expectedTotal
     assert.match(await openMenu("agent"), /builder/)
     await page.read(`document.querySelector("[data-menu='agent'] [data-option='builder']")?.click()`)
     await page.read(`document.querySelector("[data-menu='agent'] [data-apply]")?.click()`)
@@ -134,19 +135,18 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     while (Date.now() < gone && String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("agent="), false)
     const restored = Date.now() + 8_000
-    let summary = { count: "", done: "", board: "" }
+    let summary = { count: "", done: "", ids: "" }
     while (Date.now() < restored) {
       summary = await page.read(`({
         count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
         done: document.querySelector("[data-done-line]")?.textContent || "",
-        board: document.querySelector("[data-board]")?.innerText || "",
+        ids: [...document.querySelectorAll("[data-board] .bcard-id")].map((node) => (node.textContent || "").trim()).sort().join(","),
       })`) as typeof summary
-      if (summary.count === `${total} cards` && summary.board.includes("Ship the ledger") && summary.board.includes("Loose card") && /Last 7 days|No cards done yet/.test(summary.done)) break
+      if (summary.count === `${total} cards` && summary.ids === expectedOpenIds && /Last 7 days|No cards done yet/.test(summary.done)) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(summary.count, `${total} cards`)
-    assert.match(summary.board, /Ship the ledger/)
-    assert.match(summary.board, /Loose card/)
+    assert.equal(summary.ids, expectedOpenIds)
     assert.match(summary.done, /Last 7 days|No cards done yet/)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
     await new Promise((resolve) => setTimeout(resolve, 50))
