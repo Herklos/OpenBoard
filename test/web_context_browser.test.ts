@@ -7,7 +7,7 @@ import { addAgentNote, contextVersion } from "../src/context.ts"
 import { drainInbox } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { attachChromePage, findChrome, stylesReadySource, tmpProject, waitFor, openChromeSession } from "./helpers.ts"
+import { attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject, waitFor, waitForMounted, openChromeSession } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -35,21 +35,12 @@ async function loadedContextText(page: Awaited<ReturnType<typeof openChrome>>) {
 }
 
 async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, theme: "dark" | "light", nonce = "1") {
-  const stamped = url.replace("/#", `/?v=${nonce}#`)
-  await page.send("Page.navigate", { url: stamped })
-  const until = Date.now() + 20_000
-  let retried = false
-  while (Date.now() < until) {
-    await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
-    const heading = String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "")
-    const got = String(await page.read(`document.documentElement.dataset.theme || ""`) ?? "")
-    if (heading === "Product" && got === theme) return
-    if (!retried && await page.read(`(() => { const b = document.querySelector("[data-view-error] button"); if (!b) return false; b.click(); return true })()`)) {
-      retried = true
-    }
-    await new Promise((resolve) => setTimeout(resolve, 80))
-  }
-  assert.fail(`context ${theme}`)
+  const search = `?v=${nonce}`
+  await page.send("Page.navigate", { url: url.replace("/#", `/${search}#`) })
+  const check = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return document.querySelector("h1")?.textContent === "Product" && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && Boolean(document.querySelector("[data-context]")) && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
+  assert.equal(await waitForMounted(page, check, { search, timeout: 20_000, interval: 80 }), true, `context ${theme}`)
+  await page.read(stylesReadySource)
+  assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `context ${theme} theme`)
 }
 
 test("context screen is axe-clean and blocks an over-limit save", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
@@ -165,12 +156,13 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     assert.equal(await waitInbox(), true)
     const again = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(again, boardDir) } finally { again.close() }
-    let warn = true
+    let remaining = 5
     await waitFor(async () => {
-      warn = Boolean(await page.read(`document.body.innerText.includes("5 of 5 notes")`))
-      return !warn
+      remaining = Number(await page.read(`document.querySelectorAll(".note-row").length`) ?? 5)
+      return remaining === 4 && !await page.read(`document.body.innerText.includes("5 of 5 notes")`)
     }, { timeout: 60_000, interval: 100 })
-    assert.equal(warn, false)
+    assert.equal(remaining, 4)
+    assert.equal(await page.read(`document.body.innerText.includes("5 of 5 notes")`), false)
   } finally {
     await page.close()
     await web.close()

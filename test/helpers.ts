@@ -408,3 +408,38 @@ export async function killFixtureChildren(...args: string[]): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 20))
   }
 }
+
+export async function waitForMounted(
+  page: { read: (expr: string) => Promise<unknown>; send: (method: string, params?: object) => Promise<unknown> },
+  check: string,
+  options: { search?: string; timeout?: number; interval?: number } = {},
+): Promise<boolean> {
+  const { search, timeout = 20_000, interval = 60 } = options
+  const until = Date.now() + timeout
+  let retriedAt = 0
+  let reloads = 0
+  let emptySince = 0
+  while (Date.now() < until) {
+    if (!search || await page.read(`location.search === ${JSON.stringify(search)}`)) {
+      if (await page.read(`document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? 0) === 0`)) {
+        if (!emptySince) emptySince = Date.now()
+        if (reloads < 2 && Date.now() - emptySince >= 1_500) { reloads += 1; emptySince = 0; retriedAt = 0; await page.send("Page.reload", { ignoreCache: true }) }
+      } else {
+        emptySince = 0
+        if (await page.read(check)) return true
+        const hasError = Boolean(await page.read(`Boolean(document.querySelector("[data-view-error] button, [data-offline] button"))`))
+        if (hasError) {
+          if (!retriedAt) {
+            if (await page.read(`(() => { const b = document.querySelector("[data-view-error] button, [data-offline] button"); if (!b) return false; b.click(); return true })()`)) retriedAt = Date.now()
+          } else if (reloads < 2 && Date.now() - retriedAt >= 1_500) {
+            reloads += 1
+            retriedAt = 0
+            await page.send("Page.reload", { ignoreCache: true })
+          }
+        }
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, interval))
+  }
+  return false
+}

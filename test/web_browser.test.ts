@@ -9,7 +9,7 @@ import { loadConfig } from "../src/config.ts"
 import { addAgentNote } from "../src/context.ts"
 import { acquireLock } from "../src/lock.ts"
 import { Board } from "../src/store.ts"
-import { A, B, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject, openChromeSession } from "./helpers.ts"
+import { A, B, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, themeReadySource, tmpProject, openChromeSession, waitForMounted } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
@@ -633,12 +633,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
       }
     }
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=context#t=${web.token}&domain=general&dscreen=context` })
-    assert.equal(await page.until(`(() => {
-      if (document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && document.querySelector(".note-row")) return true
-      const retry = document.querySelector("[data-view-error] button")
-      if (retry && !window.__ctxRetried) { window.__ctxRetried = true; retry.click() }
-      return false
-    })()`), true)
+    assert.equal(await waitForMounted(page, `document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && Boolean(document.querySelector(".note-row")) && document.querySelector("main")?.getAttribute("data-dim") !== "true"`, { search: "?v=context", timeout: 30_000 }), true)
     await page.read(axeSource)
     for (const width of [1280, 390] as const) {
       for (const theme of ["dark", "light"] as const) {
@@ -675,6 +670,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
         assert.equal(box.text.clamp, "2")
         assert.deepEqual(box.deletePaths, ["M18 6 6 18", "m6 6 12 12"])
         await page.read(stylesReadySource)
+        assert.equal(await waitForMounted(page, `document.querySelector("main")?.getAttribute("data-dim") !== "true"`, { timeout: 10_000 }), true, `context ${theme} ${width} online`)
         const axe = await page.read(axeRun) as string[]
         assert.deepEqual(axe, [], `context ${theme} ${width}`)
       }
