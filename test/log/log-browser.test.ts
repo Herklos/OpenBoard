@@ -64,7 +64,7 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   const axe = async () => {
     await read(axeSource)
     await read(stylesReadySource)
-    return await read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+    return await read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id + " " + item.impact + " " + item.help))`) as string[]
   }
   await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=activity` })
   assert.equal(await waitFor(async () => Boolean(await read(`document.body.innerText.includes("View log")`))), true)
@@ -110,11 +110,23 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   await read(`document.querySelector("button.jump").click()`)
   assert.equal(await waitFor(async () => (await read(`document.activeElement === document.querySelector("[aria-label='Session log']")`)) === true), true)
   assert.equal(await waitFor(async () => Boolean(await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); return node.scrollHeight - node.scrollTop - node.clientHeight <= 32 })()`))), true)
+  await read(`(() => { const node = [...document.querySelectorAll("button.tc-row")].find((item) => (item.textContent || "").includes("echo live")); if (node?.getAttribute("aria-expanded") !== "true") node?.click(); return true })()`)
+  assert.match(String(await read(`document.querySelector("button.tc-row[aria-expanded='true']")?.getAttribute("aria-controls") || ""`)), /\S/)
+  assert.equal(await read(`(() => { const id = document.querySelector("button.tc-row[aria-expanded='true']")?.getAttribute("aria-controls"); return Boolean(id && document.getElementById(id)) })()`), true)
+  assert.equal(await read(`document.querySelector(".blk pre")?.tabIndex`), 0)
+  const scroller = "[aria-label='Session log']"
+  await read(`(() => { const node = document.querySelector(${JSON.stringify(scroller)}); node.style.maxHeight = "120px"; node.scrollTop = 0; node.dispatchEvent(new Event("scroll", { bubbles: true })); node.focus(); return true })()`)
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35, nativeVirtualKeyCode: 35 })
+  assert.equal(await waitFor(async () => Boolean(await read(`(() => { const node = document.querySelector(${JSON.stringify(scroller)}); return node.scrollHeight - node.scrollTop - node.clientHeight <= 32 })()`))), true)
   for (const theme of ["dark", "light"] as const) {
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
     assert.deepEqual(await axe(), [], theme)
   }
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await read(`document.documentElement.dataset.theme = "dark"`)
+  assert.deepEqual(await axe(), [], "mobile")
+  await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
   await read(`location.hash = "#/activity&session=ses_missing"`)
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("This log was deleted.")), true)
   assert.equal(await read(`document.body.innerText.includes("Logs are kept for 9 days")`), true)

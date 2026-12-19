@@ -4,7 +4,7 @@ import { getJson, offline, revision } from "../data.ts"
 import { Drawer } from "../ui/drawer.tsx"
 import { logHello, onLog, type LogBusEvent } from "./bus.ts"
 import { copyText, el } from "./copy.ts"
-import { applyLog, deletedNote, elapsedMs, exportMarkdown, freshToolFails, gateNote, liveOutcome, mergeFetched, mergeSse } from "./log-state.ts"
+import { applyLog, deletedNote, elapsedMs, exportMarkdown, freshToolFails, gateNote, liveOutcome, mergeFetched, mergeSse, usageLabel } from "./log-state.ts"
 import { backLog } from "./open.ts"
 import { LogBlocks } from "./parts.tsx"
 import { BTN, DIV, ERR, FAIL, formatMs, LOAD, MISS, READY, RUN, SP } from "./tools.ts"
@@ -15,7 +15,6 @@ const MARK = "openboard-log-view"
 type Page = { id: string; head: TranscriptHead; gates: { text: boolean; reasoning: boolean; output: boolean }; readOnly: boolean; lines: LogLine[]; next: number; legacy: boolean; capped: boolean; more?: boolean }
 const note = (text: string) => el("p", "sln", text)
 const press = (cls: string, onClick: () => void, label: string, ...kids: (string | number)[]) => h(BTN, { type: BTN, class: cls, "aria-label": label || undefined, onClick }, ...kids)
-const sh = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`
 
 export function LogView(props: { session: string; card: string; onClose: () => void }) {
   const [phase, setPhase] = useState<typeof LOAD | typeof ERR | typeof MISS | typeof READY>(LOAD)
@@ -110,6 +109,14 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [running])
+  const onKeyDown = (event: { key: string }) => {
+    if (event.key !== "End") return
+    const node = box.current
+    if (!node) return
+    node.scrollTop = node.scrollHeight
+    lastTop.current = node.scrollTop
+    setFollow(true)
+  }
   const onScroll = () => {
     const node = box.current
     if (!node) return
@@ -132,7 +139,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   }, [parts, phase, state])
   const title = head ? `${head.role || "agent"} on ${head.card || props.card || "a card"}` : "Session log"
   const dur = elapsedMs(head?.startedAt, head?.endedAt, running, now)
-  const meta = head ? [head.model, dur !== undefined ? formatMs(dur) : "", head.steps ? `${head.steps} steps` : ""].filter(Boolean).join(" · ") : ""
+  const meta = head ? [head.model, dur !== undefined ? formatMs(dur) : "", head.steps ? `${head.steps} steps` : "", usageLabel(head, lines)].filter(Boolean).join(" · ") : ""
   const gates = page ? gateNote(page.gates) : ""
   const pill = running ? "Running" : state === FAIL ? "Failed" : state === "advanced" || state === "done" ? "Advanced" : "Ended"
   const ready = phase === READY
@@ -147,7 +154,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
       ready && !offline.value ? el(DIV, "drawer-state", el(SP, `pill ${running ? "pill-accent" : state === FAIL ? "pill-danger" : "pill-neutral"}`, running ? h(SP, { class: "dot", "aria-hidden": "true" }) : null, pill), h(SP, null, meta)) : null,
     ),
     h("p", { class: "vh", role: "status", "aria-live": "polite" }, live),
-    h(DIV, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log", onScroll },
+    h(DIV, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log", onScroll, onKeyDown },
       phase === LOAD ? h(DIV, { class: "skeleton", role: "status", "aria-label": "Loading log" }, h(SP, null), h(SP, null), h(SP, null)) : null,
       phase === ERR ? h("p", { class: "callout callout-danger" }, "Load failed. ", press("btn btn-secondary", () => { heldSse.current = []; go(LOAD); void take(0, true).catch(fail) }, "", "Retry")) : null,
       phase === MISS ? el(DIV, "callout", h("strong", null, "This log was deleted."), h(SP, null, deletedNote(keep))) : null,
@@ -161,8 +168,8 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     ),
     el(DIV, "drawer-foot",
       running && !follow ? press("jump", () => { setFollow(true); setTimeout(() => box.current?.focus()) }, "", "Jump to latest") : null,
-      press("btn btn-secondary", () => { void copyText(exportMarkdown(head ?? {}, parts), "Log copied.") }, "", "Copy log"),
-      page?.id === props.session ? press("btn btn-ghost quiet", () => { void copyText(`opencode session export ${sh(props.session)}`, "Command copied.") }, "", "Copy CLI") : null,
+      press("btn btn-secondary", () => { void copyText(exportMarkdown(head ?? {}, parts, lines), "Log copied.") }, "", "Copy log"),
+      page?.id === props.session ? press("btn btn-ghost quiet", () => { void copyText(`opencode session export '${props.session.replace(/'/g, `'\\''`)}'`, "Command copied.") }, "", "Copy CLI") : null,
     ),
   ] })
 }

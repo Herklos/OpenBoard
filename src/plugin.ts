@@ -155,6 +155,7 @@ export default {
     try {
     const forms = new Map<string, { sessionID: string; formID: string }>()
     const locationRunner = () => isPrincipal ? runner : writerFor(principal)?.runner
+    const fileRoot = (sid: string) => locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
     let projections: Projections | undefined
     const facts = () => {
       const gate = runner ? runner.gate() : runnerAvailability(config().runner, process.env, sandbox, existsSync(join(boardDir, "runner.stop")))
@@ -376,7 +377,7 @@ export default {
       const live = runner
       transcript?.close()
       if (live) {
-      transcript = attachTranscript(boardDir, { owns: (sid) => live.owns(sid), show: () => config().observability.show, roots: () => [root] })
+      transcript = attachTranscript(boardDir, { owns: (sid) => live.owns(sid), show: () => config().observability.show, roots: (sid) => [fileRoot(sid), root] })
       void (async () => {
         for await (const ev of ctx.event.subscribe({ types: ["message.updated", "message.part.updated", "message.part.delta"], signal: writerStop.signal })) {
           const data = ev?.data as { sessionID?: string; info?: { sessionID?: string } } | undefined
@@ -442,7 +443,6 @@ export default {
     if (isPrincipal) publishPrincipal(principal, async () => { await presence.claim(); return presence.board })
     await notice.sync("start")
 
-    const fileRoot = (sid: string) => locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : root)
     await ctx.tool.transform((editor: any) => {
       for (const def of [...TOOLS, ...OWNER_TOOLS])
         editor.add({

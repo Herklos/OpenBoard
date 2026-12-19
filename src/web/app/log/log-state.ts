@@ -1,4 +1,5 @@
 import type { LogLine, TranscriptHead } from "../../../session-log/types.ts"
+import { usageLine } from "../model.ts"
 import { CAP, DONE, ERR, FAIL, formatMs, MILE, milestoneText, RUN, STOP, TEXT, THINK, TOOL, toolVerb, type ToolRow, type ToolStatus } from "./tools.ts"
 
 export type TextPart = { kind: "text"; id: string; text: string; end: boolean; clipped: boolean }
@@ -105,14 +106,6 @@ export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
       continue
     }
     if (line.type !== TOOL) continue
-    const words = milestoneText(line.tool, line)
-    if (words) {
-      const key = `m:${line.id}`
-      const prev = bag.get(key) as MilePart | undefined
-      if (!prev) bag.set(key, { kind: MILE, id: key, text: words })
-      else prev.text = words
-      continue
-    }
     const key = `c:${line.id}`
     let prev = bag.get(key) as ToolAcc | undefined
     if (!prev) {
@@ -127,7 +120,12 @@ export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
     if (!prev.meta && typeof prev.add === "number") prev.meta = prev.del !== undefined ? `+${prev.add} −${prev.del}` : `+${prev.add}`
     if (!prev.meta && prev.status === ERR && prev.exit !== undefined) prev.meta = `exit ${prev.exit}`
   }
-  const parts = [...bag.values()]
+  const parts: LogPart[] = []
+  for (const part of bag.values()) {
+    if (part.kind !== TOOL || part.status === ERR) { parts.push(part); continue }
+    const words = milestoneText(part.tool, part)
+    parts.push(words ? { kind: MILE, id: `m:${part.id}`, text: words } : part)
+  }
   for (const cap of caps) parts.push(cap)
   const merged = mergeThink(parts)
   if (ended) for (const part of merged) {
@@ -154,10 +152,28 @@ function mergeThink(parts: LogPart[]): LogPart[] {
   return out
 }
 
-export function exportMarkdown(head: TranscriptHead, parts: LogPart[]): string {
-  const lines = [`# ${head.role || "agent"} on ${head.card || ""}`.trim()]
-  const meta = [head.model, head.state].filter(Boolean).join(" · ")
-  if (meta) lines.push(meta)
+export function usageLabel(head: TranscriptHead, lines: LogLine[] = []): string {
+  const bag = head.tokens
+  let n = bag ? (bag.input ?? 0) + (bag.output ?? 0) : 0
+  let cost = head.cost ?? 0
+  let sawN = !!bag
+  let sawC = typeof head.cost === "number"
+  if (!bag || typeof head.cost !== "number") for (const line of lines) if (line.type === "step") {
+    const tok = line.tokens
+    if (!bag && tok) { sawN = true; n += (tok.input ?? 0) + (tok.output ?? 0) }
+    if (typeof head.cost !== "number" && typeof line.cost === "number") { sawC = true; cost += line.cost }
+  }
+  return usageLine({ ...(sawN ? { tokens: n } : {}), ...(sawC ? { cost_usd: cost } : {}) }, 0)
+}
+
+export function headerMeta(head: TranscriptHead, dur: string, lines: LogLine[]): string {
+  return [head.model, dur, head.steps ? `${head.steps} steps` : "", usageLabel(head, lines)].filter(Boolean).join(" · ")
+}
+
+export function exportMarkdown(head: TranscriptHead, parts: LogPart[], lines: LogLine[] = []): string {
+  const out = [`# ${head.role || "agent"} on ${head.card || ""}`.trim()]
+  const meta = [head.model, head.state, usageLabel(head, lines)].filter(Boolean).join(" · ")
+  if (meta) out.push(meta)
   for (const part of parts) {
     const row = part.kind === TEXT ? part.text
       : part.kind === THINK ? `_Thought for ${formatMs(part.ms)}_`
@@ -165,9 +181,9 @@ export function exportMarkdown(head: TranscriptHead, parts: LogPart[]): string {
       : part.kind === CAP ? "Capped."
       : part.kind === TOOL ? `- ${toolVerb(part.tool, false) || part.tool} \`${part.target}\`${part.status === ERR ? ` · failed: ${part.err ?? part.meta ?? FAIL}` : ""}`
       : ""
-    if (row) lines.push(row)
+    if (row) out.push(row)
   }
-  return `${lines.join("\n\n")}\n`
+  return `${out.join("\n\n")}\n`
 }
 
 export function gateNote(gates: { text: boolean; reasoning: boolean; output: boolean }): string {

@@ -3,7 +3,7 @@ import { DIFF_CAP, ERR_CAP, FILE_CAP, FLUSH_MS, HOLD_BACK, INPUT_CAP, OUTPUT_CAP
 import { clipBytes, isSensitiveReadPath, logBlock } from "./redact.ts"
 import { noteSessionId, sessionPath } from "./read.ts"
 
-const TARGET_KEYS = ["filePath", "file", "path", "command", "pattern", "url", "query", "description"]
+const TARGET_KEYS = ["filePath", "file", "path", "command", "pattern", "url", "query", "description", "id", "card", "record"]
 const PEM_BEGIN = "-----BEGIN "
 
 function heldTail(raw: string, ended: boolean, clipped: boolean, cap: number): string {
@@ -46,6 +46,7 @@ type SessionBuf = { parts: Map<string, OpenPart>; tools: Map<string, ToolMem>; s
 
 export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { onEvent(ev: unknown): void; flush(): void; close(): void; peek(): { sessions: number; parts: number; tools: number; raw: number } } {
   const sessions = new Map<string, SessionBuf>()
+  const steps = new Map<string, number>()
   const now = () => (hooks.now ?? (() => new Date()))()
   const roots = (id: string) => hooks.roots?.(id) ?? []
   const gate = () => {
@@ -55,7 +56,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
   const session = (id: string): SessionBuf => {
     const hit = sessions.get(id)
     if (hit) return hit
-    const created: SessionBuf = { parts: new Map(), tools: new Map(), step: 0, capped: false, lines: [] }
+    const created: SessionBuf = { parts: new Map(), tools: new Map(), step: steps.get(id) ?? 0, capped: false, lines: [] }
     noteSessionId(boardDir, id)
     try { if (statSync(sessionPath(boardDir, id)).size >= FILE_CAP) created.capped = true } catch { /* new file */ }
     sessions.set(id, created)
@@ -258,18 +259,23 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       const partId = String(part.id ?? "")
       if (!partId) return
       const open = partOf(id, partId, type)
-      if (open.gate && !open.clipped && typeof part.text === "string" && (open.emitted === 0 || (!open.deltas && (part.text.startsWith(open.raw) || part.text.length >= open.raw.length)))) open.raw = part.text
+      if (open.gate && !open.clipped && typeof part.text === "string") {
+        if (open.emitted === 0) open.raw = part.text
+        else if (open.emitted > 0 && part.text.length > open.raw.length && (part.text.startsWith(open.raw) || part.text.startsWith(open.out))) open.raw = part.text
+      }
       const time = part.time && typeof part.time === "object" ? part.time as { start?: unknown; end?: unknown; completed?: unknown } : undefined
       if (type === "reasoning" && typeof time?.start === "number" && typeof time.end === "number") open.ms = time.end - time.start
-      if (time?.end !== undefined || time?.completed !== undefined) open.ended = true
-      if (open.ended) flushSession(id, false)
-      else arm(id)
+      if (time?.end !== undefined || time?.completed !== undefined) {
+        open.ended = true
+        release(id, partId, open)
+      }
       return
     }
     if (type === "tool") toolLine(id, part)
     if (type === "step-finish") {
       const buf = session(id)
       buf.step += 1
+      steps.set(id, buf.step)
       const line: LogLine = { ts: now().toISOString(), id: `s${buf.step}`, type: "step", n: buf.step }
       if (part.tokens && typeof part.tokens === "object") line.tokens = part.tokens as NonNullable<Extract<LogLine, { type: "step" }>["tokens"]>
       if (typeof part.cost === "number") line.cost = part.cost
@@ -306,8 +312,11 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     }
     if (event.type === "message.part.updated") {
       const part = data.part && typeof data.part === "object" ? data.part as Record<string, unknown> : data
+      const capped = sessions.get(id)?.capped === true
       if (part && typeof part === "object") onPart(id, part)
-      flushSession(id, false)
+      const buf = sessions.get(id)
+      if (buf?.capped && !capped) flushSession(id, false)
+      else arm(id)
       return
     }
     if (event.type === "message.updated" && (typeof info?.finish === "string" || typeof info?.time?.completed === "number")) {
@@ -343,6 +352,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
         for (const part of buf.parts.values()) part.ended = true
         flushSession(id, true)
       }
+      steps.clear()
     },
   }
 }

@@ -14,18 +14,20 @@ const icOf = (status: string) => mark(status === RUN ? "spin" : status === ERR ?
 function rowView(row: ToolRow, open: boolean, toggle: (id: string) => void, output: boolean, legacy: boolean) {
   const held = toolHeld(row)
   const extra = output && !legacy && !!(row.output || row.input || row.diff || row.tool === "bash" || held)
+  const pid = `p-${row.id}`
   const head = extra
-    ? h(BTN, { class: "tc-row", [AX]: yes(open), onClick: () => toggle(row.id) }, icOf(row.status), toolFace(row), mark(CHEV))
+    ? h(BTN, { class: "tc-row", [AX]: yes(open), "aria-controls": pid, onClick: () => toggle(row.id) }, icOf(row.status), toolFace(row), mark(CHEV))
     : el(DIV, "tc-row", icOf(row.status), toolFace(row))
   const tail = toolTail(row)
-  const panel = extra && open ? el(DIV, "pn", row.tool === "bash" ? blk("Command", row.cmd || row.target) : null, blk("Input", row.input), blk("Diff", row.diff), blk("Output", row.output), tail ? el("p", "sln", tail) : null) : null
+  const panel = extra ? h(DIV, { id: pid, class: "pn", hidden: !open }, row.tool === "bash" ? blk("Command", row.cmd || row.target) : null, blk("Input", row.input), blk("Diff", row.diff), blk("Output", row.output), tail ? el("p", "sln", tail) : null) : null
   return h(DIV, { class: "tc", key: row.id, "data-st": tone(row.status) }, head, row.err ? el("p", "er", row.err) : null, panel)
 }
 
 function thinkView(part: ThinkPart, open: boolean, toggle: (id: string) => void) {
   const label = `${part.end ? "Thought for" : "Thinking…"} ${formatMs(part.ms)}`
   if (!part.end || !part.text) return h("p", { class: "tr", key: part.id }, label)
-  return h(DIV, { key: part.id }, h(BTN, { class: "tr", [AX]: yes(open), onClick: () => toggle(part.id) }, el(SP, "tl", label)), open ? el(DIV, "tb", part.text) : null)
+  const id = `r-${part.id}`
+  return h(DIV, { key: part.id }, h(BTN, { class: "tr", [AX]: yes(open), "aria-controls": id, onClick: () => toggle(part.id) }, el(SP, "tl", label)), h(DIV, { id, class: "tb", hidden: !open }, part.text))
 }
 
 export function LogBlocks(props: { parts: LogPart[]; legacy: boolean; output: boolean; open: ReadonlySet<string>; onToggle: (id: string) => void }) {
@@ -40,7 +42,8 @@ export function LogBlocks(props: { parts: LogPart[]; legacy: boolean; output: bo
       const shown = open.has(item.id)
       const err = item.items.find((row) => row.err)?.err ?? "1 failed"
       const st = bad ? ERR : run ? RUN : DONE
-      out.push(h(DIV, { class: "g", key: item.id, "data-st": st }, h(BTN, { class: "tc-row", [AX]: yes(shown), onClick: () => onToggle(item.id) }, icOf(st), item.verb, mark(CHEV)), shown ? item.items.map((row) => rowView(row, open.has(row.id), onToggle, output, legacy)) : bad ? el("p", "er", err) : null))
+      const gid = `p-${item.id}`
+      out.push(h(DIV, { class: "g", key: item.id, "data-st": st }, h(BTN, { class: "tc-row", [AX]: yes(shown), "aria-controls": gid, onClick: () => onToggle(item.id) }, icOf(st), item.verb, mark(CHEV)), bad && !shown ? el("p", "er", err) : null, h(DIV, { id: gid, hidden: !shown }, shown ? item.items.map((row) => rowView(row, open.has(row.id), onToggle, output, legacy)) : null)))
     }
   }
   for (const part of props.parts) {

@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { readFileSync } from "node:fs"
 import { linkHrefs, LINK_REL, LINK_TARGET, mdBlocks } from "../../src/web/app/log/md.ts"
 import { logHello, takeLog } from "../../src/web/app/log/bus.ts"
-import { applyHeldSse, applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, helloCatchUp, holdLoadingSse, liveOutcome, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
+import { applyHeldSse, applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, headerMeta, helloCatchUp, holdLoadingSse, liveOutcome, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
 import { isSensitiveReadPath } from "../../src/session-log/redact.ts"
 import { accessName, formatMs, groupItems, milestoneText, splitTarget, toolFace, toolHeld, toolTail, toolVerb } from "../../src/web/app/log/tools.ts"
 import type { LogLine } from "../../src/session-log/types.ts"
@@ -110,6 +110,14 @@ test("board calls become milestone lines unless they failed", () => {
   assert.equal(milestoneText("board_hold", { target: "T-21" }), "Asked a question on T-21")
   assert.equal(milestoneText("board_block", { target: "T-21", input: "reason: flaky network" }), "Held T-21: flaky network")
   assert.equal(milestoneText("board_claim", { target: "T-21", status: "error" }), "")
+  const failed = applyLog([
+    line({ ts: "t", id: "b1", type: "tool", tool: "board_submit", status: "running", target: "T-21" }),
+    line({ ts: "t", id: "b1", type: "tool", tool: "board_submit", status: "error", target: "T-21", err: "rejected" }),
+  ], false)
+  assert.equal(failed.some((part) => part.kind === "milestone"), false)
+  assert.equal(failed.length, 1)
+  assert.equal(failed[0]?.kind === "tool" ? failed[0].status : "", "error")
+  assert.equal(failed[0]?.kind === "tool" ? failed[0].err : "", "rejected")
 })
 
 test("markdown blocks and http links", () => {
@@ -150,6 +158,21 @@ test("log state merges lines, spots gaps and exports markdown", () => {
   assert.match(md, /_Thought for 12s_/)
   assert.match(md, /Bash `npm test` · failed: exit/)
   assert.doesNotMatch(md, /think/)
+  const head = { role: "builder", card: "T-21", model: "gpt-5.5", state: "done", steps: 4, tokens: { input: 1200, output: 300 }, cost: 0.02 }
+  const meta = headerMeta(head, "1s", [])
+  assert.match(meta, /gpt-5\.5/)
+  assert.match(meta, /4 steps/)
+  assert.match(meta, /1\.5k tokens/)
+  assert.match(meta, /\$0\.02/)
+  const copied = exportMarkdown(head, open)
+  assert.match(copied, /1\.5k tokens/)
+  assert.match(copied, /\$0\.02/)
+  const fromSteps = headerMeta({ model: "gpt-5.5" }, "", [
+    line({ ts: "t", id: "s1", type: "step", n: 1, tokens: { input: 1000, output: 500 }, cost: 0.01 }),
+    line({ ts: "t", id: "s2", type: "step", n: 2, tokens: { input: 200, output: 300 }, cost: 0.01 }),
+  ])
+  assert.match(fromSteps, /2k tokens/)
+  assert.match(fromSteps, /\$0\.02/)
 })
 
 test("new tool failures are announced once and retention copy uses keep_days", () => {
