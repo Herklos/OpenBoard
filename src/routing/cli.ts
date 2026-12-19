@@ -7,6 +7,7 @@ import { loadConfig } from "../config.ts"
 import { loadRoutingConfig } from "./config.ts"
 import { openQuestions, plannerOpenQuestions } from "./questions.ts"
 import type { QuestionEvent } from "./questions.ts"
+import { sanitizeAnswerNote } from "./answer.ts"
 import { settledView } from "./settled.ts"
 
 const USAGE = `Usage: openboard answer <id> "<text>" [--question <seq>] [--wait <s>]`
@@ -121,7 +122,8 @@ export async function runSettledCli(rest: string[], boardDir: string, out: (s: s
     const view = settledView(board, boardDir)
     const rows = all ? view.rows : view.rows.filter((row) => row.state === "open")
     if (json) { out(JSON.stringify({ rows, stats: view.stats, unacked: view.unacked })); return 0 }
-    for (const row of rows) out(`${row.id} #${row.seq} ${row.state} ${row.question} — ${row.answer}`)
+    const line = (value: string) => sanitizeAnswerNote(value, 500).replace(/[\r\n]+/g, " ")
+    for (const row of rows) out(`${row.id} #${row.seq} ${row.state} ${line(row.question)} — ${line(row.answer)}`)
     out(`Settled without you: ${view.stats.settled} (${view.unacked} not reviewed)`)
     return 0
   } finally { board.close() }

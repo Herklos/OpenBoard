@@ -195,7 +195,7 @@ export class Board {
   block(session: string, id: string, kind: unknown, cause: unknown, topic?: unknown){ return op.block(this as unknown as Open, session, id, kind, cause, topic) }
   answer(id: string, text: string, opts?: AnswerOpts): BoardRecord {
     const record = this.get(id)
-    answerQuestion((type, data) => op.commit(this as unknown as Open, type, data), this.events, record, text, opts)
+    answerQuestion((type, data) => op.commit(this as unknown as Open, type, data), this.events, record, text, opts, { logPath: this.logPath, config: this.config, get: (asked) => this.get(asked) })
     return this.get(id)
   }
   escalate(id: string, ref: number, why: string, rule: EscalationRule, opts?: { role?: string; session?: string }): BoardRecord {

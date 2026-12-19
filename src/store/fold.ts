@@ -67,7 +67,7 @@ export function register(op: Ops) {
     } else if (event.type === "held" && typeof data.reason === "string" && data.reason.startsWith("rejected:")) {
       decision = "reject"
       raw = data.reason.slice("rejected:".length).trim()
-    } else if (event.type === "advanced" && typeof data.note === "string") {
+    } else if (event.type === "advanced" && data.rewind !== true && typeof data.note === "string") {
       decision = "approve"
       raw = data.note
     }
@@ -185,6 +185,7 @@ export function register(op: Ops) {
     case "lease_released":
       break
     case "advanced":
+      if (d.rewind === true) return
       if (d.last) {
         const { summary, commit, evidence, files_changed } = d.last
         Object.assign(entry, { event: "submitted", summary, commit, evidence })

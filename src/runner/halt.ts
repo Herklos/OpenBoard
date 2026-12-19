@@ -117,7 +117,7 @@ export async function suspend(this: Runner, role: string, cause: Cause | undefin
 }
 export async function finish(this: Runner, id: string | null, session: ActiveSession, reason: string, fromSession?: Cause, why?: string, probeAttempt = false, facts?: unknown, retrying = false) {
   if (id !== null && this.active.get(id) !== session) {
-    if (!retrying && session.cause === "question_open" && session.questionRefs?.length) escalateFailedQuestions(this.deps.board, session.questionRefs)
+    if (!retrying && session.cause === "question_open" && session.questionRefs?.length) escalateFailedQuestions(this.deps.board, session.questionRefs, this.deps.boardDir)
     return
   }
   const { board } = this.deps
@@ -159,7 +159,7 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
     : "failed"
   const shutdown = reason === "disabled" || reason === "stop_file" || reason === "demoted" || reason === "plugin_reloaded"
   const stillOpen = !!session.questionRefs?.some(({ id: card, ref }) => plannerOpenQuestions(board.events, card).some((q) => q.ref === ref))
-  if (session.cause === "question_open" && !retrying && session.questionRefs?.length && !shutdown && (fromSession !== undefined || outcome === "failed" || outcome === "idle" || outcome === "limit" || stillOpen)) escalateFailedQuestions(board, session.questionRefs)
+  if (session.cause === "question_open" && !retrying && session.questionRefs?.length && !shutdown && (fromSession !== undefined || outcome === "failed" || outcome === "idle" || outcome === "limit" || stillOpen)) escalateFailedQuestions(board, session.questionRefs, this.deps.boardDir)
   const card = record ?? session.lastClaimed
   const reply = outcome === "neutral" ? undefined : lastAssistantText(facts) ?? lastAssistantText(session.waited?.value)
   const usage = sessionUsage(facts)

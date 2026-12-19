@@ -65,7 +65,8 @@ export function overruleTarget(board: Board, args: Record<string, unknown>): str
   const id = typeof args.id === "string" ? args.id : undefined
   const ref = positive(args.ref) ? args.ref : undefined
   if (seq === undefined) return id
-  const hit = board.records().flatMap((record) => foldQuestions(board.events, record.id).map((thread) => ({ id: record.id, thread }))).find((item) => item.thread.answerSeq === seq)
+  const sharing = board.records().flatMap((record) => foldQuestions(board.events, record.id).map((thread) => ({ id: record.id, thread }))).filter((item) => item.thread.answerSeq === seq)
+  const hit = sharing.length > 1 ? (ref !== undefined ? sharing.find((item) => item.thread.ref === ref) : undefined) : sharing[0]
   if ((id !== undefined || ref !== undefined) && (!hit || (id !== undefined && hit.id !== id) || (ref !== undefined && hit.thread.ref !== ref))) return false
   return hit?.id ?? id
 }
@@ -78,6 +79,7 @@ export function actionCardId(logPath: string, config: Config, action: string, ar
 
 export function recoverOverruleSendBack(board: Board, item: { action: string; id: string; args: Record<string, unknown> }, stamp: Record<string, unknown>): boolean {
   if (item.action !== "overrule" || item.args.sendBack !== true) return true
+  if (board.events.some((event) => event.type === "inbox_applied" && event.data.item === item.id)) return true
   const mine = () => board.events.filter((event) => event.data.item === item.id)
   const answered = mine().find((event) => event.type === "unblock")
   if (!answered) return true

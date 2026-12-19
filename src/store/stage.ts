@@ -1,5 +1,5 @@
 import { basename, dirname, join } from "node:path"
-import { recordListedForOwner } from "../routing/views.ts"
+import { recordListedForOwner, routingListContext } from "../routing/views.ts"
 import { readFileSync } from "node:fs"
 import { canonical, type BoardEvent } from "../events.ts"
 import { familyOf, KINDS, triggerMatches, type Config, type FlowEntry, type Role } from "../config.ts"
@@ -22,10 +22,12 @@ export function register(op: Ops) {
   op.list = function fn_list(self: Open, filter: { needsYou?: boolean; status?: string; tag?: string } = {}): BoardRecord[]{
   const tag = filter.tag === undefined ? undefined : normalizeTag(filter.tag)
   op.sweep(self)
+  const boardDir = dirname(dirname(self.log.path))
+  const routing = filter.needsYou ? routingListContext(boardDir) : undefined
   return [...self.state.records.values()]
     .filter((r) => tag === undefined || r.tags.includes(tag))
     .filter((r) => (filter.status ? r.status === filter.status : true))
-    .filter((r) => (filter.needsYou ? recordListedForOwner(dirname(dirname(self.log.path)), self.events, r, (id) => self.state.records.get(id)) : true))
+    .filter((r) => (filter.needsYou ? recordListedForOwner(boardDir, self.events, r, (id) => self.state.records.get(id), routing) : true))
     .sort((a, b) => a.seq - b.seq)
 }
 }

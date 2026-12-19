@@ -1,8 +1,11 @@
 import { stripVTControlCharacters } from "../cause.ts"
+import { boardLayout } from "../setup.ts"
 import { BoardError, limits } from "../store/types.ts"
 import { clip } from "../text.ts"
+import { loadRoutingConfig } from "./config.ts"
 import { foldQuestions, openQuestions, questionStepPos, type QuestionEvent, type QuestionThread } from "./questions.ts"
 import { autoEscalateRule, type EscalationRule } from "./rules.ts"
+import { ownerSeesQuestion } from "./views.ts"
 
 export const QUESTION_TOPICS = ["product", "technical"] as const
 
@@ -23,12 +26,29 @@ export function checkedTopic(kind: unknown, topic: unknown): string | undefined 
   return topic
 }
 
+type AnswerRoute = {
+  logPath: string
+  config?: { approvals?: { keep?: { kind: string; field: string; equals: string }[] } }
+  get(id: string): { id: string; kind: string; fields: Record<string, unknown>; cites: string[]; links: { target: string }[] }
+}
+
+function ownerPool(events: readonly QuestionEvent[], id: string, route?: AnswerRoute): QuestionThread[] {
+  const open = openQuestions(events, id)
+  if (!route) return open
+  const boardDir = boardLayout(route.logPath).boardDir
+  if (loadRoutingConfig(boardDir).questions !== "planner_first") return open
+  const record = route.get(id)
+  const face = { config: route.config, events, get: (asked: string) => route.get(asked) }
+  return open.filter((thread) => ownerSeesQuestion("planner_first", face, boardDir, record, thread))
+}
+
 export function answerQuestion(
   commit: (type: string, data: Record<string, unknown>) => unknown,
   events: readonly QuestionEvent[],
   record: { id: string },
   text: unknown,
   opts?: AnswerOpts,
+  route?: AnswerRoute,
 ): void {
   if (typeof text !== "string")
     throw new BoardError("schema_invalid", "An answer needs text.", "Pass a non-empty answer.")
@@ -36,12 +56,14 @@ export function answerQuestion(
     throw new BoardError("too_large", `An answer is at most ${limits.SUMMARY_MAX} characters.`, `Shorten the answer to ${limits.SUMMARY_MAX} characters or fewer.`)
   if (!text.trim())
     throw new BoardError("schema_invalid", "An answer needs text.", "Pass a non-empty answer.")
-  const note = text
-  if (!sanitizeAnswerNote(note, limits.DECISION_NOTE_MAX).trim())
+  const note = sanitizeAnswerNote(text, limits.DECISION_NOTE_MAX)
+  if (!note.trim())
     throw new BoardError("schema_invalid", "An answer needs readable text.", "Pass an answer that still has text after control characters are removed.")
-  const open = openQuestions(events, record.id)
+  const open = ownerPool(events, record.id, route)
   let ref = opts?.ref
   if (ref === undefined) {
+    if (open.length > 1 && route && loadRoutingConfig(boardLayout(route.logPath).boardDir).questions === "planner_first")
+      throw new BoardError("question_ambiguous", `${record.id} has more than one question for the owner.`, "Pass --question with the question seq.")
     const oldest = open[0]
     if (!oldest) throw new BoardError("no_open_question", `${record.id} has no open question.`, "Ask with board_block kind question first.")
     ref = oldest.ref
@@ -133,18 +155,24 @@ export function sendBackOverrule(board: OverruleBoard, id: string, ref: number, 
   const qPos = questionStepPos(board.events, id, ref)
   if (!canSendBack(record, qPos)) return false
   const moved = typeof qPos === "number" && (record.run.pos ?? 0) > qPos
-  const note = text && text.length > 0 ? text : undefined
+  const raw = text && text.length > 0 ? text : undefined
+  const note = raw ? sanitizeAnswerNote(raw, limits.NOTE_MAX) : undefined
   if (moved && typeof qPos === "number") {
-    board.note("advanced", { id, phase: "queued", pos: qPos, ...(note ? { note } : {}) })
+    // `rewind` is not an approval. 0.12.6 still honors phase and pos on `advanced`.
+    board.note("advanced", { id, phase: "queued", pos: qPos, rewind: true })
+    board.note("requeued", { id, ...(note ? { note, resume: { session: "owner", steps: 0, summary: `the owner sent this back: ${note}` } } : {}) })
     return true
   }
-  board.requeue(id, text)
+  board.requeue(id, note)
   return true
 }
 
 export function overruleQuestion(board: OverruleBoard, args: { seq?: number; id?: string; ref?: number; text: unknown; sendBack?: boolean }): { sentBack: boolean } {
   const threads = board.records().flatMap((record) => foldQuestions(board.events, record.id).map((thread) => ({ id: record.id, thread })))
-  const bySeq = args.seq !== undefined ? threads.find((item) => item.thread.answerSeq === args.seq) : undefined
+  const sharing = args.seq !== undefined ? threads.filter((item) => item.thread.answerSeq === args.seq) : []
+  const bySeq = sharing.length > 1
+    ? (args.ref !== undefined ? sharing.find((item) => item.thread.ref === args.ref) : undefined)
+    : sharing[0]
   if (args.seq !== undefined && (args.id !== undefined || args.ref !== undefined)) {
     const sameId = args.id === undefined || bySeq?.id === args.id
     const sameRef = args.ref === undefined || bySeq?.thread.ref === args.ref

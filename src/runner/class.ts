@@ -196,7 +196,7 @@ export class Runner {
       const occ = this.occupied()
       const free = occ.total < cfg.max_concurrent && occ.role("planner") < this.roleCap("planner", cfg)
       if (!busy && plannerReady && !board.runner.suspended.planner && room && free) {
-        if ((await this.startQuestionSession(routed.pending)) === false) escalateFailedQuestions(board, routed.pending)
+        if ((await this.startQuestionSession(routed.pending)) === false) escalateFailedQuestions(board, routed.pending, this.deps.boardDir)
       }
     }
     while (board.writable && this.active.size < cfg.max_concurrent

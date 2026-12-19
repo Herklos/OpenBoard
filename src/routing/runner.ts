@@ -44,7 +44,8 @@ export function buildQuestionPrompt(boardDir: string, pending: readonly Pick<Pen
   ].join("\n")
 }
 
-export function escalateFailedQuestions(board: Board, refs: readonly { id: string; ref: number }[]): void {
+export function escalateFailedQuestions(board: Board, refs: readonly { id: string; ref: number }[], boardDir?: string): void {
+  if (boardDir && loadRoutingConfig(boardDir).questions !== "planner_first") return
   for (const { id, ref } of refs) {
     const open = plannerOpenQuestions(board.events, id).find((item) => item.ref === ref && item.state === "open")
     if (open) board.escalate(id, ref, "Planner session failed before answering.", "planner_failed")

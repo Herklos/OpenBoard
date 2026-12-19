@@ -67,7 +67,7 @@ export function foldQuestions(events: readonly QuestionEvent[], id: string): Que
     const routed = textOf(event.data.routed)
     const model = textOf(event.data.model)
     if (typeof event.data.supersedes === "number" && typeof event.seq === "number") {
-      const prior = done.find((item) => item.answerSeq === event.data.supersedes)
+      const prior = done.find((item) => item.answerSeq === event.data.supersedes && (typeof event.data.ref !== "number" || item.ref === event.data.ref))
       if (prior) {
         prior.supersededBy = event.seq
         if (answer) {

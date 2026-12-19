@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Board } from "../store.ts"
+import { limits } from "../store/types.ts"
+import { sanitizeAnswerNote } from "./answer.ts"
 import { foldQuestions, questionStepPos } from "./questions.ts"
 
 export function readSettledAcks(boardDir: string): Set<number> {
@@ -45,6 +47,15 @@ function textOf(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined
 }
 
+function plannerEvent(data: Record<string, unknown>): boolean {
+  const answeredBy = textOf(data.answeredBy)
+  const routed = textOf(data.routed)
+  if (answeredBy === "planner" || routed === "planner") return true
+  return answeredBy === undefined && routed === undefined && textOf(data.role) === "planner"
+}
+
+const plain = (value: string) => sanitizeAnswerNote(value, limits.SUMMARY_MAX)
+
 type SettledRecord = { id: string; title?: string; status?: string; run: { phase: string; pos?: number; pending?: { gate?: boolean } } }
 type SettledInput = {
   events: readonly { seq?: number; ts?: string; type: string; data: Record<string, unknown> }[]
@@ -62,32 +73,32 @@ export function settledView(board: Board | SettledInput, boardDir: string): { ro
   const questions = records.flatMap((record) => foldQuestions(source.events, record.id))
   const rows: SettledRow[] = []
   for (const event of board.events) {
-    if (event.type !== "unblock") continue
-    const answeredBy = textOf(event.data.answeredBy)
-    const routed = textOf(event.data.routed)
-    if (answeredBy !== "planner" && routed !== "planner") continue
+    if (event.type !== "unblock" || !plannerEvent(event.data)) continue
     const id = typeof event.data.id === "string" ? event.data.id : ""
     const record = records.find((item) => item.id === id)
-    const thread = questions.find((item) => item.id === id && (item.ref === event.data.ref || item.answerSeq === event.seq))
-    const ref = typeof event.data.ref === "number" ? event.data.ref : thread?.ref ?? 0
-    const over = source.events.find((item) => item.type === "unblock" && item.data.supersedes === event.seq)
-    const phase = record?.run.phase
-    const gate = phase === "awaiting_approval" && record?.run.pending?.gate === true
-    const qPos = questionStepPos(source.events, id, ref)
-    const terminal = record?.status === "done" || record?.status === "cancelled" || phase === "done" || phase === "cancelled"
-    const moved = typeof record?.run.pos === "number" && typeof qPos === "number" && record.run.pos > qPos
-    const model = textOf(event.data.model)
-    const overruledText = textOf(over?.data.note) ?? textOf(over?.data.answer)
-    rows.push({
-      seq: event.seq ?? 0, id, title: record?.title ?? id, ref,
-      question: thread?.question ?? "",
-      answer: textOf(event.data.note) ?? textOf(event.data.answer) ?? "",
-      ...(model ? { model } : {}),
-      at: event.ts ?? "",
-      state: over ? "overruled" : event.seq !== undefined && acked.has(event.seq) ? "fine" : "open",
-      ...(overruledText ? { overruledText, overruledAt: over?.ts } : {}),
-      canSendBack: !!record && !terminal && (moved || phase === "held" || (phase === "awaiting_approval" && !gate)),
-    })
+    const matched = questions.filter((item) => item.id === id && (item.ref === event.data.ref || item.answerSeq === event.seq))
+    for (const thread of matched.length ? matched : [undefined]) {
+      const ref = typeof event.data.ref === "number" ? event.data.ref : thread?.ref ?? 0
+      const over = source.events.find((item) => item.type === "unblock" && item.data.supersedes === event.seq && (typeof item.data.ref !== "number" || item.data.ref === ref))
+      const phase = record?.run.phase
+      const gate = phase === "awaiting_approval" && record?.run.pending?.gate === true
+      const qPos = questionStepPos(source.events, id, ref)
+      const terminal = record?.status === "done" || record?.status === "cancelled" || phase === "done" || phase === "cancelled"
+      const moved = typeof record?.run.pos === "number" && typeof qPos === "number" && record.run.pos > qPos
+      const model = textOf(event.data.model)
+      const overruledText = textOf(over?.data.note) ?? textOf(over?.data.answer)
+      const question = plain(thread?.question ?? "")
+      const answer = plain(textOf(event.data.note) ?? textOf(event.data.answer) ?? "")
+      rows.push({
+        seq: event.seq ?? 0, id, title: record?.title ?? id, ref,
+        question, answer,
+        ...(model ? { model } : {}),
+        at: event.ts ?? "",
+        state: over ? "overruled" : event.seq !== undefined && acked.has(event.seq) ? "fine" : "open",
+        ...(overruledText ? { overruledText: plain(overruledText), overruledAt: over?.ts } : {}),
+        canSendBack: !!record && !terminal && (moved || phase === "held" || (phase === "awaiting_approval" && !gate)),
+      })
+    }
   }
   const settled = rows.length
   const overruled = rows.filter((row) => row.state === "overruled").length
@@ -108,7 +119,7 @@ export function plannerAnswerSeqs(board: Board): Set<number> {
   const seqs = new Set<number>()
   for (const event of board.events) {
     if (event.type !== "unblock") continue
-    if (event.data.answeredBy === "planner" || event.data.routed === "planner") seqs.add(event.seq)
+    if (event.data.answeredBy === "planner" || event.data.routed === "planner" || (event.data.answeredBy === undefined && event.data.routed === undefined && event.data.role === "planner")) seqs.add(event.seq)
   }
   return seqs
 }

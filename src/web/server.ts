@@ -753,7 +753,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     if ((action.action === "save_view" || action.action === "delete_view") && typeof action.args.base === "string" && action.args.base !== viewsRev(boardDir))
       return json(res, 409, { error: "stale", message: "Saved views changed. Reload and try again." })
-    const queued = deposit(boardDir, action.action, action.args, seen, new Date(), "web", proposal?.id, meta.click || meta.baseVersion !== undefined ? meta : undefined)
+    const queued = deposit(boardDir, action.action, action.action === "overrule" && typeof target === "string" ? { ...action.args, id: target } : action.args, seen, new Date(), "web", proposal?.id, meta.click || meta.baseVersion !== undefined ? meta : undefined)
     let warning: string | undefined
     if (action.action === "file" && action.args.kind === "task") {
       let next = "T-1", cited = false

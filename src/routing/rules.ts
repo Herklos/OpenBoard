@@ -47,7 +47,7 @@ export function autoEscalateRule(
     return { rule: "keep_rule", why: "The card or a record it cites matches an approvals.keep rule." }
   const cited = citesRule(boardDir, question.question)
   if (cited) return { rule: "rule_cited", why: `The question cites rule ${cited}.` }
-  const planners = foldQuestions(board.events, record.id).filter((item) => item.answeredBy === "planner" || item.routed === "planner")
-  if (planners.length >= 2) return { rule: "loop_guard", why: "The card already has 2 planner answers." }
+  const plannerSeqs = new Set(foldQuestions(board.events, record.id).flatMap((item) => item.answeredBy === "planner" || item.routed === "planner" ? typeof item.answerSeq === "number" ? [item.answerSeq] : [] : []))
+  if (plannerSeqs.size >= 2) return { rule: "loop_guard", why: "The card already has 2 planner answers." }
   return undefined
 }

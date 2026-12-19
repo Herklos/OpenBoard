@@ -16,7 +16,7 @@ const tool = (name: string) => TOOLS.find((item) => item.name === name)!
 const routing = host<World, Act, Record<string, never>, Snap>({
   open: () => {
     const w = clockBoard()
-    writeFileSync(join(w.dir, "b", "config.yaml"), "routing:\n  questions: planner_first\n  timeout_minutes: 30\n", { flag: "a" })
+    writeFileSync(join(w.dir, "config.yaml"), "routing:\n  questions: planner_first\n  timeout_minutes: 30\n")
     const id = readyTask(w, "Routed", { acceptance: [{ id: "a1", text: "Retries stay bounded" }] })
     const other = w.board.file({ kind: "spec_row", title: "Elsewhere" }, "owner").id
     const world = { ...w, id, other, acceptance: structuredClone(w.board.get(id).fields.acceptance), toolsRefused: true }
@@ -32,8 +32,9 @@ const routing = host<World, Act, Record<string, never>, Snap>({
     const claim = runTool(tool("board_claim"), w.board, PLANNER, { role: "planner", prefer: id })
     const link = runTool(tool("board_link"), w.board, PLANNER, { id, relation: "depends_on", target: other })
     if (claim.ok || link.ok) world.toolsRefused = false
-    runTool(tool("board_answer"), w.board, PLANNER, { id, ref: world.technical, answer: "stdlib" })
-    runTool(tool("board_escalate"), w.board, PLANNER, { id, ref: world.product, why: "Product call." })
+    const answered = runTool(tool("board_answer"), w.board, PLANNER, { id, ref: world.technical, answer: "stdlib" })
+    const escalated = runTool(tool("board_escalate"), w.board, PLANNER, { id, ref: world.product, why: "Product call." })
+    if (!answered.ok || !escalated.ok) throw new Error(`${answered.text} ${escalated.text}`)
     return world
   },
   act: async (w, a) => {
@@ -58,8 +59,14 @@ const routing = host<World, Act, Record<string, never>, Snap>({
       const claim = runTool(tool("board_claim"), board, PLANNER, { role: "planner", prefer: w.id })
       const link = runTool(tool("board_link"), board, PLANNER, { id: w.id, relation: "depends_on", target: w.other })
       if (claim.ok || link.ok) w.toolsRefused = false
-      if (w.technical !== undefined) runTool(tool("board_answer"), board, PLANNER, { id: w.id, ref: w.technical, answer: "stdlib" })
-      if (w.product !== undefined) runTool(tool("board_escalate"), board, PLANNER, { id: w.id, ref: w.product, why: "Product call." })
+      if (w.technical !== undefined) {
+        const answered = runTool(tool("board_answer"), board, PLANNER, { id: w.id, ref: w.technical, answer: "stdlib" })
+        if (!answered.ok && !answered.text.includes("already answered") && !answered.text.includes("escalat")) throw new Error(answered.text)
+      }
+      if (w.product !== undefined) {
+        const escalated = runTool(tool("board_escalate"), board, PLANNER, { id: w.id, ref: w.product, why: "Product call." })
+        if (!escalated.ok && !escalated.text.includes("already")) throw new Error(escalated.text)
+      }
       return {}
     }
     if (a.op === "unblock") {
@@ -76,7 +83,8 @@ const routing = host<World, Act, Record<string, never>, Snap>({
       return {}
     }
     if (a.op === "owner") {
-      const ref = open.find((item) => item.topic === "product")?.ref ?? open[0]?.ref
+      const pending = foldQuestions(board.events, w.id)
+      const ref = pending.find((item) => item.state === "escalated")?.ref
       if (ref !== undefined) board.answer(w.id, "No.", { ref, answeredBy: "owner" })
       return {}
     }

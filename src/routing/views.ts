@@ -68,15 +68,23 @@ export function needsQuestionState(state: Face, boardDir: string | undefined, re
 
 type Listed = { id: string; kind?: string; status?: string; fields?: Record<string, unknown>; cites?: string[]; links?: { target: string }[]; run: { phase: string } }
 
-export function recordListedForOwner(boardDir: string, events: readonly QuestionEvent[], record: Listed, lookup?: (id: string) => Ruled | undefined): boolean {
-  if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") return false
-  if (record.run.phase === "awaiting_approval" || record.run.phase === "held") return true
-  const mode = loadRoutingConfig(boardDir).questions
-  const threads = foldQuestions(events, record.id).filter((item) => item.state !== "answered")
-  if (mode !== "planner_first") return openQuestions(events, record.id).length > 0
-  const ruled: Ruled = { id: record.id, kind: record.kind ?? "", fields: record.fields ?? {}, cites: record.cites ?? [], links: record.links ?? [] }
+export type ListRouting = { mode: string; config?: Face["config"] }
+
+export function routingListContext(boardDir: string): ListRouting {
   let config: Face["config"]
   try { config = loadConfig(boardDir) } catch { config = undefined }
+  return { mode: loadRoutingConfig(boardDir).questions, config }
+}
+
+export function recordListedForOwner(boardDir: string, events: readonly QuestionEvent[], record: Listed, lookup?: (id: string) => Ruled | undefined, prepared?: ListRouting): boolean {
+  if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") return false
+  if (record.run.phase === "awaiting_approval" || record.run.phase === "held") return true
+  const mode = prepared?.mode ?? loadRoutingConfig(boardDir).questions
+  if (mode !== "planner_first") return openQuestions(events, record.id).length > 0
+  const threads = foldQuestions(events, record.id).filter((item) => item.state !== "answered")
+  if (!threads.length) return false
+  const ruled: Ruled = { id: record.id, kind: record.kind ?? "", fields: record.fields ?? {}, cites: record.cites ?? [], links: record.links ?? [] }
+  const config = prepared ? prepared.config : (() => { try { return loadConfig(boardDir) } catch { return undefined } })()
   const board = {
     config, events,
     get(id: string) {

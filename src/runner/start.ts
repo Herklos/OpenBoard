@@ -244,7 +244,7 @@ export async function startQuestionBody(this: Runner, pending: PendingQ[], exist
       const providerFailure = fallback ? extractCause(error, true) : undefined
       if (isProviderFailure(providerFailure)) {
         const retried = await this.retryStart(session, providerFailure, id)
-        if (!retried && session.questionRefs?.length) escalateFailedQuestions(this.deps.board, session.questionRefs)
+        if (!retried && session.questionRefs?.length) escalateFailedQuestions(this.deps.board, session.questionRefs, this.deps.boardDir)
         return retried
       }
       const unavailable = extractCause(error)
@@ -332,7 +332,7 @@ export async function finishEnded(this: Runner, id: string, session: ActiveSessi
   const providerFailure = session.fallback ? extractCause(value, true) : undefined
   if (isProviderFailure(providerFailure)) {
     const retried = await this.retryStart(session, providerFailure, id, value)
-    if (!retried && session.cause === "question_open" && session.questionRefs?.length) escalateFailedQuestions(this.deps.board, session.questionRefs)
+    if (!retried && session.cause === "question_open" && session.questionRefs?.length) escalateFailedQuestions(this.deps.board, session.questionRefs, this.deps.boardDir)
     void this.trigger()
     return
   }
