@@ -17,6 +17,7 @@ export type QuestionThread = {
   escalated?: { why: string; rule: string; at: string; role?: string; session?: string }
   supersededBy?: number
   overruledAnswer?: string
+  plannerAnswer?: string
 }
 
 const textOf = (value: unknown): string | undefined => typeof value === "string" && value ? value : undefined
@@ -71,6 +72,7 @@ export function foldQuestions(events: readonly QuestionEvent[], id: string): Que
       if (prior) {
         prior.supersededBy = event.seq
         if (answer) {
+          if (prior.answer && !prior.plannerAnswer) prior.plannerAnswer = prior.answer
           prior.overruledAnswer = answer
           prior.answer = answer
         }

@@ -17,6 +17,7 @@ import { applyAttachmentTimeline, sessionOrdinals } from "./attachments/lines.ts
 import { AttachSection, type SavedAttachment } from "./attachments/section.tsx"
 import { ParkCallout, type ParkedInfo } from "./stall/parked.tsx"
 import { useRecordReload } from "./attachments/reload.ts"
+import { DrawerQuestions } from "./settled/drawer-questions.tsx"
 
 function parkedInfo(record: Record<string, unknown>, id: string): ParkedInfo | null {
   const own = record.parked
@@ -250,7 +251,6 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const sentTimes = typeof sent?.times === "number" ? sent.times : 0
   const sentLabel = sentTimes === 1 ? "Sent back once" : sentTimes === 2 ? "Sent back twice" : sentTimes > 0 ? `Sent back ${sentTimes} times` : ""
   const questions = list(row.questions)
-  const answered = questions.filter((item) => item.state === "answered").length
   const journey = typeof row.journey === "string" ? row.journey : ""
   const done = doneCopy(row)
   const runUnblock = (action: string) => {
@@ -339,12 +339,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           </section>
         ) : null}
         {journey ? <section class="drawer-section"><h3>Journey</h3><p class="meta">{journey}</p></section> : null}
-        {questions.length ? (
-          <section class="drawer-section">
-            <div class="section-head"><h3>Questions</h3>{answered ? <span class="meta">{answered} answered</span> : null}</div>
-            <ul class="threads">{questions.map((item) => <li key={String(item.at ?? item.question)}><p><b>{String(item.askedBy ?? "")}</b> · {item.state === "answered" ? "answered" : "open"}</p><p>{String(item.question ?? "")}</p>{typeof item.answer === "string" ? <p><b>{String(item.answeredBy ?? "")}</b> {item.answer}</p> : null}</li>)}</ul>
-          </section>
-        ) : null}
+        <DrawerQuestions questions={questions} />
         {phase === "ready" ? <LinkedSection relations={row.relations as Record<string, unknown> | undefined} rollup={row.rollup as { done?: number; total?: number } | undefined} selfDone={face.badge === "Done"} onOpen={(next) => { openId.value = next }} /> : null}
         {usageText ? (
           <section class="drawer-section">

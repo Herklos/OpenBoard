@@ -18,6 +18,10 @@ import { waitingReason } from "../../src/observe/wait.ts"
 import { openQuestionWarnings } from "../../src/routing/cli.ts"
 import { applyRoutingAction } from "../../src/routing/inbox.ts"
 
+function asOwner(dir: string) {
+  writeFileSync(join(dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
+}
+
 function callTool(board: Board, name: string, who: typeof A, input: Record<string, unknown>) {
   const def = TOOLS.find((t) => t.name === name)
   assert.ok(def, "tool " + name + " exists")
@@ -56,6 +60,7 @@ test("board_block accepts optional topic for question and rejects invalid or non
 
 test("open question blocks claim and runner until answered; ref-scoped answer closes only that question", () => {
   const t = tmpBoard()
+  asOwner(t.dir)
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   b.claim("builder", A, task.id)
@@ -124,6 +129,7 @@ test("actionFrom and inbox apply owner answer action", async () => {
   assert.ok("error" in empty)
 
   const t = tmpBoard()
+  asOwner(t.dir)
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   const boardDir = join(t.dir, "b")
@@ -336,6 +342,7 @@ test("POST /api/action answer queues a ref-scoped answer and inbox drain applies
 
 test("a control-only answer is refused and question controls are stripped from owner notes", () => {
   const t = tmpBoard()
+  asOwner(t.dir)
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   b.claim("builder", A, task.id)
@@ -351,6 +358,7 @@ test("a control-only answer is refused and question controls are stripped from o
 
 test("owner note keeps the answer verbatim when the question contains the old delimiter", () => {
   const t = tmpBoard()
+  asOwner(t.dir)
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   b.claim("builder", A, task.id)
@@ -389,6 +397,7 @@ test("owner notes keep all six answers given after the last claim", () => {
 
 test("awaiting-approval Needs me row reports a question wait", () => {
   const t = tmpBoard()
+  asOwner(t.dir)
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   b.claim("builder", A, task.id)
@@ -428,6 +437,7 @@ test("answer --wait 0 exits 0 when reader.json next is still ahead and the holde
 
 test("Unicode line and paragraph separators in an answer stay as submitted", () => {
   const t = tmpBoard()
+  asOwner(t.dir)
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   b.claim("builder", A, task.id)
@@ -442,6 +452,7 @@ test("Unicode line and paragraph separators in an answer stay as submitted", () 
 
 test("an expired lease still reports a question wait on a new Needs me row", () => {
   const t = tmpBoard()
+  asOwner(t.dir)
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   b.claim("builder", A, task.id)
@@ -522,6 +533,7 @@ test("answer --wait 0 treats a reader.json pid as the reader, not the next time"
 
 test("an open question on a live lease is a question wait in the record and Needs me", () => {
   const t = tmpBoard()
+  asOwner(t.dir)
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   b.claim("builder", A, task.id)

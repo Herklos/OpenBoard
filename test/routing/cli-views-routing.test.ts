@@ -64,6 +64,7 @@ test("needs hides planner-owned questions, shows the escalated route, and attach
 
 test("owner mode keeps every open question in needs without a route", () => {
   const t = tmpBoard()
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
   const id = readyTask(t, "Owner")
   const ref = ask(t.board, id, "SQLite or JSON?")
   const needs = viewsFromBoard(t.board, { now: new Date(), view: "needs" }).needs as {

@@ -9,23 +9,23 @@ import { autoEscalateRule } from "../../src/routing/rules.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
 import type { BoardRecord } from "../../src/store.ts"
 
-test("routing config defaults to owner and ignores unknown keys", () => {
-  assert.deepEqual(parseRoutingConfig(undefined), { questions: "owner", timeout_minutes: 30 })
-  assert.deepEqual(parseRoutingConfig({}), { questions: "owner", timeout_minutes: 30 })
+test("routing config defaults to planner_first and ignores unknown keys", () => {
+  assert.deepEqual(parseRoutingConfig(undefined), { questions: "planner_first", timeout_minutes: 30 })
+  assert.deepEqual(parseRoutingConfig({}), { questions: "planner_first", timeout_minutes: 30 })
   assert.deepEqual(parseRoutingConfig({ extra: true, questions: "planner_first", timeout_minutes: 15 }), {
     questions: "planner_first", timeout_minutes: 15,
   })
   const dir = tmp()
-  assert.deepEqual(loadRoutingConfig(dir), { questions: "owner", timeout_minutes: 30 })
+  assert.deepEqual(loadRoutingConfig(dir), { questions: "planner_first", timeout_minutes: 30 })
   writeFileSync(join(dir, "config.yaml"), "runner:\n  enabled: false\n")
-  assert.deepEqual(loadRoutingConfig(dir), { questions: "owner", timeout_minutes: 30 })
+  assert.deepEqual(loadRoutingConfig(dir), { questions: "planner_first", timeout_minutes: 30 })
   writeFileSync(join(dir, "config.yaml"), "routing:\n  questions: planner_first\n  timeout_minutes: 12.5\n  other: 1\n")
   assert.deepEqual(loadRoutingConfig(dir), { questions: "planner_first", timeout_minutes: 12.5 })
 })
 
 test("invalid routing values fall back to defaults and set error", () => {
   const badQuestions = parseRoutingConfig({ questions: "auto", timeout_minutes: 10 })
-  assert.equal(badQuestions.questions, "owner")
+  assert.equal(badQuestions.questions, "planner_first")
   assert.equal(badQuestions.timeout_minutes, 10)
   assert.match(badQuestions.error ?? "", /questions/)
 
@@ -39,7 +39,7 @@ test("invalid routing values fall back to defaults and set error", () => {
   }
 
   const both = parseRoutingConfig({ questions: "both", timeout_minutes: -1 })
-  assert.equal(both.questions, "owner")
+  assert.equal(both.questions, "planner_first")
   assert.equal(both.timeout_minutes, 30)
   assert.match(both.error ?? "", /questions/)
   assert.match(both.error ?? "", /timeout_minutes/)
@@ -49,7 +49,7 @@ test("invalid routing values fall back to defaults and set error", () => {
   mkdirSync(dir, { recursive: true })
   writeFileSync(join(dir, "config.yaml"), "routing:\n  questions: later\n  timeout_minutes: -2\n")
   const loaded = loadRoutingConfig(dir)
-  assert.equal(loaded.questions, "owner")
+  assert.equal(loaded.questions, "planner_first")
   assert.equal(loaded.timeout_minutes, 30)
   assert.match(loaded.error ?? "", /questions/)
 })

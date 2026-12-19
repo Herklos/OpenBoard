@@ -315,7 +315,8 @@ export function Shell() {
   const stuckNow = stuckOrder(needItems as NeedRow[], blockers).length
   const approvals = needItems.filter((item) => needSection(item as never) === "approval").length
   const rejectedN = shellStatus.value.rejected
-  const needsName = `: ${stuckNow} stuck now, ${approvals} approvals, ${rejectedN} rejected ${rejectedN === 1 ? "file" : "files"}`
+  const unacked = needs.value.settled?.unacked ?? 0
+  const needsName = `: ${stuckNow} stuck now, ${approvals} approvals, ${rejectedN} rejected ${rejectedN === 1 ? "file" : "files"}${unacked > 0 ? `, ${unacked} settled without you` : ""}`
   const suggestionCount = needs.value.suggestions?.count ?? 0
   const needsDetail = suggestionCount > 0 ? `: ${(needs.value.items ?? []).length} cards, ${suggestionCount} suggestions` : ""
   return (

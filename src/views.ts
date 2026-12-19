@@ -672,7 +672,7 @@ function questionThreads(events: readonly { seq?: number; ts: string; type: stri
     ...(item.routed ? { routed: item.routed } : {}),
     ...(item.model ? { model: item.model } : {}),
     ...(item.supersededBy !== undefined ? { supersededBy: item.supersededBy } : {}),
-    ...(item.overruledAnswer ? { overruledAnswer: item.overruledAnswer } : {}),
+    ...(item.overruledAnswer ? { overruledAnswer: item.overruledAnswer } : {}), ...(item.plannerAnswer ? { plannerAnswer: item.plannerAnswer } : {}),
   }))
 }
 

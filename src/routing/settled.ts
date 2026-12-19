@@ -3,6 +3,7 @@ import { join } from "node:path"
 import type { Board } from "../store.ts"
 import { limits } from "../store/types.ts"
 import { sanitizeAnswerNote } from "./answer.ts"
+import { loadRoutingConfig } from "./config.ts"
 import { foldQuestions, questionStepPos } from "./questions.ts"
 
 export function readSettledAcks(boardDir: string): Set<number> {
@@ -38,6 +39,7 @@ export type SettledRow = {
   model?: string
   at: string
   state: "open" | "fine" | "overruled"
+  askedBy?: string
   overruledText?: string
   overruledAt?: string
   canSendBack: boolean
@@ -66,7 +68,7 @@ function settledRecords(board: SettledInput): readonly SettledRecord[] {
   return typeof board.records === "function" ? board.records() : board.records
 }
 
-export function settledView(board: Board | SettledInput, boardDir: string): { rows: SettledRow[]; stats: { asked: number; settled: number; escalated: number; overruled: number; overruleRate: number }; unacked: number } {
+export function settledView(board: Board | SettledInput, boardDir: string): { rows: SettledRow[]; stats: { asked: number; settled: number; escalated: number; overruled: number; overruleRate: number }; unacked: number; mode: "owner" | "planner_first" } {
   const source = board as SettledInput
   const records = settledRecords(source)
   const acked = readSettledAcks(boardDir)
@@ -91,7 +93,7 @@ export function settledView(board: Board | SettledInput, boardDir: string): { ro
       const answer = plain(textOf(event.data.note) ?? textOf(event.data.answer) ?? "")
       rows.push({
         seq: event.seq ?? 0, id, title: record?.title ?? id, ref,
-        question, answer,
+        question, answer, ...(thread?.askedBy ? { askedBy: thread.askedBy } : { askedBy: "" }),
         ...(model ? { model } : {}),
         at: event.ts ?? "",
         state: over ? "overruled" : event.seq !== undefined && acked.has(event.seq) ? "fine" : "open",
@@ -112,6 +114,7 @@ export function settledView(board: Board | SettledInput, boardDir: string): { ro
       overruleRate: settled > 0 ? overruled / settled : 0,
     },
     unacked: rows.filter((row) => row.state === "open").length,
+    mode: loadRoutingConfig(boardDir).questions,
   }
 }
 

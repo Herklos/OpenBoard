@@ -6,6 +6,7 @@ import { announceLimit } from "./stall/hold.ts"
 import { FallbackSettingsCard } from "./fallback/settings-card.tsx"
 import { AttachmentsSettings } from "./storage/settings.tsx"
 import { Segmented } from "./ui/segmented.tsx"
+import { RoutingSettings } from "./settled/routing-settings.tsx"
 import { toast } from "./ui/toast.tsx"
 
 function stored(key: string): string | null {
@@ -108,6 +109,7 @@ export function SettingsScreen() {
       <h2>Appearance</h2>
       <div class="field">Theme<Segmented label="Theme" value={scheme} options={[{ id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }]} onChange={applyScheme} /></div>
       <div class="field">Density<Segmented label="Density" value={density} options={[{ id: "comfortable", label: "Comfortable" }, { id: "compact", label: "Compact" }]} onChange={applyDensity} /></div>
+      <RoutingSettings />
       <RunnerLimit />
       <FallbackSettingsCard />
       <AttachmentsSettings />

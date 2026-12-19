@@ -1,0 +1,190 @@
+import assert from "node:assert/strict"
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { test } from "node:test"
+import { loadConfig } from "../../src/config.ts"
+import { drainInbox } from "../../src/inbox.ts"
+import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
+import { foldQuestions } from "../../src/routing/questions.ts"
+import { readSettledAcks } from "../../src/routing/settled.ts"
+import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
+import { Board } from "../../src/store.ts"
+import { A, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSession } from "../helpers.ts"
+
+const { startWeb } = await import("../../src/web/server.ts")
+const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+const PLANNER = { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }
+
+function skip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
+  if (!chrome) return "no Chrome"
+  return false
+}
+
+async function openChrome(browser: string) {
+  const page = await attachChromePage(browser, "settled-ui")
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
+  const until = async (expression: string) => {
+    const end = Date.now() + 30_000
+    while (Date.now() < end) {
+      if (await read(expression)) return true
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    return false
+  }
+  return { send, read, until, close: async () => { ws.close(); await page.close() } }
+}
+
+test("planner-first questions, settled review, drawer, and settings", { skip: skip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const boardDir = join(project.dir, ".board")
+  const config = readFileSync(join(boardDir, "config.yaml"), "utf8").replace("enabled: true", "enabled: false")
+  writeFileSync(join(boardDir, "config.yaml"), config + "\nrouting:\n  questions: planner_first\n  timeout_minutes: 30\n")
+  const board = Board.open(project.log, loadConfig(boardDir))
+  const seeded = approvedSpecAndTask({ board } as Parameters<typeof approvedSpecAndTask>[0])
+  const task = seeded.task.id
+  board.claim("builder", A, task)
+  board.block(A.session, task, "question", "Which library?", "technical")
+  board.requestApproval(A.session, task, "the check is not green")
+  board.decide(task, "reject", "not yet")
+  const heldRef = foldQuestions(board.events, task).find((item) => item.question === "Which library?")!.ref
+  plannerAnswerQuestion(board, boardDir, task, heldRef, "None, rule OB7.", PLANNER)
+  const other = board.file({ kind: "task", title: "Route a question", cites: [seeded.s.id] }, "planner")
+  board.claim("builder", A, other.id)
+  board.block(A.session, other.id, "question", "Retry count?", "technical")
+  const retryRef = foldQuestions(board.events, other.id).find((item) => item.question === "Retry count?")!.ref
+  board.release(A.session, other.id)
+  plannerAnswerQuestion(board, boardDir, other.id, retryRef, "Use 3.", PLANNER)
+  const retrySeq = foldQuestions(board.events, other.id).find((item) => item.ref === retryRef)!.answerSeq!
+  board.overrule({ seq: retrySeq, text: "Use 5.", sendBack: false })
+  board.claim("builder", A, other.id)
+  board.block(A.session, other.id, "question", "Ship this week?", "product")
+  const shipRef = foldQuestions(board.events, other.id).find((item) => item.question === "Ship this week?")!.ref
+  board.release(A.session, other.id)
+  board.escalate(other.id, shipRef, "product call", "planner", { role: "planner" })
+  const extra = board.file({ kind: "task", title: "Keep one open", cites: [seeded.s.id] }, "planner")
+  board.claim("builder", A, extra.id)
+  board.block(A.session, extra.id, "question", "Cache it?", "technical")
+  const extraRef = foldQuestions(board.events, extra.id)[0]!.ref
+  board.release(A.session, extra.id)
+  plannerAnswerQuestion(board, boardDir, extra.id, extraRef, "Yes.", PLANNER)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const land = () => drainInbox(board, boardDir)
+  const page = await openChrome(browser)
+  const overflow = `document.documentElement.scrollWidth <= window.innerWidth + 1`
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    assert.equal(await page.until(`document.querySelector("[data-needs-you]")`), true)
+    const home = String(await page.read(`document.querySelector("[data-needs-you]")?.parentElement?.innerText || ""`))
+    assert.match(home, /settled without you/)
+    await page.read(`location.hash = "#/needs"; true`)
+    assert.equal(await page.until(`document.querySelector(".need.q") && document.querySelector(".settled")`), true)
+    const badge = String(await page.read(`document.querySelector("[data-needs] .needs-badge")?.textContent || "0"`))
+    const items = Number(await page.read(`document.querySelectorAll("[data-needs-page] .need").length`))
+    assert.ok(Number(badge) <= items)
+    const filters = String(await page.read(`[...document.querySelectorAll("[aria-label='Filters'] button")].map((b) => b.textContent).join("|")`))
+    assert.match(filters, /Settled \d+/)
+    assert.match(filters, /All /)
+    const all = Number(/All (\d+)/.exec(filters)?.[1] ?? -1)
+    const settledN = Number(/Settled (\d+)/.exec(filters)?.[1] ?? 0)
+    assert.ok(settledN >= 1)
+    assert.ok(all < items + settledN)
+    const question = String(await page.read(`document.querySelector(".need.q")?.innerText || ""`))
+    assert.match(question, /builder asked/)
+    assert.match(question, /planner passed it on/)
+    assert.match(question, /you/)
+    assert.match(question, /Planner:/)
+    assert.match(question, /product call/)
+    assert.match(question, /builder asks · written by the agent/)
+    assert.match(question, /is waiting on this/)
+    await page.read(`document.querySelector(".need.q .q-acts .btn-accent").click(); true`)
+    assert.equal(await page.until(`document.querySelector(".need.q .q-err")`), true)
+    const described = String(await page.read(`document.querySelector(".need.q .q-acts .btn-accent").getAttribute("aria-describedby") || ""`))
+    const errId = String(await page.read(`document.querySelector(".need.q .q-err")?.id || ""`))
+    assert.equal(described, errId)
+    assert.ok(errId)
+    await page.read(`(() => { const area = document.querySelector(".need.q textarea"); area.value = "Not this week."; area.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
+    await page.read(`document.querySelector(".need.q .q-acts .btn-accent").click(); true`)
+    assert.equal(await page.until(`(document.querySelector(".toast")?.textContent || "").includes("Answer")`), true)
+    await land()
+    assert.equal(await page.until(`!(document.querySelector(".need.q")?.innerText || "").includes("Ship this week")`), true)
+    assert.equal(foldQuestions(board.events, other.id).find((item) => item.question === "Ship this week?")?.answer, "Not this week.")
+    const settled = String(await page.read(`document.querySelector(".settled")?.innerText || ""`))
+    assert.match(settled, /Settled without you/)
+    assert.match(settled, /Last 7 days:/)
+    const order = await page.read(`(() => {
+      const page = document.querySelector("[data-needs-page]")
+      const settled = document.querySelector(".settled")
+      const rejected = document.querySelector("[data-rejected-files]")
+      const rules = [...page.querySelectorAll("h2")].find((h) => (h.textContent || "").includes("Context"))
+      const questions = [...page.querySelectorAll("h2")].find((h) => (h.textContent || "").trim().startsWith("Questions"))
+      const pos = (el) => el ? el.getBoundingClientRect().top : -1
+      return { q: pos(questions), rules: pos(rules), s: pos(settled), r: rejected ? pos(rejected) : 1e9 }
+    })()`) as { q: number; rules: number; s: number; r: number }
+    assert.ok(order.s > order.q)
+    if (order.rules > 0) assert.ok(order.s > order.rules)
+    assert.ok(order.s < order.r)
+    await page.read(`document.querySelector(".settled [aria-label^='Details']").click(); true`)
+    assert.equal(await page.until(`document.querySelector(".settled .s-dl")`), true)
+    await page.read(`document.querySelector(".settled [aria-label^='Overrule:']").click(); true`)
+    assert.equal(await page.until(`document.querySelector(".settled .s-form")`), true)
+    const form = String(await page.read(`document.querySelector(".settled .s-form")?.innerText || ""`))
+    assert.match(form, /Ready|moved|hasn't used|answer/)
+    const back = Boolean(await page.read(`!![...document.querySelectorAll(".settled .s-form label")].find((el) => (el.textContent || "").includes("Send card back to Ready"))`))
+    assert.equal(back, true)
+    await page.read(`document.querySelector(".settled .s-form .btn-accent").click(); true`)
+    assert.equal(await page.until(`document.querySelector(".settled .q-err")`), true)
+    await page.read(`(() => { const area = document.querySelector(".settled .s-form textarea"); area.value = "Use the stdlib."; area.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
+    await page.read(`document.querySelector(".settled .s-form .btn-accent").click(); true`)
+    assert.equal(await page.until(`(document.querySelector(".toast")?.textContent || "").includes("Overruled")`), true)
+    await land()
+    assert.equal(await page.until(`(document.querySelector(".settled")?.innerText || "").includes("Use the stdlib.")`), true)
+    assert.equal(foldQuestions(board.events, task).some((item) => item.overruledAnswer === "Use the stdlib."), true)
+    await page.read(`document.querySelector(".settled [aria-label^='Fine:']").click(); true`)
+    assert.equal(await page.until(`(document.querySelector(".toast")?.textContent || "").includes("Marked fine")`), true)
+    await land()
+    assert.equal(await page.until(`document.querySelector(".settled .pill-ok")`), true)
+    assert.ok(readSettledAcks(boardDir).size >= 1)
+    await page.read(`document.querySelector(".need .btn-ghost, .settled .idchip").click(); true`)
+    await page.read(`(() => { const chip = document.querySelector(".settled .idchip"); if (chip) chip.click(); return true })()`)
+    assert.equal(await page.until(`document.querySelector(".drawer") && (document.querySelector(".drawer")?.innerText || "").includes("answered without you")`), true)
+    const drawer = String(await page.read(`document.querySelector(".drawer")?.innerText || ""`))
+    assert.match(drawer, /answered without you/)
+    assert.match(drawer, /Use 5\.|Use the stdlib\./)
+    await page.read(`document.querySelector(".drawer [aria-label='Close (Esc)']")?.click(); true`)
+    await page.read(`location.hash = "#/settings"; true`)
+    assert.equal(await page.until(`document.querySelector("[data-questions-settings]") && [...document.querySelectorAll("[data-settings] h2")].some((node) => node.textContent === "Runner")`), true)
+    const place = await page.read(`(() => {
+      const q = document.querySelector("[data-questions-settings]")
+      const heads = [...document.querySelectorAll("[data-settings] h2")].map((h) => h.textContent || "")
+      return heads
+    })()`) as string[]
+    const qi = place.indexOf("Questions")
+    assert.ok(qi > place.indexOf("Appearance") && qi < place.indexOf("Runner"))
+    assert.equal(await page.read(`document.querySelector("[data-questions-settings] input[value='planner_first']")?.checked === true`), true)
+    await page.read(`document.querySelector("[data-questions-settings] input[value='owner']").click(); true`)
+    assert.equal(await page.until(`(document.querySelector(".toast")?.textContent || "").includes("comes to you")`), true)
+    assert.match(readFileSync(join(boardDir, "config.yaml"), "utf8"), /questions: owner/)
+    await page.read(stylesReadySource)
+    await page.read(axeSource)
+    for (const width of [1280, 390]) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: width === 390 ? 800 : 900, deviceScaleFactor: 1, mobile: width === 390 })
+      for (const theme of ["dark", "light"] as const) {
+        await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        await page.read(`location.hash = "#/needs"; true`)
+        assert.equal(await page.until(`document.querySelector(".settled")`), true)
+        const wide = Boolean(await page.read(overflow))
+        assert.equal(wide, true, `${theme} ${width}`)
+        const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id + " " + item.impact + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width} ${JSON.stringify(axe)}`)
+      }
+    }
+  } finally {
+    await page.close()
+    board.close()
+  }
+})

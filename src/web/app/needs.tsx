@@ -15,6 +15,8 @@ import { EmptyState } from "./states.tsx"
 import { ActionButton } from "./ui/action-button.tsx"
 import { approveBody, bulkLine, focusAfterLeave, remainingAfter, whenDone } from "./ui/action.ts"
 import { runner, say } from "./ui/use-action.tsx"
+import { QuestionCard } from "./settled/question-card.tsx"
+import { SettledSection } from "./settled/settled-section.tsx"
 import { toast } from "./ui/toast.tsx"
 
 const PILL: Record<SectionId, string> = { stuck: "blocked", approval: "approval", blocked: "blocked", question: "waiting" }
@@ -101,6 +103,7 @@ function Body({ item }: { item: NeedRow }) {
 
 function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { item: NeedRow; left: number; picked: boolean; onPick: (id: string) => void; causedBy?: string; blockers?: StallBlocker[] }) {
   const id = String(item.id ?? "")
+  if (item.question && typeof item.question === "object") return <QuestionCard item={item} />
   const face = stuckFace(item, blockers)
   if (face) {
     const role = id.startsWith("runner:") ? id.slice("runner:".length) : ""
@@ -147,6 +150,7 @@ export function NeedsScreen() {
   const blockers = asBlockers(needs.value.blockers)
   const orderedStuck = stuckOrder(items, blockers)
   const filters = kindFilters(items).map((row) => row.id === "stuck" ? { ...row, count: orderedStuck.length } : row)
+  const settledCount = needs.value.settled?.rows?.length ?? 0
   const [filter, setFilter] = useState("all")
   const [selected, setSelected] = useState<string[]>([])
   const [bar, setBar] = useState("")
@@ -163,8 +167,9 @@ export function NeedsScreen() {
     const version = typeof item.version === "number" ? item.version : undefined
     return [{ id, seen: { phase: row.phase, step: row.step, pendingHash: row.pendingHash } as Seen, baseVersion: version }]
   })
-  const active = filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
-  const visible = active === "all" ? items : items.filter((item) => needSection(item) === active)
+  const active = filter === "settled" || filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
+  const visible = active === "all" ? items : active === "settled" ? [] : items.filter((item) => needSection(item) === active)
+  const filterOptions = [...filters.map((row) => ({ id: row.id, label: `${row.label} ${row.count}` })), ...(settledCount > 0 ? [{ id: "settled", label: `Settled ${settledCount}` }] : [])]
   const sections: SectionId[] = ["approval", "blocked", "question"]
   const stuckRows = (active === "all" || active === "stuck") ? orderedStuck : []
   return (
@@ -174,7 +179,7 @@ export function NeedsScreen() {
         <span data-needs-count>{needsCount.value}</span>
         {oldestLine(items) ? <span data-needs-age>{oldestLine(items)}</span> : null}
       </header>
-      {filters.length > 1 ? <Segmented label="Filters" value={active} options={filters.map((row) => ({ id: row.id, label: `${row.label} ${row.count}` }))} onChange={setFilter} /> : null}
+      {filterOptions.length > 1 ? <Segmented label="Filters" value={active} options={filterOptions} onChange={setFilter} /> : null}
       {selected.length ? <div class="actions" data-bulk><span>{bar || `${selected.length} selected`}</span>{bar ? <progress data-bulk-progress value={mark} aria-label={bar} max={selected.length} /> : null}{bar ? <button type="button" data-bulk-stop onClick={() => { stop.current = true }}>Stop after this one</button> : null}<ActionButton cardId="needs-bulk" action="bulk_approve" label={`Approve ${selected.length}`} send={async () => {
         stop.current = false
         const rows = rowsOf()
@@ -221,6 +226,7 @@ export function NeedsScreen() {
           return block
         })}
         <ContextRulesRow key="context-rules" />
+        <SettledSection />
       </div>
       <RejectedCard />
     </div>

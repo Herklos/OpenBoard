@@ -70,6 +70,7 @@ test("fold marks escalated questions and supersedes a planner answer", () => {
 
 test("board_answer and board_escalate are refused while routing.questions is owner", () => {
   const t = tmpBoard()
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
   const { task } = approvedSpecAndTask(t)
   const [ref] = ask(t.board, task.id, [{ cause: "Which parser?", topic: "technical" }])
   const answer = callTool(t.board, "board_answer", PLANNER, { id: task.id, ref, answer: "The stdlib." })
