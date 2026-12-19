@@ -4,8 +4,9 @@ import { getJson, offline, revision } from "../data.ts"
 import { clearSession } from "../route.ts"
 import { logBones } from "../ui/drawer.tsx"
 import { logHello, onLog, type LogBusEvent } from "./bus.ts"
+import { logFail } from "./chrome.tsx"
 import { copyText, el } from "./copy.ts"
-import { applyLog, deletedNote, elapsedMs, exportCommand, exportMarkdown as toMarkdown, freshToolFails, gateNote, headerMeta, jumpText, liveOutcome, LOG_ERR, LOG_LEG, LOG_RO, mergeFetched, mergeSse } from "./log-state.ts"
+import { applyLog, deletedNote, elapsedMs, exportCommand, exportMarkdown as toMarkdown, freshToolFails, gateNote, headerMeta, jumpText, liveOutcome, LOG_LEG, LOG_RO, mergeFetched, mergeSse } from "./log-state.ts"
 import { LogBlocks } from "./parts.tsx"
 import { BTN, DIV, ERR, FAIL, formatMs, LOAD, MISS, READY, RUN, SP } from "./tools.ts"
 
@@ -32,7 +33,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const [now, setNow] = useState(0)
   const box = useRef<HTMLDivElement>(null)
   const grow = useRef<HTMLDivElement>(null)
-  const z = useRef({ n: 0, l: [] as LogLine[], f: null as Set<string> | null, b: true, t: 0, p: LOAD as string, d: [] as LogBusEvent[], s: false, i: session, q: 0, g: false, G: "", u: 0, o: true, a: false, c: 0 } as { n: number; l: LogLine[]; f: Set<string> | null; b: boolean; t: number; p: string; d: LogBusEvent[]; s: boolean; i: string; q: number; g: boolean; G: string; u: number; o: boolean; a: boolean; k: number; w: string; c: number }).current
+  const z = useRef({ n: 0, l: [] as LogLine[], b: true, d: [] as LogBusEvent[], i: session, q: 0, G: "", u: 0, o: true } as { n: number; l: LogLine[]; f: Set<string> | null; b: boolean; t: number; p: string; d: LogBusEvent[]; s: boolean; i: string; q: number; g: boolean; G: string; u: number; o: boolean; a: boolean; k: number; w: string; c: number }).current
   z.i = session
   const stale = () => z.s || z.i !== session
   const pin = (node: HTMLElement | null) => { if (node) node.scrollTop = node.scrollHeight }
@@ -93,7 +94,6 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     }
   }
   useEffect(() => {
-    document.body?.setAttribute?.("data-fx", session + ":" + z.p)
     z.s = false
     z.o = true
     setFollow(true)
@@ -105,7 +105,6 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     z.a = false
     z.c = 0
     go(LOAD)
-    document.body?.setAttribute?.("data-go", session)
     z.d = []
     z.l = []; setLines([]); setPage(null); z.n = 0
     const unlisten = onLog((ev) => {
@@ -206,7 +205,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     h("span", { class: "sr-only", "aria-live": "polite" }, live),
     h(DIV, { class: DR + "body", ref: box, tabIndex: 0, "aria-label": TITLE, onScroll, onKeyDown },
       h(DIV, { ref: grow },
-        phase === ERR ? el("p", "callout callout-danger", LOG_ERR, " ", press(SEC, () => { z.d = []; z.G = ""; z.u = 0; go(LOAD); void take(0, true).catch(boom) }, "", "Retry"))
+        phase === ERR ? logFail(() => { z.d = []; z.G = ""; z.u = 0; go(LOAD); void take(0, true).catch(boom) })
         : phase === MISS ? el(DIV, "callout", h("strong", null, "This log was deleted."), h(SP, null, deletedNote(z.k)))
         : !ready ? logBones() : [
           [gates, page?.readOnly ? LOG_RO : "", page?.legacy ? LOG_LEG : ""].map((text) => text ? note(text) : null),
