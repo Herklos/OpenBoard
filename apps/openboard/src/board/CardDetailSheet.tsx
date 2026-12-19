@@ -38,6 +38,14 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
             <Button variant="secondary" onPress={detail.refresh}>Retry</Button>
           </View>
         ) : null}
+        {detail.status === "ready" && detail.error ? (
+          <Card tone="warn" padding="compact">
+            <View style={{ gap: theme.space[2] }}>
+              <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{detail.error}</Text>
+              <Button variant="secondary" size="sm" onPress={detail.refresh}>Retry</Button>
+            </View>
+          </Card>
+        ) : null}
         {detail.status === "ready" && record ? (
           <View style={{ gap: theme.space[3] }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>

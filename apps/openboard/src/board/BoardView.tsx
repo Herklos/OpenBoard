@@ -200,15 +200,17 @@ export function BoardView({ query, onQuery, onSelect }: {
       ) : null}
       {loading && !data ? <Text style={{ ...ink, fontSize: theme.typography.body.fontSize }}>Loading board…</Text> : null}
       {error ? (
-        <View style={{ gap: theme.space[2] }}>
-          <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{error}</Text>
-          <Button variant="secondary" onPress={refresh}>Retry</Button>
-        </View>
+        <Card tone="danger" padding="compact">
+          <View style={{ gap: theme.space[2] }}>
+            <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{error}</Text>
+            <Button variant="secondary" onPress={refresh}>Retry</Button>
+          </View>
+        </Card>
       ) : null}
-      {!loading && !error && data && columns.every((column) => column.cards.length === 0) ? (
+      {!loading && data && columns.every((column) => column.cards.length === 0) ? (
         <Text style={meta}>No cards match these filters.</Text>
       ) : null}
-      {!error && data && !isPhone ? (
+      {data && !isPhone ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[3], alignItems: "stretch" }}>
           {columns.map((column) => (
             <View key={column.stage} style={{ width: 290, flexShrink: 0, gap: theme.space[2] }}>
@@ -222,7 +224,7 @@ export function BoardView({ query, onQuery, onSelect }: {
           ))}
         </ScrollView>
       ) : null}
-      {!error && data && isPhone && active ? (
+      {data && isPhone && active ? (
         <View style={{ gap: theme.space[2], flex: 1 }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }}>
             {columns.map((column) => (

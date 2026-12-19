@@ -39,12 +39,14 @@ export function RoadmapView({ release, released, onChange }: { release: string; 
       </ScrollView>
       {loading && !data ? <Text style={ink}>Loading roadmap…</Text> : null}
       {error ? (
-        <View style={{ gap: theme.space[2] }}>
-          <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{error}</Text>
-          <Button variant="secondary" onPress={refresh}>Retry</Button>
-        </View>
+        <Card tone="danger" padding="compact">
+          <View style={{ gap: theme.space[2] }}>
+            <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{error}</Text>
+            <Button variant="secondary" onPress={refresh}>Retry</Button>
+          </View>
+        </Card>
       ) : null}
-      {!loading && !error && filtered.shown.length === 0 ? <Text style={meta}>No releases to show.</Text> : null}
+      {!loading && data && filtered.shown.length === 0 ? <Text style={meta}>No releases to show.</Text> : null}
       <ScrollView contentContainerStyle={{ gap: theme.space[3], paddingBottom: theme.space[6] }}>
         {filtered.shown.map((row) => {
           const stages = roadmapStageCounts(row)

@@ -189,20 +189,16 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     const load = (initial?: boolean) => {
       const id = ++reqId
       inFlight?.abort()
-      const request = new AbortController()
-      inFlight = request
+      const reqCtrl = new AbortController()
+      inFlight = reqCtrl
       if (initial) {
         setStatus("loading")
         setActionError(null)
+        setEvents([])
       }
-      Promise.all([
-        client.getRecord(cardId, { signal: request.signal }),
-        client.getCardEvents(cardId, { signal: request.signal }),
-      ]).then(([nextRecord, page]) => {
+      client.getRecord(cardId, { signal: reqCtrl.signal }).then((nextRecord) => {
         if (!live || id !== reqId) return
         setRecord(nextRecord)
-        setEvents((prev) => initial ? page.events : mergeBySeq(prev, page.events))
-        setTruncated(page.truncated === true)
         setError(null)
         setStatus("ready")
       }).catch((reason: unknown) => {
@@ -214,7 +210,14 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
           return
         }
         setError(message(reason))
-        setStatus("error")
+        if (initial) setStatus((prev) => (prev === "ready" ? prev : "error"))
+      })
+      client.getCardEvents(cardId, { signal: reqCtrl.signal }).then((page) => {
+        if (!live || id !== reqId) return
+        setEvents((prev) => initial ? page.events : mergeBySeq(prev, page.events))
+        if (initial) setTruncated(page.truncated === true)
+      }).catch((reason: unknown) => {
+        if (!live || id !== reqId || ignored(reason)) return
       })
     }
     loadRef.current = load
