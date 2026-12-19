@@ -419,23 +419,27 @@ export async function waitForMounted(
   let retriedAt = 0
   let reloads = 0
   let emptySince = 0
+  const reload = async () => {
+    reloads += 1
+    emptySince = 0
+    retriedAt = 0
+    await page.read(`window.__obReloading = true; true`)
+    await page.send("Page.reload", { ignoreCache: true })
+  }
   while (Date.now() < until) {
-    if (!search || await page.read(`location.search === ${JSON.stringify(search)}`)) {
+    const readyDoc = Boolean(await page.read(`!window.__obReloading && (!${JSON.stringify(Boolean(search))} || location.search === ${JSON.stringify(search ?? "")})`))
+    if (readyDoc) {
       if (await page.read(`document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? 0) === 0`)) {
         if (!emptySince) emptySince = Date.now()
-        if (reloads < 2 && Date.now() - emptySince >= 1_500) { reloads += 1; emptySince = 0; retriedAt = 0; await page.send("Page.reload", { ignoreCache: true }) }
+        if (reloads < 2 && Date.now() - emptySince >= 1_500) await reload()
       } else {
         emptySince = 0
         if (await page.read(check)) return true
         const hasError = Boolean(await page.read(`Boolean(document.querySelector("[data-view-error] button, [data-offline] button"))`))
         if (hasError) {
-          if (!retriedAt) {
-            if (await page.read(`(() => { const b = document.querySelector("[data-view-error] button, [data-offline] button"); if (!b) return false; b.click(); return true })()`)) retriedAt = Date.now()
-          } else if (reloads < 2 && Date.now() - retriedAt >= 1_500) {
-            reloads += 1
-            retriedAt = 0
-            await page.send("Page.reload", { ignoreCache: true })
-          }
+          const clicked = Boolean(await page.read(`(() => { if (window.__obRetried) return false; const b = document.querySelector("[data-view-error] button, [data-offline] button"); if (!b) return false; window.__obRetried = true; b.click(); return true })()`))
+          if (clicked) retriedAt = Date.now()
+          else if (retriedAt && reloads < 2 && Date.now() - retriedAt >= 3_000) await reload()
         }
       }
     }

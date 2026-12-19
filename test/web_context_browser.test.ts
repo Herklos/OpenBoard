@@ -145,12 +145,16 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
     assert.match(readFileSync(join(boardDir, "context.yaml"), "utf8"), /pitch:\s*Round trip/)
-    let saved = ""
+    let saved = { pitch: "", foot: "" }
     await waitFor(async () => {
-      saved = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
-      return saved === "Round trip"
+      saved = await page.read(`({
+        pitch: document.querySelector("#pitch")?.value || "",
+        foot: document.querySelector("[data-context] .context-foot")?.innerText || "",
+      })`) as typeof saved
+      return saved.pitch === "Round trip" && !/Saving/.test(saved.foot)
     }, { timeout: 60_000, interval: 100 })
-    assert.equal(saved, "Round trip")
+    assert.equal(saved.pitch, "Round trip")
+    assert.doesNotMatch(saved.foot, /Saving/)
     await page.read(`document.querySelector('[aria-label^="Delete note"]').click(); true`)
     await page.read(`document.querySelector('[role="dialog"] [aria-label="Delete note"]').click(); true`)
     assert.equal(await waitInbox(), true)

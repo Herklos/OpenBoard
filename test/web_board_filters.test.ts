@@ -106,15 +106,21 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     const gone = Date.now() + 8_000
     while (Date.now() < gone && String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("agent="), false)
-    assert.match(String(await page.read(`document.querySelector("[data-board-count]")?.textContent || ""`)), /\d+ cards/)
-    const done = Date.now() + 8_000
-    let doneText = ""
-    while (Date.now() < done) {
-      doneText = String(await page.read(`document.querySelector("[data-done-line]")?.textContent || ""`))
-      if (/Last 7 days|No cards done yet/.test(doneText)) break
+    const restored = Date.now() + 8_000
+    let summary = { count: "", done: "", board: "" }
+    while (Date.now() < restored) {
+      summary = await page.read(`({
+        count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
+        done: document.querySelector("[data-done-line]")?.textContent || "",
+        board: document.querySelector("[data-board]")?.innerText || "",
+      })`) as typeof summary
+      if (/^\d+ cards$/.test(summary.count) && summary.board.includes("Ship the ledger") && summary.board.includes("Loose card") && /Last 7 days|No cards done yet/.test(summary.done)) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    assert.match(doneText, /Last 7 days|No cards done yet/)
+    assert.match(summary.count, /^\d+ cards$/)
+    assert.match(summary.board, /Ship the ledger/)
+    assert.match(summary.board, /Loose card/)
+    assert.match(summary.done, /Last 7 days|No cards done yet/)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
     await new Promise((resolve) => setTimeout(resolve, 50))
     const phone = await page.read(`(() => ({
