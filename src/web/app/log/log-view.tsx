@@ -2,7 +2,7 @@ import { h } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { getJson, offline, revision } from "../data.ts"
 import { clearSession } from "../route.ts"
-import { Drawer, logBones } from "../ui/drawer.tsx"
+import { logBones } from "../ui/drawer.tsx"
 import { logHello, onLog, type LogBusEvent } from "./bus.ts"
 import { copyText, el } from "./copy.ts"
 import { applyLog, deletedNote, elapsedMs, exportCommand, exportMarkdown as toMarkdown, freshToolFails, gateNote, headerMeta, jumpText, liveOutcome, LOG_ERR, LOG_LEG, LOG_RO, mergeFetched, mergeSse } from "./log-state.ts"
@@ -95,6 +95,8 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   }
   useEffect(() => {
     z.s = false
+    z.o = true
+    setFollow(true)
     z.b = true
     z.g = false
     z.G = ""
@@ -125,11 +127,13 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const parts = applyLog(lines, ended)
   const running = state === RUN && !offline.value
   const onKeyDown = (event: { key: string }) => {
-    if (event.key !== "End") return
     const node = box.current
     if (!node) return
+    if (event.key === "Home" || event.key === "PageUp") { z.o = false; setFollow(false); return }
+    if (event.key !== "End") return
     pin(node)
     z.t = node.scrollTop
+    z.o = true
     setFollow(true)
     box.current?.focus()
   }
@@ -168,7 +172,6 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const pillCls = "pill pill-" + (running ? "accent" : state === FAIL ? "danger" : "neutral")
   const ready = phase === READY
   const cliCmd = ready && session ? exportCommand(session) : ""
-  z.o = follow
   if (follow) z.c = shown.length
   useEffect(() => {
     const node = grow.current
@@ -177,6 +180,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     obs.observe(node)
     return () => obs.disconnect()
   }, [phase])
+  const pulse = () => h("i", { "aria-hidden": "true" })
   const title = head ? who + " on " + on : TITLE
   const gates = page ? gateNote(page.gates) : ""
   const miss = phase === MISS
@@ -186,7 +190,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     else { next.add(id); if (!tail) { z.o = false; setFollow(false) } }
     return next
   })
-  return h(Drawer, { title, labelledBy: TID, focusSelector: "#" + TID, view: "log", onClose: props.onClose, children: [
+  return [
     h(DIV, { class: DR + "head", "data-marker": MARK },
       el(DIV, DR + "idrow",
         card ? press("linkish", () => { backLog(); document.getElementById("card-title")?.focus() }, "", "‹ " + card) : null,
@@ -207,15 +211,15 @@ export function LogView(props: { session: string; card: string; onClose: () => v
           gates ? note(gates) : null,
           page?.readOnly ? note(LOG_RO) : null,
           page?.legacy ? note(LOG_LEG) : null,
-          LogBlocks(shown, Boolean(page?.legacy), false, open, toggle, now),
-          running ? shown.length ? el("p", "working", "● Working…") : h(DIV, null, head?.model ? note("Started with " + head.model) : null, el("p", "working", "● Starting… The agent hasn't written anything yet.")) : null,
+          LogBlocks(shown, Boolean(page?.legacy), open, toggle, now),
+          running ? shown.length ? el("p", "working", pulse(), "Working…") : h(DIV, null, head?.model ? note("Started with " + head.model) : null, el("p", "working", pulse(), "Starting… The agent hasn't written anything yet.")) : null,
         ],
       ),
     ),
     el(DIV, DR + "foot",
-      running && !follow ? press("jump", () => { z.c = shown.length; setFollow(true); pin(box.current); setTimeout(() => box.current?.focus()) }, "", jumpText(z.c, shown.length)) : null,
+      running && !follow ? press("jump", () => { z.o = true; z.c = shown.length; setFollow(true); pin(box.current); setTimeout(() => box.current?.focus()) }, "", jumpText(z.c, shown.length)) : null,
       ready ? press(SEC, () => { void copyText(toMarkdown(head ?? {}, shown, lines, meta), "Log copied.") }, "", "Copy log") : null,
       cliCmd ? press(GHOST, () => { void copyText(cliCmd, "Command copied.") }, "", "Copy CLI") : null,
     ),
-  ] })
+  ]
 }

@@ -54,6 +54,33 @@ test("a stopping parent still owns delegated children until finish", () => {
   assert.equal(runner.tracking("child"), true)
 })
 
+test("a finished retained child keeps grandchildren off the dead parent", () => {
+  const t = tmpBoard()
+  const now = new Date("2026-06-01T00:00:00.000Z")
+  const runner = new Runner({
+    board: t.board, boardDir: t.dir, now: () => now, sandbox: "on", env: {},
+    familyOfAgent: async () => "openai",
+    client: { create: async () => "nope", prompt: async () => {}, wait: async () => {}, interrupt: async () => {} },
+  })
+  const boardWithTree = runner.deps.board as { worktree: (id: string) => { path: string } | undefined }
+  boardWithTree.worktree = (id: string) => id === "card-a" ? { path: "/trees/card-a" } : undefined
+  const session = { role: "builder", card: "card-a", lastActivity: 0, startedAt: now.getTime(), steps: 1, noneInARow: 0, progress: true, stepLimit: 30 } as ActiveSession
+  runner.active.set("parent", session)
+  runner.noteChild("parent", "child")
+  runner.noteChild("child", "grand")
+  runner.keepChildren("parent")
+  runner.active.delete("parent")
+  assert.equal(runner.cardOf("grand"), "card-a")
+  assert.equal(runner.tracking("grand"), true)
+  runner.childDone("child")
+  assert.equal(runner.children.has("grand"), false)
+  assert.equal(runner.retained.get("grand"), "card-a")
+  assert.equal(runner.cardOf("grand"), "card-a")
+  assert.equal(runner.owns("grand"), true)
+  assert.equal(runner.directoryOf("grand"), "/trees/card-a")
+  assert.equal(runner.tracking("grand"), true)
+})
+
 test("noteLife keeps one line per session id", () => {
   const t = tmpBoard()
   const id = "ses_turn"

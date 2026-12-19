@@ -21,7 +21,7 @@ const face = (row: ToolRow, now?: number) => {
   return h(SP, null, verb, verb && target ? " " : "", target ? h(SP, { class: "tgt" }, cut.dir && el(SP, "dir", cut.dir), cut.base && el(SP, "base", cut.base)) : null, bit("mu", row.meta), bit("du", ms !== undefined && row.s !== STOP ? formatMs(ms) : ""), row.s === STOP ? h(SP, AH, " " + STOP) : null, vh(", " + state))
 }
 const todoList = (input: string) => h("ul", { class: "td" }, input.split("\n").filter(Boolean).map((line, i) => h("li", { key: i }, /^done\b/i.test(line.trim()) ? "☑ " : "☐ ", line)))
-const canOpen = (row: ToolRow) => !!(row.input || row.cmd || row.output || row.diff || row.err || row.child || row.secret || row.c)
+const canOpen = (row: ToolRow) => !!(row.input || row.cmd || row.output || row.diff || row.child || row.secret || row.c)
 
 function rowView(row: ToolRow, open: boolean, toggle: (id: string, tail?: boolean) => void, end: boolean, now?: number) {
   const extra = canOpen(row)
@@ -50,7 +50,7 @@ function thinkView(part: ThinkPart, open: boolean, toggle: (id: string, tail?: b
   return h(DIV, { key: part.id }, ctl(id, part.id, open, toggle, "tr", end, mark(CHEV), el(SP, "tl", label), preview), h(DIV, { id, class: "tb", hidden: !open }, part.x, open && part.c ? el("p", "sln", "Thinking clipped at 8 KB.") : null))
 }
 
-export function LogBlocks(parts: LogPart[], legacy: boolean, _output: boolean, open: ReadonlySet<string>, onToggle: (id: string, tail?: boolean) => void, now?: number) {
+export function LogBlocks(parts: LogPart[], legacy: boolean, open: ReadonlySet<string>, onToggle: (id: string, tail?: boolean) => void, now?: number) {
   const out: ComponentChildren[] = []
   const tools: ToolRow[] = []
   let at = 0

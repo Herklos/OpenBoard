@@ -181,6 +181,7 @@ export function presentLines(boardDir: string, rows: LogLine[], opts: { readOnly
       delete hidden.diff
       delete hidden.clipped
       delete hidden.cmd
+      delete hidden.detail
       return hidden
     }
     if (next.type !== "text" && next.type !== "reasoning") return next
@@ -264,7 +265,7 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
   const gates = gatesOf(opts.show)
   const output = gates.output && !opts.readOnly
   const shown = (rows: LogLine[]) => presentLines(boardDir, rows, opts)
-  if (!slice) {
+  if (!slice || (slice.size === 0 && daily.length > 0)) {
     const lines = shown(synthesize(daily, gates, opts.roots, output))
     const head = applyLife(headOf(daily), boardDir, id)
     const live = head.state === "running" && lines.length === 0 && !!head.startedAt

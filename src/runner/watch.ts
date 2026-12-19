@@ -56,8 +56,8 @@ export function childDone(this: Runner, id: string): void {
   this.retained.delete(id)
   for (const [child, owner] of this.children) {
     if (owner !== id) continue
-    if (parent && parent !== child) this.children.set(child, parent)
-    else this.retained.set(child, card)
+    if (parent && parent !== child && this.tracking(parent)) this.children.set(child, parent)
+    else { this.retained.set(child, card); this.children.delete(child) }
   }
 }
 export function cardOf(this: Runner, id: string): string | undefined {

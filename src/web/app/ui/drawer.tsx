@@ -43,10 +43,6 @@ export function Drawer(props: { title: string; labelledBy?: string; focusSelecto
       else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus() }
     }
     document.addEventListener("keydown", onKey)
-    const preferred = focusSelector.current ? root?.querySelector?.(focusSelector.current) as HTMLElement | null : null
-    const first = nodes()[0]
-    if (preferred) preferred.focus()
-    else if (!focusSelector.current) (first ?? root)?.focus()
     return () => {
       document.removeEventListener("keydown", onKey)
       release()
@@ -54,7 +50,13 @@ export function Drawer(props: { title: string; labelledBy?: string; focusSelecto
       const back = opener?.isConnected ? opener : previous?.isConnected ? previous : null
       back?.focus()
     }
-  }, [props.view])
+  }, [])
+  useEffect(() => {
+    const root = ref.current
+    const sel = props.focusSelector
+    const pick = (sel ? root?.querySelector?.(sel) : root?.querySelector?.(FOCUSABLE) ?? root) as HTMLElement | null
+    pick?.focus()
+  }, [props.view, props.focusSelector])
   return (
     <div class="drawer-back" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose() }}>
       <div class="drawer" data-view={props.view} role="dialog" aria-modal="true" aria-label={props.labelledBy ? undefined : props.title} aria-labelledby={props.labelledBy} tabIndex={-1} ref={ref} onMouseDown={(event) => {

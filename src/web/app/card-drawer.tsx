@@ -20,7 +20,7 @@ import { ParkCallout, type ParkedInfo } from "./stall/parked.tsx"
 import { useRecordReload } from "./attachments/reload.ts"
 import { DrawerQuestions } from "./settled/drawer-questions.tsx"
 
-type LogProps = { session: string; card: string; onClose: () => void }
+type LogProps = { session: string; card: string; onClose: () => void; onReady?: () => void }
 
 function useLogEntry(s: string): ComponentType<LogProps> | null {
   const [V, setV] = useState<ComponentType<LogProps> | null>(null)
@@ -157,6 +157,7 @@ function dropCard(id: string): void { editHash(id, false) }
 
 export function CardDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const LogEntry = useLogEntry(openSession.value)
+  const [logReady, setLogReady] = useState(0)
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [events, setEvents] = useState<TimelineEvent[]>([])
   const [older, setOlder] = useState(false)
@@ -167,6 +168,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const [filesOpen, setFilesOpen] = useState(false)
   const [shown, setShown] = useState(20)
   useEffect(() => { cardHash(id); setOpened({}); setFilesOpen(false); setShown(20) }, [id])
+  useEffect(() => { if (!openSession.value) setLogReady(0) }, [openSession.value])
   useRecordReload(id, setRecord)
   useEffect(() => {
     if (phase !== "ready") return
@@ -269,9 +271,11 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       panel.value = "new"
     }
   }
-  if (openSession.value) return LogEntry ? <LogEntry session={openSession.value} card={id} onClose={close} /> : <Drawer title="Session log" onClose={close}>{logBones()}</Drawer>
+  const inLog = openSession.value
+  const mark = inLog ? logReady ? "log-title" : "" : ready ? "card-title" : ""
   return (
-    <Drawer title={ready ? title : id} labelledBy={ready ? "card-title" : undefined} focusSelector={ready ? "#card-title" : undefined} onClose={close}>
+    <Drawer title={inLog ? "Session log" : ready ? title : id} labelledBy={mark || undefined} focusSelector={mark ? "#" + mark : undefined} view={inLog && logReady ? "log" : undefined} onClose={close}>
+      {inLog ? (LogEntry ? <LogEntry session={openSession.value} card={id} onClose={close} onReady={() => setLogReady(1)} /> : logBones()) : [
       <div class="drawer-head">
         <div class="drawer-idrow">
           {id ? <IdChip id={id} /> : null}
@@ -293,8 +297,8 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           </div>
         ) : null}
         {ready && metaLine ? <p class="meta">{metaLine}</p> : null}
-      </div>
-      <p class="vh" role="status" aria-live="polite">{gate.live}</p>
+      </div>,
+      <p class="vh" role="status" aria-live="polite">{gate.live}</p>,
       <div class="drawer-body">
         {ready && parked ? <ParkCallout id={id} parked={parked} role={String(row.owner_role ?? row.role ?? "")} limit={dailyLimit()} record={row} /> : null}
         {phase === "loading" && skeleton ? <div class="skeleton" aria-hidden="true"><span /><span /><span /></div> : null}
@@ -349,11 +353,12 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         {visible.length ? section("Timeline", <ul class="timeline">
               {visible.map((group) => <TimelineBlock key={group.key} group={group} expanded={opened[group.key] ?? group.open} onToggle={(next) => setOpened((current) => ({ ...current, [group.key]: next }))} />)}
             </ul>, timeline.length > shown || older ? <button type="button" class="btn btn-ghost" onClick={() => { setShown((value) => value + 20); if (older) loadOlder() }}>Show older</button> : null) : null}
-      </div>
+      </div>,
       <div class="drawer-foot">
         {ready && gate.hold ? <DecisionHoldView hold={gate.hold} /> : ready ? <ActionRow item={withGroup(record, id)} place="drawer" retry={gate.retry ?? undefined} onDecide={gate.mark} /> : null}
         {ready ? <Button label="Copy CLI" icon={Copy} class="quiet" onClick={() => { const command = copyCommand(withGroup(record ?? { id }, id)); if (command) copy(command) }} /> : null}
-      </div>
+      </div>,
+      ]}
     </Drawer>
   )
 }

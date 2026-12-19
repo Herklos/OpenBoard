@@ -337,7 +337,7 @@ test("rendered tool rows show the child-session link and the full group summary"
       { k: "tool", id: "b", u: "read", s: "error", g: "src/fetch.test.ts", ms: 300, err: "nope" },
       { k: "tool", id: "c", u: "task", s: "completed", g: "delegate work", child: "ses_child" },
       { k: "tool", id: "d", u: "task", s: "completed", g: "unverified", child: "../secret" },
-    ], false, false, new Set<string>(), () => {}), root)
+    ], false, new Set<string>(), () => {}), root)
   const text = root.textContent ?? ""
   assert.match(text, /Read 2 files/)
   assert.match(text, /fetch\.ts, fetch\.test\.ts/)
@@ -359,7 +359,7 @@ test("an expanded tool keeps the error under the row and not again in the panel"
   const ui = uiMod
   ui.render(ui.LogBlocks([
     { k: "tool", id: "sh", u: "bash", s: "error", g: "npm test", err: "boom-secret", cmd: "npm test", output: "nope" },
-  ], false, true, new Set(["sh"]), () => {}), root)
+  ], false, new Set(["sh"]), () => {}), root)
   const blocks = walk(root).filter((node) => node.nodeType === 1 && node.getAttribute("class") === "bh" && (node.textContent ?? "").startsWith("Error"))
   assert.equal(blocks.length, 0)
   const errors = walk(root).filter((node) => node.nodeType === 1 && node.getAttribute("class") === "er")
@@ -379,7 +379,7 @@ test("thinking preview, copy toasts, tool row name and End focus", async () => {
       { k: "tool", id: "rd", u: "read", s: "completed", g: "src/net/fetch.ts", meta: "7 lines", ms: 100, output: "body" },
       { k: "tool", id: "sh", u: "bash", s: "error", g: "npm test -- fetch", meta: "exit 1", ms: 4200, cmd: "npm test -- fetch", output: "nope", diff: "--- a/f\n+++ b/f\n-old\n+new" },
       { k: "tool", id: "ed", u: "edit", s: "completed", g: "a.ts", ms: 100, input: "patch" },
-    ], false, true, new Set<string>(), () => {}), root)
+    ], false, new Set<string>(), () => {}), root)
   const runningThink = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "P" && (node.textContent ?? "").includes("Thinking…"))
   assert.ok(runningThink)
   assert.equal(runningThink.getAttribute("aria-expanded"), null)
@@ -441,7 +441,7 @@ test("thinking preview, copy toasts, tool row name and End focus", async () => {
   assert.equal(walk(root).some((node) => (node.getAttribute("href") ?? "").startsWith("javascript:")), false)
   assert.equal((root.textContent ?? "").includes("[docs](https://example.com/docs)"), false)
   assert.match(root.textContent ?? "", /\[nope\]\(javascript:alert\(1\)\)/)
-  ui.render(ui.LogBlocks([{ k: "think", id: "th", x: clip, ms: 12000, end: true, c: true }], false, true, new Set(["th"]), () => {}), root)
+  ui.render(ui.LogBlocks([{ k: "think", id: "th", x: clip, ms: 12000, end: true, c: true }], false, new Set(["th"]), () => {}), root)
   assert.match(root.textContent ?? "", /Thinking clipped at 8 KB\./)
   ui.render(null, root)
   const view = readFileSync(new URL("../../src/web/app/log/log-view.tsx", import.meta.url), "utf8")
@@ -466,7 +466,7 @@ test("copy CLI, jump count, live timers, todos and stylesheet retry", async () =
     { k: "tool", id: "run", u: "bash", s: "running", g: "npm test", t0: "2020-01-01T00:00:00.000Z", ms: 10 },
     { k: "think", id: "th", x: "hmm", ms: 10, end: false, c: false, t0: "2020-01-01T00:00:00.000Z" },
     { k: "tool", id: "td", u: "todowrite", s: "completed", g: "1 of 2 done", input: "done: ship the log\nopen: write tests" },
-  ], false, true, new Set(["td"]), () => {}, now), root)
+  ], false, new Set(["td"]), () => {}, now), root)
   assert.match(root.textContent ?? "", /5s/)
   assert.match(root.textContent ?? "", /Thinking… 5s/)
   assert.match(root.textContent ?? "", /☑/)
