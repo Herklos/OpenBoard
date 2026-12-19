@@ -1,3 +1,5 @@
+import { loadRoutingConfig } from "./config.ts"
+
 export type QuestionEvent = { seq?: number; ts?: string; type: string; data: Record<string, unknown> }
 
 export type QuestionThread = {
@@ -7,15 +9,30 @@ export type QuestionThread = {
   askedBy: string
   at: string
   topic?: string
-  state: "open" | "answered"
+  state: "open" | "escalated" | "answered"
   answer?: string
   answeredBy?: string
   answeredAt?: string
   answerSeq?: number
   routed?: string
+  model?: string
+  escalated?: { why: string; rule: string; at: string; role?: string; session?: string }
+  supersededBy?: number
+  overruledAnswer?: string
 }
 
 const textOf = (value: unknown): string | undefined => typeof value === "string" && value ? value : undefined
+
+function stampAnswer(item: QuestionThread, event: QuestionEvent, answer: string | undefined, answeredBy: string | undefined, routed: string | undefined, model: string | undefined): QuestionThread {
+  return {
+    ...item, state: "answered", answeredAt: event.ts ?? "",
+    ...(answer ? { answer } : {}),
+    ...(answeredBy ? { answeredBy } : {}),
+    ...(typeof event.seq === "number" ? { answerSeq: event.seq } : {}),
+    ...(routed ? { routed } : {}),
+    ...(model ? { model } : {}),
+  }
+}
 
 export function foldQuestions(events: readonly QuestionEvent[], id: string): QuestionThread[] {
   const open: QuestionThread[] = []
@@ -34,17 +51,36 @@ export function foldQuestions(events: readonly QuestionEvent[], id: string): Que
       })
       continue
     }
+    if (event.type === "escalated" && typeof event.data.ref === "number") {
+      const item = open.find((row) => row.ref === event.data.ref && row.state === "open")
+      const why = textOf(event.data.why)
+      const rule = textOf(event.data.rule)
+      if (item && why && rule) {
+        const role = textOf(event.data.role)
+        const session = textOf(event.data.session)
+        item.state = "escalated"
+        item.escalated = { why, rule, at: event.ts ?? "", ...(role ? { role } : {}), ...(session ? { session } : {}) }
+      }
+      continue
+    }
     if (event.type !== "unblock") continue
     const answer = textOf(event.data.answer) ?? textOf(event.data.note)
     const answeredBy = textOf(event.data.answeredBy) ?? textOf(event.data.role)
     const routed = textOf(event.data.routed)
-    const close = (item: QuestionThread): QuestionThread => ({
-      ...item, state: "answered", answeredAt: event.ts ?? "",
-      ...(answer ? { answer } : {}),
-      ...(answeredBy ? { answeredBy } : {}),
-      ...(typeof event.seq === "number" ? { answerSeq: event.seq } : {}),
-      ...(routed ? { routed } : {}),
-    })
+    const model = textOf(event.data.model)
+    if (typeof event.data.supersedes === "number" && typeof event.seq === "number") {
+      const prior = done.find((item) => item.answerSeq === event.data.supersedes)
+      if (prior) {
+        prior.supersededBy = event.seq
+        if (answer) {
+          prior.overruledAnswer = answer
+          prior.answer = answer
+        }
+        if (answeredBy) prior.answeredBy = answeredBy
+        if (model) prior.model = model
+      }
+    }
+    const close = (item: QuestionThread) => stampAnswer(item, event, answer, answeredBy, routed, model)
     if (typeof event.data.ref === "number") {
       const at = open.findIndex((item) => item.ref === event.data.ref)
       if (at >= 0) done.push(close(open.splice(at, 1)[0]!))
@@ -57,7 +93,15 @@ export function foldQuestions(events: readonly QuestionEvent[], id: string): Que
 }
 
 export function openQuestions(events: readonly QuestionEvent[], id: string): QuestionThread[] {
+  return foldQuestions(events, id).filter((item) => item.state === "open" || item.state === "escalated")
+}
+
+export function plannerOpenQuestions(events: readonly QuestionEvent[], id: string): QuestionThread[] {
   return foldQuestions(events, id).filter((item) => item.state === "open")
+}
+
+export function escalatedQuestions(events: readonly QuestionEvent[], id: string): QuestionThread[] {
+  return foldQuestions(events, id).filter((item) => item.state === "escalated")
 }
 
 export function hasOpenQuestion(events: readonly QuestionEvent[], id: string): boolean {
@@ -103,4 +147,11 @@ export function openWorkBlocksFor(events: readonly QuestionEvent[], id: string):
     applyOpenWork(open, event, next)
   }
   return open.map(({ kind, cause, since }) => ({ kind, cause, since }))
+}
+
+export function recordListedForOwner(boardDir: string, events: readonly QuestionEvent[], record: { id: string; status?: string; run: { phase: string } }): boolean {
+  if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") return false
+  if (record.run.phase === "awaiting_approval" || record.run.phase === "held") return true
+  const open = loadRoutingConfig(boardDir).questions === "planner_first" ? escalatedQuestions(events, record.id) : openQuestions(events, record.id)
+  return open.length > 0
 }

@@ -16,6 +16,8 @@ import { decisionSeen, groupHash } from "./inbox.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
 import { applyOpenWork, foldQuestions, openWorkBlocksFor, type WorkBlock } from "./routing/questions.ts"
+import { settledView } from "./routing/settled.ts"
+import { needsQuestionState } from "./routing/views.ts"
 import { boardRoot } from "./root.ts"
 import { duration } from "./web/text.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
@@ -203,6 +205,7 @@ type NeedsItem = Omit<NeedsReason, "summary" | "blockers"> & {
   blocked?: string
   parked?: NonNullable<ReturnType<typeof loopGuardInfo>>
   waitingReason?: { kind?: string; code: string; text: string }
+  question?: { ref: number; text: string; askedBy: string; route?: string; why?: string }
   untrusted?: true
 }
 
@@ -664,6 +667,11 @@ function questionThreads(events: readonly { seq?: number; ts: string; type: stri
     ...(item.answer ? { answer: item.answer } : {}),
     ...(item.answeredBy ? { answeredBy: item.answeredBy } : {}),
     ...(item.answeredAt ? { answeredAt: item.answeredAt } : {}),
+    ...(item.escalated ? { escalated: item.escalated } : {}),
+    ...(item.routed ? { routed: item.routed } : {}),
+    ...(item.model ? { model: item.model } : {}),
+    ...(item.supersededBy !== undefined ? { supersededBy: item.supersededBy } : {}),
+    ...(item.overruledAnswer ? { overruledAnswer: item.overruledAnswer } : {}),
   }))
 }
 
@@ -805,18 +813,18 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     }
     for (const row of runnerNeedItems(state, now, opts.models, opts.credentialNames, opts.stopFile === true)) items.push(row)
     for (const record of index.records) {
-      const blocks = openWorkBlocks(state.events, record.id)
+      const routed = needsQuestionState(state, opts.boardDir, record)
+      const blocks = routed.blocks
       if (!blocks.length || record.run.phase === "cancelled" || record.status === "cancelled") continue
       const line = `Blocked: ${blocks[0]!.kind} · ${blocks[0]!.cause}`
+      const asked = routed.question ? { waitingReason: { kind: "question" as const, code: "question", text: "Waiting for an answer." }, question: routed.question } : {}
       const existing = items.find((item) => item.id === record.id)
       if (existing) {
         existing.blockers = [...(existing.blockers ?? []), ...blocks]
-        if (blocks.some((block) => block.kind === "question"))
-          existing.waitingReason = { kind: "question", code: "question", text: "Waiting for an answer." }
+        if (routed.question) { existing.waitingReason = asked.waitingReason; existing.question = routed.question }
         continue
       }
       const sinceUtc = blocks[0]!.since
-      const question = blocks.some((block) => block.kind === "question")
       items.push({
         id: record.id, title: record.title, kind: record.kind, ...cardFields(record, true),
         ...(record.body ? { body: record.body } : {}),
@@ -824,8 +832,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
         blockers: blocks, evidence: record.run.last?.evidence ?? null,
         submitter: record.run.last ? { role: record.run.last.role, family: record.run.last.family } : null,
         reply: "", commands: [], seen: null, requeueable: false, gate: false,
-        domain: domainOf(record, state.config), untrusted: true,
-        ...(question ? { waitingReason: { kind: "question", code: "question", text: "Waiting for an answer." } } : {}),
+        domain: domainOf(record, state.config), untrusted: true, ...asked,
       })
     }
     for (const [id, guard] of guardById) {
@@ -883,7 +890,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const handoff = latestHandoff(state.events, byId)
     const usageToday = partialUsageText(todayUsage(state.events, now))
     const stall = runnerStall(state, { now, stopFile: opts.stopFile })
-    out.needs = { items: capped.items, stall, blockers: stall.blockers, ...contextNeeds(state.events, opts.boardDir, opts.needsIds ? visible.map(({ id }) => id) : undefined), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}), ...(handoff ? { latestHandoff: handoff } : {}), ...(usageToday ? { usageToday } : {}) }
+    out.needs = { items: capped.items, stall, blockers: stall.blockers, settled: settledView(state, opts.boardDir ?? ""), ...contextNeeds(state.events, opts.boardDir, opts.needsIds ? visible.map(({ id }) => id) : undefined), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}), ...(handoff ? { latestHandoff: handoff } : {}), ...(usageToday ? { usageToday } : {}) }
   }
 
   if (!want || want === "board") {

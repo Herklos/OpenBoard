@@ -7,6 +7,7 @@ import { BoardError } from "../store.ts"
 import type { Runner } from "./class.ts"
 import { denialCause, quietStartDetail, sameProvider, sessionUsage } from "./facts.ts"
 import { cardFailureSignature, consecutiveCardFailures, isCardScopedFailure } from "./card-guard.ts"
+import { escalateFailedQuestions } from "../routing/runner.ts"
 import { isProviderFailure, SUSPEND_MS, type ActiveSession } from "./types.ts"
 
 export async function stop(this: Runner, id: string, session: ActiveSession, reason: string, cause?: Cause, why?: string, probe?: boolean) {
@@ -152,6 +153,7 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
     : reason === "idle" ? "idle"
     : reason === "step_limit" ? "limit"
     : "failed"
+  if (session.cause === "question_open" && !retrying && outcome === "failed" && session.questionRefs?.length) escalateFailedQuestions(board, session.questionRefs)
   const card = record ?? session.lastClaimed
   const reply = outcome === "neutral" ? undefined : lastAssistantText(facts) ?? lastAssistantText(session.waited?.value)
   const usage = sessionUsage(facts)

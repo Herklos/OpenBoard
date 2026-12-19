@@ -70,6 +70,8 @@ export type ActiveSession = {
   fallback?: Fallback
   override?: ModelOverride
   role: string
+  cause?: "question_open"
+  questionRefs?: { id: string; ref: number }[]
   lastActivity: number
   startedAt: number
   steps: number

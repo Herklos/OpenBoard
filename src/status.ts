@@ -66,6 +66,7 @@ export type StatusData = {
   formatNewer?: string
   stall?: import("./stall/status.ts").RunnerStall
   pinnedClock?: boolean
+  routing?: string[]
 }
 
 const stepRole = (record: BoardRecord) => {
@@ -548,6 +549,7 @@ export function statusText(data: StatusData): string {
     ...(data.requireConfiguredModel === false ? ["Model check: off (runner.require_configured_model false)"] : []),
     ...(data.login ?? []),
     ...data.roles.map((role) => `${role.role}: ${role.line}`),
+    ...(data.routing ?? []),
     ...stallStatusLines(data.stall, data.pinnedClock),
     ...(data.usageStop ? [usageStopLine(data.usageStop)] : []),
     ...(data.usageToday ? [data.usageToday] : []),

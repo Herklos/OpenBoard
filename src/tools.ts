@@ -11,6 +11,7 @@ import { bareTaskWarning } from "./guards.ts"
 import { addAgentNote, boardDirFromLog } from "./context.ts"
 import { suggestNote } from "./context-suggestions.ts"
 import { contextTools } from "./context/tools.ts"
+import { routingTools } from "./routing/tools.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 import { viewsFromBoard } from "./views.ts"
 import { ancestorsOf, childrenOf, parentId, resolveRelation } from "./relations.ts"
@@ -395,6 +396,7 @@ export const TOOLS: ToolDef[] = [
     },
   },
   ...contextTools, boardAttach,
+  ...routingTools,
 ]
 
 /** Owner-only tool: registered for the owner agent and denied to every work agent in .opencode/agents. */

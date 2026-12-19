@@ -46,7 +46,7 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
   }
   const action = raw.action
-  if (action === "answer") return routingActionFrom(raw)
+  if (action === "answer" || action === "overrule" || action === "settled_ack") return routingActionFrom(raw)
   if (action === "choose") {
     const id = plain("id")
     const option = plain("option")

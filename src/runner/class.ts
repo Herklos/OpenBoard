@@ -8,6 +8,7 @@ import { openRunnerSessions } from "../status.ts"
 import type { BoardRecord } from "../store.ts"
 import type { Unmerged } from "../worktree.ts"
 import { appendActivity } from "../activity.ts"
+import { escalateFailedQuestions, syncRoutingQuestions } from "../routing/runner.ts"
 import { runnerNextSessions, type WorktreeNote } from "./next.ts"
 import { runnerAvailability, type ActiveSession, type Fallback, type RunnerDeps, type RunnerGate, type StartResult } from "./types.ts"
 import * as start from "./start.ts"
@@ -22,7 +23,8 @@ export interface Runner {
   start(role: string, skill?: string, probe?: string, preferId?: string, fallback?: Fallback, previous?: Cause, intend?: string): Promise<string | false>
   startBody(role: string, skill?: string, probe?: string, preferId?: string, fallback?: Fallback, previous?: Cause, intend?: string): Promise<string | false>
   providersFor(role: string): string[]
-  noteStart(session: ActiveSession, id: string | null, probe?: string): void
+  noteStart(session: ActiveSession, id: string | null, probe?: string, cause?: string): void
+  startQuestionSession(pending: { id: string; ref: number; title?: string; question?: string; askedBy?: string; topic?: string }[]): Promise<boolean>
   retryStart(session: ActiveSession, cause: Cause, id?: string, facts?: unknown): Promise<string | false>
   journalWait(note: WorktreeNote): void
   dependencyWait(record: BoardRecord, cfg: RunnerConfig): Unmerged | undefined
@@ -181,6 +183,15 @@ export class Runner {
     for (const [role, def] of Object.entries(board.config.roles)) {
       if (!def.independent_of) continue
       families[role] = await schedulingFamily(this, role)
+    }
+    const routed = syncRoutingQuestions(board, this.deps.boardDir, now())
+    if (routed.enabled && routed.pending.length) {
+      const busy = [...this.active.values()].some((session) => session.cause === "question_open" && !session.stopping)
+      const day = now().toISOString().slice(0, 10)
+      const room = this.active.size < cfg.max_concurrent && (board.runner.days[day] ?? 0) < cfg.max_sessions_per_day
+      if (!busy && board.config.roles.planner && !board.runner.suspended.planner && room) {
+        if (!await this.startQuestionSession(routed.pending)) escalateFailedQuestions(board, routed.pending)
+      }
     }
     while (board.writable && this.active.size < cfg.max_concurrent
       && (board.runner.days[now().toISOString().slice(0, 10)] ?? 0) < cfg.max_sessions_per_day) {

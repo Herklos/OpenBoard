@@ -5,7 +5,8 @@ import type { Config, FlowEntry, Role } from "../config.ts"
 import type { Refusal } from "../guards.ts"
 import type { Repeat, RepeatRun } from "../repeat.ts"
 import { BOARD_FORMAT, BoardError, emptyState, formatNewerHint, limits, type Actor, type BoardRecord, type Fields, type FileInput, type History, type Lease, type Link, type NeedsReason, type Open, type OwnerNote, type ReviewNote, type RunnerState, type SnapshotState, type Submission } from "./types.ts"
-import { answerQuestion, type AnswerOpts } from "../routing/answer.ts"
+import { answerQuestion, escalateQuestion, overruleQuestion, type AnswerOpts } from "../routing/answer.ts"
+import type { EscalationRule } from "../routing/rules.ts"
 import type { Ops } from "./ops.ts"
 import { register as register_fold } from "./fold.ts"
 import { register as register_commit } from "./commit.ts"
@@ -196,6 +197,14 @@ export class Board {
     const record = this.get(id)
     answerQuestion((type, data) => op.commit(this as unknown as Open, type, data), this.events, record, text, opts)
     return this.get(id)
+  }
+  escalate(id: string, ref: number, why: string, rule: EscalationRule, opts?: { role?: string; session?: string }): BoardRecord {
+    const record = this.get(id)
+    escalateQuestion((type, data) => op.commit(this as unknown as Open, type, data), this.events, record, ref, why, rule, opts)
+    return this.get(id)
+  }
+  overrule(args: { seq?: number; id?: string; ref?: number; text: unknown; sendBack?: boolean }): { sentBack: boolean } {
+    return overruleQuestion(this, args)
   }
   unblock(session: string, id: string, note?: unknown){ return op.unblock(this as unknown as Open, session, id, note) }
   verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number; criteria?: unknown; rule?: unknown }): BoardRecord{ return op.verify(this as unknown as Open, session, id, v) }

@@ -1,0 +1,240 @@
+process.env.TZ = "UTC"
+import assert from "node:assert/strict"
+import test from "node:test"
+import { readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { A, approvedSpecAndTask, codeOf, readyTask, tmpBoard } from "../helpers.ts"
+import { CLASS_LIMITS, type RunnerConfig } from "../../src/config.ts"
+import { Runner } from "../../src/runner.ts"
+import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
+import { foldQuestions } from "../../src/routing/questions.ts"
+import { escalateFailedQuestions, syncRoutingQuestions } from "../../src/routing/runner.ts"
+import { createPush } from "../../src/push.ts"
+import { Board } from "../../src/store.ts"
+
+const limits: RunnerConfig = {
+  enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
+  global_steps: true, global_idle: true, class_limits: CLASS_LIMITS, triggers: [], require_configured_model: true,
+}
+const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
+
+function routing(boardDir: string, questions: "owner" | "planner_first", timeout = 30) {
+  const path = join(boardDir, "config.yaml")
+  writeFileSync(path, readFileSync(path, "utf8") + `\nrouting:\n  questions: ${questions}\n  timeout_minutes: ${timeout}\n`)
+}
+
+function ask(board: Board, id: string, cause: string, topic?: string) {
+  board.claim("builder", A, id)
+  board.block(A.session, id, "question", cause, topic)
+  const ref = foldQuestions(board.events, id).find((item) => item.question === cause)!.ref
+  board.release(A.session, id)
+  return ref
+}
+
+function rig(questions: "owner" | "planner_first" = "planner_first", over: Partial<RunnerConfig> = {}) {
+  let now = new Date("2026-12-19T10:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const boardDir = join(t.dir, "b")
+  routing(boardDir, questions, 30)
+  const prompts: string[] = []
+  const created: string[] = []
+  let n = 0
+  const waits = new Map<string, (value?: unknown) => void>()
+  const client = {
+    async create(agent: string) { created.push(agent); return `ses-${++n}` },
+    async prompt(_session: string, text: string) { prompts.push(text) },
+    wait: (session: string) => new Promise((resolve) => waits.set(session, resolve)),
+    async interrupt(session: string) { waits.get(session)?.() },
+  }
+  const cfg = { ...limits, ...over }
+  const runner = new Runner({
+    board: t.board, boardDir, now: () => now, client, sandbox: "on", env: { OPENBOARD_RUNNER: "1" },
+    familyOfAgent: async () => "anthropic", config: () => cfg,
+  })
+  return { t, boardDir, prompts, created, runner, setNow: (d: Date) => { now = d }, end: (id: string, value?: unknown) => waits.get(id)?.(value) }
+}
+
+test("planner_first batches open questions into one question_open session and owner mode starts none", async () => {
+  const routed = rig()
+  const a = readyTask(routed.t, "One")
+  const b = readyTask(routed.t, "Two")
+  ask(routed.t.board, a, "Retry budget?", "technical")
+  ask(routed.t.board, b, "Diff library?", "technical")
+  await routed.runner.trigger()
+  assert.deepEqual(routed.created, ["planner"])
+  assert.equal(routed.prompts.length, 1)
+  const prompt = routed.prompts[0]!
+  assert.match(prompt, /Do NOT call board_claim/)
+  assert.match(prompt, /acceptance/)
+  assert.match(prompt, /board_answer/)
+  assert.match(prompt, /board_escalate/)
+  assert.match(prompt, /Retry budget\?/)
+  assert.match(prompt, /Diff library\?/)
+  assert.equal(routed.t.board.events.some((event) => event.type === "runner_started" && event.data.cause === "question_open"), true)
+  assert.equal(routed.t.board.events.some((event) => event.type === "claimed" && event.data.session === "ses-1"), false)
+  await routed.runner.trigger()
+  assert.equal(routed.created.length, 1)
+  const quiet = rig("owner")
+  const id = readyTask(quiet.t, "Owner")
+  ask(quiet.t.board, id, "Which store?", "technical")
+  await quiet.runner.trigger()
+  assert.deepEqual(quiet.created, [])
+  assert.equal(quiet.t.board.events.some((event) => event.type === "escalated"), false)
+})
+
+test("R1, R3 and R5 escalate before a planner session; R4 times out and a failed session escalates", async () => {
+  const product = rig()
+  const id = readyTask(product.t, "Product")
+  ask(product.t.board, id, "Ship the free tier?", "product")
+  await product.runner.trigger()
+  assert.deepEqual(product.created, [])
+  assert.equal(foldQuestions(product.t.board.events, id).find((item) => item.question.startsWith("Ship"))?.escalated?.rule, "tagged_product")
+
+  const cited = rig()
+  const cid = readyTask(cited.t, "Cited")
+  ask(cited.t.board, cid, "Does OB7 still apply?", "technical")
+  await cited.runner.trigger()
+  assert.deepEqual(cited.created, [])
+  assert.equal(foldQuestions(cited.t.board.events, cid)[0]?.escalated?.rule, "rule_cited")
+
+  const loop = rig()
+  const lid = readyTask(loop.t, "Loop")
+  const dir = loop.boardDir
+  const first = ask(loop.t.board, lid, "First?", "technical")
+  plannerAnswerQuestion(loop.t.board, dir, lid, first, "A", PLANNER)
+  const second = ask(loop.t.board, lid, "Second?", "technical")
+  plannerAnswerQuestion(loop.t.board, dir, lid, second, "B", PLANNER)
+  ask(loop.t.board, lid, "Third?", "technical")
+  await loop.runner.trigger()
+  assert.deepEqual(loop.created, [])
+  assert.equal(foldQuestions(loop.t.board.events, lid).find((item) => item.question === "Third?")?.escalated?.rule, "loop_guard")
+
+  const timed = rig()
+  const tid = readyTask(timed.t, "Timeout")
+  ask(timed.t.board, tid, "Still waiting?", "technical")
+  timed.setNow(new Date("2026-12-19T10:30:00.000Z"))
+  await timed.runner.trigger()
+  assert.deepEqual(timed.created, [])
+  const waiting = foldQuestions(timed.t.board.events, tid)[0]!
+  assert.equal(waiting.escalated?.rule, "timeout")
+  assert.match(waiting.escalated?.why ?? "", /30 minutes/)
+
+  const failed = rig()
+  const fid = readyTask(failed.t, "Fail")
+  const ref = ask(failed.t.board, fid, "How many?", "technical")
+  failed.runner.deps.client.create = async () => { throw new Error("down") }
+  await failed.runner.trigger()
+  assert.equal(foldQuestions(failed.t.board.events, fid)[0]?.escalated?.rule, "planner_failed")
+  const session = rig()
+  const sid = readyTask(session.t, "Session")
+  ask(session.t.board, sid, "Batch me?", "technical")
+  await session.runner.trigger()
+  session.end("ses-1", { failed: true })
+  await new Promise((resolve) => setImmediate(resolve))
+  await session.runner.trigger()
+  assert.equal(foldQuestions(session.t.board.events, sid)[0]?.escalated?.rule, "planner_failed")
+  assert.equal(ref > 0, true)
+})
+
+test("syncRoutingQuestions is a no-op in owner mode and ignores a bad timestamp", () => {
+  const t = tmpBoard(() => new Date("2026-12-19T12:00:00.000Z"))
+  const boardDir = join(t.dir, "b")
+  routing(boardDir, "owner")
+  const id = readyTask(t, "Quiet")
+  ask(t.board, id, "Anything?", "technical")
+  assert.deepEqual(syncRoutingQuestions(t.board, boardDir, new Date()), { enabled: false, pending: [] })
+  const events = [{ seq: 1, ts: "not-a-time", type: "block", data: { id: "T-9", kind: "question", cause: "When?", role: "builder", topic: "technical" } }]
+  let escalated = 0
+  const fake = {
+    events,
+    records: () => [{ id: "T-9", title: "T", status: "open", run: { phase: "queued" } }],
+    escalate() { escalated++ },
+    config: {},
+    get() { return { id: "T-9", kind: "task", fields: {}, cites: [], links: [] } },
+  }
+  writeFileSync(join(boardDir, "config.yaml"), "routing:\n  questions: planner_first\n  timeout_minutes: 1\n")
+  const synced = syncRoutingQuestions(fake as unknown as Board, boardDir, new Date("2026-12-19T12:00:00.000Z"))
+  assert.equal(synced.enabled, true)
+  assert.equal(synced.pending.length, 1)
+  assert.equal(escalated, 0)
+  escalateFailedQuestions(fake as unknown as Board, [{ id: "T-9", ref: 99 }])
+  assert.equal(escalated, 0)
+  escalateFailedQuestions(fake as unknown as Board, [{ id: "T-9", ref: 1 }])
+  assert.equal(escalated, 1)
+})
+
+test("push announces escalated questions only, once, under id|question|ref", async () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const other = readyTask(t, "Other")
+  const technical = ask(t.board, task.id, "Library?", "technical")
+  const product = ask(t.board, other, "Ship it?", "product")
+  t.board.escalate(other, product, "product call", "tagged_product")
+  const sent: { id: string; body: string; attention?: boolean; title?: string }[] = []
+  const push = createPush({ send: async (n) => { sent.push(n) }, enabled: true, session: async () => "s" })
+  await push.notify(t.board.list({ needsYou: true }), t.board)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0]!.id, `openboard:${other}|question|${product}`)
+  assert.equal(sent[0]!.title, "OpenBoard: needs you")
+  assert.equal(sent[0]!.attention, true)
+  assert.match(sent[0]!.body, new RegExp(`${other} .*\\(question: Ship it\\?\\)`))
+  assert.equal(sent[0]!.body.includes(String(technical)), false)
+  await push.notify(t.board.list({ needsYou: true }), t.board)
+  assert.equal(sent.length, 1)
+  const seeded = createPush({ send: async (n) => { sent.push(n) }, enabled: true, session: async () => "s" })
+  seeded.seed(t.board.list({ needsYou: true }), t.board)
+  await seeded.notify(t.board.list({ needsYou: true }), t.board)
+  assert.equal(sent.length, 1)
+})
+
+test("a product question stays open until the owner answers, a planner answer leaves acceptance, and an open question blocks claim", () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  routing(boardDir, "planner_first")
+  const { s, task } = approvedSpecAndTask(t)
+  const acceptance = structuredClone(t.board.get(s.id).fields.acceptance)
+  const product = ask(t.board, task.id, "Free tier?", "product")
+  assert.equal(codeOf(() => plannerAnswerQuestion(t.board, boardDir, task.id, product, "Yes.", PLANNER)), "escalation_required")
+  assert.equal(foldQuestions(t.board.events, task.id)[0]?.state, "open")
+  assert.equal(t.board.eligible("builder").some((record) => record.id === task.id), false)
+  t.board.answer(task.id, "No.", { ref: product, answeredBy: "owner" })
+  assert.equal(foldQuestions(t.board.events, task.id)[0]?.state, "answered")
+  assert.equal(foldQuestions(t.board.events, task.id)[0]?.answeredBy, "owner")
+  const technical = ask(t.board, task.id, "Retries?", "technical")
+  plannerAnswerQuestion(t.board, boardDir, task.id, technical, "Three.", PLANNER)
+  assert.deepEqual(t.board.get(s.id).fields.acceptance, acceptance)
+  t.board.close()
+  const again = t.reopen()
+  const threads = foldQuestions(again.events, task.id)
+  assert.equal(threads.find((item) => item.ref === product)?.answeredBy, "owner")
+  assert.equal(threads.find((item) => item.ref === technical)?.routed, "planner")
+  again.close()
+})
+
+test("a legacy unblock and a 0.13 escalated journal both replay", () => {
+  const legacy = tmpBoard()
+  const id = readyTask(legacy, "Legacy")
+  legacy.board.claim("builder", A, id)
+  legacy.board.block(A.session, id, "question", "One?")
+  legacy.board.block(A.session, id, "question", "Two?")
+  legacy.board.unblock(A.session, id, "both")
+  legacy.board.close()
+  const old = legacy.reopen()
+  assert.equal(foldQuestions(old.events, id).every((item) => item.state === "answered"), true)
+  old.close()
+
+  const next = tmpBoard()
+  const boardDir = join(next.dir, "b")
+  routing(boardDir, "planner_first")
+  const nid = readyTask(next, "Next")
+  const ref = ask(next.board, nid, "Count?", "technical")
+  next.board.escalate(nid, ref, "timeout", "timeout")
+  next.board.answer(nid, "Four.", { ref, answeredBy: "owner" })
+  next.board.close()
+  const replay = next.reopen()
+  const row = foldQuestions(replay.events, nid)[0]!
+  assert.equal(row.escalated?.rule, "timeout")
+  assert.equal(row.state, "answered")
+  assert.equal(row.answer, "Four.")
+  replay.close()
+})

@@ -2,6 +2,7 @@ import { stripVTControlCharacters } from "../cause.ts"
 import { BoardError, limits } from "../store/types.ts"
 import { clip } from "../text.ts"
 import { foldQuestions, openQuestions, type QuestionEvent, type QuestionThread } from "./questions.ts"
+import { autoEscalateRule, type EscalationRule } from "./rules.ts"
 
 export const QUESTION_TOPICS = ["product", "technical"] as const
 
@@ -11,6 +12,8 @@ export type AnswerOpts = {
   role?: string
   session?: string
   routed?: string
+  model?: string
+  supersedes?: number
 }
 
 export function checkedTopic(kind: unknown, topic: unknown): string | undefined {
@@ -45,14 +48,93 @@ export function answerQuestion(
   } else {
     const hit = foldQuestions(events, record.id).find((item) => item.ref === ref)
     if (!hit) throw new BoardError("question_not_found", `No question ${ref} on ${record.id}.`, "Pass the seq of an open question.")
-    if (hit.state !== "open") throw new BoardError("question_already_answered", `Question ${ref} on ${record.id} is already answered.`, "Pass an open question seq.")
+    if (hit.state === "answered" && hit.answerSeq !== opts?.supersedes)
+      throw new BoardError("question_already_answered", `Question ${ref} on ${record.id} is already answered.`, "Pass an open question seq.")
   }
   commit("unblock", {
     id: record.id, ref, note, answeredBy: opts?.answeredBy ?? "owner",
     ...(opts?.role ? { role: opts.role } : {}),
     ...(opts?.session ? { session: opts.session } : {}),
     ...(opts?.routed ? { routed: opts.routed } : {}),
+    ...(opts?.model ? { model: opts.model } : {}),
+    ...(typeof opts?.supersedes === "number" ? { supersedes: opts.supersedes } : {}),
   })
+}
+
+export function escalateQuestion(
+  commit: (type: string, data: Record<string, unknown>) => unknown,
+  events: readonly QuestionEvent[],
+  record: { id: string },
+  ref: number,
+  why: unknown,
+  rule: EscalationRule,
+  opts?: { role?: string; session?: string },
+): void {
+  if (typeof why !== "string") throw new BoardError("schema_invalid", "An escalation needs why.", "Say why the owner has to answer.")
+  if (why.length > limits.SUMMARY_MAX) throw new BoardError("too_large", `An escalation is at most ${limits.SUMMARY_MAX} characters.`, "Shorten why.")
+  if (!why.trim()) throw new BoardError("schema_invalid", "An escalation needs why.", "Say why the owner has to answer.")
+  const hit = foldQuestions(events, record.id).find((item) => item.ref === ref)
+  if (!hit) throw new BoardError("question_not_found", `No question ${ref} on ${record.id}.`, "Pass the seq of an open question.")
+  if (hit.state === "answered") throw new BoardError("question_already_answered", `Question ${ref} on ${record.id} is already answered.`, "Pass an open question seq.")
+  if (hit.state === "escalated") throw new BoardError("question_escalated", `Question ${ref} on ${record.id} is already escalated.`, "The owner answers an escalated question.")
+  commit("escalated", {
+    id: record.id, ref, why: why.trim(), rule,
+    ...(opts?.role ? { role: opts.role } : {}),
+    ...(opts?.session ? { session: opts.session } : {}),
+  })
+}
+
+type PlannerWho = { agent?: string; session?: string; model?: string }
+type PlannerBoard = {
+  events: readonly QuestionEvent[]
+  config: { approvals?: { keep?: { kind: string; field: string; equals: string }[] } }
+  get(id: string): { id: string; kind: string; fields: Record<string, unknown>; cites: string[]; links: { target: string }[] }
+  answer(id: string, text: string, opts?: AnswerOpts): unknown
+}
+
+export function plannerAnswerQuestion(board: PlannerBoard, boardDir: string, id: string, ref: number, answer: string, who: PlannerWho): unknown {
+  if (who.agent !== "planner") throw new BoardError("planner_only", "Only the planner can answer a routed question.", "Use board_escalate or leave the question for the owner.")
+  const record = board.get(id)
+  const hit = foldQuestions(board.events, id).find((item) => item.ref === ref)
+  if (!hit) throw new BoardError("question_not_found", `No question ${ref} on ${id}.`, "Pass the seq of an open question.")
+  if (hit.state === "escalated") throw new BoardError("question_escalated", `Question ${ref} on ${id} is escalated to the owner.`, "The owner answers an escalated question.")
+  if (hit.state === "answered") throw new BoardError("question_already_answered", `Question ${ref} on ${id} is already answered.`, "Pass an open question seq.")
+  const rule = autoEscalateRule(board, boardDir, record, hit)
+  if (rule) throw new BoardError("escalation_required", `Question ${ref} on ${id} must be escalated (${rule.rule}).`, rule.why)
+  return board.answer(id, answer, {
+    ref, answeredBy: "planner", routed: "planner", role: "planner",
+    ...(who.session ? { session: who.session } : {}),
+    ...(who.model ? { model: who.model } : {}),
+  })
+}
+
+type OverruleBoard = {
+  events: readonly QuestionEvent[]
+  records(): { id: string }[]
+  answer(id: string, text: string, opts?: AnswerOpts): unknown
+  requeue(id: string, note?: string): unknown
+  get(id: string): { id: string; run: { phase: string; pending?: { gate?: boolean } } }
+}
+
+function requeueable(record: { run: { phase: string; pending?: { gate?: boolean } } }): boolean {
+  const gate = record.run.phase === "awaiting_approval" && record.run.pending?.gate === true
+  return record.run.phase === "held" || (record.run.phase === "awaiting_approval" && !gate)
+}
+
+export function overruleQuestion(board: OverruleBoard, args: { seq?: number; id?: string; ref?: number; text: unknown; sendBack?: boolean }): { sentBack: boolean } {
+  const threads = board.records().flatMap((record) => foldQuestions(board.events, record.id).map((thread) => ({ id: record.id, thread })))
+  const hit = args.seq !== undefined
+    ? threads.find((item) => item.thread.answerSeq === args.seq)
+    : threads.find((item) => item.id === args.id && item.thread.ref === args.ref)
+  if (!hit || hit.thread.answerSeq === undefined) throw new BoardError("question_not_found", "No planner answer matches that question.", "Pass the planner answer seq, or the card id and question ref.")
+  const planner = hit.thread.answeredBy === "planner" || hit.thread.routed === "planner"
+  if (!planner) throw new BoardError("not_planner_answer", `Question ${hit.thread.ref} on ${hit.id} is not a planner answer.`, "Overrule a planner answer.")
+  if (hit.thread.supersededBy !== undefined) throw new BoardError("already_overruled", `The planner answer on ${hit.id} is already overruled.`, "Leave the owner answer in place.")
+  const record = board.get(hit.id)
+  const send = args.sendBack === true && requeueable(record)
+  board.answer(hit.id, args.text as string, { ref: hit.thread.ref, answeredBy: "owner", supersedes: hit.thread.answerSeq })
+  if (send) board.requeue(hit.id, typeof args.text === "string" ? args.text : undefined)
+  return { sentBack: send }
 }
 
 const oneLine = (value: string) => value.replace(/[\r\n\t]+/g, " ").replace(/ +/g, " ").trim()

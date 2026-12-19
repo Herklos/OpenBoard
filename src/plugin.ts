@@ -328,7 +328,7 @@ export default {
         },
         async (open) => { await ctx.session.form.cancel({ sessionID: open.sessionID, formID: open.formID, message: "decided elsewhere" }) },
       )
-      await push.notify(board.list({ needsYou: true }))
+      await push.notify(board.list({ needsYou: true }), board)
     }
     let chain: Promise<unknown> = Promise.resolve()
     const flush = () => (chain = chain.then(sync).catch(() => {}))
@@ -372,7 +372,7 @@ export default {
       } catch { runner = undefined }
       publishWriter(principal, board, runner)
       board.releaseOrphanLeases()
-      push.seed(board.list({ needsYou: true }))
+      push.seed(board.list({ needsYou: true }), board)
       writerStop = new AbortController()
       const live = runner
       if (live) void (async () => {
@@ -479,10 +479,10 @@ export default {
             let model = ""
             let actual: string | undefined
             let configured: string | undefined
-            if (watch || def.name === "board_claim") {
+            if (watch || def.name === "board_claim" || def.name === "board_answer") {
               const read = modelOfMessage(await ctx.session.context({ sessionID: c.sessionID }).catch(() => []), c.messageID)
               if (watch) actual = read
-              if (def.name === "board_claim") model = read ?? ""
+              if (def.name === "board_claim" || def.name === "board_answer") model = read ?? ""
             }
             if (watch) {
               try {

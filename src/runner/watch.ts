@@ -124,7 +124,7 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
     this.deps.board.note("runner_tool", { session: id, tool: sanitizeProviderText(tool, 80) })
     session.steps++
     session.stepLimit = limitsFor(this.config(), this.deps.board.config.roles[session.role]).max_steps_per_session
-    if (ok && ["board_submit", "board_verify", "board_request_approval"].includes(tool)) session.progress = true
+    if (ok && ["board_submit", "board_verify", "board_request_approval", "board_answer", "board_escalate"].includes(tool)) session.progress = true
     if (ok && tool === "board_hold") {
       const card = holdCard(this, id, session)
       if (card && (hasOpenQuestion(this.deps.board.events, card) || askedQuestion(this.deps.board.events, card, id))) session.progress = true
