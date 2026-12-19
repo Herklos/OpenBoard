@@ -100,8 +100,19 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     await page.read(`document.querySelector("[data-menu='agent'] [data-option='builder']")?.click()`)
     await page.read(`document.querySelector("[data-menu='agent'] [data-apply]")?.click()`)
     const agent = Date.now() + 8_000
-    while (Date.now() < agent && !String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
-    assert.match(String(await page.read("location.hash")), /agent=builder/)
+    let filtered = { hash: "", count: "" }
+    while (Date.now() < agent) {
+      filtered = await page.read(`({
+        hash: location.hash,
+        count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
+      })`) as typeof filtered
+      const m = /^(\d+) of (\d+) cards$/.exec(filtered.count)
+      if (filtered.hash.includes("agent=builder") && m && Number(m[1]) < Number(m[2])) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.match(filtered.hash, /agent=builder/)
+    const filteredMatch = /^(\d+) of (\d+) cards$/.exec(filtered.count)
+    assert.ok(filteredMatch && Number(filteredMatch[1]) < Number(filteredMatch[2]), filtered.count)
     await page.read(`document.querySelector("[data-clear-filters]")?.click()`)
     const gone = Date.now() + 8_000
     while (Date.now() < gone && String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
