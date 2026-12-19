@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Pressable, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { BoardView, CardDetailSheet, RoadmapView } from "../board"
@@ -22,13 +22,31 @@ export default function BoardScreen() {
     blocked: one(params.blocked),
     done: one(params.done),
   }))
-  const [view, setView] = useState<"board" | "roadmap">(one(params.view) === "roadmap" ? "roadmap" : "board")
-  const [cardId, setCardId] = useState<string | null>(one(params.card) || null)
+  const paramView = one(params.view) === "roadmap" ? "roadmap" : "board"
+  const paramCard = one(params.card) || null
+  const [view, setView] = useState<"board" | "roadmap">(paramView)
+  const [cardId, setCardId] = useState<string | null>(paramCard)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans, fontSize: theme.typography.body.fontSize }
+
+  useEffect(() => {
+    setView(paramView)
+    setCardId(paramCard)
+  }, [paramView, paramCard])
+
+  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null) => {
+    const next: Record<string, string> = {}
+    for (const [key, value] of Object.entries(params)) {
+      if (key === "view" || key === "card") continue
+      if (typeof value === "string" && value) next[key] = value
+    }
+    if (nextView === "roadmap") next.view = "roadmap"
+    if (nextCard) next.card = nextCard
+    router.replace({ pathname: "/board", params: next })
+  }
 
   const selectCard = (id: string | null) => {
     setCardId(id)
-    router.setParams({ card: id ?? undefined })
+    syncRoute(view, id)
   }
 
   return (
@@ -37,7 +55,7 @@ export default function BoardScreen() {
         {(["board", "roadmap"] as const).map((id) => {
           const on = view === id
           return (
-            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => { setView(id); router.setParams({ view: id === "roadmap" ? "roadmap" : undefined }) }} style={{ paddingBottom: theme.space[2], borderBottomWidth: 2, borderBottomColor: on ? theme.colors.accent : "transparent" }}>
+            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => { setView(id); syncRoute(id, cardId) }} style={{ paddingBottom: theme.space[2], borderBottomWidth: 2, borderBottomColor: on ? theme.colors.accent : "transparent" }}>
               <Text style={{ ...ink, fontWeight: on ? "700" : "500", color: on ? theme.colors.ink : theme.colors.ink2 }}>{id === "board" ? "Board" : "Roadmap"}</Text>
             </Pressable>
           )

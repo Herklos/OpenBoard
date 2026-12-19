@@ -82,6 +82,7 @@ export function BoardView({ query, onQuery, onSelect }: {
       <TextInput
         value={text}
         onChangeText={setText}
+        accessibilityLabel="Filter by title, ID or tag"
         placeholder="Filter by title, ID or tag"
         placeholderTextColor={theme.colors.ink3}
         onSubmitEditing={() => {
@@ -120,7 +121,7 @@ export function BoardView({ query, onQuery, onSelect }: {
           <Pill tone="neutral">{`Done ${query.done}`}</Pill>
         </Pressable>
         {data && data.offscreen.failed + data.offscreen.cancelled > 0 ? (
-          <Pressable onPress={() => setOff((value) => !value)}>
+          <Pressable accessibilityRole="switch" accessibilityState={{ checked: off }} onPress={() => setOff((value) => !value)}>
             <Pill tone={off ? "danger" : "neutral"}>{`Off-screen ${data.offscreen.failed + data.offscreen.cancelled}`}</Pill>
           </Pressable>
         ) : null}
@@ -155,7 +156,7 @@ export function BoardView({ query, onQuery, onSelect }: {
       {!error && data && !isPhone ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[3], alignItems: "stretch" }}>
           {columns.map((column) => (
-            <View key={column.stage} style={{ width: 290, gap: theme.space[2], flex: 1 }}>
+            <View key={column.stage} style={{ width: 290, flexShrink: 0, gap: theme.space[2] }}>
               <Text style={{ ...ink, fontWeight: "700" }}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
               <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[3] }}>
                 {column.cards.length ? column.cards.map((card) => (
@@ -170,7 +171,7 @@ export function BoardView({ query, onQuery, onSelect }: {
         <View style={{ gap: theme.space[2], flex: 1 }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }}>
             {columns.map((column) => (
-              <Pressable key={column.stage} onPress={() => setStage(column.stage)}>
+              <Pressable key={column.stage} accessibilityRole="tab" accessibilityState={{ selected: column.stage === active.stage }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} onPress={() => setStage(column.stage)}>
                 <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Pill>
               </Pressable>
             ))}
