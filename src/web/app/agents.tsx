@@ -22,8 +22,8 @@ function openActivity(role: string): void {
   go(`#/activity?q=${encodeURIComponent(role)}`)
 }
 
-function activateAgent(role: string, event: { key: string; preventDefault: () => void }): void {
-  if (event.key !== "Enter" && event.key !== " ") return
+function activateAgent(role: string, event: { key: string; target: EventTarget | null; currentTarget: EventTarget | null; preventDefault: () => void }): void {
+  if (event.target !== event.currentTarget || event.key !== "Enter" && event.key !== " ") return
   event.preventDefault()
   openActivity(role)
 }
@@ -87,8 +87,7 @@ export function AgentsScreen() {
         const until = overrideUntil(overrides, agent.role)
         return (
           <Card key={agent.role}>
-            <article data-agent={agent.role}>
-              <a href={`#/activity?q=${encodeURIComponent(agent.role)}`} aria-label={`Open ${agent.role} activity`} onClick={(event) => { event.preventDefault(); openActivity(agent.role) }}>
+            <article data-agent={agent.role} tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={(event) => { if (!(event.target as Element | null)?.closest("a, button")) openActivity(agent.role) }} onKeyDown={(event) => activateAgent(agent.role, event)}>
               <header class="agent-head">
                 <b>{agent.role}</b>
                 <Pill kind={pillKind(agent)} />
@@ -101,7 +100,6 @@ export function AgentsScreen() {
                 <span class={lease.warn ? "lease warn" : "lease"}>{lease.left === "no lease" ? <span>no lease</span> : <><span class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></span><span>{lease.left}</span></>}</span>
               </header>
               <p data-why>{agent.why}</p>
-              </a>
               {agent.session ? <a class="linkish" {...logLink(agent.session, agent.card?.id)}>View log{last ? ` · ${last.verb}${last.target ? ` ${last.target}` : ""}` : ""}</a> : last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
               <ul class="events">
                 {(agent.recentEvents ?? []).slice(-4).map((event) => (
@@ -127,7 +125,7 @@ export function AgentsScreen() {
             const until = overrideUntil(overrides, agent.role)
             return (
               <li key={agent.role} data-agent={agent.role}>
-                <button tabIndex={0} aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
+                <button aria-label={`Open ${agent.role} activity`} onClick={() => openActivity(agent.role)} onKeyDown={(event) => activateAgent(agent.role, event)}>
                   <b>{agent.role}</b>
                   <span data-why>{agent.why}</span>
                   <span class="quiet">{agent.lastEventAt ? `last run ${formatElapsed(now - Date.parse(agent.lastEventAt))} ago` : ""}</span>

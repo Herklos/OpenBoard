@@ -203,8 +203,8 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
     assert.ok(gap <= 48, bit)
   }
   await read(`location.hash = "#/agents"`)
-  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("[data-agents] a[aria-label='Open builder activity']")`))), true)
-  await read(`document.querySelector("[data-agents] a[aria-label='Open builder activity']").focus()`)
+  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("[data-agents] [aria-label='Open builder activity']")`))), true)
+  await read(`document.querySelector("[data-agents] [aria-label='Open builder activity']").focus()`)
   await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
   await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
   assert.equal(await waitFor(async () => String(await read(`location.hash`)).includes("activity") && String(await read(`location.hash`)).includes("builder")), true)
