@@ -34,11 +34,11 @@ async function loadedContextText(page: Awaited<ReturnType<typeof openChrome>>) {
   return text
 }
 
-async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, theme: "dark" | "light", nonce = "1") {
+async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, theme: "dark" | "light", nonce = "1", allowRetry = true) {
   const search = `?v=${nonce}`
   await page.send("Page.navigate", { url: url.replace("/#", `/${search}#`) })
   const check = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return document.querySelector("h1")?.textContent === "Product" && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && Boolean(document.querySelector("[data-context]")) && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
-  assert.equal(await waitForMounted(page, check, { search, timeout: 20_000, interval: 80 }), true, `context ${theme}`)
+  assert.equal(await waitForMounted(page, check, { search, timeout: 20_000, interval: 80, allowRetry }), true, `context ${theme}`)
   await page.read(stylesReadySource)
   assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `context ${theme} theme`)
 }
@@ -250,8 +250,8 @@ test("save stays disabled until the first context load finishes", { skip: chrome
       }
     })()` })
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark")
-    assert.equal(await waitFor(async () => Number(await page.read(`window.__contextHeld || 0`)) > 0 && Boolean(await page.read(`document.querySelector('[aria-label="Save"]')`)), { timeout: 20_000, interval: 50 }), true)
+    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark", "1", false)
+    assert.equal(await waitFor(async () => Number(await page.read(`window.__contextHeld || 0`)) === 1 && Boolean(await page.read(`document.querySelector('[aria-label="Save"]')`)), { timeout: 20_000, interval: 50 }), true)
     const held = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
     assert.doesNotMatch(held, /No context yet/)
     assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), true)
@@ -269,6 +269,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
     }, { timeout: 60_000, interval: 50 })
     assert.equal(pitch, "Keep me", pitch === "Keep me" ? "" : String(await page.read(`document.querySelector("[data-save-receipt]")?.textContent || ""`) ?? ""))
     assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), false)
+    assert.equal(Number(await page.read(`window.__contextHeld || 0`)), 1)
   } finally {
     await page.close()
     await web.close()

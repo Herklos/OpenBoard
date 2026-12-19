@@ -415,9 +415,9 @@ export async function killFixtureChildren(...args: string[]): Promise<void> {
 export async function waitForMounted(
   page: { read: (expr: string) => Promise<unknown>; send: (method: string, params?: object) => Promise<unknown> },
   check: string,
-  options: { search?: string; timeout?: number; interval?: number } = {},
+  options: { search?: string; timeout?: number; interval?: number; allowRetry?: boolean } = {},
 ): Promise<boolean> {
-  const { search, timeout = 20_000, interval = 60 } = options
+  const { search, timeout = 20_000, interval = 60, allowRetry = true } = options
   const until = Date.now() + timeout
   let reloads = 0
   let emptySince = 0
@@ -446,7 +446,7 @@ export async function waitForMounted(
         const mounted = await page.read(`(() => { if ((window.__obRuntimeErrors || []).length) return "error"; return (${check}) ? "ok" : "wait" })()`)
         if (mounted === "error") return false
         if (mounted === "ok") return true
-        await page.read(`(() => { if (window.__obRetried) return false; const b = document.querySelector("[data-view-error] button, [data-offline] button"); if (!b) return false; window.__obRetried = true; b.click(); return true })()`)
+        if (allowRetry) await page.read(`(() => { if (window.__obRetried) return false; const b = document.querySelector("[data-view-error] button, [data-offline] button"); if (!b) return false; window.__obRetried = true; b.click(); return true })()`)
       }
     }
     await new Promise((resolve) => setTimeout(resolve, interval))

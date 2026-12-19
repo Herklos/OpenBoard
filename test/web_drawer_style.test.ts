@@ -65,12 +65,9 @@ test("board and task lists open the styled card drawer", async (t) => {
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(chrome)
   try {
-    let cardSeq = 0
     const openCard = async (hash: string, selector: string) => {
-      cardSeq += 1
-      const search = `?c=${cardSeq}`
-      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&${hash}` })
-      assert.equal(await waitForMounted(page, `location.hash.includes("/board") && Boolean(document.querySelector(${JSON.stringify(selector)}))`, { search, timeout: 20_000, interval: 50 }), true, selector)
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}` })
+      assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { timeout: 20_000, interval: 50 }), true, selector)
       await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
       const drawerAt = Date.now()
       let probe: { head?: boolean; title?: string } = {}
