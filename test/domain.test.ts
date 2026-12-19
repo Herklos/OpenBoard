@@ -240,7 +240,7 @@ test("the engineering domain follows the reference: same section titles and the 
     const ref = readFileSync(join(ROOT, `test/fixtures/code-domain/${skill}.md`), "utf8")
     const got = readFileSync(join(dir, `.opencode/skills/${skill}/SKILL.md`), "utf8")
     if (skill === "plan") assert.ok(heads(got).includes("## After a spec is approved (`planner.split_tasks`)"))
-    const extra = skill === "plan" ? new Set(["## After a spec is approved (`planner.split_tasks`)", "## Investigate"]) : new Set<string>()
+    const extra = skill === "plan" ? new Set(["## After a spec is approved (`planner.split_tasks`)", "## Investigate", "## Routed questions"]) : new Set<string>()
     assert.deepEqual(heads(got).filter((h) => !extra.has(h)), heads(ref).filter((h) => !REMOVED.has(h)), skill)
     assert.match(got, new RegExp(`^---\\nname: ${skill}\\ndescription: .+\\n---\\n`))
     assert.match(got, /board_claim/)

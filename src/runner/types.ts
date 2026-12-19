@@ -56,6 +56,7 @@ export type Fallback = {
   intend?: string
   skill?: string
   probe?: string
+  pending?: { id: string; ref: number; title?: string; question?: string; askedBy?: string; topic?: string }[]
 }
 
 export const isProviderFailure = (cause?: Cause): cause is Cause =>
@@ -70,6 +71,8 @@ export type ActiveSession = {
   fallback?: Fallback
   override?: ModelOverride
   role: string
+  cause?: "question_open"
+  questionRefs?: { id: string; ref: number }[]
   lastActivity: number
   startedAt: number
   steps: number
@@ -79,6 +82,7 @@ export type ActiveSession = {
   lastClaimed?: string
   stopping?: boolean
   modelChecked?: boolean
+  modelMismatch?: boolean
   claimMs?: number
   lastTool?: string
   stepLimit: number

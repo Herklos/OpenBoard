@@ -48,7 +48,7 @@ Pass `minors` to `board_verify` when reporting a count of minor findings. OpenBo
 
 1. Find the exact submitted commit in `last_submission.commit`. Use a clean checkout. Confirm the commit hash matches what was submitted.
 2. Run the check command from your role's `check` in `.board/config.yaml` yourself on that commit. Record the exit code and whether tests relevant to the bar were actually run (not skipped, filtered or ignored).
-3. Build a clause-by-clause table in your notes: for each spec row and criterion clause, which test or code shows it is met, and whether you saw it fail without the change when that is feasible.
+3. Build a clause-by-clause table in your notes: for each spec row and criterion clause, which test or code shows it is met, and whether you saw it fail without the change when that is feasible. Verification is strictly against frozen acceptance. Planner answers never change frozen acceptance or scope.
 4. Read the whole diff, not only the tests. Look for:
    - a clause with no test, or a test that cannot fail (asserts a constant, mocks the thing under test, catches and ignores errors);
    - tests weakened, deleted, skipped or loosened; thresholds or timeouts raised to get green;

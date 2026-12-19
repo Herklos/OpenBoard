@@ -67,7 +67,7 @@ export function register(op: Ops) {
     } else if (event.type === "held" && typeof data.reason === "string" && data.reason.startsWith("rejected:")) {
       decision = "reject"
       raw = data.reason.slice("rejected:".length).trim()
-    } else if (event.type === "advanced" && typeof data.note === "string") {
+    } else if (event.type === "advanced" && data.rewind !== true && typeof data.note === "string") {
       decision = "approve"
       raw = data.note
     }
@@ -185,6 +185,7 @@ export function register(op: Ops) {
     case "lease_released":
       break
     case "advanced":
+      if (d.rewind === true) return
       if (d.last) {
         const { summary, commit, evidence, files_changed } = d.last
         Object.assign(entry, { event: "submitted", summary, commit, evidence })
@@ -236,7 +237,7 @@ export function register(op: Ops) {
     op.recordHistory(self, e)
     self.applied = e.seq
     if (e.type === "claimed") s.logged.set(d.id, d.lease)
-    else if (["released", "lease_expired", "lease_released", "advanced", "held", "cancelled"].includes(e.type)) s.logged.delete(d.id)
+    else if (["released", "lease_expired", "lease_released", "advanced", "held", "cancelled", "requeued"].includes(e.type)) s.logged.delete(d.id)
   }
   switch (e.type) {
     case "runner_started":
@@ -305,6 +306,7 @@ export function register(op: Ops) {
       r.run.lease = undefined
       r.run.reason = undefined
       if (typeof d.loops === "number") r.run.loops = d.loops
+      if (typeof d.pos === "number") r.run.pos = d.pos
       if (isObject(d.resume) && typeof d.resume.session === "string" && isCount(d.resume.steps)) {
         const note: RunnerState["resume"][string] = { session: d.resume.session, steps: d.resume.steps }
         if (typeof d.resume.summary === "string") note.summary = sanitizeProviderText(d.resume.summary, 500)

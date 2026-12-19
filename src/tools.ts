@@ -11,6 +11,8 @@ import { bareTaskWarning } from "./guards.ts"
 import { addAgentNote, boardDirFromLog } from "./context.ts"
 import { suggestNote } from "./context-suggestions.ts"
 import { contextTools } from "./context/tools.ts"
+import { routingTools } from "./routing/tools.ts"
+import { isQuestionSession } from "./routing/questions.ts"
 import { Board, BoardError, KINDS, type Actor, type BoardRecord } from "./store.ts"
 import { viewsFromBoard } from "./views.ts"
 import { ancestorsOf, childrenOf, parentId, resolveRelation } from "./relations.ts"
@@ -395,6 +397,7 @@ export const TOOLS: ToolDef[] = [
     },
   },
   ...contextTools, boardAttach,
+  ...routingTools,
 ]
 
 /** Owner-only tool: registered for the owner agent and denied to every work agent in .opencode/agents. */
@@ -436,6 +439,8 @@ export const OWNER_ONLY = new Set(OWNER_TOOLS.map((tool) => tool.name))
 /** Result for a model: JSON text on success, `{error, message, next}` on a board refusal. Other errors propagate. */
 export function runTool(def: ToolDef, board: Board, who: Actor, input: unknown): { ok: boolean; text: string } {
   try {
+    if (isQuestionSession(board.events, who.session) && !READ_TOOLS.has(def.name) && def.name !== "board_answer" && def.name !== "board_escalate")
+      throw new BoardError("question_session", "A question-routing session can only read the board and call board_answer or board_escalate.", "Answer with board_answer or escalate with board_escalate, then stop.")
     checkToolRole(def.name, who.agent === undefined ? undefined : board.config.roles[who.agent])
     if (chatTools.has(def.name) && !board.writable) throw new BoardError("board_locked", "Chat tools require the board writer.")
     return { ok: true, text: JSON.stringify(def.run(board, who, input ?? {}), null, 2) }

@@ -21,12 +21,12 @@ import { refusedItems } from "./inbox/refused.ts"
 import { clip } from "./text.ts"
 import { resolveRelation, specCite } from "./relations.ts"
 import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachments/apply.ts"
-import { applyRoutingAction } from "./routing/inbox.ts"
+import { applyRoutingAction, overruleTarget, recoverOverruleSendBack } from "./routing/inbox.ts"
 import { assertResumeModel, resumeRole } from "./fallback/resume.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel", "answer"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel", "answer", "overrule", "settled_ack"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -387,10 +387,10 @@ function stampOf(item: InboxItem): Record<string, unknown> {
 }
 
 function assertVersion(board: Board, item: InboxItem) {
-  if (typeof item.baseVersion !== "number" || typeof item.args.id !== "string") return
-  try { board.get(item.args.id) } catch { return }
-  if (cardVersion(board.events, item.args.id) === item.baseVersion) return
-  throw new BoardError("card_changed", conflictSentence(board, item.args.id, item.action, new Date()), "Reload the card.")
+  const resolved = typeof item.args.id === "string" ? item.args.id : item.action === "overrule" ? overruleTarget(board, item.args) : undefined
+  if (typeof item.baseVersion !== "number" || typeof resolved !== "string") return
+  try { board.get(resolved) } catch { return }
+  if (cardVersion(board.events, resolved) !== item.baseVersion) throw new BoardError("card_changed", conflictSentence(board, resolved, item.action, new Date()), "Reload the card.")
 }
 
 export function applyItem(board: Board, item: InboxItem): unknown {
@@ -494,7 +494,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         applyDeleteView(boardLayout(board.logPath).boardDir, item.args)
         result = { deleted: item.args.name }
         break
-      case "answer":
+      case "answer": case "overrule": case "settled_ack":
         result = applyRoutingAction(board, item.action, item.args)
         break
       default:
@@ -627,6 +627,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       item = parseItem(readFileSync(path, "utf8"), st.size)
       if (item.action === "chat" && hooks.deferChat) continue
       if (applied.has(item.id)) {
+        if (!recoverOverruleSendBack(board, item, stampOf(item))) continue
         const prior = appliedResult(board, item.id)
         place(dir, name, { ...item, result: prior ? { ...prior, already: true } : { already: true } }, "done")
         moved = true
@@ -694,8 +695,7 @@ export function watchInbox(opts: {
           if (!opts.holding()) return
         }
         await drainInbox(opts.board(), opts.boardDir, { runner: opts.runner(), primary: opts.primary, resolveProposal: opts.resolveProposal })
-      } catch { /* a bad item is rejected inside drain; nothing here stops the loop */ }
-      finally { running = false }
+      } catch { /* drain rejects a bad item */ } finally { running = false }
     })()
   }
   try { watcher = watch(dir, () => tick()) } catch { /* the platform has no watch; the timer still runs */ }

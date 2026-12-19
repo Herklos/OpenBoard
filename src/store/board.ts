@@ -5,7 +5,8 @@ import type { Config, FlowEntry, Role } from "../config.ts"
 import type { Refusal } from "../guards.ts"
 import type { Repeat, RepeatRun } from "../repeat.ts"
 import { BOARD_FORMAT, BoardError, emptyState, formatNewerHint, limits, type Actor, type BoardRecord, type Fields, type FileInput, type History, type Lease, type Link, type NeedsReason, type Open, type OwnerNote, type ReviewNote, type RunnerState, type SnapshotState, type Submission } from "./types.ts"
-import { answerQuestion, type AnswerOpts } from "../routing/answer.ts"
+import { answerQuestion, escalateQuestion, overruleQuestion, type AnswerOpts } from "../routing/answer.ts"
+import type { EscalationRule } from "../routing/rules.ts"
 import type { Ops } from "./ops.ts"
 import { register as register_fold } from "./fold.ts"
 import { register as register_commit } from "./commit.ts"
@@ -194,15 +195,23 @@ export class Board {
   block(session: string, id: string, kind: unknown, cause: unknown, topic?: unknown){ return op.block(this as unknown as Open, session, id, kind, cause, topic) }
   answer(id: string, text: string, opts?: AnswerOpts): BoardRecord {
     const record = this.get(id)
-    answerQuestion((type, data) => op.commit(this as unknown as Open, type, data), this.events, record, text, opts)
+    answerQuestion((type, data) => op.commit(this as unknown as Open, type, data), this.events, record, text, opts, { logPath: this.logPath, config: this.config, get: (asked) => this.get(asked) })
     return this.get(id)
+  }
+  escalate(id: string, ref: number, why: string, rule: EscalationRule, opts?: { role?: string; session?: string }): BoardRecord {
+    const record = this.get(id)
+    escalateQuestion((type, data) => op.commit(this as unknown as Open, type, data), this.events, record, ref, why, rule, opts)
+    return this.get(id)
+  }
+  overrule(args: { seq?: number; id?: string; ref?: number; text: unknown; sendBack?: boolean }): { sentBack: boolean } {
+    return overruleQuestion(this, args)
   }
   unblock(session: string, id: string, note?: unknown){ return op.unblock(this as unknown as Open, session, id, note) }
   verify(session: string, id: string, v: { verdict: "accept" | "reject" | "blocked"; reason?: string; needs?: unknown; minors?: number; criteria?: unknown; rule?: unknown }): BoardRecord{ return op.verify(this as unknown as Open, session, id, v) }
   requestApproval(session: string, id: string, summary?: string, structured?: unknown): BoardRecord{ return op.requestApproval(this as unknown as Open, session, id, summary, structured) }
   release(session: string, id: string){ return op.release(this as unknown as Open, session, id) }
   decide(id: string, decision: "approve" | "reject", note?: string, choice = false): BoardRecord{ return op.decide(this as unknown as Open, id, decision, note, choice) }
-  requeue(id: string, note?: string): BoardRecord{ return op.requeue(this as unknown as Open, id, note) }
+  requeue(id: string, note?: string, pos?: number): BoardRecord{ return op.requeue(this as unknown as Open, id, note, pos) }
   parkCardFailure(id: string, opts: { kind: string; count: number; message: string }): BoardRecord | undefined { return op.parkCardFailure(this as unknown as Open, id, opts) }
   private checkedRepeat(value: unknown, kind: string, workflow: string): Repeat{ return op.checkedRepeat(this as unknown as Open, value, kind, workflow) }
   private filedAtOf(id: string): string{ return op.filedAtOf(this as unknown as Open, id) }

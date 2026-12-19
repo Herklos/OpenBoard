@@ -1,9 +1,10 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import test from "node:test"
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, B, PASS, approvedSpecAndTask, tmpBoard, tmpProject } from "../helpers.ts"
+import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { EventLog } from "../../src/events.ts"
 import { deposit, drainInbox } from "../../src/inbox.ts"
 import { waitingReason } from "../../src/observe/wait.ts"
@@ -104,5 +105,30 @@ test("owner notes keep the submitted answer line breaks", () => {
   const delivered = got.owner_notes.find((item) => item.decision === "answer")?.note ?? ""
   assert.equal(delivered, `[owner answer] ${kept}\n[question] "Layout?"`)
   assert.ok(delivered.includes(kept))
+  b.close()
+})
+
+test("overrule sendBack moves a queued review card back to the step that asked", () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  writeFileSync(join(boardDir, "config.yaml"), readFileSync(join(boardDir, "config.yaml"), "utf8") + "\nrouting:\n  questions: planner_first\n  timeout_minutes: 30\n")
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "Which parser?", "technical")
+  const ref = b.events.find((event) => event.type === "block" && event.data.cause === "Which parser?")!.seq
+  b.release(A.session, task.id)
+  plannerAnswerQuestion(b, boardDir, task.id, ref, "The stdlib.", { session: "s-plan", model: "anthropic/claude", agent: "planner" })
+  b.claim("builder", A, task.id)
+  b.submit(A.session, task.id, { summary: "done", evidence: PASS, files_changed: ["src/a.ts"] })
+  assert.equal(b.get(task.id).run.pos, 1)
+  assert.equal(b.get(task.id).run.phase, "queued")
+  const sent = b.overrule({ id: task.id, ref, text: "Use the other parser.", sendBack: true })
+  assert.equal(sent.sentBack, true)
+  assert.equal(b.get(task.id).run.pos, 0)
+  assert.equal(b.get(task.id).run.phase, "queued")
+  const claimed = b.claim("builder", { ...A, session: "s-again" }, task.id)
+  assert.equal("record" in claimed, true)
+  assert.match(b.ownerNotes(task.id).map((item) => item.note).join("\n"), /Use the other parser\./)
   b.close()
 })

@@ -2,13 +2,16 @@ import { appendActivity, shortenTarget } from "../activity.ts"
 import { makeCause, runnerDiagDetail, sanitizeProviderText, type Cause } from "../cause.ts"
 import { limitsFor } from "../config.ts"
 import { hasOpenQuestion } from "../routing/questions.ts"
+import { syncRoutingQuestions } from "../routing/runner.ts"
 import type { Runner } from "./class.ts"
 import { denialCause } from "./facts.ts"
 import type { ActiveSession } from "./types.ts"
 
 export function needsModelCheck(this: Runner, id: string): boolean {
   const session = this.active.get(id)
-  return !!session && !session.stopping && !session.modelChecked && this.config().require_configured_model !== false
+  if (!session) return false
+  if (session.modelMismatch) return true
+  return !session.stopping && !session.modelChecked && this.config().require_configured_model !== false
 }
 export function owns(this: Runner, id: string): boolean {
   const session = this.active.get(id)
@@ -42,7 +45,9 @@ export function noteClaim(this: Runner, id: string): void {
 }
 export function checkModel(this: Runner, id: string, actual: string | undefined, configured: string | undefined): "skip" | "off" | "ok" | "unknown" | "mismatch" {
   const session = this.active.get(id)
-  if (!session || session.stopping) return "skip"
+  if (!session) return "skip"
+  if (session.modelMismatch) return "mismatch"
+  if (session.stopping) return "skip"
   if (session.modelChecked) return "skip"
   session.modelChecked = true
   if (this.config().require_configured_model === false) return "off"
@@ -55,6 +60,7 @@ export function checkModel(this: Runner, id: string, actual: string | undefined,
     return "unknown"
   }
   if (actual === configured) return "ok"
+  session.modelMismatch = true
   session.stopping = true
   const cause = makeCause("model_mismatch", `configured ${configured}, in use ${actual}`, undefined, undefined, { configured, actual })
   void this.enqueue(() => this.stop(id, session, "model_mismatch", cause))
@@ -124,7 +130,7 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
     this.deps.board.note("runner_tool", { session: id, tool: sanitizeProviderText(tool, 80) })
     session.steps++
     session.stepLimit = limitsFor(this.config(), this.deps.board.config.roles[session.role]).max_steps_per_session
-    if (ok && ["board_submit", "board_verify", "board_request_approval"].includes(tool)) session.progress = true
+    if (ok && ["board_submit", "board_verify", "board_request_approval", "board_answer", "board_escalate"].includes(tool)) session.progress = true
     if (ok && tool === "board_hold") {
       const card = holdCard(this, id, session)
       if (card && (hasOpenQuestion(this.deps.board.events, card) || askedQuestion(this.deps.board.events, card, id))) session.progress = true
@@ -150,6 +156,8 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
 export function sweep(this: Runner, ): Promise<void> {
   return this.enqueue(async () => {
     const cfg = this.config()
+    const { board, now: clock } = this.deps
+    if (board.writable) syncRoutingQuestions(board, this.deps.boardDir, clock())
     if (!await this.allowed(cfg)) return
     const now = this.deps.now().getTime()
     for (const [id, session] of this.active) {
