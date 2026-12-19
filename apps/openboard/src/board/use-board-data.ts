@@ -36,7 +36,6 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
   const lastKeyRef = useRef(key)
 
   useEffect(() => {
-    const ctrl = new AbortController()
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -63,24 +62,30 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
     }
     loadRef.current = load
     load()
+    return () => {
+      live = false
+      loadRef.current = null
+      inFlight?.abort()
+    }
+  }, [client, scope, q, epic, agent, type, blocked, done, key])
+
+  useEffect(() => {
+    const ctrl = new AbortController()
     void subscribeLive({
       baseUrl: active.baseUrl,
       token,
       signal: ctrl.signal,
       onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset") load()
+        if (event.type === "changed" || event.type === "reset") loadRef.current?.()
       },
       onPoll: () => {
-        load()
+        loadRef.current?.()
       },
     })
     return () => {
-      live = false
-      loadRef.current = null
       ctrl.abort()
-      inFlight?.abort()
     }
-  }, [client, token, active.baseUrl, scope, q, epic, agent, type, blocked, done, key])
+  }, [active.baseUrl, token])
 
   return { data, loading, error, refresh }
 }
@@ -218,6 +223,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         if (initial) setTruncated(page.truncated === true)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || ignored(reason)) return
+        setError((prev) => prev ?? message(reason))
       })
     }
     loadRef.current = load
