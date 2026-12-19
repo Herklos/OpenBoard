@@ -11,10 +11,11 @@ type Props = {
   warnOf?: (model: string) => string
   families?: { contains: string; family: string }[]
   fieldId?: string
+  bind?: (el: HTMLElement | null) => void
   onChange: (next: string[], announce: string, focus: string) => void
 }
 
-export function FallbackChain({ label, models, catalog, lead, warnOf, families, fieldId, onChange }: Props) {
+export function FallbackChain({ label, models, catalog, lead, warnOf, families, fieldId, bind, onChange }: Props) {
   const autoId = useId()
   const inputId = fieldId || autoId
   const listId = useId()
@@ -81,7 +82,7 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
     if (event.key === "Escape") setOpen(false)
   }
   return (
-    <div>
+    <div ref={bind}>
       {models.length ? (
         <ol class="fb-chain" aria-label={label}>
           <li class="fb-row fb-own"><span class="fb-n" aria-hidden="true">0</span><span><b>{lead}</b></span></li>

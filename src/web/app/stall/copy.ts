@@ -113,6 +113,7 @@ export function stallFallbackNote(blocker: StallBlocker): { text: string; addLin
     model: blocker.lastModel,
     cardId: blocker.triggerCard?.id,
     fallbackCount: blocker.fallbackCount ?? blocker.triedFallbacks?.length ?? 0,
+    triedCount: blocker.triedFallbacks?.length ?? 0,
     parked: blocker.triggerCard?.parked,
   })
 }

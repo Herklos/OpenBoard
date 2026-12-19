@@ -44,7 +44,7 @@ export function resumeRole(board: Board, role: string, model: unknown, via: stri
     configured = readAgentModels(projectRoot(board), [role])[role]
     const until = model === configured
       ? new Date(boardNow(board)).toISOString()
-      : held ? board.runner.suspended[role]?.until ?? "" : ""
+      : held ? board.runner.suspended[role]?.until ?? "" : board.runner.overrides?.[role]?.until || ""
     board.note("runner_model_override", { role, model, until, ...CLEAR })
   }
   if (held || model === undefined) board.runnerResume(role, via)

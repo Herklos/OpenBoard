@@ -27,6 +27,22 @@ export function familyPill(model: string, families?: SwitchListInput["families"]
   return familyName(model, families).replace(/^unknown:/, unknown)
 }
 
+export function resumeKeepsSettings(code?: string): boolean {
+  return code === "timeout"
+}
+
+export function focusChainControl(root: { querySelector: (query: string) => Element | null }, name: string): Element | null {
+  return root.querySelector(`[aria-label="${CSS.escape(name)}"]`)
+}
+
+export function switchGroups(rows: SwitchRow[], expanded: boolean, filtered: boolean): { fallbacks: SwitchRow[]; others: SwitchRow[]; blocked: SwitchRow[]; hidden: number; otherCount: number } {
+  const fallbacks = rows.filter((row) => row.section === "fallback" && !row.disabled)
+  const usable = rows.filter((row) => row.section === "other" && !row.disabled)
+  const others = collapsedOtherModels(usable, expanded, filtered)
+  const blocked = rows.filter((row) => row.disabled)
+  return { fallbacks, others, blocked, hidden: usable.length - others.length, otherCount: usable.length }
+}
+
 export function collapsedOtherModels<T>(sorted: T[], expanded: boolean, filtered: boolean): T[] {
   if (expanded || filtered) return sorted
   return sorted.slice(0, 5)
@@ -251,16 +267,17 @@ function lastError(text: string, addLink = false): { text: string; addLink: bool
   return { text: `Last error: ${text}`, addLink }
 }
 
-export function bannerLine2(input: { cause?: string; role: string; provider?: string; model?: string; cardId?: string; fallbackCount?: number; parked?: boolean }): { text: string; addLink: boolean } | null {
+export function bannerLine2(input: { cause?: string; role: string; provider?: string; model?: string; cardId?: string; fallbackCount?: number; triedCount?: number; parked?: boolean }): { text: string; addLink: boolean } | null {
   const cause = input.cause
   if (!cause) return null
   const provider = input.provider || providerOf(input.model ?? "") || "provider"
   const short = input.model ? shortModel(input.model) : "model"
   if (idleStop(cause) && input.parked) return null
   if (cause === "quota") {
-    const none = (input.fallbackCount ?? 0) === 0
-    const who = none ? `${input.role} has no fallback models.` : "every fallback failed too."
-    return lastError(`quota. ${provider} is paused and ${who}`, none)
+    const count = input.fallbackCount ?? 0
+    const tried = input.triedCount ?? 0
+    const who = count === 0 ? `${input.role} has no fallback models.` : tried > 0 ? "every fallback failed too." : `${input.role} has ${count} fallback${count === 1 ? "" : "s"}.`
+    return lastError(`quota. ${provider} is paused and ${who}`, count === 0)
   }
   if (cause === "auth") return lastError(`auth. ${provider} rejected the login.`)
   if (cause === "model_unavailable") return lastError(`model_unavailable. opencode doesn't offer ${short}.`)

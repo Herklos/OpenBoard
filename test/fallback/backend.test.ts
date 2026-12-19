@@ -419,7 +419,7 @@ test("GET /api/models and /api/snapshot expose fallback status", async () => {
       shellStatus: {
         pausedProviders: { provider: string }[]
         overrides: { role: string; model: string }[]
-        blockers: { reason: string; causeKind?: string; lastModel?: string; fallbackCount?: number }[]
+        blockers: { reason: string; causeKind?: string; lastModel?: string; fallbackCount?: number; triedFallbacks?: { model: string }[] }[]
       }
     }
     assert.equal(snap.shellStatus.pausedProviders.some((row) => row.provider === "anthropic"), true)
@@ -427,7 +427,8 @@ test("GET /api/models and /api/snapshot expose fallback status", async () => {
     const held = snap.shellStatus.blockers.find((row) => row.reason === "suspended")
     assert.equal(held?.causeKind, "quota")
     assert.equal(held?.lastModel, "anthropic/claude-sonnet-4-5")
-    assert.equal(held?.fallbackCount, 1)
+    assert.equal(held?.fallbackCount, 0)
+    assert.equal(held?.triedFallbacks?.length, 1)
   } finally {
     if (previous === undefined) delete process.env.OPENBOARD_OPENCODE_BIN
     else process.env.OPENBOARD_OPENCODE_BIN = previous

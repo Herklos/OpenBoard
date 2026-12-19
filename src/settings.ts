@@ -250,11 +250,11 @@ function formatInline(value: unknown): string {
   if (typeof value === "number" && Number.isFinite(value)) return String(value)
   if (typeof value === "boolean") return value ? "true" : "false"
   if (typeof value === "string") {
-    if (/^[A-Za-z0-9_./@:+-]+$/.test(value) && !/^(true|false|null|yes|no)$/i.test(value)) return value
+    if (/^[A-Za-z0-9_./@+-]+$/.test(value) && !/^(true|false|null|yes|no)$/i.test(value)) return value
     return JSON.stringify(value)
   }
   if (Array.isArray(value) && value.every((item) => ["string", "number", "boolean"].includes(typeof item)))
-    return `[${value.map((item) => typeof item === "string" ? JSON.stringify(item).slice(1, -1) === item ? item : JSON.stringify(item) : String(item)).join(", ")}]`
+    return `[${value.map((item) => typeof item === "string" ? /^[A-Za-z0-9_./@+-]+$/.test(item) && !/^(true|false|null|yes|no)$/i.test(item) ? item : JSON.stringify(item) : String(item)).join(", ")}]`
   throw new SettingsError("settings_invalid", "that value must be a scalar or a list of scalars")
 }
 
@@ -312,6 +312,7 @@ function editConfig(text: string, change: SettingsChange): string {
     }
     return out
   }
+  if (found.parent?.flow) { doc.setIn(parts, change.value); return doc.toString() }
   const valueNode = found.pair?.value as Node | undefined
   if (valueNode?.range && !formatInline(change.value).includes("\n")) {
     const start = valueNode.range[0], end = valueNode.range[1], inline = formatInline(change.value)

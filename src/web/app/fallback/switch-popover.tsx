@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks"
 import { go } from "../data.ts"
 import { loadFallback, resumeRole, saveFallback, type FallbackSnapshot } from "./api.ts"
-import { buildSwitchList, chainWithPrevious, collapsedOtherModels, effectiveRoleModel, familyPill, focusCycleItem, providerOf, shortModel, switchArrowClaimsKey, switchLoadAlert, switchNowLine, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
+import { buildSwitchList, chainWithPrevious, effectiveRoleModel, familyPill, focusCycleItem, providerOf, resumeKeepsSettings, shortModel, switchArrowClaimsKey, switchGroups, switchLoadAlert, switchNowLine, switchShownModel, triedMeta, untilClock, type SwitchRow } from "./model.ts"
 
 export type SwitchRequest = {
   role: string
@@ -48,17 +48,16 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     families: snap?.familyRules,
     filter,
   })
-  const others = listed.rows.filter((row) => row.section === "other")
-  const shownOthers = collapsedOtherModels(others, all, Boolean(filter.trim()))
-  const hidden = others.length - shownOthers.length
+  const grouped = switchGroups(listed.rows, all, Boolean(filter.trim()))
+  const hidden = grouped.hidden
   const currentPause = paused.find((row) => row.cause !== "auth" && row.provider.toLowerCase() === providerOf(current).toLowerCase())
   const currentRow: SwitchRow | null = current && currentPause && !listed.rows.some((row) => row.model === current)
     ? { model: current, disabled: true, section: "other", reason: `${providerOf(current)} paused until ${untilClock(currentPause.until) || currentPause.until}` }
     : null
-  const fallbackRows = listed.rows.filter((row) => row.section === "fallback")
   const rows: SwitchRow[] = [
-    ...fallbackRows,
-    ...shownOthers,
+    ...grouped.fallbacks,
+    ...grouped.others,
+    ...grouped.blocked,
     ...(currentRow ? [currentRow] : []),
   ]
   const enabled = [
@@ -150,6 +149,11 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
       }
       const result = await resumeRole(request.role, picked)
       if (!result.ok) {
+        if (resumeKeepsSettings(result.code)) {
+          setBusy(false)
+          setErr("Settings were saved. Resume is still pending.")
+          return
+        }
         try {
           setSnap(await saveFallback(saved, [
             { key: `models.${request.role}`, value: prevModel },
@@ -243,22 +247,28 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
         <div class="sw-list" tabindex={0}>
           <div role="listbox" id={listId} aria-label="Models">
             {listed.custom ? <div role="group" aria-label="Typed model">{option(listed.custom.model, listed.custom.disabled === true, listed.custom.reason, 0, listed.custom.disabled !== true)}</div> : null}
-            {fallbackRows.length ? (
+            {grouped.fallbacks.length ? (
               <div role="group" aria-label="Fallbacks">
                 <div class="sw-group">Fallbacks</div>
-                {fallbackRows.map((row) => option(row.model, row.disabled, row.reason, ++fallbackIndex))}
+                {grouped.fallbacks.map((row) => option(row.model, row.disabled, row.reason, ++fallbackIndex))}
               </div>
             ) : !filter.trim() && !fallbacks.length ? <div class="sw-group">No fallbacks for {request.role} <a class="sw-setup" href={`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`} onClick={(event) => { event.preventDefault(); onClose(); go(`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`) }}>Set up ›</a></div> : null}
-            {shownOthers.length || currentRow ? (
+            {grouped.others.length ? (
               <div role="group" aria-label="Other models">
                 <div class="sw-group">Other models</div>
-                {shownOthers.map((row) => option(row.model, row.disabled, row.reason, 0))}
+                {grouped.others.map((row) => option(row.model, row.disabled, row.reason, 0))}
+              </div>
+            ) : null}
+            {grouped.blocked.length || currentRow ? (
+              <div role="group" aria-label="Unavailable">
+                <div class="sw-group">Unavailable</div>
+                {grouped.blocked.map((row) => option(row.model, true, row.reason, 0))}
                 {currentRow ? option(currentRow.model, true, currentRow.reason, 0) : null}
               </div>
             ) : null}
             {!listed.custom && !rows.length ? <div class="sw-none">No match.</div> : null}
           </div>
-          {hidden > 0 ? <button type="button" class="linkish sw-more" onClick={() => { setAll(true); inputRef.current?.focus() }}>Show all {others.length} other models</button> : null}
+          {hidden > 0 ? <button type="button" class="linkish sw-more" onClick={() => { setAll(true); inputRef.current?.focus() }}>Show all {grouped.otherCount} other models</button> : null}
         </div>
         <fieldset class="sw-scope">
           <legend class="vh">How long</legend>

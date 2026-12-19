@@ -210,7 +210,7 @@ test("bannerLine2 leaves parked idle and no_progress to the parked note", () => 
   assert.equal(bannerLine2({ cause: "no_progress", role: "builder", model: "anthropic/claude-sonnet-4-5", cardId: "T-5", parked: true }), null)
   const still = bannerLine2({ cause: "no_progress", role: "builder", model: "anthropic/claude-sonnet-4-5", cardId: "T-5", parked: false })
   assert.match(still?.text ?? "", /Resuming now would run T-5 again/)
-  const quota = bannerLine2({ cause: "quota", role: "builder", provider: "anthropic", cardId: "T-5", parked: true, fallbackCount: 2 })
+  const quota = bannerLine2({ cause: "quota", role: "builder", provider: "anthropic", cardId: "T-5", parked: true, fallbackCount: 2, triedCount: 1 })
   assert.match(quota?.text ?? "", /every fallback failed too/)
 })
 
@@ -377,8 +377,8 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     })()`) as string
     assert.equal(primary, "Switch model ▾")
     const banner = await page.read('document.querySelector("#stall")?.innerText || ""') as string
-    assert.match(banner, /every fallback failed too/)
-    assert.doesNotMatch(banner, /has no fallback models/)
+    assert.match(banner, /builder has 2 fallbacks/)
+    assert.doesNotMatch(banner, /every fallback failed|has no fallback models/)
     await page.read(`document.querySelector("#stall .stall-acts .btn-accent").click(); true`)
     assert.equal(await page.until(`document.querySelector("[data-switch-model] [aria-disabled='true']")`), true)
     await axe("desktop dark")

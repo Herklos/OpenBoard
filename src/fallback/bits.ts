@@ -67,7 +67,7 @@ export function suspensionFacts(events: readonly Ev[], role: string, causeKind?:
     ...(lastModel ? { lastModel } : {}),
     ...(provider ? { provider } : {}),
     ...(tried.length ? { triedFallbacks: tried } : {}),
-    fallbackCount: Math.max(configured, tried.length),
+    fallbackCount: configured,
   }
 }
 

@@ -141,5 +141,5 @@ export async function resumeRole(role: string, model?: string): Promise<{ ok: bo
     return { ok: false, reason: item.message || (typeof error === "string" ? error : error?.message) || "rejected", ...(code ? { code } : {}) }
   }
   stallHeld.value = false
-  return { ok: false, reason: "timed out waiting for the board writer" }
+  return { ok: false, code: "timeout", reason: "timed out waiting for the board writer" }
 }
