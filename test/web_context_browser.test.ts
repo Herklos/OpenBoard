@@ -134,7 +134,6 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     await page.read(`(() => { const node = document.querySelector("#pitch"); node.value = "Round trip"; node.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#guidance").value = "Short"; document.querySelector("#guidance").dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
     await page.read(`(() => {
       const state = window.__saveState = { saving: false, receipt: null }
-      const root = document.querySelector("[data-context]")
       const check = () => {
         if (!state.saving && /Saving/.test(document.querySelector("[data-context] .context-foot")?.innerText || "")) state.saving = true
         if (!state.receipt) {
@@ -146,7 +145,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
         if (state.saving && state.receipt) obs.disconnect()
       }
       const obs = new MutationObserver(check)
-      if (root) obs.observe(root, { childList: true, subtree: true, characterData: true, attributes: true })
+      obs.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true })
       check()
       return true
     })()`)

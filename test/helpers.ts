@@ -422,33 +422,34 @@ export async function waitForMounted(
   let reloads = 0
   let emptySince = 0
   while (Date.now() < until) {
-    const readyDoc = Boolean(await page.read(`!window.__obReloading && (!${JSON.stringify(Boolean(search))} || location.search === ${JSON.stringify(search ?? "")})`))
-    if (readyDoc) {
-      const app = await page.read(`(() => { if ((window.__obRuntimeErrors || []).length) return "error"; return document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? -1) === 0 ? "empty" : "content" })()`)
-      if (app === "error") return false
-      if (app === "empty") {
-        if (!emptySince) emptySince = Date.now()
-        if (Date.now() - emptySince >= 1_500) {
-          const step = await page.read(`(() => {
-            if ((window.__obRuntimeErrors || []).length) return "error"
-            const booted = Boolean(window.__obApiStarted) || (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
-            const appFailed = (window.__obScriptErrors || []).some((s) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(String(s))) || !(performance.getEntriesByType?.("resource") || []).some((e) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(e.name))
-            if (!appFailed || booted || ${reloads} >= 2 || document.readyState !== "complete" || (document.querySelector("#app")?.childElementCount ?? -1) !== 0) return "wait"
+    const canReload = Boolean(emptySince && Date.now() - emptySince >= 1_500 && reloads < 2)
+    const step = await page.read(`(() => {
+      if (window.__obReloading || (${JSON.stringify(Boolean(search))} && location.search !== ${JSON.stringify(search ?? "")})) return "nav"
+      if ((window.__obRuntimeErrors || []).length) return "error"
+      if (document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? -1) === 0) {
+        if (${canReload}) {
+          const booted = Boolean(window.__obApiStarted) || (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
+          const appFailed = (window.__obScriptErrors || []).some((s) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(String(s))) || !(performance.getEntriesByType?.("resource") || []).some((e) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(e.name))
+          if (appFailed && !booted) {
             window.__obReloading = true
             location.reload()
             return "reload"
-          })()`)
-          if (step === "error") return false
-          if (step === "reload") { reloads += 1; emptySince = 0 }
+          }
         }
-      } else {
-        emptySince = 0
-        const mounted = await page.read(`(() => { if ((window.__obRuntimeErrors || []).length) return "error"; return (${check}) ? "ok" : "wait" })()`)
-        if (mounted === "error") return false
-        if (mounted === "ok") return true
-        if (allowRetry) await page.read(`(() => { if (window.__obRetried) return false; const b = document.querySelector("[data-view-error] button, [data-offline] button"); if (!b) return false; window.__obRetried = true; b.click(); return true })()`)
+        return "empty"
       }
-    }
+      if (${check}) return "ok"
+      if (${allowRetry} && !window.__obRetried) {
+        const b = document.querySelector("[data-view-error] button, [data-offline] button")
+        if (b) { window.__obRetried = true; b.click() }
+      }
+      return "wait"
+    })()`)
+    if (step === "error") return false
+    if (step === "ok") return true
+    if (step === "reload") { reloads += 1; emptySince = 0 }
+    else if (step === "empty") { if (!emptySince) emptySince = Date.now() }
+    else emptySince = 0
     await new Promise((resolve) => setTimeout(resolve, interval))
   }
   return false
