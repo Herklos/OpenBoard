@@ -16,8 +16,8 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
   const [data, setData] = useState<BoardPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [tick, setTick] = useState(0)
-  const refresh = useCallback(() => setTick((value) => value + 1), [])
+  const loadRef = useRef<(() => void) | null>(null)
+  const refresh = useCallback(() => { loadRef.current?.() }, [])
   const { scope, q, epic, agent, type, blocked, done } = query
   const key = `${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
   const lastKeyRef = useRef(key)
@@ -48,6 +48,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
         setLoading(false)
       })
     }
+    loadRef.current = load
     load()
     void subscribeLive({
       baseUrl: active.baseUrl,
@@ -62,10 +63,11 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
     })
     return () => {
       live = false
+      loadRef.current = null
       ctrl.abort()
       inFlight?.abort()
     }
-  }, [client, token, active.baseUrl, scope, q, epic, agent, type, blocked, done, key, tick])
+  }, [client, token, active.baseUrl, scope, q, epic, agent, type, blocked, done, key])
 
   return { data, loading, error, refresh }
 }
@@ -75,8 +77,8 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
   const [data, setData] = useState<RoadmapPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [tick, setTick] = useState(0)
-  const refresh = useCallback(() => setTick((value) => value + 1), [])
+  const loadRef = useRef<(() => void) | null>(null)
+  const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -100,6 +102,7 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
         setLoading(false)
       })
     }
+    loadRef.current = load
     load()
     void subscribeLive({
       baseUrl: active.baseUrl,
@@ -114,10 +117,11 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
     })
     return () => {
       live = false
+      loadRef.current = null
       ctrl.abort()
       inFlight?.abort()
     }
-  }, [client, token, active.baseUrl, tick])
+  }, [client, token, active.baseUrl])
 
   return { data, loading, error, refresh }
 }
