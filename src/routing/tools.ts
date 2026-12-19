@@ -15,8 +15,9 @@ function planner(who: Actor): void {
 function requirePlannerQuestion(board: Board, id: string, ref: number): void {
   const mode = loadRoutingConfig(boardDirFromLog(board.logPath)).questions
   const hit = foldQuestions(board.events, id).find((item) => item.ref === ref && item.state === "open")
-  if (hit && questionAudience(hit, mode) !== "planner")
-    throw new BoardError("routing_disabled", "Planner question routing is disabled when routing.questions is owner.", "The owner answers questions directly while routing.questions is owner.")
+  if (!hit || questionAudience(hit, mode) === "planner") return
+  if (mode === "owner") throw new BoardError("routing_disabled", "Planner question routing is disabled when routing.questions is owner.", "The owner answers questions directly while routing.questions is owner.")
+  throw new BoardError("routing_disabled", "Question is routed to the owner, not the planner.", "Leave this question for the owner.")
 }
 
 function refOf(name: string, input: unknown, fields: readonly string[]): { id: string; ref: number; body: Record<string, unknown> } {

@@ -185,7 +185,7 @@ export function HomeScreen() {
                   ))}
                 </ul>
               ) : <p class="quiet">Nothing is waiting.</p>}
-              {(needs.value.settled?.rows?.length ?? 0) > 0 ? <p class="quiet quiet-settled"><a href="#/needs" onClick={(event) => { event.preventDefault(); go("#/needs") }}>{needs.value.settled?.rows?.length} settled without you</a></p> : null}
+              {(needs.value.settled?.unacked ?? 0) > 0 ? <p class="quiet quiet-settled"><a href="#/needs" onClick={(event) => { event.preventDefault(); go("#/needs") }}>{needs.value.settled?.unacked} settled without you</a></p> : null}
             </div>
           </Card>
           <Card>

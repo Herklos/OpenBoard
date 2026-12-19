@@ -169,6 +169,7 @@ export function NeedsScreen() {
     return [{ id, seen: row as Seen, baseVersion: version }]
   })
   const active = filterOptions.some((row) => row.id === filter) ? filter : (filterOptions[0]?.id ?? "all")
+  const showSettled = active === "all" || active === "settled"
   const visible = active === "all" ? items : active === "settled" ? [] : items.filter((item) => needSection(item) === active)
   const sections: SectionId[] = ["approval", "blocked", "question"]
   const stuckRows = (active === "all" || active === "stuck") ? orderedStuck : []
@@ -208,7 +209,7 @@ export function NeedsScreen() {
       bar ? el("button", { type: "button", "data-bulk-stop": true, onClick: () => { stop.current = true } }, "Stop") : null,
       <ActionButton cardId="needs-bulk" action="bulk_approve" label={`Approve ${selected.length}`} send={approve} />,
     ) : null,
-    items.length === 0 && !needs.value.suggestions?.count ? el(EmptyState, { kind: "needs" }) : null,
+    items.length === 0 && !needs.value.suggestions?.count && !(showSettled && settledCount) ? el(EmptyState, { kind: "needs" }) : null,
     el("div", { "data-list": true },
       stuckRows.length ? el("section", { key: "stuck" },
         en("h2", sectionLabel("stuck"), " ", ec("span", "count", stuckRows.length)),
@@ -230,7 +231,7 @@ export function NeedsScreen() {
         )
       }),
       el(ContextRulesRow, { key: "context-rules" }),
-      active === "all" || active === "settled" ? el(SettledSection, null) : null,
+      showSettled ? el(SettledSection, null) : null,
     ),
     el(RejectedCard, null),
   )

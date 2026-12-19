@@ -77,8 +77,23 @@ test("board_answer and board_escalate are refused while routing.questions is own
   const escalate = callTool(t.board, "board_escalate", PLANNER, { id: task.id, ref, why: "Need the owner." })
   assert.equal(answer.ok, false)
   assert.equal(answer.body.error, "routing_disabled")
+  assert.match(String(answer.body.message), /disabled when routing\.questions is owner/)
   assert.equal(escalate.ok, false)
   assert.equal(escalate.body.error, "routing_disabled")
+  assert.match(String(escalate.body.message), /disabled when routing\.questions is owner/)
+  t.board.close()
+})
+
+test("board_answer refuses an owner-audience question after switching to planner_first", () => {
+  const t = tmpBoard()
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
+  const { task } = approvedSpecAndTask(t)
+  const [ref] = ask(t.board, task.id, [{ cause: "Which parser?", topic: "technical" }])
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: planner_first\n  timeout_minutes: 30\n")
+  const answer = callTool(t.board, "board_answer", PLANNER, { id: task.id, ref, answer: "The stdlib." })
+  assert.equal(answer.ok, false)
+  assert.equal(answer.body.error, "routing_disabled")
+  assert.equal(answer.body.message, "Question is routed to the owner, not the planner.")
   t.board.close()
 })
 
