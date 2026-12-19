@@ -15,6 +15,7 @@ const gate = { on: true, why: "", usageStopped: false }
 
 test("an answer receipt stays at the phase from answer time after a later claim", async () => {
   const t = tmpBoard()
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   const boardDir = join(t.dir, "b")
@@ -89,6 +90,7 @@ test("a failed card with an open question waits on that question in the record v
 
 test("owner notes keep the submitted answer line breaks", () => {
   const t = tmpBoard()
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
   const { task } = approvedSpecAndTask(t)
   const b = t.board
   b.claim("builder", A, task.id)

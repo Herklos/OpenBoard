@@ -97,6 +97,7 @@ test("each escalation rule, owner mode, and overrule sendBack", () => {
   const owner = tmpBoard(() => now)
   const ownerDir = join(owner.dir, "b")
   routing(ownerDir, "owner")
+  writeFileSync(join(owner.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
   const oid = readyTask(owner, "Owner")
   ask(owner.board, oid, "Which store?", "technical")
   const synced = syncRoutingQuestions(owner.board, ownerDir, new Date(now.getTime() + 60 * 60_000))

@@ -64,6 +64,7 @@ test("needs hides planner-owned questions, shows the escalated route, and attach
 
 test("owner mode keeps every open question in needs without a route", () => {
   const t = tmpBoard()
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
   const id = readyTask(t, "Owner")
   const ref = ask(t.board, id, "SQLite or JSON?")
   const needs = viewsFromBoard(t.board, { now: new Date(), view: "needs" }).needs as {
@@ -181,6 +182,22 @@ test("switching routing back to owner keeps an escalated question in needs and l
   live.close()
   const list = p.cli(["list", "--needs-you"])
   assert.match(list.out, new RegExp(id))
+})
+
+test("doctor lists an unstamped open technical question under the default planner_first config", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const rootBoard = join(p.dir, ".board")
+  const live = Board.open(p.log, loadConfig(rootBoard))
+  const id = readyTask({ board: live, dir: p.dir, logPath: p.log, reopen: () => live }, "Unstamped")
+  live.claim("builder", A, id)
+  live.block(A.session, id, "question", "Which parser?", "technical")
+  live.release(A.session, id)
+  live.close()
+  const doctor = p.cli(["doctor"])
+  assert.match(doctor.out, new RegExp(`${id} has 1 open question\\.`))
+  assert.match(doctor.out, /The planner answers it/)
+  assert.match(doctor.out, new RegExp(`openboard answer ${id}`))
 })
 
 test("doctor reports an invalid routing mode and a PR1a builder skill", () => {

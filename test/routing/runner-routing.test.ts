@@ -38,6 +38,7 @@ function rig(questions: "owner" | "planner_first" = "planner_first", over: Parti
   const t = tmpBoard(() => now)
   const boardDir = join(t.dir, "b")
   routing(boardDir, questions, 30)
+  writeFileSync(join(t.dir, "config.yaml"), `routing:\n  questions: ${questions}\n  timeout_minutes: 30\n`)
   const prompts: string[] = []
   const created: string[] = []
   let n = 0
@@ -261,14 +262,43 @@ test("a stop file and a usage stop still time out open questions", async () => {
   assert.equal(foldQuestions(usage.t.board.events, uid)[0]?.escalated?.rule, "timeout")
 })
 
+test("toggling to owner stops planner sessions and planner_first keeps unstamped questions", async () => {
+  const toggled = rig()
+  const id = readyTask(toggled.t, "Toggle")
+  ask(toggled.t.board, id, "Which store?", "technical")
+  assert.equal(foldQuestions(toggled.t.board.events, id)[0]?.audience, "planner")
+  const ownerYaml = "routing:\n  questions: owner\n  timeout_minutes: 30\n"
+  writeFileSync(join(toggled.boardDir, "config.yaml"), ownerYaml)
+  writeFileSync(join(toggled.t.dir, "config.yaml"), ownerYaml)
+  await toggled.runner.trigger()
+  assert.deepEqual(toggled.created, [])
+  assert.deepEqual(syncRoutingQuestions(toggled.t.board, toggled.boardDir, new Date("2026-12-19T10:00:00.000Z")), { enabled: false, pending: [] })
+  assert.equal(toggled.t.board.list({ needsYou: true }).some((row) => row.id === id), true)
+
+  const legacy = rig()
+  const lid = readyTask(legacy.t, "Unstamped")
+  ask(legacy.t.board, lid, "Old question?", "technical")
+  const block = legacy.t.board.events.find((event) => event.type === "block" && event.data.id === lid && event.data.kind === "question")
+  assert.ok(block)
+  delete block.data.audience
+  assert.equal(foldQuestions(legacy.t.board.events, lid)[0]?.audience, undefined)
+  const synced = syncRoutingQuestions(legacy.t.board, legacy.boardDir, new Date("2026-12-19T10:00:00.000Z"))
+  assert.equal(synced.enabled, true)
+  assert.equal(synced.pending.some((item) => item.id === lid), true)
+  await legacy.runner.trigger()
+  assert.deepEqual(legacy.created, ["planner"])
+  assert.equal(legacy.t.board.list({ needsYou: true }).some((row) => row.id === lid), false)
+})
+
 test("syncRoutingQuestions is a no-op in owner mode and ignores a bad timestamp", () => {
   const t = tmpBoard(() => new Date("2026-12-19T12:00:00.000Z"))
   const boardDir = join(t.dir, "b")
   routing(boardDir, "owner")
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
   const id = readyTask(t, "Quiet")
   ask(t.board, id, "Anything?", "technical")
   assert.deepEqual(syncRoutingQuestions(t.board, boardDir, new Date()), { enabled: false, pending: [] })
-  const events = [{ seq: 1, ts: "not-a-time", type: "block", data: { id: "T-9", kind: "question", cause: "When?", role: "builder", topic: "technical" } }]
+  const events = [{ seq: 1, ts: "not-a-time", type: "block", data: { id: "T-9", kind: "question", cause: "When?", role: "builder", topic: "technical", audience: "planner" } }]
   let escalated = 0
   const fake = {
     events,
@@ -481,7 +511,7 @@ test("model mismatch and an exhausted idle fallback escalate only unresolved que
   assert.equal(exhausted.created.length, 0)
 })
 
-test("switching routing.questions to owner before a provider retry does not start another model session", async () => {
+test("switching routing.questions to owner does not start another planner session", async () => {
   const routed = rig("planner_first", { max_concurrent: 2, max_per_role: 2 })
   routed.t.board.config.providers = ["openai/gpt-6.2-sol"]
   routed.runner.deps.modelOf = async () => "xai/grok-4.7"
@@ -491,10 +521,12 @@ test("switching routing.questions to owner before a provider retry does not star
   assert.equal(routed.created.length, 1)
   const path = join(routed.boardDir, "config.yaml")
   writeFileSync(path, readFileSync(path, "utf8").replace("questions: planner_first", "questions: owner"))
+  writeFileSync(join(routed.t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
   routed.end("ses-1", { status: 503, message: "down" })
   await new Promise((resolve) => setImmediate(resolve))
   await routed.runner.trigger()
   assert.equal(routed.created.length, 1)
   assert.equal(foldQuestions(routed.t.board.events, id)[0]?.state, "open")
   assert.equal(foldQuestions(routed.t.board.events, id)[0]?.escalated, undefined)
+  assert.equal(routed.t.board.list({ needsYou: true }).some((row) => row.id === id), true)
 })

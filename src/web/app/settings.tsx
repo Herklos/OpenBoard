@@ -6,6 +6,7 @@ import { announceLimit } from "./stall/hold.ts"
 import { FallbackSettingsCard } from "./fallback/settings-card.tsx"
 import { AttachmentsSettings } from "./storage/settings.tsx"
 import { Segmented } from "./ui/segmented.tsx"
+import { RoutingSettings } from "./settled/routing-settings.tsx"
 import { toast } from "./ui/toast.tsx"
 
 function stored(key: string): string | null {
@@ -16,53 +17,46 @@ function prefersLight(): boolean {
   try { return window.matchMedia("(prefers-color-scheme: light)").matches } catch { return false }
 }
 
-type SettingsBody = { version?: string; path?: string; values?: Record<string, unknown>; defaults?: Record<string, unknown> }
+export type SettingsBody = { version?: string; path?: string; values?: Record<string, unknown>; defaults?: Record<string, unknown> }
 
 function shown(body: SettingsBody, key: string): string {
   const value = body.values?.[key] ?? body.defaults?.[key]
   return typeof value === "number" ? String(value) : ""
 }
 
-function RunnerLimit() {
-  const [body, setBody] = useState<SettingsBody | null>(null)
+function RunnerLimit({ settings, onSettingsChange }: { settings: SettingsBody | null; onSettingsChange: (next: SettingsBody) => void }) {
   const [sessions, setSessions] = useState("")
   const [cost, setCost] = useState("")
   const facts = home.value.todayFacts
   const used = facts?.sessions
   const limit = facts?.limit
-  const hint = typeof used === "number" && typeof limit === "number" ? `Today: ${used} of ${limit} used. Raising it starts Ready cards right away.` : "Raising it starts Ready cards right away."
+  const hint = typeof used === "number" && typeof limit === "number" ? `Today: ${used} of ${limit} used. Starts Ready cards now.` : "Starts Ready cards now."
   useEffect(() => {
-    const headers = new Headers()
-    if (token) headers.set("Authorization", `Bearer ${token}`)
-    void fetch("/api/settings", { headers }).then(async (res) => {
-      if (!res.ok) return
-      const next = await res.json() as SettingsBody
-      setBody(next)
-      setSessions(shown(next, "runner.max_sessions_per_day"))
-      setCost(shown(next, "usage.stop.cost"))
-    }).catch(() => {})
-  }, [])
+    if (!settings) return
+    setSessions(shown(settings, "runner.max_sessions_per_day"))
+    setCost(shown(settings, "usage.stop.cost"))
+  }, [settings])
   useEffect(() => {
-    if (!body) return
+    if (!settings) return
     const focus = takeFocus()
     const id = focus === "usage.stop.cost" || focus === "usage" ? "usage.stop.cost" : focus === "max_sessions_per_day" ? "max_sessions_per_day" : ""
     if (!id) return
     const node = document.getElementById(id)
     node?.scrollIntoView({ block: "center" })
     if (node instanceof HTMLElement) node.focus()
-  }, [body])
+  }, [settings])
   const save = (key: string, raw: string) => {
-    if (!body?.version || !body.path || !writeMode.value) return
+    if (!settings?.version || !settings.path || !writeMode.value) return
     const value = raw.trim() === "" ? null : Number(raw)
     if (value !== null && !Number.isFinite(value)) return
-    const prior = body.values?.[key]
+    const prior = settings.values?.[key]
     const headers = new Headers({ "Content-Type": "application/json" })
     if (token) headers.set("Authorization", `Bearer ${token}`)
-    void fetch("/api/settings", { method: "PUT", headers, body: JSON.stringify({ files: { [body.path]: body.version }, changes: [{ key, value }] }) }).then(async (res) => {
+    void fetch("/api/settings", { method: "PUT", headers, body: JSON.stringify({ files: { [settings.path]: settings.version }, changes: [{ key, value }] }) }).then(async (res) => {
       if (!res.ok) return
       const next = await res.json().catch(() => null) as { files?: { version?: string }[] } | null
       const version = next?.files?.[0]?.version
-      if (version) setBody({ ...body, version, values: { ...body.values, [key]: value } })
+      if (version) onSettingsChange({ ...settings, version, values: { ...settings.values, [key]: value } })
       if (key === "runner.max_sessions_per_day" && typeof value === "number") {
         toast(`Daily limit set to ${value}.`)
         const rows = Array.isArray(needs.value.blockers) ? needs.value.blockers as { readyBlockedCount?: number }[] : []
@@ -71,7 +65,7 @@ function RunnerLimit() {
       }
     }).catch(() => {})
   }
-  if (!body) return null
+  if (!settings) return null
   return (
     <div>
       <h2>Runner</h2>
@@ -90,6 +84,15 @@ function RunnerLimit() {
 export function SettingsScreen() {
   const [scheme, setScheme] = useState(themeMode(stored(SCHEME_KEY)))
   const [density, setDensity] = useState(stored(DENSITY_KEY) === "compact" ? "compact" : "comfortable")
+  const [settings, setSettings] = useState<SettingsBody | null>(null)
+  const reloadSettings = async () => {
+    const headers = new Headers()
+    if (token) headers.set("Authorization", `Bearer ${token}`)
+    const res = await fetch("/api/settings", { headers })
+    if (!res.ok) return
+    setSettings(await res.json() as SettingsBody)
+  }
+  useEffect(() => { void reloadSettings().catch(() => {}) }, [])
   const applyScheme = (next: string) => {
     const mode = themeMode(next)
     try { localStorage.setItem(SCHEME_KEY, mode) } catch { /* ignore */ }
@@ -108,7 +111,8 @@ export function SettingsScreen() {
       <h2>Appearance</h2>
       <div class="field">Theme<Segmented label="Theme" value={scheme} options={[{ id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }]} onChange={applyScheme} /></div>
       <div class="field">Density<Segmented label="Density" value={density} options={[{ id: "comfortable", label: "Comfortable" }, { id: "compact", label: "Compact" }]} onChange={applyDensity} /></div>
-      <RunnerLimit />
+      <RoutingSettings settings={settings} onSettingsChange={setSettings} reload={reloadSettings} />
+      <RunnerLimit settings={settings} onSettingsChange={setSettings} />
       <FallbackSettingsCard />
       <AttachmentsSettings />
     </section>

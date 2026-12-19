@@ -672,7 +672,7 @@ function questionThreads(events: readonly { seq?: number; ts: string; type: stri
     ...(item.routed ? { routed: item.routed } : {}),
     ...(item.model ? { model: item.model } : {}),
     ...(item.supersededBy !== undefined ? { supersededBy: item.supersededBy } : {}),
-    ...(item.overruledAnswer ? { overruledAnswer: item.overruledAnswer } : {}),
+    ...(item.overruledAnswer ? { overruledAnswer: item.overruledAnswer } : {}), ...(item.plannerAnswer ? { plannerAnswer: item.plannerAnswer } : {}),
   }))
 }
 
@@ -895,7 +895,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     const handoff = latestHandoff(state.events, byId)
     const usageToday = partialUsageText(todayUsage(state.events, now))
     const stall = runnerStall(state, { now, stopFile: opts.stopFile })
-    out.needs = { items: capped.items, stall, blockers: stall.blockers, settled: settledView(state, opts.boardDir ?? ""), ...contextNeeds(state.events, opts.boardDir, opts.needsIds ? visible.map(({ id }) => id) : undefined), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}), ...(handoff ? { latestHandoff: handoff } : {}), ...(usageToday ? { usageToday } : {}) }
+    out.needs = { items: capped.items, stall, blockers: stall.blockers, settled: settledView(state, opts.boardDir ?? "", now), ...contextNeeds(state.events, opts.boardDir, opts.needsIds ? visible.map(({ id }) => id) : undefined), ...(capped.truncated ? { truncated: true } : {}), ...(exposeStop ? { usageStop: exposeStop } : {}), ...(handoff ? { latestHandoff: handoff } : {}), ...(usageToday ? { usageToday } : {}) }
   }
 
   if (!want || want === "board") {

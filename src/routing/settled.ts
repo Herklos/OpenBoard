@@ -3,6 +3,7 @@ import { join } from "node:path"
 import type { Board } from "../store.ts"
 import { limits } from "../store/types.ts"
 import { sanitizeAnswerNote } from "./answer.ts"
+import { loadRoutingConfig } from "./config.ts"
 import { foldQuestions, questionStepPos } from "./questions.ts"
 
 export function readSettledAcks(boardDir: string): Set<number> {
@@ -38,9 +39,19 @@ export type SettledRow = {
   model?: string
   at: string
   state: "open" | "fine" | "overruled"
+  askedBy?: string
   overruledText?: string
   overruledAt?: string
   canSendBack: boolean
+  cardPhase: string
+}
+
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+
+export function inSettledWeek(at: string, now: Date): boolean {
+  const t = Date.parse(at)
+  const end = now.getTime()
+  return Number.isFinite(t) && t <= end && end - t <= WEEK_MS
 }
 
 function textOf(value: unknown): string | undefined {
@@ -66,7 +77,7 @@ function settledRecords(board: SettledInput): readonly SettledRecord[] {
   return typeof board.records === "function" ? board.records() : board.records
 }
 
-export function settledView(board: Board | SettledInput, boardDir: string): { rows: SettledRow[]; stats: { asked: number; settled: number; escalated: number; overruled: number; overruleRate: number }; unacked: number } {
+export function settledView(board: Board | SettledInput, boardDir: string, now = new Date()): { rows: SettledRow[]; stats: { asked: number; settled: number; escalated: number; overruled: number; overruleRate: number }; week: { settled: number; overruled: number; overruleRate: number }; unacked: number; mode: "owner" | "planner_first" } {
   const source = board as SettledInput
   const records = settledRecords(source)
   const acked = readSettledAcks(boardDir)
@@ -84,6 +95,7 @@ export function settledView(board: Board | SettledInput, boardDir: string): { ro
       const gate = phase === "awaiting_approval" && record?.run.pending?.gate === true
       const qPos = questionStepPos(source.events, id, ref)
       const terminal = record?.status === "done" || record?.status === "cancelled" || phase === "done" || phase === "cancelled"
+      const cardPhase = record?.status === "cancelled" || phase === "cancelled" ? "cancelled" : record?.status === "done" || phase === "done" ? "done" : phase ?? "unknown"
       const moved = typeof record?.run.pos === "number" && typeof qPos === "number" && record.run.pos > qPos
       const model = textOf(event.data.model)
       const overruledText = textOf(over?.data.note) ?? textOf(over?.data.answer)
@@ -91,17 +103,20 @@ export function settledView(board: Board | SettledInput, boardDir: string): { ro
       const answer = plain(textOf(event.data.note) ?? textOf(event.data.answer) ?? "")
       rows.push({
         seq: event.seq ?? 0, id, title: record?.title ?? id, ref,
-        question, answer,
+        question, answer, ...(thread?.askedBy ? { askedBy: thread.askedBy } : { askedBy: "" }),
         ...(model ? { model } : {}),
         at: event.ts ?? "",
         state: over ? "overruled" : event.seq !== undefined && acked.has(event.seq) ? "fine" : "open",
         ...(overruledText ? { overruledText: plain(overruledText), overruledAt: over?.ts } : {}),
         canSendBack: !!record && !terminal && (moved || phase === "held" || (phase === "awaiting_approval" && !gate)),
+        cardPhase,
       })
     }
   }
   const settled = rows.length
   const overruled = rows.filter((row) => row.state === "overruled").length
+  const weekRows = rows.filter((row) => inSettledWeek(row.at, now))
+  const weekOver = weekRows.filter((row) => row.state === "overruled").length
   return {
     rows,
     stats: {
@@ -111,7 +126,9 @@ export function settledView(board: Board | SettledInput, boardDir: string): { ro
       overruled,
       overruleRate: settled > 0 ? overruled / settled : 0,
     },
+    week: { settled: weekRows.length, overruled: weekOver, overruleRate: weekRows.length > 0 ? weekOver / weekRows.length : 0 },
     unacked: rows.filter((row) => row.state === "open").length,
+    mode: loadRoutingConfig(boardDir).questions,
   }
 }
 
