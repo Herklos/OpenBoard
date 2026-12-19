@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import type { Board } from "../store.ts"
-import { foldQuestions } from "./questions.ts"
+import { foldQuestions, questionStepPos } from "./questions.ts"
 
 export function readSettledAcks(boardDir: string): Set<number> {
   const path = join(boardDir, "state", "settled.json")
@@ -45,7 +45,7 @@ function textOf(value: unknown): string | undefined {
   return typeof value === "string" && value ? value : undefined
 }
 
-type SettledRecord = { id: string; title?: string; run: { phase: string; pending?: { gate?: boolean } } }
+type SettledRecord = { id: string; title?: string; status?: string; run: { phase: string; pos?: number; pending?: { gate?: boolean } } }
 type SettledInput = {
   events: readonly { seq?: number; ts?: string; type: string; data: Record<string, unknown> }[]
   records: (() => readonly SettledRecord[]) | readonly SettledRecord[]
@@ -73,6 +73,9 @@ export function settledView(board: Board | SettledInput, boardDir: string): { ro
     const over = source.events.find((item) => item.type === "unblock" && item.data.supersedes === event.seq)
     const phase = record?.run.phase
     const gate = phase === "awaiting_approval" && record?.run.pending?.gate === true
+    const qPos = questionStepPos(source.events, id, ref)
+    const terminal = record?.status === "done" || record?.status === "cancelled" || phase === "done" || phase === "cancelled"
+    const moved = typeof record?.run.pos === "number" && typeof qPos === "number" && record.run.pos > qPos
     const model = textOf(event.data.model)
     const overruledText = textOf(over?.data.note) ?? textOf(over?.data.answer)
     rows.push({
@@ -83,7 +86,7 @@ export function settledView(board: Board | SettledInput, boardDir: string): { ro
       at: event.ts ?? "",
       state: over ? "overruled" : event.seq !== undefined && acked.has(event.seq) ? "fine" : "open",
       ...(overruledText ? { overruledText, overruledAt: over?.ts } : {}),
-      canSendBack: phase === "held" || (phase === "awaiting_approval" && !gate),
+      canSendBack: !!record && !terminal && (moved || phase === "held" || (phase === "awaiting_approval" && !gate)),
     })
   }
   const settled = rows.length

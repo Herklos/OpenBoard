@@ -10,7 +10,7 @@ import { recordUsage } from "../stats.ts"
 import { sharesHierarchy } from "../relations.ts"
 import { sanitizeProviderText } from "../cause.ts"
 import { processAlive, processStart, sameProcessStart } from "../lock.ts"
-import { hasOpenQuestion } from "../routing/questions.ts"
+import { hasOpenQuestion, isQuestionSession } from "../routing/questions.ts"
 import { claimOrder, filingDomain, selectWorkflow } from "./workflow.ts"
 import { applyBreaker, applyRunner, countFor, repairSnapshotCuts, replayDays, rollBreaker, setRunnerValue, validRunnerV2, validRunnerV3 } from "./runner-state.ts"
 import { acceptanceItem, acceptanceWithStates, checkedCriteria, checkedFields, checkedRule, decisionNote, duplicateLink, evidenceField, invalidLink, linkType, normalizeTag, OWNER_VIAS, roleOfEntry } from "./fields.ts"
@@ -269,6 +269,8 @@ export function register(op: Ops) {
 /** The next eligible record for a role, in filing order. */
   op.claim = function fn_claim(self: Open, roleName: string, who: Actor, prefer?: string): { record: BoardRecord; verifies: boolean; resumed_from?: { session: string; steps: number; summary?: string }; handoff?: { id: string; session: string; role: string; text: string; at: string } } | { none: true }{
   op.sweep(self)
+  if (isQuestionSession(self.log.events, who.session))
+    throw new BoardError("question_session", "A question-routing session cannot claim cards.", "Answer with board_answer or escalate with board_escalate, then stop.")
   op.touch(self, who.session)
   op.role(self, roleName)
   if (self.state.sessions.has(who.session))

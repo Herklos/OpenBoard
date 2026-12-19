@@ -158,11 +158,11 @@ export function openQuestionWarnings(board: { events: readonly QuestionEvent[]; 
   }
   if (!root) return lines
   const routingCfg = loadRoutingConfig(join(root, ".board"))
-  if (routingCfg.questions !== "planner_first") return lines
   if (routingCfg.error) lines.push(routingCfg.error)
+  if (routingCfg.questions !== "planner_first") return lines
   const plan = join(root, ".opencode/skills/plan/SKILL.md")
   const build = join(root, ".opencode/skills/build/SKILL.md")
-  if (skillStale(plan, ["board_answer", "board_escalate"]) || skillStale(build, ["topic"]))
+  if (skillStale(plan, ["board_answer", "board_escalate"]) || skillStale(build, ["planner"]))
     lines.push("Routing is planner_first, but installed planner/builder skills are stale. Run openboard doctor --fix.")
   return lines
 }

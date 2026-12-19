@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from "../cause.ts"
 import { BoardError, limits } from "../store/types.ts"
 import { clip } from "../text.ts"
-import { foldQuestions, openQuestions, type QuestionEvent, type QuestionThread } from "./questions.ts"
+import { foldQuestions, openQuestions, questionStepPos, type QuestionEvent, type QuestionThread } from "./questions.ts"
 import { autoEscalateRule, type EscalationRule } from "./rules.ts"
 
 export const QUESTION_TOPICS = ["product", "technical"] as const
@@ -108,17 +108,23 @@ export function plannerAnswerQuestion(board: PlannerBoard, boardDir: string, id:
   })
 }
 
+type OverruleRecord = { id: string; status?: string; run: { phase: string; pos?: number; pending?: { gate?: boolean } } }
 type OverruleBoard = {
   events: readonly QuestionEvent[]
   records(): { id: string }[]
   answer(id: string, text: string, opts?: AnswerOpts): unknown
-  requeue(id: string, note?: string): unknown
-  get(id: string): { id: string; run: { phase: string; pending?: { gate?: boolean } } }
+  requeue(id: string, note?: string, pos?: number): unknown
+  get(id: string): OverruleRecord
 }
 
 function requeueable(record: { run: { phase: string; pending?: { gate?: boolean } } }): boolean {
   const gate = record.run.phase === "awaiting_approval" && record.run.pending?.gate === true
   return record.run.phase === "held" || (record.run.phase === "awaiting_approval" && !gate)
+}
+
+function canSendBack(record: OverruleRecord, qPos: number | undefined): boolean {
+  if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") return false
+  return (typeof qPos === "number" && (record.run.pos ?? 0) > qPos) || requeueable(record)
 }
 
 export function overruleQuestion(board: OverruleBoard, args: { seq?: number; id?: string; ref?: number; text: unknown; sendBack?: boolean }): { sentBack: boolean } {
@@ -131,9 +137,13 @@ export function overruleQuestion(board: OverruleBoard, args: { seq?: number; id?
   if (!planner) throw new BoardError("not_planner_answer", `Question ${hit.thread.ref} on ${hit.id} is not a planner answer.`, "Overrule a planner answer.")
   if (hit.thread.supersededBy !== undefined) throw new BoardError("already_overruled", `The planner answer on ${hit.id} is already overruled.`, "Leave the owner answer in place.")
   const record = board.get(hit.id)
-  const send = args.sendBack === true && requeueable(record)
+  const qPos = questionStepPos(board.events, hit.id, hit.thread.ref)
+  const moved = typeof qPos === "number" && (record.run.pos ?? 0) > qPos
+  const send = args.sendBack === true && canSendBack(record, qPos)
+  const text = typeof args.text === "string" ? args.text : undefined
   board.answer(hit.id, args.text as string, { ref: hit.thread.ref, answeredBy: "owner", supersedes: hit.thread.answerSeq })
-  if (send) board.requeue(hit.id, typeof args.text === "string" ? args.text : undefined)
+  if (send && moved) board.requeue(hit.id, text, qPos)
+  else if (send) board.requeue(hit.id, text)
   return { sentBack: send }
 }
 

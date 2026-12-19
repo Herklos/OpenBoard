@@ -183,19 +183,20 @@ export function register(op: Ops) {
 }
 
 /** Owner only. Send a held record, or a mid-step approval, back to the same step. */
-  op.requeue = function fn_requeue(self: Open, id: string, note?: string): BoardRecord{
+  op.requeue = function fn_requeue(self: Open, id: string, note?: string, pos?: number): BoardRecord{
   op.sweep(self)
   const r = op.rec(self, id)
+  const back = typeof pos === "number" && pos >= 0 && pos < r.flow.length && r.status !== "done" && r.status !== "cancelled" && r.run.phase !== "done" && r.run.phase !== "cancelled" && r.run.pos > pos
   const gate = r.run.phase === "awaiting_approval" && r.run.pending?.gate === true
   const ok = r.run.phase === "held" || (r.run.phase === "awaiting_approval" && !gate)
-  if (!ok)
+  if (!back && !ok)
     throw new BoardError("not_requeueable", `${id} cannot be requeued.`, gate ? "Decide it with /approve." : "Only a held record, or one waiting without a gate, can be sent back.")
   if (typeof note === "string" && note.length > limits.NOTE_MAX)
     throw new BoardError("too_large", `A requeue note is at most ${limits.NOTE_MAX} characters.`, "Shorten the note.")
   const text = typeof note === "string" && note.length > 0 ? note : undefined
   const resume = text ? { session: "owner", steps: 0, summary: `the owner sent this back: ${text}` } : undefined
   op.commit(self, "requeued", {
-    id, ...(r.run.reason?.startsWith("loop_exhausted") ? { loops: 0 } : {}),
+    id, ...(back ? { pos } : {}), ...(r.run.reason?.startsWith("loop_exhausted") ? { loops: 0 } : {}),
     ...(text ? { note: text } : {}), ...(resume ? { resume } : {}),
   })
   return op.rec(self, id)

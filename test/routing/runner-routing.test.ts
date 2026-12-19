@@ -136,6 +136,85 @@ test("R1, R3 and R5 escalate before a planner session; R4 times out and a failed
   assert.equal(ref > 0, true)
 })
 
+test("provider fallback on a question_open session retries the question batch", async () => {
+  const routed = rig("planner_first", { max_concurrent: 2, max_per_role: 2 })
+  routed.t.board.config.providers = ["openai/gpt-6.2-sol"]
+  routed.runner.deps.modelOf = async () => "xai/grok-4.7"
+  const id = readyTask(routed.t, "Fallback")
+  ask(routed.t.board, id, "Which parser?", "technical")
+  let creates = 0
+  routed.runner.deps.client.create = async () => {
+    creates++
+    if (creates === 1) throw { status: 503, message: "down" }
+    return `ses-${creates}`
+  }
+  await routed.runner.trigger()
+  assert.equal(creates, 2)
+  assert.equal(routed.prompts.length, 1)
+  assert.match(routed.prompts[0]!, /Which parser\?/)
+  assert.match(routed.prompts[0]!, /Do NOT call board_claim/)
+  assert.equal(routed.prompts.some((text) => /Call board_claim/.test(text)), false)
+  const started = routed.t.board.events.filter((event) => event.type === "runner_started")
+  assert.ok(started.length >= 1)
+  assert.equal(started.every((event) => event.data.cause === "question_open"), true)
+  assert.equal(foldQuestions(routed.t.board.events, id)[0]?.state, "open")
+})
+
+test("a busy planner leaves routed questions open", async () => {
+  const routed = rig("planner_first", { max_concurrent: 2, max_per_role: 1 })
+  routed.t.board.file({ kind: "spec_row", title: "Needs a plan" }, "planner")
+  await routed.runner.trigger()
+  assert.deepEqual(routed.created, ["planner"])
+  const id = readyTask(routed.t, "Waiting")
+  ask(routed.t.board, id, "Retry budget?", "technical")
+  await routed.runner.trigger()
+  assert.deepEqual(routed.created, ["planner"])
+  const thread = foldQuestions(routed.t.board.events, id)[0]!
+  assert.equal(thread.state, "open")
+  assert.equal(thread.escalated, undefined)
+})
+
+test("a partial question batch failure escalates the question still open", async () => {
+  const routed = rig()
+  const id = readyTask(routed.t, "Partial")
+  routed.t.board.claim("builder", A, id)
+  for (const cause of ["Retry budget?", "Diff library?"]) routed.t.board.block(A.session, id, "question", cause, "technical")
+  const threads0 = foldQuestions(routed.t.board.events, id)
+  const first = threads0.find((item) => item.question === "Retry budget?")!.ref
+  const second = threads0.find((item) => item.question === "Diff library?")!.ref
+  routed.t.board.release(A.session, id)
+  await routed.runner.trigger()
+  plannerAnswerQuestion(routed.t.board, routed.boardDir, id, first, "3", PLANNER)
+  routed.runner.toolCalled("ses-1", "board_answer", true)
+  routed.end("ses-1", { failed: true })
+  await new Promise((resolve) => setImmediate(resolve))
+  await routed.runner.trigger()
+  const threads = foldQuestions(routed.t.board.events, id)
+  assert.equal(threads.find((item) => item.ref === first)?.state, "answered")
+  assert.equal(threads.find((item) => item.ref === second)?.escalated?.rule, "planner_failed")
+})
+
+test("a stop file and a usage stop still time out open questions", async () => {
+  const stopped = rig()
+  const id = readyTask(stopped.t, "Stopped")
+  ask(stopped.t.board, id, "Still waiting?", "technical")
+  writeFileSync(join(stopped.boardDir, "runner.stop"), "stop\n")
+  stopped.setNow(new Date("2026-12-19T10:30:00.000Z"))
+  await stopped.runner.trigger()
+  assert.deepEqual(stopped.created, [])
+  assert.equal(foldQuestions(stopped.t.board.events, id)[0]?.escalated?.rule, "timeout")
+
+  const usage = rig()
+  const uid = readyTask(usage.t, "Usage")
+  ask(usage.t.board, uid, "Still waiting?", "technical")
+  usage.t.board.config.usage = { warn: {}, stop: { tokens: 1 } }
+  usage.t.board.note("runner_stopped", { role: "builder", session: "earlier", outcome: "advanced", reason: "done", diag: { tokens: { input: 5 } } })
+  usage.setNow(new Date("2026-12-19T10:30:00.000Z"))
+  await usage.runner.sweep()
+  assert.deepEqual(usage.created, [])
+  assert.equal(foldQuestions(usage.t.board.events, uid)[0]?.escalated?.rule, "timeout")
+})
+
 test("syncRoutingQuestions is a no-op in owner mode and ignores a bad timestamp", () => {
   const t = tmpBoard(() => new Date("2026-12-19T12:00:00.000Z"))
   const boardDir = join(t.dir, "b")

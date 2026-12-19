@@ -2,12 +2,18 @@ import { boardDirFromLog } from "../context.ts"
 import { BoardError, type Actor, type Board } from "../store.ts"
 import type { ToolDef } from "../tools.ts"
 import { plannerAnswerQuestion } from "./answer.ts"
+import { loadRoutingConfig } from "./config.ts"
 
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required, additionalProperties: false })
 const str = (description: string) => ({ type: "string", description })
 
 function planner(who: Actor): void {
   if (who.agent !== "planner") throw new BoardError("planner_only", "Only the planner can answer or escalate a routed question.", "Leave the question for the planner role.")
+}
+
+function requirePlannerRouting(board: Board): void {
+  if (loadRoutingConfig(boardDirFromLog(board.logPath)).questions !== "planner_first")
+    throw new BoardError("routing_disabled", "Planner question routing is disabled when routing.questions is owner.", "The owner answers questions directly while routing.questions is owner.")
 }
 
 function refOf(name: string, input: unknown, fields: readonly string[]): { id: string; ref: number; body: Record<string, unknown> } {
@@ -27,6 +33,7 @@ export const routingTools: ToolDef[] = [
     description: "Planner only: answer one open question. Refused when an escalation rule applies. Writes an unblock for that question ref.",
     input: obj({ id: str("Record id"), ref: { type: "integer", minimum: 1, description: "Question seq" }, answer: str("The answer") }, ["id", "ref", "answer"]),
     run: (board: Board, who: Actor, input: unknown) => {
+      requirePlannerRouting(board)
       planner(who)
       const { id, ref, body } = refOf("board_answer", input, ["id", "ref", "answer"])
       if (typeof body.answer !== "string") throw new BoardError("schema_invalid", "board_answer needs answer.", "Pass the answer text.")
@@ -38,6 +45,7 @@ export const routingTools: ToolDef[] = [
     description: "Planner only: escalate one open question to the owner. Writes an escalated event with rule planner.",
     input: obj({ id: str("Record id"), ref: { type: "integer", minimum: 1, description: "Question seq" }, why: str("Why the owner must answer") }, ["id", "ref", "why"]),
     run: (board: Board, who: Actor, input: unknown) => {
+      requirePlannerRouting(board)
       planner(who)
       const { id, ref, body } = refOf("board_escalate", input, ["id", "ref", "why"])
       if (typeof body.why !== "string") throw new BoardError("schema_invalid", "board_escalate needs why.", "Say why the owner has to answer.")

@@ -1,5 +1,3 @@
-import { loadRoutingConfig } from "./config.ts"
-
 export type QuestionEvent = { seq?: number; ts?: string; type: string; data: Record<string, unknown> }
 
 export type QuestionThread = {
@@ -108,6 +106,21 @@ export function hasOpenQuestion(events: readonly QuestionEvent[], id: string): b
   return openQuestions(events, id).length > 0
 }
 
+export function isQuestionSession(events: readonly QuestionEvent[], session: string): boolean {
+  return events.some((event) => event.type === "runner_started" && event.data.session === session && event.data.cause === "question_open")
+}
+
+export function questionStepPos(events: readonly QuestionEvent[], id: string, ref: number): number | undefined {
+  let pos: number | undefined
+  for (const event of events) {
+    if (typeof event.seq === "number" && event.seq > ref) break
+    if (event.data.id !== id) continue
+    if (event.type === "filed") pos = 0
+    else if ((event.type === "advanced" || event.type === "requeued") && typeof event.data.pos === "number") pos = event.data.pos
+  }
+  return pos
+}
+
 export type WorkBlock = { kind: string; cause: string; since: string; ref?: number }
 
 export function applyOpenWork(open: WorkBlock[], event: QuestionEvent, next: { n: number }): void {
@@ -149,9 +162,4 @@ export function openWorkBlocksFor(events: readonly QuestionEvent[], id: string):
   return open.map(({ kind, cause, since }) => ({ kind, cause, since }))
 }
 
-export function recordListedForOwner(boardDir: string, events: readonly QuestionEvent[], record: { id: string; status?: string; run: { phase: string } }): boolean {
-  if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") return false
-  if (record.run.phase === "awaiting_approval" || record.run.phase === "held") return true
-  const open = loadRoutingConfig(boardDir).questions === "planner_first" ? escalatedQuestions(events, record.id) : openQuestions(events, record.id)
-  return open.length > 0
-}
+

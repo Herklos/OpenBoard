@@ -2,6 +2,7 @@ import { appendActivity, shortenTarget } from "../activity.ts"
 import { makeCause, runnerDiagDetail, sanitizeProviderText, type Cause } from "../cause.ts"
 import { limitsFor } from "../config.ts"
 import { hasOpenQuestion } from "../routing/questions.ts"
+import { syncRoutingQuestions } from "../routing/runner.ts"
 import type { Runner } from "./class.ts"
 import { denialCause } from "./facts.ts"
 import type { ActiveSession } from "./types.ts"
@@ -150,6 +151,8 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
 export function sweep(this: Runner, ): Promise<void> {
   return this.enqueue(async () => {
     const cfg = this.config()
+    const { board, now: clock } = this.deps
+    if (board.writable) syncRoutingQuestions(board, this.deps.boardDir, clock())
     if (!await this.allowed(cfg)) return
     const now = this.deps.now().getTime()
     for (const [id, session] of this.active) {

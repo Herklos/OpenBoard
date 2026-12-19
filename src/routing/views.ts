@@ -1,5 +1,6 @@
+import { loadConfig } from "../config.ts"
 import { loadRoutingConfig } from "./config.ts"
-import { applyOpenWork, foldQuestions, type QuestionEvent, type WorkBlock } from "./questions.ts"
+import { applyOpenWork, foldQuestions, type QuestionEvent, type QuestionThread, type WorkBlock } from "./questions.ts"
 import { autoEscalateRule } from "./rules.ts"
 
 type Ruled = { id: string; kind: string; fields: Record<string, unknown>; cites: string[]; links: { target: string }[] }
@@ -25,6 +26,12 @@ function ruledBoard(state: Face) {
   }
 }
 
+export function ownerSeesQuestion(mode: string, board: ReturnType<typeof ruledBoard>, boardDir: string, record: Ruled, thread: Pick<QuestionThread, "state" | "topic" | "question">): boolean {
+  if (thread.state === "answered") return false
+  if (mode !== "planner_first") return true
+  return thread.state === "escalated" || !!autoEscalateRule(board, boardDir, record, thread)
+}
+
 export function needsQuestionState(state: Face, boardDir: string | undefined, record: Ruled): { blocks: { kind: string; cause: string; since: string }[]; question?: OwnerQuestion } {
   const mode = boardDir ? loadRoutingConfig(boardDir).questions : "owner"
   const open: WorkBlock[] = []
@@ -43,9 +50,9 @@ export function needsQuestionState(state: Face, boardDir: string | undefined, re
     }
     const thread = threads.find((item) => item.ref === block.ref && item.state !== "answered")
     if (!thread) continue
+    const face = ruledBoard(state)
+    if (!ownerSeesQuestion(mode, face, boardDir ?? "", record, thread)) continue
     const escalated = thread.state === "escalated" ? thread.escalated : undefined
-    const rule = mode === "planner_first" && !escalated ? autoEscalateRule(ruledBoard(state), boardDir ?? "", record, thread) : undefined
-    if (mode === "planner_first" && !escalated && !rule) continue
     blocks.push({ kind: block.kind, cause: block.cause, since: block.since })
     if (question) continue
     question = {
@@ -54,4 +61,27 @@ export function needsQuestionState(state: Face, boardDir: string | undefined, re
     }
   }
   return { blocks, ...(question ? { question } : {}) }
+}
+
+type Listed = { id: string; kind?: string; status?: string; fields?: Record<string, unknown>; cites?: string[]; links?: { target: string }[]; run: { phase: string } }
+
+export function recordListedForOwner(boardDir: string, events: readonly QuestionEvent[], record: Listed, lookup?: (id: string) => Ruled | undefined): boolean {
+  if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") return false
+  if (record.run.phase === "awaiting_approval" || record.run.phase === "held") return true
+  const mode = loadRoutingConfig(boardDir).questions
+  const threads = foldQuestions(events, record.id).filter((item) => item.state !== "answered")
+  if (mode !== "planner_first") return threads.some((item) => item.state === "open")
+  const ruled: Ruled = { id: record.id, kind: record.kind ?? "", fields: record.fields ?? {}, cites: record.cites ?? [], links: record.links ?? [] }
+  let config: Face["config"]
+  try { config = loadConfig(boardDir) } catch { config = undefined }
+  const board = {
+    config, events,
+    get(id: string) {
+      if (id === record.id) return ruled
+      const found = lookup?.(id)
+      if (!found) throw new Error(id)
+      return found
+    },
+  }
+  return threads.some((item) => ownerSeesQuestion(mode, board, boardDir, ruled, item))
 }

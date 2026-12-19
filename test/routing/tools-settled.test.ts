@@ -1,9 +1,9 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import test from "node:test"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { A, approvedSpecAndTask, codeOf, tmpBoard } from "../helpers.ts"
+import { A, approvedSpecAndTask, codeOf, readyTask, tmpBoard } from "../helpers.ts"
 import { Board } from "../../src/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { actionFrom } from "../../src/actions.ts"
@@ -68,10 +68,34 @@ test("fold marks escalated questions and supersedes a planner answer", () => {
   assert.equal(legacy.every((item) => item.state === "answered"), true)
 })
 
+test("board_answer and board_escalate are refused while routing.questions is owner", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const [ref] = ask(t.board, task.id, [{ cause: "Which parser?", topic: "technical" }])
+  const answer = callTool(t.board, "board_answer", PLANNER, { id: task.id, ref, answer: "The stdlib." })
+  const escalate = callTool(t.board, "board_escalate", PLANNER, { id: task.id, ref, why: "Need the owner." })
+  assert.equal(answer.ok, false)
+  assert.equal(answer.body.error, "routing_disabled")
+  assert.equal(escalate.ok, false)
+  assert.equal(escalate.body.error, "routing_disabled")
+  t.board.close()
+})
+
+test("board_claim is refused for a question_open session", () => {
+  const t = tmpBoard()
+  const id = readyTask(t, "Claim")
+  t.board.note("runner_started", { role: "planner", session: "ses-q", agent: "planner", cause: "question_open" })
+  assert.equal(codeOf(() => t.board.claim("planner", { session: "ses-q", model: "anthropic/claude", agent: "planner" }, id)), "question_session")
+  const other = t.board.claim("builder", { session: "ses-other", model: "openai/gpt", agent: "builder" }, id)
+  assert.equal("record" in other, true)
+  t.board.close()
+})
+
 test("board_answer and board_escalate enforce planner role and escalation rules", () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)
   const dir = join(t.dir, "b")
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: planner_first\n  timeout_minutes: 30\n")
   const [technical, product] = ask(t.board, task.id, [
     { cause: "Fixed or exponential?", topic: "technical" },
     { cause: "Ship the free tier?", topic: "product" },

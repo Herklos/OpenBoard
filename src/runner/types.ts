@@ -56,6 +56,7 @@ export type Fallback = {
   intend?: string
   skill?: string
   probe?: string
+  pending?: { id: string; ref: number; title?: string; question?: string; askedBy?: string; topic?: string }[]
 }
 
 export const isProviderFailure = (cause?: Cause): cause is Cause =>

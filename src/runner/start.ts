@@ -10,6 +10,7 @@ import { cardDependencyWait } from "./next.ts"
 import type { Runner } from "./class.ts"
 import { denialCause, promptErrorText } from "./facts.ts"
 import { buildQuestionPrompt } from "../routing/runner.ts"
+import { plannerOpenQuestions } from "../routing/questions.ts"
 import { isProviderFailure, modelOverride, type ActiveSession, type Fallback, type ModelOverride } from "./types.ts"
 import type { BoardRecord } from "../store.ts"
 import type { Unmerged } from "../worktree.ts"
@@ -176,22 +177,30 @@ export function noteStart(this: Runner, session: ActiveSession, id: string | nul
   this.deps.board.note("runner_started", { role, session: id, agent: role, ...(probe ? { probe } : {}), ...(fallback?.counted ? { retry: true } : {}), ...(cause ? { cause } : {}) })
   if (fallback) fallback.counted = true
 }
-export async function startQuestionSession(this: Runner, pending: { id: string; ref: number; title?: string; question?: string; askedBy?: string; topic?: string }[]): Promise<boolean> {
-  const role = "planner"
-  const slot = this.takeSlot(role)
-  if (!slot) return false
+type PendingQ = { id: string; ref: number; title?: string; question?: string; askedBy?: string; topic?: string }
+
+export async function startQuestionSession(this: Runner, pending: PendingQ[]): Promise<boolean | "busy"> {
+  const slot = this.takeSlot("planner")
+  if (!slot) return "busy"
   try {
-    const { board, client, now } = this.deps
-    const startedAt = now().getTime()
-    const bounds = limitsFor(this.config(), board.config.roles[role])
-    const providers = this.providersFor(role)
-    let model = await this.deps.modelOf?.(role).catch(() => undefined)
-    let provider = await this.deps.providerOf?.(role).catch(() => undefined)
-    let fallback: Fallback | undefined
-    let override: ModelOverride | undefined
-    let previous: Cause | undefined
-    if (providers.length) fallback = { models: [...new Set([model, ...providers])], tried: [], counted: false }
-    while (fallback) {
+    return (await this.startQuestionBody(pending)) !== false
+  } finally {
+    this.dropSlot(slot)
+  }
+}
+export async function startQuestionBody(this: Runner, pending: PendingQ[], existing?: Fallback, previous?: Cause): Promise<string | false> {
+  const role = "planner"
+  const { board, client, now } = this.deps
+  const startedAt = now().getTime()
+  const bounds = limitsFor(this.config(), board.config.roles[role])
+  const providers = this.providersFor(role)
+  let model = await this.deps.modelOf?.(role).catch(() => undefined)
+  let provider = await this.deps.providerOf?.(role).catch(() => undefined)
+  let fallback = existing
+  let override: ModelOverride | undefined
+  if (!fallback && providers.length) fallback = { models: [...new Set([model, ...providers])], tried: [], counted: false, pending }
+  if (fallback) fallback.pending = pending
+  while (fallback) {
       if (!fallback.models.length) {
         await this.suspend(role, previous, `Needs you: ${role} tried ${fallback.tried.join(", ") || "none"}.`)
         return false
@@ -213,7 +222,7 @@ export async function startQuestionSession(this: Runner, pending: { id: string; 
     const problem = override ? undefined : await this.deps.modelProblem?.(role).catch(() => undefined)
     if (problem) {
       const cause = makeCause("model_unavailable", problem)
-      if (fallback) return (await this.retryStart(session, cause)) !== false
+      if (fallback) return this.retryStart(session, cause)
       await this.suspend(role, cause)
       return false
     }
@@ -230,10 +239,10 @@ export async function startQuestionSession(this: Runner, pending: { id: string; 
         (value) => this.ended(sessionID, session, value, false),
         (error) => this.ended(sessionID, session, error, true),
       )
-      return true
+      return id
     } catch (error) {
       const providerFailure = fallback ? extractCause(error, true) : undefined
-      if (isProviderFailure(providerFailure)) return (await this.retryStart(session, providerFailure, id)) !== false
+      if (isProviderFailure(providerFailure)) return this.retryStart(session, providerFailure, id)
       const unavailable = extractCause(error)
       if (unavailable?.kind === "model_unavailable") {
         if (id === undefined) await this.suspend(role, unavailable)
@@ -245,9 +254,6 @@ export async function startQuestionSession(this: Runner, pending: { id: string; 
       else await this.stop(id, session, "start_failed", cause)
       return false
     }
-  } finally {
-    this.dropSlot(slot)
-  }
 }
 export async function retryStart(this: Runner, session: ActiveSession, cause: Cause, id?: string, facts?: unknown): Promise<string | false> {
   const { role, fallback } = session
@@ -258,12 +264,18 @@ export async function retryStart(this: Runner, session: ActiveSession, cause: Ca
   }
   if (id !== undefined && this.deps.board.config.roles[role]?.independent_of)
     fallback.card ??= this.deps.board.heldBy(id)
-  if (!fallback.counted) this.noteStart(session, null, fallback.probe)
+  if (!fallback.counted) this.noteStart(session, null, fallback.probe, session.cause)
   await this.finish(id ?? null, session, "ended", cause, undefined, false, facts, true)
   if ((cause.kind === "auth" || cause.kind === "quota") && !cause.provider && session.provider) cause.provider = session.provider
   if (cause.kind === "auth") await this.pauseProvider(role, cause, true)
-  if (this.gate().runner === "on" && this.deps.board.writable)
+  if (this.gate().runner === "on" && this.deps.board.writable) {
+    if (fallback.pending) {
+      const remaining = fallback.pending.filter((item) => plannerOpenQuestions(this.deps.board.events, item.id).some((q) => q.ref === item.ref))
+      if (!remaining.length) return false
+      return this.startQuestionBody(remaining, fallback, cause)
+    }
     return this.startBody(role, fallback.skill, fallback.probe, fallback.preferId, fallback, cause)
+  }
   return false
 }
 export function journalWait(this: Runner, note: WorktreeNote) {

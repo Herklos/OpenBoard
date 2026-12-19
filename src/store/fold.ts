@@ -305,6 +305,7 @@ export function register(op: Ops) {
       r.run.lease = undefined
       r.run.reason = undefined
       if (typeof d.loops === "number") r.run.loops = d.loops
+      if (typeof d.pos === "number") r.run.pos = d.pos
       if (isObject(d.resume) && typeof d.resume.session === "string" && isCount(d.resume.steps)) {
         const note: RunnerState["resume"][string] = { session: d.resume.session, steps: d.resume.steps }
         if (typeof d.resume.summary === "string") note.summary = sanitizeProviderText(d.resume.summary, 500)
