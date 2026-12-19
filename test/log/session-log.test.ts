@@ -135,7 +135,7 @@ test("sse events carry the transcript generation", async () => {
   const file = sessionPath(dir, "ses_ok")
   mkdirSync(join(dir, "state", "sessions"), { recursive: true })
   const events: { gen?: string; lines: { add?: string }[] }[] = []
-  const watch = watchSessionLogs(dir, (event) => events.push(event), { readOnly: () => false, roots: [] })
+  const watch = watchSessionLogs(dir, (event) => events.push(event), { readOnly: () => false, roots: [], show: () => ["text", "output"] })
   writeFileSync(file, JSON.stringify({ ts: "2026-06-01T00:00:00.000Z", id: "a", type: "text", add: "live", end: true }) + "\n")
   let hit = false
   for (let i = 0; i < 20 && !hit; i++) {

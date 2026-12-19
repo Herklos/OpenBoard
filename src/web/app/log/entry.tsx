@@ -4,13 +4,16 @@ import { Drawer, logBones } from "../ui/drawer.tsx"
 
 type P = { session: string; card: string; onClose: () => void }
 
+let css: Promise<void> | undefined
 export function armCss(): Promise<void> {
-  let node = document.getElementById("lc") as HTMLLinkElement | null
-  if (node?.sheet) return Promise.resolve()
-  node ??= document.head.appendChild(Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" })) as HTMLLinkElement
-  return new Promise((ok, fail) => {
+  const cur = document.getElementById("lc") as HTMLLinkElement | null
+  if (cur?.sheet) return Promise.resolve()
+  if (css && cur) return css
+  cur?.remove()
+  const node = document.head.appendChild(Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" })) as HTMLLinkElement
+  return css = new Promise((ok, fail) => {
     node.onload = () => ok()
-    node.onerror = () => { node.remove(); fail(new Error("css")) }
+    node.onerror = () => { css = undefined; node.remove(); fail(new Error("css")) }
   })
 }
 

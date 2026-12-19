@@ -64,7 +64,7 @@ test("built browser assets fit the byte budget", async () => {
   let startup = 0
   for (const name of fromApp) startup += Buffer.byteLength(name === "app.js" ? appJs : pageAssets[`/${name}`]?.body ?? "")
   assert.ok(startup <= 270_877, `startup js is ${startup} B (limit 270877 B)`)
-  // Confirmed first-real-build cap (spec §13) covers both lazy chunks (entry + log-view, tools.ts outside startup, drawer features present): 18899 B raw / 9103 B gzip. Caps are that measurement plus about 200 B.
+  // Locked combined lazy chunk budget for entry + log-view.
   assert.ok(logBytes <= 19_099, `log chunk is ${logBytes} B (limit 19099 B)`)
   assert.ok(sum <= 417_128, `js chunks sum to ${sum} B (limit 417128 B)`)
 })

@@ -20,7 +20,7 @@ const face = (row: ToolRow, now?: number) => {
   const ms = liveMs(row.ms, row.t0, now, row.s === RUN)
   return h(SP, null, verb, verb && target ? " " : "", target ? h(SP, { class: "tgt" }, cut.dir && el(SP, "dir", cut.dir), cut.base && el(SP, "base", cut.base)) : null, bit("mu", row.meta), bit("du", ms !== undefined && row.s !== STOP ? formatMs(ms) : ""), row.s === STOP ? h(SP, AH, " " + STOP) : null, vh(", " + state))
 }
-const todoList = (input: string) => h("ul", { class: "todos" }, input.split("\n").filter(Boolean).map((line, i) => h("li", { key: i }, /^done\b/i.test(line.trim()) ? "☑ " : "☐ ", line)))
+const todoList = (input: string) => h("ul", { class: "td" }, input.split("\n").filter(Boolean).map((line, i) => h("li", { key: i }, /^done\b/i.test(line.trim()) ? "☑ " : "☐ ", line)))
 const canOpen = (row: ToolRow) => !!(row.input || row.cmd || row.output || row.diff || row.err || row.child || row.secret || row.c)
 
 function rowView(row: ToolRow, open: boolean, toggle: (id: string, tail?: boolean) => void, end: boolean, now?: number) {

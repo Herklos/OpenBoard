@@ -35,7 +35,11 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     if (!created.capped) {
       try {
         const path = sessionPath(boardDir, id)
-        if (statSync(path).size >= FILE_CAP || readFileSync(path).includes('"type":"cap"')) created.capped = true
+        const raw = readFileSync(path)
+        if (raw.length >= FILE_CAP || raw.includes('"type":"cap"')) {
+          created.capped = true
+          if (!raw.includes('"type":"cap"')) appendFileSync(path, `${JSON.stringify({ ts: now().toISOString(), id: "cap", type: "cap" })}\n`)
+        }
       } catch { /* new file */ }
     }
     if (created.capped) cappedIds.add(id)

@@ -2,7 +2,7 @@ import { closeSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, statS
 import { join } from "node:path"
 import type { ServerResponse } from "node:http"
 import { fileGen, gatesOf, maskReadOnly, parseLogLines, presentLines, readTranscript, sessionAlias, type ReadOpts } from "./read.ts"
-import type { LogLine, LogSseEvent } from "./types.ts"
+import { PAGE_BYTES, type LogLine, type LogSseEvent } from "./types.ts"
 
 const PATH = /^\/api\/session\/([^/]+)\/log$/
 
@@ -109,31 +109,54 @@ export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) =>
   const take = (name: string) => {
     if (!name.endsWith(".ndjson")) return
     const path = join(dir, name)
-    const read = withFile(path, (fd, size, ino, dev, born, ctime) => {
-      const prev = offsets.get(path)
-      const replaced = !!prev && prev.ino !== ino
-      const from = !prev || replaced || size < prev.at ? 0 : prev.at
-      if (size <= from) { offsets.set(path, { at: from, ino }); return }
-      const buf = Buffer.alloc(size - from)
-      readSync(fd, buf, 0, buf.length, from)
-      const end = buf.lastIndexOf(0x0a)
-      if (end < 0) { offsets.set(path, { at: from, ino }); return }
-      const next = from + end + 1
-      offsets.set(path, { at: next, ino })
-      const headN = Math.min(size, 4096)
-      const head = Buffer.alloc(headN)
-      if (headN) readSync(fd, head, 0, headN, 0)
-      const gen = fileGen({ dev, ino, birthtimeMs: born, ctimeMs: ctime }, head)
-      return { from, next, gen, text: buf.subarray(0, end).toString("utf8") }
-    })
-    if (!read) { offsets.delete(path); return }
-    const show = opts.show?.()
-    const output = !opts.readOnly() && (show ? show.includes("output") : true)
-    const lines = presentLines(boardDir, parseLogLines(read.text, opts.roots, output), { readOnly: opts.readOnly(), show: show ?? ["output"] })
-    if (!lines.length) return
     const key = name.slice(0, -".ndjson".length)
-    const event: LogSseEvent = { session: sessionAlias(boardDir, key), from: read.from, next: read.next, lines, gen: read.gen }
-    emit(opts.readOnly() ? stripReadOnlyEvent(event, opts.show?.() ?? []) : event)
+    const session = sessionAlias(boardDir, key)
+    for (;;) {
+      const read = withFile(path, (fd, size, ino, dev, born, ctime) => {
+        const prev = offsets.get(path)
+        const replaced = !!prev && prev.ino !== ino
+        const from = !prev || replaced || size < prev.at ? 0 : prev.at
+        if (size <= from) { offsets.set(path, { at: from, ino }); return { idle: true as const } }
+        const len = Math.min(PAGE_BYTES, size - from)
+        const buf = Buffer.alloc(len)
+        readSync(fd, buf, 0, len, from)
+        const headN = Math.min(size, 4096)
+        const head = Buffer.alloc(headN)
+        if (headN) readSync(fd, head, 0, headN, 0)
+        const gen = fileGen({ dev, ino, birthtimeMs: born, ctimeMs: ctime }, head)
+        const lastNl = buf.lastIndexOf(0x0a)
+        if (lastNl < 0 && from + len >= size) { offsets.set(path, { at: from, ino }); return { idle: true as const } }
+        const span = lastNl < 0 ? len : lastNl + 1
+        const parts: { end: number; text: string }[] = []
+        for (let cursor = 0; cursor < span;) {
+          const nl = buf.indexOf(0x0a, cursor)
+          if (nl < 0 || nl >= span) { parts.push({ end: span, text: buf.subarray(cursor, span).toString("utf8") }); break }
+          parts.push({ end: nl + 1, text: buf.subarray(cursor, nl).toString("utf8") })
+          cursor = nl + 1
+        }
+        const show = opts.show?.()
+        const output = !opts.readOnly() && (show ? show.includes("output") : true)
+        const gate = { readOnly: opts.readOnly(), show: show ?? ["output"] }
+        const eventAt = (n: number): LogSseEvent => {
+          const text = parts.slice(0, n).map((part) => part.text).join("\n")
+          return { session, from, next: from + parts[n - 1]!.end, lines: presentLines(boardDir, parseLogLines(text, opts.roots, output), gate), gen }
+        }
+        let lo = 1, hi = parts.length, best = 0
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1
+          const bytes = Buffer.byteLength(JSON.stringify(eventAt(mid)))
+          if (bytes <= PAGE_BYTES) { best = mid; lo = mid + 1 } else hi = mid - 1
+        }
+        const step = best > 0 ? parts[best - 1]!.end : parts[0]?.end ?? span
+        const next = from + step
+        offsets.set(path, { at: next, ino })
+        return { idle: false as const, more: next < size, event: best > 0 ? eventAt(best) : undefined }
+      })
+      if (!read) { offsets.delete(path); return }
+      if (read.idle || !read.event?.lines.length) { if (!read.idle && read.more) continue; return }
+      emit(opts.readOnly() ? stripReadOnlyEvent(read.event, opts.show?.() ?? []) : read.event)
+      if (!read.more) return
+    }
   }
   const flush = () => {
     timer = undefined

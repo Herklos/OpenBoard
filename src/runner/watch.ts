@@ -49,14 +49,25 @@ export function keepChildren(this: Runner, id: string): void {
   for (const [child, parent] of this.children) if (parent === id) this.retained.add(child)
 }
 export function childDone(this: Runner, id: string): void {
+  const parent = this.children.get(id)
   this.children.delete(id)
   this.retained.delete(id)
-  for (const [child, parent] of this.children) if (parent === id) this.retained.add(child)
+  for (const [child, owner] of this.children) {
+    if (owner !== id) continue
+    if (parent && parent !== child) this.children.set(child, parent)
+    else this.retained.add(child)
+  }
 }
 export function cardOf(this: Runner, id: string): string | undefined {
-  const session = this.active.get(id)
-  if (!session || session.stopping) return
-  return session.card
+  const seen = new Set<string>()
+  let cur: string | undefined = id
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    const session = this.active.get(cur)
+    if (session && !session.stopping) return session.card
+    if (cur !== id && !this.children.has(cur) && !this.retained.has(cur)) return
+    cur = this.children.get(cur)
+  }
 }
 export function directoryOf(this: Runner, id: string): string | undefined {
   const card = this.cardOf(id)
@@ -116,17 +127,13 @@ export function noteText(this: Runner, id: string, text: string, final = false):
 }
 export function noteActivity(this: Runner, id: string): void {
   const now = this.deps.now().getTime()
-  const own = this.active.get(id)
-  if (own && !own.stopping) own.lastActivity = now
   const seen = new Set<string>()
-  let cur = id
+  let cur: string | undefined = id
   while (cur && !seen.has(cur)) {
     seen.add(cur)
-    const parent = this.children.get(cur)
-    if (!parent) return
-    const session = this.active.get(parent)
-    if (session && !session.stopping) { session.lastActivity = now; return }
-    cur = parent
+    const session = this.active.get(cur)
+    if (session && !session.stopping) session.lastActivity = now
+    cur = this.children.get(cur)
   }
 }
 export function noteDenial(this: Runner, id: string, pending: { action: string; resource: string }, via: "plugin" | "client" = "plugin"): void {

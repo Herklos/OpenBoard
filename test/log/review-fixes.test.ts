@@ -115,7 +115,7 @@ test("a torn line at watch start is emitted when its newline arrives", async () 
   const torn = JSON.stringify({ ts: "2026-06-01T00:00:01.000Z", id: "b", type: "text", add: "TORN" }).slice(0, -1)
   writeFileSync(file, whole + torn)
   const events: { add?: string }[][] = []
-  const watch = watchSessionLogs(dir, (event) => events.push(event.lines), { readOnly: () => false, roots: [] })
+  const watch = watchSessionLogs(dir, (event) => events.push(event.lines), { readOnly: () => false, roots: [], show: () => ["text", "output"] })
   await new Promise((resolve) => setTimeout(resolve, 30))
   writeFileSync(file, whole + JSON.stringify({ ts: "2026-06-01T00:00:01.000Z", id: "b", type: "text", add: "TORN", end: true }) + "\n")
   let hit = false

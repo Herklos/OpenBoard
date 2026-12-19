@@ -44,15 +44,19 @@ function openStream(port: number, token: string): Promise<{ events: string[]; cl
   })
 }
 
-async function serve(write: boolean) {
+async function serve(write: boolean, text = false) {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
+  if (text) {
+    const configPath = join(p.dir, ".board/config.yaml")
+    writeFileSync(configPath, `${readFileSync(configPath, "utf8")}\nobservability:\n  show: [sessions, tools, flow, config, text]\n`)
+  }
   const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write })
   return { dir: p.dir, board: join(p.dir, ".board"), web }
 }
 
 test("log route pages by byte offset and holds a torn line", async () => {
-  const { board, web } = await serve(true)
+  const { board, web } = await serve(true, true)
   try {
     const dir = join(board, "state", "sessions")
     mkdirSync(dir, { recursive: true })
@@ -94,7 +98,7 @@ test("watch emits only bytes appended after it starts", async () => {
     const old = JSON.stringify({ ts: "2026-06-01T00:00:00.000Z", id: "a", type: "text", add: "HISTORICAL", end: true }) + "\n"
     writeFileSync(file, old)
     const events: { from: number; lines: { add?: string }[] }[] = []
-    const watch = watchSessionLogs(board, (event) => events.push(event), { readOnly: () => false, roots: [] })
+    const watch = watchSessionLogs(board, (event) => events.push(event), { readOnly: () => false, roots: [], show: () => ["text", "output"] })
     await delay(30)
     appendFileSync(file, JSON.stringify({ ts: "2026-06-01T00:00:01.000Z", id: "b", type: "text", add: "FRESH", end: true }) + "\n")
     let hit = events.find((event) => event.lines.some((line) => line.add === "FRESH"))
@@ -243,7 +247,7 @@ test("sse log events use the client session id when the file name is hashed", as
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const configPath = join(p.dir, ".board/config.yaml")
-  writeFileSync(configPath, `${readFileSync(configPath, "utf8")}\nobservability:\n  keep_days: 9\n`)
+  writeFileSync(configPath, `${readFileSync(configPath, "utf8")}\nobservability:\n  keep_days: 9\n  show: [sessions, tools, flow, config, text]\n`)
   const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true })
   try {
     const missing = await call(web.port, "/api/session/no-such/log", web.token)

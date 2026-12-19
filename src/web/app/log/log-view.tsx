@@ -137,8 +137,8 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     const node = box.current
     if (!node) return
     const top = node.scrollTop
-    if (node.scrollHeight - top - node.clientHeight <= 48) setFollow(true)
-    else if (top + 1 < z.t) setFollow(false)
+    if (node.scrollHeight - top - node.clientHeight <= 48) { z.o = true; setFollow(true) }
+    else if (top + 1 < z.t) { z.o = false; setFollow(false) }
     z.t = top
   }
   const shown = page?.gates.text === false ? parts.filter((part) => part.k !== "text") : parts
@@ -183,7 +183,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const toggle = (id: string, tail?: boolean) => setOpen((cur) => {
     const next = new Set(cur)
     if (next.has(id)) next.delete(id)
-    else { next.add(id); if (!tail) setFollow(false) }
+    else { next.add(id); if (!tail) { z.o = false; setFollow(false) } }
     return next
   })
   return h(Drawer, { title, labelledBy: TID, focusSelector: "#" + TID, view: "log", onClose: props.onClose, children: [

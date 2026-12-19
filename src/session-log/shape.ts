@@ -66,9 +66,9 @@ export function sealToolLine<T extends ToolFields>(line: T, output: boolean, roo
     delete next.output
     delete next.diff
     delete next.clipped
+    delete next.cmd
   }
   for (const key of ["input", "output", "diff", "cmd"] as const) {
-    if (!output && key !== "cmd") continue
     const value = next[key]
     if (!value) continue
     const block = logBlock(value, 1 << 20, [], roots)

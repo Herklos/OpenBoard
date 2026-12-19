@@ -44,7 +44,7 @@ export function sessionAlias(boardDir: string, key: string): string {
 export type ReadOpts = { show: readonly string[]; readOnly: boolean; roots: Array<string | undefined>; gen?: string; fb?: number }
 
 export function fileGen(stat: { dev?: number; ino: number; birthtimeMs: number; ctimeMs: number }, head: Buffer): string {
-  const born = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.ctimeMs
+  const born = stat.birthtimeMs > 0 ? stat.birthtimeMs : 0
   const cut = head.indexOf(0x0a)
   const mark = cut >= 0 ? createHash("sha1").update(head.subarray(0, cut)).digest("hex").slice(0, 12) : "pending"
   return `${stat.dev ?? 0}:${stat.ino}:${Math.trunc(born)}:${mark}`
@@ -171,9 +171,16 @@ export function presentLines(boardDir: string, rows: LogLine[], opts: { readOnly
   const gates = gatesOf(opts.show)
   return showChildren(boardDir, rows.map((line) => {
     const next = opts.readOnly ? maskReadOnly(line, gates) : line
-    if (gates.output || next.type !== "tool" || !next.cmd) return next
+    if (next.type === "tool") {
+      if (gates.output || !next.cmd) return next
+      const hidden = { ...next }
+      delete hidden.cmd
+      return hidden
+    }
+    if (next.type !== "text" && next.type !== "reasoning") return next
+    if (next.type === "text" ? gates.text || next.add === undefined : gates.reasoning || next.add === undefined) return next
     const hidden = { ...next }
-    delete hidden.cmd
+    delete hidden.add
     return hidden
   }))
 }
