@@ -432,7 +432,8 @@ export async function waitForMounted(
           const step = await page.read(`(() => {
             if ((window.__obRuntimeErrors || []).length) return "error"
             const booted = Boolean(window.__obApiStarted) || (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
-            if (booted || ${reloads} >= 2 || document.readyState !== "complete" || (document.querySelector("#app")?.childElementCount ?? -1) !== 0) return "wait"
+            const appFailed = (window.__obScriptErrors || []).some((s) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(String(s))) || !(performance.getEntriesByType?.("resource") || []).some((e) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(e.name))
+            if (!appFailed || booted || ${reloads} >= 2 || document.readyState !== "complete" || (document.querySelector("#app")?.childElementCount ?? -1) !== 0) return "wait"
             window.__obReloading = true
             location.reload()
             return "reload"
