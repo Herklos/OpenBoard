@@ -10,7 +10,6 @@ import { Card } from "./ui/card.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { Segmented } from "./ui/segmented.tsx"
-import { AH, BT, Btn, Div, Spn } from "./log/dom.tsx"
 
 type Change = { field: string; from: string; to: string }
 type Who = { kind: "agent" | "you" | "system"; name: string }
@@ -102,9 +101,9 @@ function toolOnly(row: Row): boolean {
 function CardLink({ row }: { row: Row }) {
   if (!row.card) return null
   return (
-    <Btn {...BT} class="linkish" onClick={(event) => { noteDrawerOpener(event.currentTarget); openId.value = row.card!; document.getElementById("card-title")?.focus() }}>
+    <button type="button" class="linkish" onClick={(event) => { noteDrawerOpener(event.currentTarget); openId.value = row.card!; document.getElementById("card-title")?.focus() }}>
       <IdChip id={row.card} />{row.title ? <> {row.title}</> : null}
-    </Btn>
+    </button>
   )
 }
 
@@ -177,41 +176,41 @@ export function ActivityScreen() {
   return (
     <section data-activity-rows={visible.length}>
       <header class="page-head">
-        <Div>
+        <div>
           <a class="back-home" href="#/" onClick={(event) => { event.preventDefault(); go("#/") }}>‹ Home</a>
           <h1 data-screen-name>Activity</h1>
           <p class="sub">What people and agents did, newest first. Grouped by card and session.</p>
-        </Div>
+        </div>
       </header>
-      <Div class="summary panel" data-activity-summary>
-        <Div class="act-stats">
-          <p class="act-stat"><Spn>Sessions</Spn><strong>{summary ? String(summary.sessions) : "n/a"}</strong>{caption ? <small>{caption}</small> : null}</p>
-          <p class="act-stat"><Spn>Cards advanced</Spn><strong>{summary ? String(advanced) : "n/a"}</strong></p>
+      <div class="summary panel" data-activity-summary>
+        <div class="act-stats">
+          <p class="act-stat"><span>Sessions</span><strong>{summary ? String(summary.sessions) : "n/a"}</strong>{caption ? <small>{caption}</small> : null}</p>
+          <p class="act-stat"><span>Cards advanced</span><strong>{summary ? String(advanced) : "n/a"}</strong></p>
           <p class="act-stat">
-            <Spn>Waiting on you</Spn>
+            <span>Waiting on you</span>
             <strong>{summary ? String(waiting) : "n/a"}</strong>
             {waiting > 0
               ? <a class="linkish" href="#/needs" onClick={(event) => { event.preventDefault(); go("#/needs") }}>Open Needs me</a>
               : <small>Nothing to answer</small>}
           </p>
           <p class="act-stat">
-            <Spn>Cost</Spn>
+            <span>Cost</span>
             <strong>{summary ? formatCost(cost) : "n/a"}</strong>
             {summary && summary.sessions > 0 ? <small>{formatCost(cost / summary.sessions)} per session</small> : null}
           </p>
-        </Div>
-        <Div data-activity-chart>
+        </div>
+        <div data-activity-chart>
           <p>Agent time per hour</p>
           {chart.empty && query.range === "24h"
-            ? <p>No agent work in the last 24 h · <Btn {...BT} class="linkish" onClick={() => writeQuery({ range: "7d" })}>Show 7 days</Btn></p>
+            ? <p>No agent work in the last 24 h · <button type="button" class="linkish" onClick={() => writeQuery({ range: "7d" })}>Show 7 days</button></p>
             : chart.peak ? <p>{chart.peak}</p> : null}
-          <Div class="bars" role="img" aria-label={chart.empty ? "No agent time in this range" : `Agent time per hour, peak ${chart.peak}`}>
-            {chart.bars.map((bar, index) => <Spn key={index} data-hour data-stub={bar.stub ? "" : undefined} style={bar.stub ? undefined : { height: `${bar.height}%` }} />)}
-          </Div>
-          <Div class="act-axis">{axis.map((label, index) => <Spn key={`${label}-${index}`}>{label}</Spn>)}</Div>
-        </Div>
-      </Div>
-      <Div class="filters">
+          <div class="bars" role="img" aria-label={chart.empty ? "No agent time in this range" : `Agent time per hour, peak ${chart.peak}`}>
+            {chart.bars.map((bar, index) => <span key={index} data-hour data-stub={bar.stub ? "" : undefined} style={bar.stub ? undefined : { height: `${bar.height}%` }} />)}
+          </div>
+          <div class="act-axis">{axis.map((label, index) => <span key={`${label}-${index}`}>{label}</span>)}</div>
+        </div>
+      </div>
+      <div class="filters">
         <Segmented label="Activity filter" value={query.filter} options={[
           { id: "all", label: "All" },
           { id: "you", label: "You" },
@@ -220,24 +219,24 @@ export function ActivityScreen() {
         ]} onChange={(id) => writeQuery({ filter: id })} />
         <Segmented label="Range" value={query.range} options={RANGES} onChange={(id) => writeQuery({ range: id })} />
         {tokens.map((token) => (
-          <Btn {...BT} class="token" key={token} aria-label={`Remove ${token}`} onClick={() => writeQuery({ q: tokens.filter((item) => item !== token).join(" ") })}>{token} ×</Btn>
+          <button type="button" class="token" key={token} aria-label={`Remove ${token}`} onClick={() => writeQuery({ q: tokens.filter((item) => item !== token).join(" ") })}>{token} ×</button>
         ))}
         <input class="search" type="search" placeholder="Filter by role, card or tag" aria-label="Filter by role, card or tag" value={query.q} onInput={(event) => writeQuery({ q: event.currentTarget.value })} />
-      </Div>
+      </div>
       {groups.map((group) => (
         <section key={group.day}>
-          <h2 class="day-head">{dayHeading(group.day)}<Spn>{countPhrase(group.items, "item")} · {formatCost(group.costUsd)}</Spn></h2>
+          <h2 class="day-head">{dayHeading(group.day)}<span>{countPhrase(group.items, "item")} · {formatCost(group.costUsd)}</span></h2>
           <ul class="feed">
             {group.rows.map((row, index) => {
               const steps = row.tools?.total ?? 0
               return (
                 <li key={`${row.ts}-${row.card ?? ""}-${index}`}>
                   <article class="feed-row">
-                    <p class="feed-line"><Spn class="type-tile" {...AH}>{(row.who?.name || row.actor).slice(0, 1)}</Spn><Sentence row={row} /><Spn class="feed-end">{row.pill ? <Pill kind={row.pill.code} label={row.pill.label} /> : null} <time>{row.clock}</time></Spn></p>
+                    <p class="feed-line"><span class="type-tile" aria-hidden="true">{(row.who?.name || row.actor).slice(0, 1)}</span><Sentence row={row} /><span class="feed-end">{row.pill ? <Pill kind={row.pill.code} label={row.pill.label} /> : null} <time>{row.clock}</time></span></p>
                     <p class="feed-sub">
-                      {row.reason ? <Spn>{row.reason}</Spn> : null}
-                      {(row.changes ?? []).map((change) => <Spn key={change.field}>{change.field} {change.from} → {change.to}</Spn>)}
-                      {row.session ? <a class="linkish" href={logHref(row.session)} onClick={(event) => noteDrawerOpener(event.currentTarget)}>View log · {steps} steps</a> : null}
+                      {row.reason ? <span>{row.reason}</span> : null}
+                      {(row.changes ?? []).map((change) => <span key={change.field}>{change.field} {change.from} → {change.to}</span>)}
+                      {row.session ? <a class="linkish" href={logHref(row.session, row.card || undefined)} onClick={(event) => noteDrawerOpener(event.currentTarget)}>View log · {steps} steps</a> : null}
                     </p>
                   </article>
                 </li>
@@ -246,14 +245,14 @@ export function ActivityScreen() {
           </ul>
         </section>
       ))}
-      {cursor ? <Btn {...BT} class="btn" onClick={loadMore}>Load more</Btn> : null}
+      {cursor ? <button type="button" class="btn" onClick={loadMore}>Load more</button> : null}
       {visible.length === 0 ? (
         <Card>
-          <Div class="empty-state" data-empty="activity">
+          <div class="empty-state" data-empty="activity">
             <h2>{emptyCopy.title}</h2>
             <p>{emptyCopy.body}</p>
             {query.range === "24h" ? <Button label="Show 7 days" onClick={() => writeQuery({ range: "7d" })} /> : null}
-          </Div>
+          </div>
         </Card>
       ) : null}
     </section>

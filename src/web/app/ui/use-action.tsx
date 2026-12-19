@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "preact/hooks"
 import { postAction, refresh } from "../data.ts"
 import { createActionRunner, undoSurface, verbLabels } from "./action.ts"
 import { toast } from "./toast.tsx"
-import { Div } from "../log/dom.tsx"
 
 export const actionRev = signal(0)
 export const politeLive = signal("")
@@ -134,8 +133,8 @@ export function useAction(props: {
 export function LiveRegion() {
   return (
     <>
-      <Div class="vh" aria-live="polite" data-live="polite">{politeLive.value}</Div>
-      <Div class="vh" aria-live="assertive" data-live="assertive">{assertiveLive.value}</Div>
+      <div class="vh" aria-live="polite" data-live="polite">{politeLive.value}</div>
+      <div class="vh" aria-live="assertive" data-live="assertive">{assertiveLive.value}</div>
     </>
   )
 }

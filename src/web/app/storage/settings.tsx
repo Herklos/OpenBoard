@@ -5,7 +5,6 @@ import { token } from "../data.ts"
 import { setCommitMode } from "./mode.ts"
 import { ConfirmCommit } from "./confirm.tsx"
 import { commitLive, LFS_TRACK, usageBand, usageText, usageWarning } from "./text.ts"
-import { AH } from "../log/dom.tsx"
 
 const HINT = "openboard-lfs-hint"
 
@@ -83,7 +82,7 @@ export function AttachmentsSettings() {
     h("div", { class: "field" }, h("span", { class: "label" }, "Usage"),
       h("div", { class: "store-row" },
         h("span", { class: "store-val" }, usageText(row.bytes, row.files)),
-        h("div", { class: "store-use", ...AH }, h("i", { style: { width }, "data-level": band === "ok" ? "accent" : band })),
+        h("div", { class: "store-use", "aria-hidden": "true" }, h("i", { style: { width }, "data-level": band === "ok" ? "accent" : band })),
         warn ? h("p", null, warn) : null)),
     row.commit ? h("div", { class: "field" }, h("span", { class: "label", id: "lfs-label" }, "Git LFS"),
       row.lfs

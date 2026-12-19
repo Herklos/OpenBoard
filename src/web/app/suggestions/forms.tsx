@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { editLabel, maxOf, type Sug } from "./model.ts"
-import { ACCENT, BT, Btn, Div, GHOST, Spn } from "../log/dom.tsx"
 
 export function SuggestForm(props: {
   row: Sug
@@ -28,17 +27,17 @@ export function SuggestForm(props: {
   }, [props.onCancel])
   return (
     <form class="sug-form" id={`${props.row.id}-suggest`} aria-label={`Suggest ${props.row.target === "rule" ? "change" : "update"} for ${label}`} onSubmit={(event) => event.preventDefault()}>
-      <label for={noteId}>Note for the agent <Spn class="hint">· it revises the suggestion and sends it back here</Spn></label>
+      <label for={noteId}>Note for the agent <span class="hint">· it revises the suggestion and sends it back here</span></label>
       <textarea id={noteId} ref={noteRef} rows={2} placeholder="What should change?" value={note} onInput={(event) => setNote(event.currentTarget.value)} />
-      <Div class="row"><Btn {...BT} class={GHOST} disabled={props.busy || !note.trim()} onClick={() => props.onSend(note.trim())}>{props.busy ? "Sending…" : "Send note"}</Btn></Div>
-      <Div class="or">or edit it and approve it yourself</Div>
+      <div class="row"><button type="button" class="btn btn-ghost" disabled={props.busy || !note.trim()} onClick={() => props.onSend(note.trim())}>{props.busy ? "Sending…" : "Send note"}</button></div>
+      <div class="or">or edit it and approve it yourself</div>
       <label for={editId}>{label}</label>
       <textarea id={editId} rows={2} aria-describedby={countId} value={edit} onInput={(event) => setEdit(event.currentTarget.value)} />
-      <Div class="row">
-        <Btn {...BT} class={ACCENT} disabled={props.busy || !changed} onClick={() => props.onApprove(edit.trim())}>Approve my version</Btn>
-        <Spn class={`cnt ${over ? "hot" : ""}`} id={countId}>{edit.length} / {max}{over ? " · too long" : ""}</Spn>
-      </Div>
-      <Div class="foot"><Btn {...BT} class={GHOST} onClick={props.onCancel}>Cancel</Btn></Div>
+      <div class="row">
+        <button type="button" class="btn btn-accent" disabled={props.busy || !changed} onClick={() => props.onApprove(edit.trim())}>Approve my version</button>
+        <span class={`cnt ${over ? "hot" : ""}`} id={countId}>{edit.length} / {max}{over ? " · too long" : ""}</span>
+      </div>
+      <div class="foot"><button type="button" class="btn btn-ghost" onClick={props.onCancel}>Cancel</button></div>
     </form>
   )
 }
@@ -54,7 +53,7 @@ export function RefuseForm(props: { row: Sug; busy: boolean; onRefuse: (note: st
   }, [props.onCancel])
   return (
     <form class="sug-form" id={`${props.row.id}-refuse`} aria-label={`Refuse ${props.row.id}`} onSubmit={(event) => { event.preventDefault(); if (!props.busy) props.onRefuse(note.trim()) }}>
-      <label for={`${props.row.id}-why`}>Why refuse? <Spn class="hint">· optional. The agent sees it, and this text can't be suggested again.</Spn></label>
+      <label for={`${props.row.id}-why`}>Why refuse? <span class="hint">· optional. The agent sees it, and this text can't be suggested again.</span></label>
       <input id={`${props.row.id}-why`} ref={input} placeholder="e.g. We squash on merge" value={note} onInput={(event) => setNote(event.currentTarget.value)} />
       <div class="row">
         <button type="submit" class="btn btn-danger" disabled={props.busy}>{props.busy ? "Refusing…" : "Refuse"}</button>

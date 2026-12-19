@@ -1,7 +1,7 @@
 import { closeSync, mkdirSync, openSync, readdirSync, readSync, statSync, watch, type FSWatcher } from "node:fs"
 import { join } from "node:path"
 import type { ServerResponse } from "node:http"
-import { gatesOf, maskReadOnly, parseLogLines, readTranscript, sessionAlias, type ReadOpts } from "./read.ts"
+import { fileGen, gatesOf, maskReadOnly, parseLogLines, readTranscript, sessionAlias, showChildren, type ReadOpts } from "./read.ts"
 import type { LogLine, LogSseEvent } from "./types.ts"
 
 const PATH = /^\/api\/session\/([^/]+)\/log$/
@@ -48,7 +48,10 @@ export function trySessionLog(method: string, path: string, search: URLSearchPar
   }
   const afterRaw = search.get("after")
   const after = afterRaw !== null && /^\d+$/.test(afterRaw) ? Number(afterRaw) : 0
-  const opts: ReadOpts = { show: ctx.show, readOnly: ctx.readOnly, roots: ctx.roots }
+  const fbRaw = search.get("fb")
+  const fb = fbRaw !== null && /^\d+$/.test(fbRaw) ? Number(fbRaw) : 0
+  const gen = search.get("gen") || undefined
+  const opts: ReadOpts = { show: ctx.show, readOnly: ctx.readOnly, roots: ctx.roots, ...(gen ? { gen } : {}), ...(fb ? { fb } : {}) }
   const page = readTranscript(ctx.boardDir, id, after, undefined, opts)
   if (!page) {
     const keepDays = Number.isInteger(ctx.keepDays) && (ctx.keepDays ?? 0) >= 0 ? ctx.keepDays : 14
@@ -125,10 +128,14 @@ export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) =>
       if (end < 0) { offsets.set(path, { at: from, ino }); return }
       const next = from + end + 1
       offsets.set(path, { at: next, ino })
-      const lines = parseLogLines(buf.subarray(0, end).toString("utf8"), opts.roots)
+      const show = opts.show?.()
+      const output = !opts.readOnly() && (show ? show.includes("output") : true)
+      const lines = showChildren(boardDir, parseLogLines(buf.subarray(0, end).toString("utf8"), opts.roots, output))
       if (!lines.length) return
       const key = name.slice(0, -".ndjson".length)
-      const event: LogSseEvent = { session: sessionAlias(boardDir, key), from, next, lines }
+      let gen: string | undefined
+      try { gen = fileGen(path, statSync(path)) } catch { /* gone */ }
+      const event: LogSseEvent = { session: sessionAlias(boardDir, key), from, next, lines, ...(gen ? { gen } : {}) }
       emit(opts.readOnly() ? stripReadOnlyEvent(event, opts.show?.() ?? []) : event)
     } catch (error) {
       if (gone(error)) offsets.delete(path)

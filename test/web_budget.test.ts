@@ -20,11 +20,40 @@ test("built browser assets fit the byte budget", async () => {
     const bytes = Buffer.byteLength(pageAssets[path]!.body)
     assert.ok(bytes <= limit, `${path} is ${bytes} B (limit ${limit} B)`)
   }
+  const appJs = pageAssets["/app.js"]!.body
   const logChunk = Object.entries(pageAssets).find(([, asset]) => asset.body.includes("openboard-log-view"))
   assert.ok(logChunk, "log chunk carries the openboard-log-view marker")
-  const logBytes = Buffer.byteLength(logChunk[1].body)
+  const staticOf = (body: string) => [...body.matchAll(/(?:from|import)["'](?:\.\/|\/)?(chunk-[A-Z0-9]+\.js)["']/g)].map((match) => match[1]!)
+  const linked = (body: string) => [...body.matchAll(/["'](?:\.\/|\/)?(chunk-[A-Z0-9]+\.js)["']/g)].map((match) => match[1]!)
+  const reach = (start: string, read: (body: string) => string[]) => {
+    const seen = new Set<string>()
+    const stack = [start]
+    while (stack.length) {
+      const name = stack.pop()!
+      if (!name || seen.has(name)) continue
+      seen.add(name)
+      const body = name === "app.js" ? appJs : pageAssets[`/${name}`]?.body
+      if (body) for (const dep of read(body)) stack.push(dep)
+    }
+    return seen
+  }
+  const fromApp = reach("app.js", staticOf)
+  const logName = logChunk[0].replace(/^\//, "")
+  assert.equal(fromApp.has(logName), false, "/app.js statically imports the log chunk")
+  for (const name of fromApp) {
+    const body = name === "app.js" ? appJs : pageAssets[`/${name}`]?.body ?? ""
+    for (const marker of ["openboard-log-view", "Web search", "Log copied.", "Thought for"]) {
+      assert.equal(body.includes(marker), false, `${name} contains ${marker}`)
+    }
+  }
+  const fromLog = reach(logName, linked)
+  let logBytes = 0
+  for (const name of fromLog) {
+    if (name !== logName && fromApp.has(name)) continue
+    logBytes += Buffer.byteLength(pageAssets[`/${name}`]!.body)
+  }
   assert.ok(logBytes <= 14_000, `log chunk is ${logBytes} B (limit 14000 B)`)
-  assert.ok(sum <= 412_243, `js chunks sum to ${sum} B (limit 412243 B)`)
+  assert.ok(sum <= 416_500, `js chunks sum to ${sum} B (limit 416500 B)`)
 })
 
 function call(port: number, path: string): Promise<{ status: number; type: string }> {

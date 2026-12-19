@@ -1,4 +1,83 @@
+import { logBlock } from "./redact.ts"
+import { ERR_CAP, TARGET_CAP } from "./types.ts"
+
 const text = (value: unknown) => typeof value === "string" && value ? value : ""
+
+const COUNT_META = /^(?:\d+ lines|\d+ matches|\d+ files|\d+ of \d+ done)$/
+const TOKEN_META = /^[A-Za-z0-9_.:-]{1,64}$/
+const CHILD_ID = /^[A-Za-z0-9_.:-]{1,200}$/
+
+/** Host and path only. Userinfo, query, and fragment never survive. */
+export function publicHostPath(raw: string): string {
+  const trimmed = raw.trim()
+  try {
+    const url = new URL(trimmed)
+    return url.host + url.pathname
+  } catch { /* not a URL */ }
+  const base = (trimmed.split("#", 1)[0] ?? trimmed).split("?", 1)[0] ?? trimmed
+  return base.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]+@/i, "$1")
+}
+
+function oneLine(value: string, cap: number, roots: Array<string | undefined>): string {
+  const line = (logBlock(value, cap * 4, [], roots).text.split(/\r?\n/, 1)[0] ?? "").trim()
+  return line.length > cap ? line.slice(0, cap) : line
+}
+
+type ToolFields = {
+  target?: string
+  title?: string
+  meta?: string
+  err?: string
+  input?: string
+  output?: string
+  diff?: string
+  cmd?: string
+  child?: string
+  clipped?: string
+}
+
+/** Structured meta stays. Free-form fields are redacted and capped. Bodies require the output gate. */
+export function sealToolLine<T extends ToolFields>(line: T, output: boolean, roots: Array<string | undefined>): T {
+  const next = { ...line }
+  if (next.target) {
+    const target = oneLine(next.target, TARGET_CAP, roots)
+    if (target) next.target = target
+    else delete next.target
+  }
+  if (next.title) {
+    const title = oneLine(next.title, TARGET_CAP, roots)
+    if (title) next.title = title
+    else delete next.title
+  }
+  if (next.err) {
+    const err = oneLine(next.err, ERR_CAP, roots)
+    if (err) next.err = err
+    else delete next.err
+  }
+  if (next.meta) {
+    const meta = oneLine(next.meta, TARGET_CAP, roots)
+    if (meta && (COUNT_META.test(meta) || TOKEN_META.test(meta))) next.meta = meta
+    else if (output && meta) next.meta = meta
+    else delete next.meta
+  }
+  if (next.child && !CHILD_ID.test(next.child)) delete next.child
+  if (!output) {
+    delete next.input
+    delete next.output
+    delete next.diff
+    delete next.cmd
+    delete next.clipped
+  } else {
+    for (const key of ["input", "output", "diff", "cmd"] as const) {
+      const value = next[key]
+      if (!value) continue
+      const block = logBlock(value, 1 << 20, [], roots)
+      if (block.text) next[key] = block.text
+      else delete next[key]
+    }
+  }
+  return next
+}
 
 function bag(value: unknown): Record<string, unknown> {
   if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>
@@ -29,10 +108,8 @@ export function toolShape(tool: string, input: Record<string, unknown>, output: 
     const query = text(input.query)
     if (query) shaped.target = `"${query}"`
   } else if (tool === "webfetch" && text(input.url)) {
-    try {
-      const url = new URL(text(input.url))
-      shaped.target = url.host + url.pathname
-    } catch { shaped.target = text(input.url) }
+    const host = publicHostPath(text(input.url))
+    if (host) shaped.target = host
   } else if (tool === "todowrite" && Array.isArray(input.todos)) {
     const todos = input.todos as { content?: unknown; title?: unknown; status?: unknown }[]
     const done = todos.filter((item) => item.status === "completed" || item.status === "done").length

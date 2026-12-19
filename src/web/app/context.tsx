@@ -12,7 +12,6 @@ import { actionRev, runner } from "./ui/use-action.tsx"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
 import { Segmented } from "./ui/segmented.tsx"
-import { AH, Div, Spn } from "./log/dom.tsx"
 
 type Note = { id: string; title: string; author: string; date: string; text: string }
 type Payload = { version?: number; pitch?: string | null; stage?: string | null; focus?: string | null; guidance?: string | null; notes?: Note[]; suggestions?: Sug[]; refused?: Sug[]; scan?: ScanView; otherScanBusy?: boolean; updatedAt?: string | null; stale?: ContextStale }
@@ -44,17 +43,17 @@ function TextRow(props: {
   const over = props.value.length > props.limit
   const field = { id: props.id, placeholder: props.placeholder, "aria-invalid": over ? "true" as const : undefined, disabled: props.disabled, value: props.value, onInput: (event: { currentTarget: { value: string } }) => props.onChange(event.currentTarget.value) }
   return (
-    <Div class="field">
-      <Spn class="field-line">
+    <div class="field">
+      <span class="field-line">
         <label for={props.id}>{props.label}</label>
-        {props.badge ? <Spn class="pill pill-info">{props.badge}<Spn class="vh"> {props.badge === 1 ? "suggestion" : "suggestions"}</Spn></Spn> : null}
-        <Spn class={over ? "hot" : "count"}>{countLabel(props.value.length, props.limit)}</Spn>
-      </Spn>
+        {props.badge ? <span class="pill pill-info">{props.badge}<span class="vh"> {props.badge === 1 ? "suggestion" : "suggestions"}</span></span> : null}
+        <span class={over ? "hot" : "count"}>{countLabel(props.value.length, props.limit)}</span>
+      </span>
       {props.multiline
         ? <textarea {...field} rows={7} ref={props.inputRef as { current: HTMLTextAreaElement | null }} />
         : <input {...field} ref={props.inputRef as { current: HTMLInputElement | null }} />}
-      {over ? <Spn class="hot" role="alert">{overLimitMessage(props.value.length, props.limit)}</Spn> : null}
-    </Div>
+      {over ? <span class="hot" role="alert">{overLimitMessage(props.value.length, props.limit)}</span> : null}
+    </div>
   )
 }
 
@@ -172,68 +171,68 @@ export function ContextScreen() {
   }
   const shown = (value: string) => value || "Not set"
   return (
-    <Div data-context>
+    <div data-context>
       <h2>Context</h2>
       <p class="sub">General · read by every agent session</p>
-      <Div class="context-stack">
-      {write ? null : <p class="callout context-banner" role="note"><Spn class="callout-title"><TriangleAlert size={16} {...AH} /><strong>Read-only link</strong></Spn><Spn>{READ_ONLY_REASON}</Spn></p>}
-      {write && loaded && serverEmpty ? <Div class="callout callout-accent context-banner"><Spn class="callout-title"><TriangleAlert size={16} {...AH} /><strong>No context yet</strong></Spn><Spn>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</Spn></Div> : null}
-      {write && loaded && !serverEmpty && stale ? <Div class="callout context-banner" role="status"><Spn class="callout-title"><strong>Context may be out of date</strong></Spn><Spn>{stale.reason}</Spn></Div> : null}
-      <Div class="context-layout">
+      <div class="context-stack">
+      {write ? null : <p class="callout context-banner" role="note"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>Read-only link</strong></span><span>{READ_ONLY_REASON}</span></p>}
+      {write && loaded && serverEmpty ? <div class="callout callout-accent context-banner"><span class="callout-title"><TriangleAlert size={16} aria-hidden="true" /><strong>No context yet</strong></span><span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span></div> : null}
+      {write && loaded && !serverEmpty && stale ? <div class="callout context-banner" role="status"><span class="callout-title"><strong>Context may be out of date</strong></span><span>{stale.reason}</span></div> : null}
+      <div class="context-layout">
         <SuggestionGroup mode="context" rows={suggestions} refused={refused} version={version} write={write} changedAt={updatedAt} approveAll reload={reloadSuggestions} />
         <section class="card context-form" aria-labelledby="context-title">
             <header class="card-head">
               <h2 id="context-title">Product context</h2>
-              {write ? <Div class="card-actions">{scanUi.action}</Div> : null}
+              {write ? <div class="card-actions">{scanUi.action}</div> : null}
               {scanUi.status}
             </header>
-            {write ? <TextRow id="pitch" label="Pitch" value={fields.pitch} limit={LIMITS.pitch} placeholder="One line: what it is and for whom" disabled={!loaded} badge={suggestions.filter((row) => row.ref === "pitch").length} inputRef={pitchRef} onChange={set("pitch")} /> : <p><Spn class="field-line"><strong>Pitch</strong><Spn class="count">{countLabel(fields.pitch.length, LIMITS.pitch)}</Spn></Spn>{shown(fields.pitch)}</p>}
-            <Div class="field">
-              <Spn>Stage{suggestions.some((row) => row.ref === "stage") ? <Spn class="pill pill-info">1<Spn class="vh"> suggestion</Spn></Spn> : null}</Spn>
+            {write ? <TextRow id="pitch" label="Pitch" value={fields.pitch} limit={LIMITS.pitch} placeholder="One line: what it is and for whom" disabled={!loaded} badge={suggestions.filter((row) => row.ref === "pitch").length} inputRef={pitchRef} onChange={set("pitch")} /> : <p><span class="field-line"><strong>Pitch</strong><span class="count">{countLabel(fields.pitch.length, LIMITS.pitch)}</span></span>{shown(fields.pitch)}</p>}
+            <div class="field">
+              <span>Stage{suggestions.some((row) => row.ref === "stage") ? <span class="pill pill-info">1<span class="vh"> suggestion</span></span> : null}</span>
               {write
                 ? <Segmented label="Stage" value={fields.stage} options={STAGES.map((id) => ({ id, label: id }))} disabled={!loaded} onChange={set("stage")} />
-                : fields.stage ? <Spn class="pill pill-accent">{fields.stage}</Spn> : <Spn>Not set</Spn>}
-            </Div>
-            {write ? <TextRow id="focus" label="Current focus" value={fields.focus} limit={LIMITS.focus} placeholder="The one goal right now" disabled={!loaded} badge={suggestions.filter((row) => row.ref === "focus").length} inputRef={focusRef} onChange={set("focus")} /> : <p><Spn class="field-line"><strong>Current focus</strong><Spn class="count">{countLabel(fields.focus.length, LIMITS.focus)}</Spn></Spn>{shown(fields.focus)}</p>}
-            {write ? <TextRow id="guidance" label="Agent guidance" value={fields.guidance} limit={LIMITS.guidance} placeholder="Standing instructions every agent reads before planning" multiline disabled={!loaded} badge={suggestions.filter((row) => row.ref === "guidance").length} inputRef={guidanceRef} onChange={set("guidance")} /> : <p><Spn class="field-line"><strong>Agent guidance</strong><Spn class="count">{countLabel(fields.guidance.length, LIMITS.guidance)}</Spn></Spn>{shown(fields.guidance)}</p>}
-            {write ? <Div class="context-foot">
-              <p role={error ? "alert" : "status"} data-save-receipt class={problems.length ? "hot" : undefined}>{saving ? <Clock size={16} {...AH} /> : null}{receipt || error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: updatedAt, now }) : "Loading…")}{errorNext ? <> <code>{errorNext}</code></> : null}</p>
+                : fields.stage ? <span class="pill pill-accent">{fields.stage}</span> : <span>Not set</span>}
+            </div>
+            {write ? <TextRow id="focus" label="Current focus" value={fields.focus} limit={LIMITS.focus} placeholder="The one goal right now" disabled={!loaded} badge={suggestions.filter((row) => row.ref === "focus").length} inputRef={focusRef} onChange={set("focus")} /> : <p><span class="field-line"><strong>Current focus</strong><span class="count">{countLabel(fields.focus.length, LIMITS.focus)}</span></span>{shown(fields.focus)}</p>}
+            {write ? <TextRow id="guidance" label="Agent guidance" value={fields.guidance} limit={LIMITS.guidance} placeholder="Standing instructions every agent reads before planning" multiline disabled={!loaded} badge={suggestions.filter((row) => row.ref === "guidance").length} inputRef={guidanceRef} onChange={set("guidance")} /> : <p><span class="field-line"><strong>Agent guidance</strong><span class="count">{countLabel(fields.guidance.length, LIMITS.guidance)}</span></span>{shown(fields.guidance)}</p>}
+            {write ? <div class="context-foot">
+              <p role={error ? "alert" : "status"} data-save-receipt class={problems.length ? "hot" : undefined}>{saving ? <Clock size={16} aria-hidden="true" /> : null}{receipt || error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: updatedAt, now }) : "Loading…")}{errorNext ? <> <code>{errorNext}</code></> : null}</p>
               <ActionButton cardId="context" action="context_edit" label="Save" variant={problems.length || !loaded ? "ghost" : "accent"} disabled={!loaded} title="Save" shortcut="save" before={saveBody} onDone={() => { const clock = new Date(); setReceipt(`Saved · ${String(clock.getHours()).padStart(2, "0")}:${String(clock.getMinutes()).padStart(2, "0")}`); window.setTimeout(() => setReceipt(""), 3000) }} />
-            </Div> : null}
+            </div> : null}
         </section>
-        <Div class="context-side">
-        <Div class="context-info">
-          <p class="callout callout-accent"><Spn class="callout-title"><Bot size={16} {...AH} /><strong>Every agent reads this first</strong></Spn><Spn>Pitch, stage, focus, guidance and the notes are sent at the start of every agent session. Agents treat them as preferences; only you can edit them.</Spn></p>
-        </Div>
+        <div class="context-side">
+        <div class="context-info">
+          <p class="callout callout-accent"><span class="callout-title"><Bot size={16} aria-hidden="true" /><strong>Every agent reads this first</strong></span><span>Pitch, stage, focus, guidance and the notes are sent at the start of every agent session. Agents treat them as preferences; only you can edit them.</span></p>
+        </div>
         <section class="card context-notes">
-            <Div class="note-head"><h2>Agent notes</h2><Spn class="count">{notes.length} of 5</Spn></Div>
+            <div class="note-head"><h2>Agent notes</h2><span class="count">{notes.length} of 5</span></div>
             {notes.length >= 5 ? <p class="callout callout-warn">5 of 5 notes. Agents are told to ask you to delete one before they write a new note.</p> : null}
             {notes.length === 0 ? <p class="empty">No agent notes yet. Agents add notes about how the project works; you can delete them here.</p> : <ul class="note-list">
               {notes.map((note) => (
                 <li class="note-row" key={note.id}>
-                  <FileText size={16} {...AH} />
-                  <Div>
+                  <FileText size={16} aria-hidden="true" />
+                  <div>
                     <strong>{note.title}</strong>
-                    <Div class="meta">{note.author} · {noteDateLabel(note.date)}</Div>
+                    <div class="meta">{note.author} · {noteDateLabel(note.date)}</div>
                     <p class="clamp">{note.text}</p>
-                    {suggestions.some((row) => row.target === "note" && (row.ref === note.id || (row.ref === "note" && note.id === notes[0]?.id))) ? <Spn class="pill pill-info">Replaced if you approve</Spn> : null}
-                  </Div>
+                    {suggestions.some((row) => row.target === "note" && (row.ref === note.id || (row.ref === "note" && note.id === notes[0]?.id))) ? <span class="pill pill-info">Replaced if you approve</span> : null}
+                  </div>
                   {write ? <Button label={`Delete note ${note.title}`} icon={X} iconOnly onClick={(event) => { opener.current = event.currentTarget; setPending(note) }} /> : null}
                 </li>
               ))}
             </ul>}
         </section>
-        </Div>
-      </Div>
-      </Div>
+        </div>
+      </div>
+      </div>
       <RulesSection />
       {pending ? <Dialog title="Delete note?" bare width={440} onClose={() => setPending(null)}>
         <p>{noteDeleteCopy(pending)}</p>
-        <Div class="dialog-actions">
+        <div class="dialog-actions">
           <Button label="Cancel" onClick={() => setPending(null)} />
           <Button label="Delete note" variant="danger" onClick={() => remove(pending)} />
-        </Div>
+        </div>
       </Dialog> : null}
-    </Div>
+    </div>
   )
 }

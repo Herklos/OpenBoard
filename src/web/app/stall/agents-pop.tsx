@@ -7,10 +7,9 @@ import { IdChip } from "../ui/id-chip.tsx"
 import { runStallAction } from "./act.ts"
 import { popBlock, rankBlockers } from "./copy.ts"
 import { asBlockers, type StallBlocker } from "./types.ts"
-import { ACCENT, AH, BT, Btn, Div, GHOST, Spn } from "../log/dom.tsx"
 
 function Ico({ d, n = 14, c }: { d: string; n?: number; c?: string }) {
-  return <svg class={c} width={n} height={n} viewBox="0 0 24 24" {...AH}><path d={d} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
+  return <svg class={c} width={n} height={n} viewBox="0 0 24 24" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" /></svg>
 }
 
 const ALERT = "M12 3 2.5 20.5h19L12 3zM12 10v4M12 17h.01"
@@ -106,53 +105,53 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
   }
   return (
     <>
-    <Div class="ap-scrim" />
+    <div class="ap-scrim" />
     <div class="menu agents-pop" role="dialog" aria-labelledby="ap-title" data-agents-pop ref={root}>
-      <Spn class="vh" aria-live="polite">{said}</Spn>
+      <span class="vh" aria-live="polite">{said}</span>
       <header class="ap-head">
-        <Div class="ap-title">
-          <Spn class="agents-mark" data-mark={headerMark(shown)} data-degraded={shown.degraded && shown.kind === "running" ? "" : undefined} {...AH} />
+        <div class="ap-title">
+          <span class="agents-mark" data-mark={headerMark(shown)} data-degraded={shown.degraded && shown.kind === "running" ? "" : undefined} aria-hidden="true" />
           <h2 id="ap-title">{pop.title}</h2>
-        </Div>
-        {pop.limit > 0 ? <Div class="ap-budget">
-          <Spn class="ap-meter" role="meter" aria-valuemin={0} aria-valuemax={pop.limit} aria-valuenow={Math.min(pop.used, pop.limit)} aria-label={pop.detail} data-tone={pop.used / pop.limit >= 0.8 ? "warn" : undefined}>
+        </div>
+        {pop.limit > 0 ? <div class="ap-budget">
+          <span class="ap-meter" role="meter" aria-valuemin={0} aria-valuemax={pop.limit} aria-valuenow={Math.min(pop.used, pop.limit)} aria-label={pop.detail} data-tone={pop.used / pop.limit >= 0.8 ? "warn" : undefined}>
             <i style={`width:${pct}%${pop.used > 0 ? "" : ";min-width:0"}`} />
-          </Spn>
-          <Spn><b>{pop.used}</b> of {pop.limit} sessions today</Spn>
-        </Div> : null}
+          </span>
+          <span><b>{pop.used}</b> of {pop.limit} sessions today</span>
+        </div> : null}
       </header>
       {blocks.map((block) => (
-        <Div class="pop-block" role="status" key={block.row.reason} data-blocker={block.row.reason}>
+        <div class="pop-block" role="status" key={block.row.reason} data-blocker={block.row.reason}>
           <Ico d={ALERT} n={16} />
-          <Div>
-            <p><strong>{block.lead}</strong>{block.rest ? <> <Spn>{block.rest}</Spn></> : null}</p>
-            {block.primary || block.secondary ? <Div class="pop-acts">
-              {block.primary ? <Btn {...BT} class={ACCENT} aria-disabled={!writeMode.value && block.primary.id !== "inspect_card" && block.primary.id !== "open_agents" || undefined} onClick={() => act(block.primary!.id, block.row)}>{block.primary.label}</Btn> : null}
-              {block.secondary ? <Btn {...BT} class={GHOST} aria-disabled={!writeMode.value && block.secondary.id !== "inspect_card" && block.secondary.id !== "open_agents" || undefined} onClick={() => act(block.secondary!.id, block.row)}>{block.secondary.label}</Btn> : null}
-            </Div> : null}
-          </Div>
-        </Div>
+          <div>
+            <p><strong>{block.lead}</strong>{block.rest ? <> <span>{block.rest}</span></> : null}</p>
+            {block.primary || block.secondary ? <div class="pop-acts">
+              {block.primary ? <button type="button" class="btn btn-accent" aria-disabled={!writeMode.value && block.primary.id !== "inspect_card" && block.primary.id !== "open_agents" || undefined} onClick={() => act(block.primary!.id, block.row)}>{block.primary.label}</button> : null}
+              {block.secondary ? <button type="button" class="btn btn-ghost" aria-disabled={!writeMode.value && block.secondary.id !== "inspect_card" && block.secondary.id !== "open_agents" || undefined} onClick={() => act(block.secondary!.id, block.row)}>{block.secondary.label}</button> : null}
+            </div> : null}
+          </div>
+        </div>
       ))}
       {pop.rows.length ? <section class="ap-sessions">
-        <Div class="ap-label"><Spn>Live sessions</Spn><Spn>{pop.rows.length}</Spn></Div>
+        <div class="ap-label"><span>Live sessions</span><span>{pop.rows.length}</span></div>
         <ul class="ap-list">
           {pop.rows.map((row) => {
             const elapsed = elapsedOf(row, now)
             return <li key={`${row.role}-${row.card}`}>
-              <Btn {...BT} class="ap-row" aria-label={`Open ${row.card}: ${row.title}. ${row.role}, running ${elapsed}`} disabled={!row.card} onClick={() => openCard(row.card)}>
-                <Spn class="ap-meta">
-                  <Spn class="ap-role">{row.role}</Spn>
+              <button type="button" class="ap-row" aria-label={`Open ${row.card}: ${row.title}. ${row.role}, running ${elapsed}`} disabled={!row.card} onClick={() => openCard(row.card)}>
+                <span class="ap-meta">
+                  <span class="ap-role">{row.role}</span>
                   {row.card ? <IdChip id={row.card} /> : null}
-                  <Spn class="ap-time">{elapsed}</Spn>
+                  <span class="ap-time">{elapsed}</span>
                   <Ico d={CHEV} c="ap-chev" />
-                </Spn>
-                <Spn class="ap-name">{row.title}</Spn>
-              </Btn>
+                </span>
+                <span class="ap-name">{row.title}</span>
+              </button>
               {row.session ? <a class="linkish" href={logHref(row.session, row.card)} onClick={(event) => { event.preventDefault(); openLog(row.session!, row.card, event.currentTarget); onClose() }}>View log</a> : null}
             </li>
           })}
         </ul>
-      </section> : <p class="ap-empty"><Spn>No live sessions{pop.paused ? <small>Nothing starts until you resume.</small> : null}</Spn></p>}
+      </section> : <p class="ap-empty"><span>No live sessions{pop.paused ? <small>Nothing starts until you resume.</small> : null}</span></p>}
       {rejected > 0 ? <a class="ap-strip" href="#/needs" onClick={(event) => { event.preventDefault(); goHash("#/needs") }}>
         <Ico d={FILEX} />
         {files}
@@ -162,10 +161,10 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
       {error ? <p class="ap-error" role="alert">{error}</p> : null}
       <footer class="ap-foot">
         <a class="btn btn-ghost" href="#/agents" onClick={(event) => { event.preventDefault(); goHash("#/agents") }}>{pop.all} ›</a>
-        <Btn {...BT} class={pop.paused ? "btn btn-accent" : "btn btn-secondary"} aria-busy={busy || undefined} aria-disabled={busy || !writeMode.value || undefined} onClick={onPause}>
+        <button type="button" class={pop.paused ? "btn btn-accent" : "btn btn-secondary"} aria-busy={busy || undefined} aria-disabled={busy || !writeMode.value || undefined} onClick={onPause}>
           <Ico d={pop.paused ? PLAY : PAUSE} />
           {busy ? (pop.paused ? "Resuming…" : "Pausing…") : pop.pause}
-        </Btn>
+        </button>
       </footer>
     </div>
     </>

@@ -8,7 +8,6 @@ import { AttachmentsSettings } from "./storage/settings.tsx"
 import { Segmented } from "./ui/segmented.tsx"
 import { RoutingSettings } from "./settled/routing-settings.tsx"
 import { toast } from "./ui/toast.tsx"
-import { Div } from "./log/dom.tsx"
 
 function stored(key: string): string | null {
   try { return localStorage.getItem(key) } catch { return null }
@@ -68,7 +67,7 @@ function RunnerLimit({ settings, onSettingsChange }: { settings: SettingsBody | 
   }
   if (!settings) return null
   return (
-    <Div>
+    <div>
       <h2>Runner</h2>
       <label class="field">Sessions per day
         <input id="max_sessions_per_day" name="runner.max_sessions_per_day" type="number" min="0" readOnly={!writeMode.value} value={sessions} onInput={(event) => setSessions((event.currentTarget as HTMLInputElement).value)} onBlur={() => save("runner.max_sessions_per_day", sessions)} />
@@ -78,7 +77,7 @@ function RunnerLimit({ settings, onSettingsChange }: { settings: SettingsBody | 
       <label class="field">Usage stop
         <input id="usage.stop.cost" name="usage.stop.cost" type="number" min="0" step="0.01" readOnly={!writeMode.value} value={cost} onInput={(event) => setCost((event.currentTarget as HTMLInputElement).value)} onBlur={() => save("usage.stop.cost", cost)} />
       </label>
-    </Div>
+    </div>
   )
 }
 
@@ -110,8 +109,8 @@ export function SettingsScreen() {
     <section data-settings>
       <h1 data-screen-name>Settings</h1>
       <h2>Appearance</h2>
-      <Div class="field">Theme<Segmented label="Theme" value={scheme} options={[{ id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }]} onChange={applyScheme} /></Div>
-      <Div class="field">Density<Segmented label="Density" value={density} options={[{ id: "comfortable", label: "Comfortable" }, { id: "compact", label: "Compact" }]} onChange={applyDensity} /></Div>
+      <div class="field">Theme<Segmented label="Theme" value={scheme} options={[{ id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }]} onChange={applyScheme} /></div>
+      <div class="field">Density<Segmented label="Density" value={density} options={[{ id: "comfortable", label: "Comfortable" }, { id: "compact", label: "Compact" }]} onChange={applyDensity} /></div>
       <RoutingSettings settings={settings} onSettingsChange={setSettings} reload={reloadSettings} />
       <RunnerLimit settings={settings} onSettingsChange={setSettings} />
       <FallbackSettingsCard />

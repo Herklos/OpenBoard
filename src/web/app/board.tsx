@@ -14,7 +14,6 @@ import { ActionButton } from "./ui/action-button.tsx"
 import { Drawer } from "./ui/drawer.tsx"
 import { PickList, PickMenu, type PickOption } from "./ui/pick.tsx"
 import { ViewMenu, boardHashWithView, explicitBoardFilters, localViewQuery, storedDefault } from "./views-menu.tsx"
-import { AH, BT, Btn, Div, Spn } from "./log/dom.tsx"
 
 function replaceBoardHash(next: string, tell: boolean) {
   if (location.hash === next) return
@@ -169,32 +168,32 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   return (
     <section data-board data-density={density === "compact" ? "compact" : undefined}>
       {menu ? <header class="page-head"><h1 data-screen-name>{title}</h1><ViewMenu tab="board" tabLabel={title} /></header> : null}
-      <Div class="board-tools" data-board-tools>
+      <div class="board-tools" data-board-tools>
         <input data-board-search class="search" placeholder="Filter by title, ID or tag" value={query.q} onInput={(event) => write({ q: (event.currentTarget as HTMLInputElement).value })} />
-        <Div role="radiogroup" aria-label="Scope" class="scope">
-          {SCOPES.map(([id, label]) => <Btn {...BT} role="radio" data-scope={id} aria-checked={query.scope === id ? "true" : "false"} onClick={() => write({ scope: id as BoardQuery["scope"] })}>{label} {payload?.counts[id] ?? 0}</Btn>)}
-        </Div>
-        <Div class="board-menus" data-board-menus>
+        <div role="radiogroup" aria-label="Scope" class="scope">
+          {SCOPES.map(([id, label]) => <button type="button" role="radio" data-scope={id} aria-checked={query.scope === id ? "true" : "false"} onClick={() => write({ scope: id as BoardQuery["scope"] })}>{label} {payload?.counts[id] ?? 0}</button>)}
+        </div>
+        <div class="board-menus" data-board-menus>
           <PickMenu name="epic" label={menuLabel("Epic", query.epic)} search="Search epics" options={epicOptions} value={splitList(query.epic)} open={pick === "epic"} onOpen={() => setPick("epic")} onClose={() => setPick("")} onApply={(value) => { write({ epic: value.join(",") }); setPick("") }} />
           <PickMenu name="agent" label={menuLabel("Agent", query.agent)} options={agentOptions} value={splitList(query.agent)} open={pick === "agent"} onOpen={() => setPick("agent")} onClose={() => setPick("")} onApply={(value) => { write({ agent: value.join(",") }); setPick("") }} />
           <PickMenu name="filter" label="Filter" options={typeOptions} value={splitList(query.type)} toggle={{ label: "Blocked", on: query.blocked }} open={pick === "filter"} onOpen={() => setPick("filter")} onClose={() => setPick("")} onApply={(value, blocked) => { write({ type: value.join(","), blocked }); setPick("") }} />
-        </Div>
-        <Btn {...BT} class="board-filter board-filters-btn" data-board-filters onClick={() => setSheet(true)}>Filters</Btn>
+        </div>
+        <button type="button" class="board-filter board-filters-btn" data-board-filters onClick={() => setSheet(true)}>Filters</button>
         <DisplayMenu density={density} onDensity={(next) => { try { localStorage.setItem(DENSITY_KEY, next) } catch { /* ignore */ } setDensity(next) }} />
-      </Div>
-      <Div class="board-line filter-chips" data-filter-chips>
-        {chips.map((chip) => <Btn {...BT} class="chip-x" key={chip.key} aria-label={`Remove filter ${chip.label}`} onClick={() => write(chip.clear)}>{chip.label} ✕</Btn>)}
-        {filtered ? <Btn {...BT} class="linkish" data-clear-filters onClick={() => write({ q: "", epic: "", agent: "", type: "", blocked: false })}>Clear all</Btn> : null}
+      </div>
+      <div class="board-line filter-chips" data-filter-chips>
+        {chips.map((chip) => <button type="button" class="chip-x" key={chip.key} aria-label={`Remove filter ${chip.label}`} onClick={() => write(chip.clear)}>{chip.label} ✕</button>)}
+        {filtered ? <button type="button" class="linkish" data-clear-filters onClick={() => write({ q: "", epic: "", agent: "", type: "", blocked: false })}>Clear all</button> : null}
         <p data-board-count>{filtered ? `${shown} of ${payload?.total ?? shown} cards` : `${shown} cards`}</p>
-        {offText ? <Btn {...BT} data-offscreen onClick={() => setOff((value) => !value)}>{offText}</Btn> : null}
-      </Div>
+        {offText ? <button type="button" data-offscreen onClick={() => setOff((value) => !value)}>{offText}</button> : null}
+      </div>
       {sheet ? <FilterSheet query={query} epics={epicOptions} agents={agentOptions} types={typeOptions} onClose={() => setSheet(false)} onApply={(next) => { write(next); setSheet(false) }} /> : null}
-      <Div class="col-switch" data-col-switch role="group" aria-label="Column">
+      <div class="col-switch" data-col-switch role="group" aria-label="Column">
         {STAGES.map(([id, label]) => {
           const stalled = id === "ready" && readyMark(payload?.stall)
-          return <Btn {...BT} data-col={id} data-stalled={stalled ? "true" : undefined} aria-pressed={selected === id ? "true" : "false"} onClick={() => setPicked(id)}>{label} {columns.find((column) => column.stage === id)?.cards.length ?? 0}{stalled ? <Spn class="vh">, can't start</Spn> : null}</Btn>
+          return <button type="button" data-col={id} data-stalled={stalled ? "true" : undefined} aria-pressed={selected === id ? "true" : "false"} onClick={() => setPicked(id)}>{label} {columns.find((column) => column.stage === id)?.cards.length ?? 0}{stalled ? <span class="vh">, can't start</span> : null}</button>
         })}
-      </Div>
+      </div>
       {payload && shown + (hidden?.failed ?? 0) + (hidden?.cancelled ?? 0) === 0 ? <EmptyState kind="board" /> : null}
       <div class="board-wrap">
         <div class="board-scroll" data-board-scroll role="region" aria-label="Board columns, scroll horizontally" tabIndex={0}>
@@ -224,7 +223,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
             )
           })}
         </div>
-        <div class="board-fade" {...AH} />
+        <div class="board-fade" aria-hidden="true" />
       </div>
     </section>
   )
@@ -334,14 +333,14 @@ function CardView({ card }: { card: Card }) {
     <article class="bcard" data-tone={loop ? "needs" : attn?.tone} onClick={open}>
       <a class="st bcard-title" href={`#card=${encodeURIComponent(card.id)}`} onClick={open}>{card.title}</a>
       <header class="bcard-head">
-        <span class="type-tile" role="img" aria-label={card.type}><Icon size={14} {...AH} /></span>
+        <span class="type-tile" role="img" aria-label={card.type}><Icon size={14} aria-hidden="true" /></span>
         <span class="bcard-id">{card.id}</span>
         {card.repeat?.cadence ? <span class="bcard-repeat">↻ {card.repeat.cadence}</span> : null}
-        {card.attachments ? <span class="bcard-att"><Paperclip size={14} {...AH} />{card.attachments}<span class="clip"> attachment{card.attachments === 1 ? "" : "s"}</span></span> : null}
+        {card.attachments ? <span class="bcard-att"><Paperclip size={14} aria-hidden="true" />{card.attachments}<span class="clip"> attachment{card.attachments === 1 ? "" : "s"}</span></span> : null}
       </header>
       {card.ctx ? (
         <p class="bcard-ctx">
-          {card.ctx.area ? <span class="ctx-area"><i class="area-sq" style={{ background: card.ctx.area.color || "var(--ink-3)" }} {...AH} />{card.ctx.area.name}</span> : null}
+          {card.ctx.area ? <span class="ctx-area"><i class="area-sq" style={{ background: card.ctx.area.color || "var(--ink-3)" }} aria-hidden="true" />{card.ctx.area.name}</span> : null}
           {card.ctx.parent ? <span class="ctx-parent">{card.ctx.parent.id} {card.ctx.parent.title}</span> : null}
           {card.ctx.release ? <span class="ctx-release">{card.ctx.release.name}</span> : null}
         </p>
@@ -349,16 +348,16 @@ function CardView({ card }: { card: Card }) {
       {card.progress ? (
         <div class="bcard-progress">
           {card.progress.mode === "steps" ? (
-            <span class="cseg" {...AH}>{card.progress.steps.map((step, index) => <i key={index} data-mark={step} />)}</span>
+            <span class="cseg" aria-hidden="true">{card.progress.steps.map((step, index) => <i key={index} data-mark={step} />)}</span>
           ) : (
-            <span class="cseg" {...AH}><i data-mark="done" style={{ flexGrow: card.progress.done }} /><i data-mark="todo" style={{ flexGrow: Math.max(0, card.progress.total - card.progress.done) }} /></span>
+            <span class="cseg" aria-hidden="true"><i data-mark="done" style={{ flexGrow: card.progress.done }} /><i data-mark="todo" style={{ flexGrow: Math.max(0, card.progress.total - card.progress.done) }} /></span>
           )}
           {label ? <p class="prog-label">{label}</p> : null}
         </div>
       ) : null}
       {(attn && AttnIcon) || loop ? (
         <div class="bcard-attn" data-attention>
-          {(AttnIcon ? <AttnIcon size={16} {...AH} /> : <CirclePause size={16} {...AH} />)}
+          {(AttnIcon ? <AttnIcon size={16} aria-hidden="true" /> : <CirclePause size={16} aria-hidden="true" />)}
           <div class="attn-copy">
             <p class="attn-label">{loop && card.parked?.attempts ? loopPauseLabel(card.parked.attempts, card.parked.attempts, false) : attn ? ATTN_LABEL[attn.tone] : "Paused"}</p>
             {loop && card.parked?.error ? <p class="attn-err">{card.parked.error.split("\n")[0]}</p> : <p>{cardReason(card.id, attn?.text ?? "")}</p>}

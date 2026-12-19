@@ -11,7 +11,6 @@ import { composerPayload } from "./payload.ts"
 import { attachHint, fileBlocked, payloadAttachments } from "../attachments/state.ts"
 import { AttachTray } from "../attachments/tray.tsx"
 import { useUploads } from "../attachments/upload.ts"
-import { ACCENT, BT, Btn, Div, Spn } from "../log/dom.tsx"
 
 const KIND_KEY = "openboard-kind"
 
@@ -139,7 +138,7 @@ export function Composer({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title={`New ${name}`} bare initialFocus="#composer-title" onClose={onClose}>
       <form data-composer aria-busy={pending ? "true" : undefined} onSubmit={(event) => { event.preventDefault(); void submit() }}>
-        <Div class="composer-top">
+        <div class="composer-top">
           <label class="clip" for="composer-kind">Kind</label>
           <select id="composer-kind" aria-label="Kind" value={kindId} onChange={(event) => choose(event.currentTarget.value)}>
             {groups.map((group) => (
@@ -148,17 +147,17 @@ export function Composer({ onClose }: { onClose: () => void }) {
               </optgroup>
             ))}
           </select>
-          <Div class="composer-notes" role="status">{notes.map((note) => <p key={note}>{note}</p>)}</Div>
+          <div class="composer-notes" role="status">{notes.map((note) => <p key={note}>{note}</p>)}</div>
           <p class="meta">
-            <Spn>in {domainTitle}</Spn>
+            <span>in {domainTitle}</span>
             {parent ? (
-              <Spn class="composer-chip">under {parent} {parentCard?.title ?? ""} <Btn {...BT} aria-label={`Remove parent ${parent}`} onClick={() => setParent("")}>×</Btn></Spn>
+              <span class="composer-chip">under {parent} {parentCard?.title ?? ""} <button type="button" aria-label={`Remove parent ${parent}`} onClick={() => setParent("")}>×</button></span>
             ) : word ? (
-              <Btn {...BT} id="composer-add" class="composer-add" aria-expanded={picker ? "true" : "false"} aria-controls="composer-pick" onClick={() => setPicker(true)}>+ Add {word}</Btn>
+              <button type="button" id="composer-add" class="composer-add" aria-expanded={picker ? "true" : "false"} aria-controls="composer-pick" onClick={() => setPicker(true)}>+ Add {word}</button>
             ) : null}
           </p>
           {picker && word ? <ParentPicker word={word} prefix={word === "epic" ? "E-" : "S-"} cards={cards} onPick={takeParent} onClose={() => { setPicker(false); document.getElementById("composer-add")?.focus() }} /> : null}
-        </Div>
+        </div>
         <ComposerFields
           fields={row.fields}
           values={values}
@@ -175,16 +174,16 @@ export function Composer({ onClose }: { onClose: () => void }) {
           onSpec={() => choose("spec")}
         />
         <AttachTray readOnly={!write} uploads={uploads} />
-        <Div class="composer-foot">
+        <div class="composer-foot">
           <p class="hint" id="composer-hint">{attachHint(uploads.items) || row.hint}</p>
-          {server ? <Div class="composer-bar bad" role="alert"><p>Could not file: {server}</p></Div> : null}
+          {server ? <div class="composer-bar bad" role="alert"><p>Could not file: {server}</p></div> : null}
           {!write ? <p class="composer-bar ro" id="composer-ro">This link is read-only. Open the write link from openboard web to file.</p> : null}
-          <Div class="composer-actions">
-            <Spn class="composer-keys">{mac ? "⌘↵" : "Ctrl+↵"} to file · Esc to cancel</Spn>
+          <div class="composer-actions">
+            <span class="composer-keys">{mac ? "⌘↵" : "Ctrl+↵"} to file · Esc to cancel</span>
             <Button label="Cancel" onClick={onClose} />
-            <Btn type="submit" class={ACCENT} disabled={pending || !write || fileBlocked(uploads.items)} aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby={fileBlocked(uploads.items) ? "composer-hint" : write ? "composer-hint" : "composer-hint composer-ro"}>{pending ? "Filing…" : `File ${name}`}</Btn>
-          </Div>
-        </Div>
+            <button type="submit" class="btn btn-accent" disabled={pending || !write || fileBlocked(uploads.items)} aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby={fileBlocked(uploads.items) ? "composer-hint" : write ? "composer-hint" : "composer-hint composer-ro"}>{pending ? "Filing…" : `File ${name}`}</button>
+          </div>
+        </div>
       </form>
     </Dialog>
   )

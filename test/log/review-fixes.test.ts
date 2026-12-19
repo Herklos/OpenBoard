@@ -82,6 +82,24 @@ test("the output gate captured at the start survives a later update", () => {
   on.close()
 })
 
+test("a torn append is cut back to the last committed line before the next write", () => {
+  const dir = board()
+  const file = sessionPath(dir, "ses_ok")
+  mkdirSync(join(dir, "state", "sessions"), { recursive: true })
+  const whole = JSON.stringify({ ts: "2026-06-01T00:00:00.000Z", id: "a", type: "text", add: "KEPT", end: true }) + "\n"
+  writeFileSync(file, whole + "{\"id\":\"torn\",\"type\":\"text\",\"add\":\"PARTIAL\"")
+  const w = writer(dir)
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "q", field: "text", delta: "beta", part: { type: "text" } } })
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "q", type: "text", time: { end: 2 } } } })
+  w.flush()
+  const raw = readFileSync(file, "utf8")
+  assert.equal(raw.includes("PARTIAL"), false)
+  assert.match(raw, /KEPT/)
+  assert.match(raw, /beta/)
+  for (const line of raw.split("\n").filter(Boolean)) JSON.parse(line)
+  w.close()
+})
+
 test("a torn line at watch start is emitted when its newline arrives", async () => {
   const dir = board()
   const file = sessionPath(dir, "ses_ok")

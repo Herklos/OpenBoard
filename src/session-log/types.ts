@@ -49,8 +49,10 @@ export type TranscriptPage = {
   size: number
   more: boolean
   reset?: boolean
+  gen?: string
+  fb?: number
 }
 
-export type LogSseEvent = { session: string; from: number; next: number; lines: LogLine[] }
+export type LogSseEvent = { session: string; from: number; next: number; lines: LogLine[]; gen?: string }
 
 export const LOG_TYPES = new Set(["text", "reasoning", "tool", "step", "cap"])

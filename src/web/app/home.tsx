@@ -14,7 +14,6 @@ import { readOnlyReason, setupReadOnlyNote } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { AskBar } from "./ask-bar.tsx"
-import { AH, BT, Btn, Div, Spn } from "./log/dom.tsx"
 
 function useNow(): number {
   const [now, setNow] = useState(Date.now())
@@ -26,7 +25,7 @@ function useNow(): number {
 }
 
 function count(n: number) {
-  return <Spn title={String(n)}>{formatTokenCount(n)}</Spn>
+  return <span title={String(n)}>{formatTokenCount(n)}</span>
 }
 
 function age(seconds?: number): string {
@@ -71,37 +70,37 @@ function SetupChecklist() {
         <section class="card setup" data-setup={card.mode}>
           <header class="setup-head">
             <h2>Set up this board</h2>
-            <Spn class="setup-count">{card.count} of 5</Spn>
+            <span class="setup-count">{card.count} of 5</span>
             <Button label="Dismiss" class="setup-dismiss" disabled={!write} title={write ? "Dismiss" : readOnlyReason} onClick={dismiss} />
           </header>
-          <Div class="setup-bar" role="progressbar" aria-valuemin={0} aria-valuemax={5} aria-valuenow={card.count} aria-label={`${card.count} of 5`}>
+          <div class="setup-bar" role="progressbar" aria-valuemin={0} aria-valuemax={5} aria-valuenow={card.count} aria-label={`${card.count} of 5`}>
             {card.rows.map((row) => <i class={row.done ? "on" : ""} key={row.id} />)}
-          </Div>
+          </div>
           {card.mode === "done" ? (
             <p class="callout callout-ok">
-              <Spn class="callout-title"><Check size={16} {...AH} /><strong>All set</strong></Spn>
-              <Spn>The board is ready: a domain, a focus, opencode, a first spec and a running runner.</Spn>
+              <span class="callout-title"><Check size={16} aria-hidden="true" /><strong>All set</strong></span>
+              <span>The board is ready: a domain, a focus, opencode, a first spec and a running runner.</span>
               <Button label="Close checklist" disabled={!write} title={write ? "Close checklist" : readOnlyReason} onClick={dismiss} />
             </p>
           ) : (
             <>
               <p class="setup-lead">Each step ticks itself when OpenBoard sees it done.</p>
               {card.rows.map((row) => (
-                <Div class="setup-row" data-setup-step={row.id} data-done={row.done ? "true" : "false"} key={row.id}>
-                  <Spn class="setup-mark">{row.done ? <Check size={14} {...AH} /> : null}</Spn>
-                  <Spn class="setup-copy"><b>{row.label}</b><Spn>{row.done ? "Done" : "Not done yet"}</Spn></Spn>
+                <div class="setup-row" data-setup-step={row.id} data-done={row.done ? "true" : "false"} key={row.id}>
+                  <span class="setup-mark">{row.done ? <Check size={14} aria-hidden="true" /> : null}</span>
+                  <span class="setup-copy"><b>{row.label}</b><span>{row.done ? "Done" : "Not done yet"}</span></span>
                   {row.done ? null : (
-                    <Spn class="setup-how">
+                    <span class="setup-how">
                       {row.command ? (
-                        <Spn class="setup-cmd"><code>{row.command}</code><Button label={`Copy ${row.command}`} icon={Copy} iconOnly onClick={() => copy(row.command!)} /></Spn>
+                        <span class="setup-cmd"><code>{row.command}</code><Button label={`Copy ${row.command}`} icon={Copy} iconOnly onClick={() => copy(row.command!)} /></span>
                       ) : row.link === "context" ? (
                         <a href={generalContextHash(domains.value.find((item) => item.name === "general")?.screens)} onClick={(event) => { event.preventDefault(); go(generalContextHash(domains.value.find((item) => item.name === "general")?.screens)) }}>Open Context</a>
                       ) : (
                         <a href="#screen=home" onClick={(event) => { event.preventDefault(); openSpec() }}>New spec</a>
                       )}
-                    </Spn>
+                    </span>
                   )}
-                </Div>
+                </div>
               ))}
             </>
           )}
@@ -133,24 +132,24 @@ export function HomeScreen() {
   const items = (needs.value.items ?? []).slice(0, 3)
   const timeline = activityLines(activityEvents.value.filter((row) => row.verb !== "runner_tool").slice(-5)).map((line, index) => ({ line, index }))
   return (
-    <Div data-home>
+    <div data-home>
       <h1 data-screen-name>Home</h1>
       <p class="sub">{pageDate(new Date(now))}</p>
       <SetupChecklist />
       <AskBar />
       <a class="today" href="#/stats" onClick={(event) => { event.preventDefault(); go("#/stats") }}>
-        <Spn class="jump"><Spn class="vh">Today, open Stats</Spn>Stats ›</Spn>
-        <Spn data-metric="sessions"><b>{facts ? `${formatTokenCount(facts.sessions)} / ${formatTokenCount(facts.limit)}` : "n/a"}</b><Spn>Sessions</Spn><Spn class="meter"><i style={`width:${pct}%`} /></Spn></Spn>
-        <Spn data-metric="done"><b>{facts ? count(facts.done) : "n/a"}</b><Spn>Cards done</Spn></Spn>
-        <Spn data-metric="failed"><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? count(facts.failures) : "n/a"}</b><Spn>Failed</Spn>{facts?.failureNote ? <Spn class="subline">{facts.failureNote}</Spn> : null}</Spn>
-        <Spn data-metric="spend"><b class={spend.value === "n/a" || spend.value === "partial" ? "na" : ""}>{spend.value}</b><Spn>Spend</Spn><Spn class="subline" title={typeof facts?.tokens === "number" ? String(facts.tokens) : undefined}>{spend.sub}</Spn></Spn>
+        <span class="jump"><span class="vh">Today, open Stats</span>Stats ›</span>
+        <span data-metric="sessions"><b>{facts ? `${formatTokenCount(facts.sessions)} / ${formatTokenCount(facts.limit)}` : "n/a"}</b><span>Sessions</span><span class="meter"><i style={`width:${pct}%`} /></span></span>
+        <span data-metric="done"><b>{facts ? count(facts.done) : "n/a"}</b><span>Cards done</span></span>
+        <span data-metric="failed"><b class={facts && facts.failures > 0 ? "hot" : ""}>{facts ? count(facts.failures) : "n/a"}</b><span>Failed</span>{facts?.failureNote ? <span class="subline">{facts.failureNote}</span> : null}</span>
+        <span data-metric="spend"><b class={spend.value === "n/a" || spend.value === "partial" ? "na" : ""}>{spend.value}</b><span>Spend</span><span class="subline" title={typeof facts?.tokens === "number" ? String(facts.tokens) : undefined}>{spend.sub}</span></span>
       </a>
-      <Div class="home-grid">
-        <Div>
+      <div class="home-grid">
+        <div>
           <Card>
             <header class="row-head"><h2>Running now</h2><a href="#screen=agents" onClick={(event) => { event.preventDefault(); go("#screen=agents") }}>Open Agents</a></header>
-            <Div class="run-table" data-running>
-              <Div class="run-head"><Spn>Agent</Spn><Spn>Card · last event</Spn><Spn>Model</Spn><Spn>Elapsed</Spn><Spn>Lease</Spn></Div>
+            <div class="run-table" data-running>
+              <div class="run-head"><span>Agent</span><span>Card · last event</span><span>Model</span><span>Elapsed</span><span>Lease</span></div>
               {running.map((agent) => {
                 const last = agent.recentEvents?.at(-1)
                 const lease = leaseView(agent.startedAt, agent.lease?.expiresAt, now)
@@ -158,83 +157,83 @@ export function HomeScreen() {
                 return (
                   <a class="run-row" key={agent.role} href={agent.session ? logHref(agent.session, agent.card?.id) : agent.card?.id ? `#card=${encodeURIComponent(agent.card.id)}` : "#/"} onClick={(event) => { event.preventDefault(); noteDrawerOpener(event.currentTarget); openAgent(agent) }}>
                     <b>{agent.role}</b>
-                    <Spn class="stack">{agent.card?.id ? <IdChip id={agent.card.id} /> : <Spn class="na">n/a</Spn>} <Spn>{agent.card?.title}</Spn>{last ? <Spn class="quiet">{last.verb}{last.target ? ` ${last.target}` : ""}</Spn> : null}</Spn>
-                    <Spn class="stack">{agent.model ?? "n/a"}<Spn class="quiet">{agent.provider ?? ""}</Spn></Spn>
-                    <Spn>{elapsed}</Spn>
-                    <Spn class={lease.warn ? "lease warn" : "lease"}><Spn class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></Spn><Spn>{lease.left}</Spn></Spn>
+                    <span class="stack">{agent.card?.id ? <IdChip id={agent.card.id} /> : <span class="na">n/a</span>} <span>{agent.card?.title}</span>{last ? <span class="quiet">{last.verb}{last.target ? ` ${last.target}` : ""}</span> : null}</span>
+                    <span class="stack">{agent.model ?? "n/a"}<span class="quiet">{agent.provider ?? ""}</span></span>
+                    <span>{elapsed}</span>
+                    <span class={lease.warn ? "lease warn" : "lease"}><span class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></span><span>{lease.left}</span></span>
                   </a>
                 )
               })}
               {running.length ? null : <p class="quiet">{runningEmpty(liveAgents.value)}</p>}
-            </Div>
+            </div>
           </Card>
           <Card>
             <header class="row-head"><h2>Needs you</h2><a href="#screen=needs" onClick={(event) => { event.preventDefault(); go("#screen=needs") }}>Needs me</a></header>
-            <Div data-needs-you>
+            <div data-needs-you>
               {items.length ? (
                 <ul class="need-list">
                   {items.map((item) => (
                     <li key={item.id}>
                       <a href={`#card=${encodeURIComponent(item.id ?? "")}`} data-home-need onClick={(event) => { event.preventDefault(); if (item.id) openId.value = item.id }}>
-                        <Spn class="item-top">
+                        <span class="item-top">
                           {item.id ? <IdChip id={item.id} /> : null}
                           <Pill kind={homePill(item)} />
-                          <Spn class="grow" />
-                          <Spn class="quiet">{age(item.ageSeconds)}</Spn>
-                        </Spn>
-                        {needSentences(item).map((line, index) => index === 0 ? <b key={line}>{line}</b> : <Spn class="clamp" key={line}>{line}</Spn>)}
-                        <Spn class="quiet">{[item.domain, item.submitter?.role || item.owner_role].filter(Boolean).join(" · ")}</Spn>
+                          <span class="grow" />
+                          <span class="quiet">{age(item.ageSeconds)}</span>
+                        </span>
+                        {needSentences(item).map((line, index) => index === 0 ? <b key={line}>{line}</b> : <span class="clamp" key={line}>{line}</span>)}
+                        <span class="quiet">{[item.domain, item.submitter?.role || item.owner_role].filter(Boolean).join(" · ")}</span>
                       </a>
                     </li>
                   ))}
                 </ul>
               ) : <p class="quiet">Nothing is waiting.</p>}
               {(needs.value.settled?.unacked ?? 0) > 0 ? <p class="quiet quiet-settled"><a href="#/needs" onClick={(event) => { event.preventDefault(); go("#/needs") }}>{needs.value.settled?.unacked} settled without you</a></p> : null}
-            </Div>
+            </div>
           </Card>
           <Card>
             <h2>Next up</h2>
             <ol data-next>
               {(view.nextUp?.items ?? []).slice(0, 5).map((item) => (
                 <li key={item.id}>
-                  <Btn {...BT} class="handoff" onClick={() => { openId.value = item.id }}>
-                    <Spn class="item-top"><IdChip id={item.id} /><b>{item.title}</b></Spn>
-                    <Spn class="clamp">{item.reason}</Spn>
-                    {item.role ? <Spn class="quiet">{item.role}</Spn> : null}
-                  </Btn>
+                  <button type="button" class="handoff" onClick={() => { openId.value = item.id }}>
+                    <span class="item-top"><IdChip id={item.id} /><b>{item.title}</b></span>
+                    <span class="clamp">{item.reason}</span>
+                    {item.role ? <span class="quiet">{item.role}</span> : null}
+                  </button>
                 </li>
               ))}
               {view.nextUp?.items?.length ? null : <li class="quiet">Nothing queued.</li>}
             </ol>
           </Card>
-        </Div>
-        <Div>
+        </div>
+        <div>
           <Card>
-            <header class="row-head"><h2>Board health</h2>{view.health ? <Spn data-health-tag class={`pill pill-${healthTone(view.health.tag)}`}>{view.health.tag}</Spn> : <Spn class="na">n/a</Spn>}</header>
-            <Div class="health-bar" data-health {...AH}>{(view.health?.checks ?? []).map((check) => <i class={`seg seg-${check.state}`} key={check.id} />)}</Div>
+            <header class="row-head"><h2>Board health</h2>{view.health ? <span data-health-tag class={`pill pill-${healthTone(view.health.tag)}`}>{view.health.tag}</span> : <span class="na">n/a</span>}</header>
+            <div class="health-bar" data-health aria-hidden="true">{(view.health?.checks ?? []).map((check) => <i class={`seg seg-${check.state}`} key={check.id} />)}</div>
             <ul class="health-rows">
-              {(view.health?.checks ?? []).map((check) => <li key={check.id}><i class={`dot dot-${check.state}`} /> <b>{check.label}</b> <Spn>{check.sentence}</Spn></li>)}
+              {(view.health?.checks ?? []).map((check) => <li key={check.id}><i class={`dot dot-${check.state}`} /> <b>{check.label}</b> <span>{check.sentence}</span></li>)}
             </ul>
           </Card>
           <Card>
-            <header class="row-head"><h2>Latest handoff</h2>{fresh ? <Spn data-handoff-new class="tag-new">New</Spn> : null}</header>
+            <header class="row-head"><h2>Latest handoff</h2>{fresh ? <span data-handoff-new class="tag-new">New</span> : null}</header>
             {handoff ? (
-              <Btn {...BT} class="handoff" data-handoff onClick={openHandoff}>
-                <Spn class="quiet">{handoff.role}</Spn>
-                <Spn class="clamp">{handoff.text}</Spn>
-              </Btn>
+              <button type="button" class="handoff" data-handoff onClick={openHandoff}>
+                <span class="quiet">{handoff.role}</span>
+                <span class="clamp">{handoff.text}</span>
+              </button>
             ) : <p class="quiet">No handoff yet.</p>}
           </Card>
           <a class="card home-activity" href="#/activity" onClick={(event) => { event.preventDefault(); go("#/activity") }}>
-            <Spn class="jump"><Spn class="vh">Activity, open Activity</Spn>Activity ›</Spn>
+            <span class="jump"><span class="vh">Activity, open Activity</span>Activity ›</span>
             <ul data-timeline>
               {timeline.length ? timeline.map(({ line, index }) => (
                 <li key={`${index}-${line}`}>{line}</li>
               )) : <li class="quiet">No events yet.</li>}
             </ul>
           </a>
-        </Div>
-      </Div>
-    </Div>
+        </div>
+      </div>
+    </div>
   )
 }

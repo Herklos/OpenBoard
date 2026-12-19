@@ -16,6 +16,7 @@ import { Projections } from "./projections.ts"
 import { ChatStore } from "./chat.ts"
 import { Primary } from "./primary.ts"
 import { pruneActivity, shortenTarget } from "./activity.ts"
+import { publicHostPath } from "./session-log/shape.ts"
 import { attachTranscript } from "./session-log/writer.ts"
 import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
@@ -91,7 +92,7 @@ function toolTarget(input: unknown, roots: Array<string | undefined> = []): stri
   if (!input || typeof input !== "object") return
   const row = input as Record<string, unknown>
   for (const key of ["filePath", "file", "path", "command", "pattern", "url", "query", "description"]) {
-    if (typeof row[key] === "string" && row[key]) return shortenTarget(row[key], roots)
+    if (typeof row[key] === "string" && row[key]) return shortenTarget(key === "url" ? publicHostPath(row[key]) : row[key], roots)
   }
 }
 
@@ -377,7 +378,12 @@ export default {
       const live = runner
       transcript?.close()
       if (live) {
-      transcript = attachTranscript(boardDir, { owns: (sid) => live.owns(sid), show: () => config().observability.show, roots: (sid) => [fileRoot(sid), root] })
+      transcript = attachTranscript(boardDir, {
+        owns: (sid) => live.owns(sid),
+        adopt: (parent, child) => live.noteChild(parent, child),
+        show: () => config().observability.show,
+        roots: (sid) => [fileRoot(sid), root],
+      })
       void (async () => {
         for await (const ev of ctx.event.subscribe({ types: ["message.updated", "message.part.updated", "message.part.delta"], signal: writerStop.signal })) {
           const data = ev?.data as { sessionID?: string; info?: { sessionID?: string } } | undefined
@@ -746,22 +752,14 @@ export default {
       },
     })
     return async () => {
-      configWatch.close()
-      stop.abort()
-      writerStop.abort()
-      inboxWatch.close()
+      configWatch.close(); stop.abort(); writerStop.abort(); inboxWatch.close()
       const stopping = runner?.halt(presence.mode === "writer" && presence.board.writable, stopReason())
-      await presence.close()
-      await stopping
+      await presence.close(); await stopping
     }
     } catch (e) {
-      configWatch?.close()
-      stop.abort()
-      writerStop.abort()
-      inboxWatch?.close()
+      configWatch?.close(); stop.abort(); writerStop.abort(); inboxWatch?.close()
       const stopping = runner?.halt(!!presence && presence.mode === "writer" && presence.board.writable, stopReason())
-      await presence?.close()
-      await stopping
+      await presence?.close(); await stopping
       throw e
     }
   },

@@ -1,7 +1,6 @@
 import { ChevronRight } from "lucide-preact"
 import type { FieldDef } from "./kinds.ts"
 import { Segmented } from "../ui/segmented.tsx"
-import { AH, BT, Btn, Div, GHOST, Spn } from "../log/dom.tsx"
 
 export function ComposerFields(props: {
   fields: FieldDef[]
@@ -20,7 +19,7 @@ export function ComposerFields(props: {
 }) {
   const nodes: unknown[] = []
   let pair: unknown[] = []
-  const flush = () => { if (pair.length) { nodes.push(<Div class="composer-pair">{pair}</Div>); pair = [] } }
+  const flush = () => { if (pair.length) { nodes.push(<div class="composer-pair">{pair}</div>); pair = [] } }
   for (const field of props.fields) {
     const node = fieldNode(field, props)
     if (field.pair) pair.push(node)
@@ -33,18 +32,18 @@ export function ComposerFields(props: {
 function fieldNode(field: FieldDef, props: Parameters<typeof ComposerFields>[0]) {
   if (field.type === "segment") {
     return (
-      <Div key={field.id}>
+      <div key={field.id}>
         <Segmented label={field.label} value={props.taskType} options={(field.options ?? []).map((label) => ({ id: label, label }))} onChange={props.onType} />
         {props.warn ? (
-          <Div class="composer-bar warn" id="composer-warn" role="status">
+          <div class="composer-bar warn" id="composer-warn" role="status">
             <p>Needs an approved spec to start</p>
-            <Spn>
-              <Btn {...BT} class={GHOST} onClick={props.onPick}>Pick spec</Btn>
-              <Btn {...BT} class={GHOST} onClick={props.onSpec}>Switch to Spec</Btn>
-            </Spn>
-          </Div>
+            <span>
+              <button type="button" class="btn btn-ghost" onClick={props.onPick}>Pick spec</button>
+              <button type="button" class="btn btn-ghost" onClick={props.onSpec}>Switch to Spec</button>
+            </span>
+          </div>
         ) : null}
-      </Div>
+      </div>
     )
   }
   if (field.type === "lines") return <Lines key={field.id} field={field} props={props} />
@@ -52,7 +51,7 @@ function fieldNode(field: FieldDef, props: Parameters<typeof ComposerFields>[0])
   const invalid = field.id === "title" && props.titleError
   return (
     <label class="field" key={field.id} for={id}>
-      <Spn>{field.label}{field.optional ? <Spn class="composer-opt"> optional</Spn> : null}</Spn>
+      <span>{field.label}{field.optional ? <span class="composer-opt"> optional</span> : null}</span>
       {field.type === "text"
         ? <textarea id={id} rows={field.rows ?? 3} placeholder={field.placeholder} value={props.values[field.id] ?? ""} aria-invalid={invalid ? "true" : undefined} aria-describedby={invalid ? "composer-title-err" : undefined} onInput={(event) => props.onValue(field.id, event.currentTarget.value)} />
         : <input id={id} type="text" placeholder={field.placeholder} value={props.values[field.id] ?? ""} aria-required={field.id === "title" ? "true" : undefined} aria-invalid={invalid ? "true" : undefined} aria-describedby={invalid ? "composer-title-err" : undefined} autocomplete="off" onInput={(event) => props.onValue(field.id, event.currentTarget.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.metaKey && !event.ctrlKey) event.preventDefault() }} />}
@@ -70,14 +69,14 @@ function Lines({ field, props }: { field: FieldDef; props: Parameters<typeof Com
   const len = field.len ?? 140
   const set = (next: string[]) => props.onLines(field.id, next)
   return (
-    <Div class="composer-lines" key={field.id}>
-      <Btn {...BT} class="composer-disc" aria-expanded={open ? "true" : "false"} onClick={() => props.onOpen(field.id, !open)}>
-        <Spn class="chev"><ChevronRight size={16} {...AH} /></Spn>
-        <Spn>{field.label}</Spn>
-        {!open && filled ? <Spn class="composer-count">{filled}</Spn> : null}
-      </Btn>
+    <div class="composer-lines" key={field.id}>
+      <button type="button" class="composer-disc" aria-expanded={open ? "true" : "false"} onClick={() => props.onOpen(field.id, !open)}>
+        <span class="chev"><ChevronRight size={16} aria-hidden="true" /></span>
+        <span>{field.label}</span>
+        {!open && filled ? <span class="composer-count">{filled}</span> : null}
+      </button>
       {open ? (
-        <Div role="group" aria-label={field.label}>
+        <div role="group" aria-label={field.label}>
           <ol>
             {rows.map((text, i) => {
               const count = text.length >= (field.countFrom ?? 121)
@@ -105,18 +104,18 @@ function Lines({ field, props }: { field: FieldDef; props: Parameters<typeof Com
                       }
                     }}
                   />
-                  {count ? <Spn class={text.length >= len ? "composer-counter max" : "composer-counter"} id={`composer-${field.id}-${i}-c`}>{text.length}/{len}</Spn> : null}
-                  <Btn {...BT} class="btn btn-icon btn-ghost" aria-label={`Remove line ${i + 1}`} onClick={() => set(rows.length === 1 ? [""] : rows.filter((_, index) => index !== i))}>×</Btn>
+                  {count ? <span class={text.length >= len ? "composer-counter max" : "composer-counter"} id={`composer-${field.id}-${i}-c`}>{text.length}/{len}</span> : null}
+                  <button type="button" class="btn btn-icon btn-ghost" aria-label={`Remove line ${i + 1}`} onClick={() => set(rows.length === 1 ? [""] : rows.filter((_, index) => index !== i))}>×</button>
                 </li>
               )
             })}
           </ol>
-          <Div class="composer-line-foot">
-            <Btn {...BT} class={GHOST} disabled={rows.length >= max} onClick={() => { if (rows.length < max) set([...rows, ""]) }}>Add line</Btn>
-            <Spn class="hint" id={`composer-${field.id}-help`}>Enter adds a line · {rows.length} of {max}</Spn>
-          </Div>
-        </Div>
+          <div class="composer-line-foot">
+            <button type="button" class="btn btn-ghost" disabled={rows.length >= max} onClick={() => { if (rows.length < max) set([...rows, ""]) }}>Add line</button>
+            <span class="hint" id={`composer-${field.id}-help`}>Enter adds a line · {rows.length} of {max}</span>
+          </div>
+        </div>
       ) : null}
-    </Div>
+    </div>
   )
 }

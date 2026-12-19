@@ -36,6 +36,7 @@ export interface Runner {
   causeOf(value: unknown, rejected: boolean): Cause | undefined
   needsModelCheck(id: string): boolean
   owns(id: string): boolean
+  noteChild(parent: string, child: string): void
   cardOf(id: string): string | undefined
   directoryOf(id: string): string | undefined
   noteClaim(id: string): void
@@ -62,6 +63,7 @@ export interface Runner {
 export class Runner {
   readonly deps: RunnerDeps
   active = new Map<string, ActiveSession>()
+  children = new Map<string, string>()
   reserved = new Map<string, string>()
   refused = new Set<string>()
   chain = Promise.resolve()

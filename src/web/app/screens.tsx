@@ -5,7 +5,6 @@ import { RecordList } from "./lists.tsx"
 import { loadScreen } from "./states.tsx"
 import { Card } from "./ui/card.tsx"
 import { ViewMenu } from "./views-menu.tsx"
-import { Div } from "./log/dom.tsx"
 
 const ActivityScreen = loadScreen(() => import("./activity.tsx").then((mod) => ({ default: mod.ActivityScreen })))
 const RoadmapScreen = loadScreen(() => import("./roadmap.tsx").then((mod) => ({ default: mod.RoadmapScreen })))
@@ -26,11 +25,11 @@ function Surface(props: {
   return (
     <section class="surface">
       <header class="page-head">
-        <Div>
+        <div>
           <h1 data-screen-name>{props.title}</h1>
           {props.sub ? <p class="sub">{props.sub}</p> : null}
-        </Div>
-        <Div class="surface-tabs" role="tablist" aria-label={props.label}>
+        </div>
+        <div class="surface-tabs" role="tablist" aria-label={props.label}>
           {props.tabs.map((tab) => (
             <a
               role="tab"
@@ -41,10 +40,10 @@ function Surface(props: {
               onClick={(event) => { event.preventDefault(); go(tab.href) }}
             >{tab.label}</a>
           ))}
-        </Div>
+        </div>
         {props.tools}
       </header>
-      <Div role="tabpanel" id="surface-panel" aria-labelledby={selected ? "surface-tab" : undefined}>{props.children}</Div>
+      <div role="tabpanel" id="surface-panel" aria-labelledby={selected ? "surface-tab" : undefined}>{props.children}</div>
     </section>
   )
 }

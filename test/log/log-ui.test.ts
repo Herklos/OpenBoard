@@ -285,6 +285,48 @@ test("follow pauses when scrolled up and the tool face covers clip, secrets and 
   assert.equal(toolFace({ id: "s", u: "read", s: "stopped", g: "a.ts", ms: 40 }), "Read a.ts stopped")
 })
 
+test("legacy sse does not move the cursor and the first live append survives the next page", () => {
+  const row = (id: string): LogLine => ({ ts: "t", id, type: "text", add: id })
+  const legacy = mergeFetched(0, [], 0, { next: 0, legacy: true, lines: [row("old")] }, true)
+  assert.equal(legacy.cursor, 0)
+  const sse = mergeSse(legacy.cursor, legacy.lines, { from: 0, next: 40, lines: [row("live")] }, true)
+  assert.equal(sse.refetch, true)
+  assert.equal(sse.cursor, 0)
+  assert.deepEqual(sse.lines, legacy.lines)
+  const tail = mergeFetched(40, [row("old"), row("live")], 40, { next: 40, legacy: false, lines: [] }, false, true)
+  assert.equal(tail.retry, true)
+  assert.equal(tail.cursor, 0)
+  const live = mergeFetched(0, legacy.lines, 0, { next: 40, legacy: false, lines: [row("old"), row("live")] }, true, true)
+  assert.equal(live.retry, false)
+  assert.equal(live.cursor, 40)
+  assert.deepEqual(live.lines.map((item) => item.type === "text" ? item.add : ""), ["old", "live"])
+})
+
+test("a changed transcript generation resets from offset 0 and fallback pages keep growing", () => {
+  const row = (id: string): LogLine => ({ ts: "t", id, type: "text", add: id })
+  const first = mergeFetched(0, [], 0, { next: 80, lines: [row("a")], gen: "g1", fb: 1 }, true)
+  assert.equal(first.gen, "g1")
+  assert.equal(first.fb, 1)
+  assert.equal(first.cursor, 80)
+  const swapped = mergeFetched(80, first.lines, 80, { next: 10, lines: [row("b")], gen: "g2", reset: true }, false, false, "g1", 1)
+  assert.equal(swapped.retry, true)
+  assert.equal(swapped.cursor, 0)
+  assert.equal(swapped.lines.length, 0)
+  assert.equal(swapped.gen, "g2")
+  const replaced = mergeFetched(0, [], 0, { next: 10, lines: [row("b")], gen: "g2", reset: true }, true, false, "g1")
+  assert.deepEqual(replaced.lines.map((item) => item.type === "text" ? item.add : ""), ["b"])
+  assert.equal(replaced.cursor, 10)
+  const sse = mergeSse(10, replaced.lines, { from: 10, next: 12, lines: [row("c")], gen: "g3" }, false, "g2")
+  assert.equal(sse.refetch, true)
+  assert.equal(sse.cursor, 0)
+  assert.equal(sse.gen, "g3")
+  const more = mergeFetched(80, [row("a")], 80, { next: 80, lines: [row("tail")], fb: 2 }, false, false, "g1", 1)
+  assert.equal(more.stop, false)
+  assert.equal(more.cursor, 80)
+  assert.equal(more.fb, 2)
+  assert.deepEqual(more.lines.map((item) => item.type === "text" ? item.add : ""), ["a", "tail"])
+})
+
 test("rendered tool rows show the child-session link and the full group summary", async () => {
   const root = installDom()
   const ui = uiMod
@@ -293,6 +335,7 @@ test("rendered tool rows show the child-session link and the full group summary"
       { k: "tool", id: "a", u: "read", s: "completed", g: "src/fetch.ts", ms: 100 },
       { k: "tool", id: "b", u: "read", s: "error", g: "src/fetch.test.ts", ms: 300, err: "nope" },
       { k: "tool", id: "c", u: "task", s: "completed", g: "delegate work", child: "ses_child" },
+      { k: "tool", id: "d", u: "task", s: "completed", g: "unverified", child: "../secret" },
     ], false, false, new Set<string>(), () => {}), root)
   const text = root.textContent ?? ""
   assert.match(text, /Read 2 files/)
@@ -304,9 +347,9 @@ test("rendered tool rows show the child-session link and the full group summary"
   assert.ok(groupBtn)
   assert.equal((groupBtn.textContent ?? "").includes(".env"), false)
   assert.equal(acc(groupBtn), "Read 2 files: fetch.ts, fetch.test.ts, 1 failed, 0.4s")
-  const link = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "A" && node.textContent === "View log")
-  assert.ok(link)
-  assert.equal(link.getAttribute("href"), "#/needs&card=T-1&session=ses_child")
+  const links = walk(root).filter((node) => node.nodeType === 1 && node.nodeName === "A" && node.textContent === "View log")
+  assert.equal(links.length, 1)
+  assert.equal(links[0]!.getAttribute("href"), "#/needs&card=T-1&session=ses_child")
   ui.render(null, root)
 })
 

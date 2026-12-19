@@ -5,7 +5,6 @@ import { contextHash, cycleSearchGroup, cardIdQuery, hitRecordId, matchCardId, s
 import { readOnlyReason as READ_ONLY } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
-import { AH, BT, Btn, Div, Spn } from "./log/dom.tsx"
 const GROUP_LABEL: Record<SearchHit["group"], string> = {
   cards: "Cards", agents: "Agents", events: "Events and handoffs", notes: "Notes",
 }
@@ -117,19 +116,19 @@ export function Search({ onClose }: { onClose: () => void }) {
     const list = hits.filter((hit) => hit.group === name)
     if (!list.length) return []
     return [
-      <li role="presentation" class="search-group" key={name}><Spn>{GROUP_LABEL[name]}</Spn><Spn>{list.length}</Spn></li>,
+      <li role="presentation" class="search-group" key={name}><span>{GROUP_LABEL[name]}</span><span>{list.length}</span></li>,
       ...list.map((row) => {
         const index = option++
         const Icon = iconFor(row)
         const parts = row.text ? snippetParts(row.text, q) : []
         return (
           <li role="option" key={`${row.group}-${row.id}-${index}`} aria-selected={index === cursor ? "true" : "false"} onClick={() => openRow(row)}>
-            <Icon size={16} {...AH} />
-            <Spn>
-              <Spn class="search-title">{row.title}</Spn>
-              {row.meta ? <Spn class="search-meta">{row.meta}</Spn> : null}
-              {parts.length ? <Spn class="search-snip">{parts.map((part) => part.mark ? <mark key={part.text}>{part.text}</mark> : part.text)}</Spn> : null}
-            </Spn>
+            <Icon size={16} aria-hidden="true" />
+            <span>
+              <span class="search-title">{row.title}</span>
+              {row.meta ? <span class="search-meta">{row.meta}</span> : null}
+              {parts.length ? <span class="search-snip">{parts.map((part) => part.mark ? <mark key={part.text}>{part.text}</mark> : part.text)}</span> : null}
+            </span>
           </li>
         )
       }),
@@ -140,30 +139,30 @@ export function Search({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title="Search" bare titleId="search-title" onClose={onClose}>
       {narrow ? <Button class="search-close" label="Close" icon={X} iconOnly onClick={onClose} /> : null}
-      <Div data-search>
-        <Div class="search-field">
-          <SearchIcon size={16} {...AH} />
+      <div data-search>
+        <div class="search-field">
+          <SearchIcon size={16} aria-hidden="true" />
           <label class="clip" for="search-q">Search</label>
           <input id="search-q" value={q} onInput={(event) => setQ(event.currentTarget.value)} />
-          <Spn class="search-count">{searchingLabel(loaded)}</Spn>
-        </Div>
+          <span class="search-count">{searchingLabel(loaded)}</span>
+        </div>
         {tabs.length ? (
-          <Div class="segmented" role="tablist" aria-label="Result groups">
+          <div class="segmented" role="tablist" aria-label="Result groups">
             {tabs.map((tab) => (
-              <Btn {...BT} role="tab" id={`search-tab-${tab.id}`} tabindex={tab.id === group ? 0 : -1} aria-selected={tab.id === group ? "true" : "false"} aria-controls="search-panel" onClick={() => setPicked(tab.id)}>{tab.label}</Btn>
+              <button type="button" role="tab" id={`search-tab-${tab.id}`} tabindex={tab.id === group ? 0 : -1} aria-selected={tab.id === group ? "true" : "false"} aria-controls="search-panel" onClick={() => setPicked(tab.id)}>{tab.label}</button>
             ))}
-          </Div>
+          </div>
         ) : null}
-        <Div role="tabpanel" id="search-panel" aria-labelledby={`search-tab-${group}`}>
+        <div role="tabpanel" id="search-panel" aria-labelledby={`search-tab-${group}`}>
           <ul role="listbox" aria-label="Search results" tabindex={0}>
             {grouped}
             {result.create ? (
               <li role="option" aria-selected={createIndex === cursor ? "true" : "false"} aria-disabled={writeMode.value ? undefined : "true"} title={writeMode.value ? undefined : READ_ONLY} onClick={() => openRow({ group: "cards", id: "", title: result.create! })}>{result.create}</li>
             ) : null}
           </ul>
-        </Div>
+        </div>
         <p class="search-keys">↑↓ move · Tab next group · Enter open · ⌘Enter new tab · #12 opens a card · Esc close</p>
-      </Div>
+      </div>
       {note ? (
         <Dialog title={note.title} titleId="note-title" onClose={() => setNote(null)}>
           <p data-note>{note.text}</p>

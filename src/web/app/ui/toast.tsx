@@ -1,5 +1,4 @@
 import { signal } from "@preact/signals"
-import { BT, Btn, Div } from "../log/dom.tsx"
 
 const message = signal<{ text: string; undo?: () => void } | null>(null)
 
@@ -12,5 +11,5 @@ export function toast(text: string, undo?: () => void): void {
 export function ToastHost() {
   const row = message.value
   if (!row) return null
-  return <Div class="toast" role="status">{row.text}{row.undo ? <Btn {...BT} data-toast-undo onClick={() => { row.undo?.(); message.value = null }}>Undo</Btn> : null}</Div>
+  return <div class="toast" role="status">{row.text}{row.undo ? <button type="button" data-toast-undo onClick={() => { row.undo?.(); message.value = null }}>Undo</button> : null}</div>
 }

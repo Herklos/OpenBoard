@@ -11,7 +11,6 @@ import { useCap } from "../storage/mode.ts"
 import { attachLabel, formatBytes, liveCount, type AttachItem } from "./state.ts"
 import { AttachChip, FileButton, RemoveButton, saveAttachment } from "./chip.tsx"
 import { authed, useBlob, useSurfaceFiles, useUploads } from "./upload.ts"
-import { AH } from "../log/dom.tsx"
 
 export type SavedAttachment = { sha256: string; name: string; type: string; bytes: number; purpose?: string; role?: string; session?: string; model?: string; note?: string; at?: string }
 
@@ -27,12 +26,12 @@ function Thumb(props: { item: AttachItem; readOnly: boolean; noRemove: boolean; 
   useEffect(() => { if (heic && view.state === "none") props.onNoPreview?.() }, [heic, view.state])
   const label = heic ? `${tileLabel(item.name, item.size, view.state, sr)}${note}` : `${item.name}${sr}${note}`
   const src = heic ? (view.state === "preview" || view.state === "original" ? view.url : "") : url || item.preview
-  const by = h("span", { class: "att-by", ...AH }, item.role ? h(Bot, { size: 12, ...AH }) : null, item.role || "you", item.note ? h(MessageSquare, { size: 12, ...AH }) : null)
+  const by = h("span", { class: "att-by", "aria-hidden": "true" }, item.role ? h(Bot, { size: 12, "aria-hidden": "true" }) : null, item.role || "you", item.note ? h(MessageSquare, { size: 12, "aria-hidden": "true" }) : null)
   return h("div", { class: "att-c", role: "listitem" },
     h("button", { type: "button", class: heic && view.state === "none" ? "att-th att-nopv" : "att-th", "aria-label": label, onClick: props.onOpen },
       src ? h("img", { src, alt: "" }) : null,
-      heic && (view.state === "preview" || view.state === "original") ? h("span", { class: "att-badge", ...AH }, "HEIC") : null,
-      heic && view.state === "none" ? h("span", { class: "att-miss", ...AH }, h(ImageOff, { size: 16, ...AH }), h("b", null, "HEIC photo"), " ", h("span", { class: "meta" }, formatBytes(item.size))) : null,
+      heic && (view.state === "preview" || view.state === "original") ? h("span", { class: "att-badge", "aria-hidden": "true" }, "HEIC") : null,
+      heic && view.state === "none" ? h("span", { class: "att-miss", "aria-hidden": "true" }, h(ImageOff, { size: 16, "aria-hidden": "true" }), h("b", null, "HEIC photo"), " ", h("span", { class: "meta" }, formatBytes(item.size))) : null,
       heic ? null : by),
     heic ? by : null,
     props.readOnly || props.noRemove ? null : h(RemoveButton, { name: item.name, onClick: props.onRemove }))

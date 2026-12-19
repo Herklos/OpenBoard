@@ -4,7 +4,6 @@ import { runStallAction } from "./act.ts"
 import { stuckPill, type StuckFace } from "./face.ts"
 import { ParkActs } from "./parked.tsx"
 import type { StallBlocker } from "./types.ts"
-import { BT, Btn, Div, GHOST, Spn } from "../log/dom.tsx"
 
 export { stuckFace, stuckPill } from "./face.ts"
 export type { StuckFace }
@@ -21,17 +20,17 @@ export function StuckNeed({ item, face, causedBy, blocker, onOpen }: { item: Nee
         <IdChip id={face.chip} />
         <h3>{face.title}</h3>
       </header>
-      <Div class="status-line">
-        <Spn class={stuckPill(face)}>{face.pill}</Spn>
-        <Spn>{face.line}</Spn>
-      </Div>
+      <div class="status-line">
+        <span class={stuckPill(face)}>{face.pill}</span>
+        <span>{face.line}</span>
+      </div>
       {face.meta ? <p class="meta">{face.meta}</p> : null}
       {face.error ? <pre class="need-err">{face.error}</pre> : null}
       {face.hint ? <p class="need-hint">{face.hint}</p> : null}
       {face.loop ? <ParkActs id={id} record={item} /> : (
-        <Div class="action-row"><Div class="actions">
-          {face.actions.map((act) => <Btn {...BT} class={GHOST} key={act.id} aria-label={act.aria} onClick={() => go(act.id)}>{act.label}</Btn>)}
-        </Div></Div>
+        <div class="action-row"><div class="actions">
+          {face.actions.map((act) => <button type="button" class="btn btn-ghost" key={act.id} aria-label={act.aria} onClick={() => go(act.id)}>{act.label}</button>)}
+        </div></div>
       )}
     </article>
   )

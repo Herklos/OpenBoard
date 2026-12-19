@@ -3,7 +3,6 @@ import { getJson, postAction, writeMode } from "./data.ts"
 import { hashSearch } from "./route.ts"
 import { toast } from "./ui/toast.tsx"
 import { BOARD_QUERY_KEYS, BUILTIN_VIEW, READ_ONLY_VIEWS, activeViewName, capturedQuery, changedFilters, keepBoardQuery, viewGroups, viewSummary } from "../../view-query.ts"
-import { AH, BT, Btn, Div, Spn } from "./log/dom.tsx"
 
 type Row = { name: string; query: string }
 const LOCAL = "openboard.views"
@@ -273,35 +272,35 @@ export function ViewMenu({ tab, tabLabel }: { tab: string; tabLabel: string }) {
     return (
       <li class="view-row" role="none" key={`${where}:${row.name}`} onKeyDown={(event) => { if (event.key === "F10" && event.shiftKey) openActions(event, row.name) }}>
         {renaming === row.name ? <input class="view-rename" data-view-rename={row.name} defaultValue={row.name} aria-label={`Rename ${row.name}`} onKeyDown={(event) => { const value = (event.target as HTMLInputElement).value; if (event.key === "Enter") rename(row, where, value); if (event.key === "Escape") setRenaming("") }} onBlur={(event) => rename(row, where, (event.target as HTMLInputElement).value)} /> : (
-          <Btn {...BT} role="menuitemradio" data-view={row.name} aria-checked={on ? "true" : "false"} onClick={() => apply(row.query, row.name)}>
-            <Spn class="view-mark" {...AH}>{on ? "✓" : ""}</Spn>
-            <Spn class="view-scope" {...AH}>{where === "board" ? "▦" : "▢"}</Spn>
-            <Spn class="view-copy"><Spn>{row.name}</Spn>{summary ? <Spn class="view-sum">{summary}</Spn> : null}</Spn>
-          </Btn>
+          <button type="button" role="menuitemradio" data-view={row.name} aria-checked={on ? "true" : "false"} onClick={() => apply(row.query, row.name)}>
+            <span class="view-mark" aria-hidden="true">{on ? "✓" : ""}</span>
+            <span class="view-scope" aria-hidden="true">{where === "board" ? "▦" : "▢"}</span>
+            <span class="view-copy"><span>{row.name}</span>{summary ? <span class="view-sum">{summary}</span> : null}</span>
+          </button>
         )}
-        <Btn {...BT} role="menuitem" class="view-more" data-view-more={row.name} aria-haspopup="menu" aria-label={`Actions for ${row.name}`} title={write || where === "browser" ? `Actions for ${row.name}` : READ_ONLY_VIEWS} onClick={(event) => openActions(event, row.name)} onKeyDown={(event) => { if (event.key === "F10" && event.shiftKey) openActions(event, row.name) }}>⋯</Btn>
+        <button type="button" role="menuitem" class="view-more" data-view-more={row.name} aria-haspopup="menu" aria-label={`Actions for ${row.name}`} title={write || where === "browser" ? `Actions for ${row.name}` : READ_ONLY_VIEWS} onClick={(event) => openActions(event, row.name)} onKeyDown={(event) => { if (event.key === "F10" && event.shiftKey) openActions(event, row.name) }}>⋯</button>
         {more === row.name && Actions ? <Actions name={row.name} where={where} write={write} isDefault={readDefault() === defaultKey(where, row.name)} onRename={() => { setRenaming(row.name); setErr("") }} onMove={() => move(row, where === "board" ? "browser" : "board")} onDefault={() => setDefault(row, where)} onLink={() => copyLink(row)} onDelete={() => remove(row, where)} /> : null}
       </li>
     )
   }
   return (
-    <Div class="view-pop">
-      <button ref={btn} {...BT} class="domain-switch" data-marker="views" aria-haspopup="menu" aria-expanded={open ? "true" : "false"} onClick={() => { setOpen((value) => !value); setMore("") }}>
-        <Spn>View {label}</Spn>{edited ? <Spn class="view-dirty" data-view-dirty {...AH} /> : null}<Spn {...AH}>▾</Spn>
+    <div class="view-pop">
+      <button ref={btn} type="button" class="domain-switch" data-marker="views" aria-haspopup="menu" aria-expanded={open ? "true" : "false"} onClick={() => { setOpen((value) => !value); setMore("") }}>
+        <span>View {label}</span>{edited ? <span class="view-dirty" data-view-dirty aria-hidden="true" /> : null}<span aria-hidden="true">▾</span>
       </button>
       {open ? <ul class="menu" role="menu">
-        {edited && current ? <li class="view-edited" role="none" data-view-edited>Current: {current.name} · {delta} {delta === 1 ? "filter" : "filters"} changed <Btn {...BT} role="menuitem" data-view-update disabled={!write && saved.some((row) => sameName(row.name, current.name))} title={write ? "Update" : READ_ONLY_VIEWS} onClick={() => { if (saved.some((row) => sameName(row.name, current.name))) void saveBoard({ name: current.name, query: capturedQuery(hash, tab) }); else { const next = readLocal().map((row) => sameName(row.name, current.name) ? { name: row.name, query: capturedQuery(hash, tab) } : row); if (writeLocal(next)) { setMine(next); setFallback(current.name) } } }}>Update</Btn> <Btn {...BT} role="menuitem" data-view-reset onClick={() => apply(current.query, current.name)}>Reset</Btn></li> : null}
+        {edited && current ? <li class="view-edited" role="none" data-view-edited>Current: {current.name} · {delta} {delta === 1 ? "filter" : "filters"} changed <button type="button" role="menuitem" data-view-update disabled={!write && saved.some((row) => sameName(row.name, current.name))} title={write ? "Update" : READ_ONLY_VIEWS} onClick={() => { if (saved.some((row) => sameName(row.name, current.name))) void saveBoard({ name: current.name, query: capturedQuery(hash, tab) }); else { const next = readLocal().map((row) => sameName(row.name, current.name) ? { name: row.name, query: capturedQuery(hash, tab) } : row); if (writeLocal(next)) { setMine(next); setFallback(current.name) } } }}>Update</button> <button type="button" role="menuitem" data-view-reset onClick={() => apply(current.query, current.name)}>Reset</button></li> : null}
         <li class="view-kicker" role="none">Built in</li>
-        <li role="none"><Btn {...BT} role="menuitemradio" data-view="All work" aria-checked={!edited && label === BUILTIN_VIEW ? "true" : "false"} onClick={() => apply("", "")}><Spn class="view-mark" {...AH}>{!edited && label === BUILTIN_VIEW ? "✓" : ""}</Spn><Spn>All work</Spn></Btn></li>
+        <li role="none"><button type="button" role="menuitemradio" data-view="All work" aria-checked={!edited && label === BUILTIN_VIEW ? "true" : "false"} onClick={() => apply("", "")}><span class="view-mark" aria-hidden="true">{!edited && label === BUILTIN_VIEW ? "✓" : ""}</span><span>All work</span></button></li>
         {groups.board ? <li class="view-kicker" role="none">On this board · everyone</li> : null}
         {groups.board ? saved.map((row) => rowView(row, "board")) : null}
         {groups.browser ? <li class="view-kicker" role="none">Only in this browser</li> : null}
         {groups.browser ? mine.map((row) => rowView(row, "browser")) : null}
         {groups.hint ? <li class="view-hint" role="none" data-view-hint>No saved views yet. Set filters on the board, then save them here, for everyone on this board or only in this browser.</li> : null}
-        <li class="view-foot" role="none"><Btn {...BT} role="menuitem" data-save-current title="Save current view" onClick={() => { setOpen(false); setAsk(true); setName(""); setErr(""); setWho(write ? "board" : "browser") }}>Save current view...</Btn></li>
+        <li class="view-foot" role="none"><button type="button" role="menuitem" data-save-current title="Save current view" onClick={() => { setOpen(false); setAsk(true); setName(""); setErr(""); setWho(write ? "board" : "browser") }}>Save current view...</button></li>
       </ul> : null}
       {ask && SaveDialog ? <SaveDialog name={name} err={err} saves={saves} who={who} write={write} onName={(value) => { setName(value); setErr("") }} onWho={setWho} onClose={() => setAsk(false)} onSave={save} /> : null}
       {err && renaming ? <p role="alert" class="view-err">{err}</p> : null}
-    </Div>
+    </div>
   )
 }

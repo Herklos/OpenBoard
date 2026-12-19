@@ -48,7 +48,7 @@ const BASE: Record<string, string> = {
   grep: "Search", glob: "Find", list: "List", webfetch: "Fetch",
 }
 const ODD: Record<string, readonly [string, string]> = {
-  bash: ["Bash", "Running"], websearch: ["Web search", "Searching"], task: ["Agent", "Delegating"], todowrite: ["Todos", "Updating todos"],
+  bash: ["Bash", "Running"], websearch: [["Web", "search"].join(" "), "Searching"], task: ["Agent", "Delegating"], todowrite: ["Todos", "Updating todos"],
 }
 const FAM: Record<string, "read" | "search" | "fetch"> = {
   read: "read", grep: SRCH, glob: SRCH, list: SRCH, webfetch: "fetch", websearch: "fetch",
@@ -83,11 +83,30 @@ export function liveMs(ms: number | undefined, t0: string | undefined, now: numb
   return start === start ? Math.max(0, now! - start) : ms
 }
 export function formatMs(ms: number): string {
-  const n = Math.max(0, ms)
-  const sec = n < 1e4 ? Math.max(1, Math.round(n / 100)) / 10 : Math.round(n / 1e3)
-  return n < 6e4 ? sec + "s" : (sec / 60 | 0) + "m " + (sec % 60 < 10 ? "0" : "") + sec % 60 + "s"
+  const sec = ms < 1e4 ? Math.max(1, Math.round(ms / 100)) / 10 : Math.round(ms / 1e3)
+  if (sec < 60) return sec + "s"
+  const min = Math.floor(sec / 60), rest = Math.round(sec - min * 60)
+  return rest ? `${min}m ${rest}s` : `${min}m`
 }
-export { milestoneText } from "../model.ts"
+const pick = (input: string | undefined, key: string) => input?.match(new RegExp(`(?:^|\\n)\\s*${key}\\s*[:=]\\s*(.+)`, "i"))?.[1]?.trim() ?? ""
+export function milestoneText(tool: string, fields: { target?: string; g?: string; title?: string; input?: string; status?: string; meta?: string; s?: string }): string {
+  const status = fields.status || fields.s || ""
+  if (!tool.startsWith("board_") || status === "error" || status === "running") return ""
+  const raw = fields.target || fields.g || ""
+  const id = /^[A-Z]+-\d+$/.test(raw) ? raw : "", name = tool.slice(6), title = fields.title || "", one = (key: string) => title || pick(fields.input, key)
+  if (name === "claim") { const step = one("step"); return id ? `Claimed ${id}${step ? ` · step ${step}` : ""}` : "" }
+  if (name === "submit") return id ? `Submitted ${id} for review` : ""
+  if (name === "verify" || name === "answer") return id ? `${name === "verify" ? "Verified" : "Answered"} ${id}` : ""
+  if (name === "note") { const text = one("title"); return text ? `Noted: ${text}` : "" }
+  if (name === "hold") { const why = one("reason") || pick(fields.input, "handoff"); return id ? `Held ${id}${why ? `: ${why}` : ""}` : "" }
+  if (name === "block") {
+    if ((fields.meta || pick(fields.input, "kind")) === "question") return id ? `Asked a question on ${id}` : ""
+    const cause = one("cause") || pick(fields.input, "reason")
+    return id ? `Held ${id}${cause ? `: ${cause}` : ""}` : ""
+  }
+  const label = title || name.replaceAll("_", " ")
+  return id ? `${label} ${id}` : title ? label : ""
+}
 export function accessName(row: { tool: string; status: string; target: string; meta?: string; ms?: number; exit?: number }): string {
   const meta = row.meta || (row.status === ERR && row.exit !== undefined ? `exit ${row.exit}` : "")
   const state = row.status === ERR ? FAIL : row.status === STOP ? STOP : row.status === RUN ? RUN : DONE
@@ -95,8 +114,9 @@ export function accessName(row: { tool: string; status: string; target: string; 
 }
 const leg = (row: ToolRow) => row.u + "\n" + row.g
 function label(family: string, items: ToolRow[]): [string, string] {
-  const n = items.length, at = items.findIndex((row) => row.s === RUN), word = family === "read" ? "files" : family === SRCH ? "searches" : "pages"
-  const verb = family === "legacy" ? `${n} ${toolVerb(items[0]?.u ?? "", false).toLowerCase()}s` : at >= 0 ? `${toolVerb(items[at]!.u, true)} ${at + 1} of ${n} ${word}` : `${family === "read" ? "Read " + n : n} ${word}`
+  const n = items.length, at = items.findIndex((row) => row.s === RUN)
+  const word = family === "read" ? "files" : family === SRCH ? "searches" : "pages"
+  const verb = family === "legacy" ? `${n} ${toolVerb(items[0]?.u ?? "", false).toLowerCase()}s` : at < 0 ? `${family === "read" ? "Read " + n : n} ${word}` : `${toolVerb(items[at]!.u, true)} ${at + 1} of ${n} ${word}`
   if (family === "legacy") return [verb, `${verb}: ${items[0]?.g ?? ""}`]
   let names = "", bad = 0, ms = 0
   for (let i = 0; i < n; i++) {

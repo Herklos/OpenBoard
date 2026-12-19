@@ -1,5 +1,4 @@
 import { actionRev, runner, useAction } from "./use-action.tsx"
-import { AH, BT, Btn, Div, GHOST, Spn } from "../log/dom.tsx"
 
 function reduced(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -32,7 +31,7 @@ export function ActionButton(props: {
     <>
       <button
         ref={act.button}
-        {...BT}
+        type="button"
         class={`btn ${tone} ${state} ${props.class ?? ""}`}
         data-action={props.action}
         aria-label={props.label}
@@ -48,11 +47,11 @@ export function ActionButton(props: {
         title={props.title ?? props.label}
         onClick={(event) => { event.preventDefault(); event.stopPropagation(); act.go(false) }}
       >
-        {act.phase === "pending" ? <i class={reduced() || act.view?.spinner === "static" ? "act-spin is-static" : "act-spin"} {...AH}>◌</i> : null}
-        {act.phase === "done" || act.phase === "exit" ? <Spn {...AH}>✓</Spn> : null}
-        <Spn class="act-label">{act.shown}</Spn>
+        {act.phase === "pending" ? <i class={reduced() || act.view?.spinner === "static" ? "act-spin is-static" : "act-spin"} aria-hidden="true">◌</i> : null}
+        {act.phase === "done" || act.phase === "exit" ? <span aria-hidden="true">✓</span> : null}
+        <span class="act-label">{act.shown}</span>
       </button>
-      {act.showUndo ? <Btn {...BT} class={GHOST} data-undo onClick={(event) => { event.preventDefault(); event.stopPropagation(); act.undo() }}>Undo</Btn> : null}
+      {act.showUndo ? <button type="button" class="btn btn-ghost" data-undo onClick={(event) => { event.preventDefault(); event.stopPropagation(); act.undo() }}>Undo</button> : null}
     </>
   )
 }
@@ -63,9 +62,9 @@ export function ActionError(props: { cardId: string; onReload?: () => void }) {
   if (!hit?.error) return null
   const conflict = hit.phase === "conflict"
   return (
-    <Div class="banner banner-danger" role="alert" data-action-error>
+    <div class="banner banner-danger" role="alert" data-action-error>
       <p>{hit.error}</p>
-      {conflict ? <Btn {...BT} data-reload onClick={() => { runner.release(props.cardId); props.onReload?.() }}>Reload card</Btn> : <Btn {...BT} data-retry onClick={() => { runner.retry(hit) }}>Try again</Btn>}
-    </Div>
+      {conflict ? <button type="button" data-reload onClick={() => { runner.release(props.cardId); props.onReload?.() }}>Reload card</button> : <button type="button" data-retry onClick={() => { runner.retry(hit) }}>Try again</button>}
+    </div>
   )
 }

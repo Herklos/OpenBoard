@@ -6,7 +6,6 @@ import { Card } from "./ui/card.tsx"
 import { Pill } from "./ui/pill.tsx"
 import { STATE_TEXT } from "../text.ts"
 import { actionCopy, emptyState, expiredLink, offlineBanner, restartStrip, statusPill, usageBanner, viewError } from "./states.ts"
-import { AH, Div, Spn } from "./log/dom.tsx"
 
 export function loadScreen(
   loader: () => Promise<{ default: ComponentType<any> }>,
@@ -47,20 +46,20 @@ export function EmptyState({ kind }: { kind: "needs" | "board" | "activity" }) {
   const copy = emptyState(kind)
   return (
     <Card>
-      <Div class="empty-state" data-empty={kind}>
+      <div class="empty-state" data-empty={kind}>
         <h2>{copy.title}</h2>
         <p>{copy.body}</p>
         {copy.action ? <Button label={copy.action} variant="accent" onClick={() => { panel.value = "new" }} /> : null}
-      </Div>
+      </div>
     </Card>
   )
 }
 
 export function Skeleton() {
   return (
-    <Div class="skeleton" data-skeleton {...AH}>
-      <Spn /><Spn /><Spn />
-    </Div>
+    <div class="skeleton" data-skeleton aria-hidden="true">
+      <span /><span /><span />
+    </div>
   )
 }
 
@@ -68,11 +67,11 @@ export function ViewError({ status, path, onRetry }: { status: number; path: str
   const copy = viewError(status, path)
   return (
     <Card>
-      <Div class="empty-state" data-view-error role="alert">
+      <div class="empty-state" data-view-error role="alert">
         <h2>{copy.title}</h2>
         <p>{copy.body}</p>
         <Button label={copy.action} onClick={() => { if (onRetry) onRetry(); else void refresh() }} />
-      </Div>
+      </div>
     </Card>
   )
 }
@@ -82,7 +81,7 @@ export function OfflineBanner({ seconds }: { seconds: number }) {
   return (
     <p class="banner banner-danger" data-offline role="alert">
       <strong>{copy.title}</strong>
-      <Spn>{copy.body}</Spn>
+      <span>{copy.body}</span>
       <Button label={copy.action} onClick={() => { void refresh() }} />
     </p>
   )
@@ -97,7 +96,7 @@ export function StoppedBanner() {
   return (
     <p class="banner banner-warn" data-no-server role="status">
       <strong>No board server</strong>
-      <Spn>{copy.text}</Spn>
+      <span>{copy.text}</span>
       <code>{copy.command}</code>
     </p>
   )
@@ -107,11 +106,11 @@ export function ExpiredLink() {
   return (
     <main class="screen">
       <Card>
-        <Div class="empty-state" data-expired>
+        <div class="empty-state" data-expired>
           <h1>{expiredLink.title}</h1>
           <p>{expiredLink.body}</p>
           <code>{expiredLink.command}</code>
-        </Div>
+        </div>
       </Card>
     </main>
   )
@@ -123,7 +122,7 @@ export function UsageStop({ stop }: { stop: { key?: string; used?: number; limit
   return (
     <p class="banner banner-warn" data-usage-stop role="status">
       <strong>{copy.title}</strong>
-      <Spn title={stop.key !== "cost" && typeof stop.used === "number" ? String(Math.trunc(stop.used)) : undefined}>{copy.body}</Spn>
+      <span title={stop.key !== "cost" && typeof stop.used === "number" ? String(Math.trunc(stop.used)) : undefined}>{copy.body}</span>
       <Button label={copy.action} variant="accent" onClick={resume} />
     </p>
   )
@@ -134,8 +133,8 @@ export function PendingAction({ action, state, onCancel }: { action: string; sta
   return (
     <p class="pending" data-action-state={state}>
       <Pill kind={state === "stalled" ? "failed" : "queued"} />
-      <Spn>{copy.label}</Spn>
-      <Spn>{copy.detail}</Spn>
+      <span>{copy.label}</span>
+      <span>{copy.detail}</span>
       {state === "queued" && onCancel ? <Button label="Cancel" onClick={onCancel} /> : null}
     </p>
   )
@@ -155,7 +154,7 @@ const PILLS = ([
 
 export function StatesSheet() {
   return (
-    <Div data-states>
+    <div data-states>
       <h1 data-screen-name>States</h1>
       <EmptyState kind="needs" />
       <EmptyState kind="board" />
@@ -176,6 +175,6 @@ export function StatesSheet() {
       <p data-commit="committing">Committing…</p>
       <p data-commit="committed">Committed</p>
       <p data-commit="failed">Commit failed</p>
-    </Div>
+    </div>
   )
 }

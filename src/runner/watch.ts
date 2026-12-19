@@ -14,8 +14,22 @@ export function needsModelCheck(this: Runner, id: string): boolean {
   return !session.stopping && !session.modelChecked && this.config().require_configured_model !== false
 }
 export function owns(this: Runner, id: string): boolean {
-  const session = this.active.get(id)
-  return !!session && !session.stopping
+  const seen = new Set<string>()
+  let cur = id
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    const session = this.active.get(cur)
+    if (session) return !session.stopping
+    const parent = this.children.get(cur)
+    if (!parent) return false
+    cur = parent
+  }
+  return false
+}
+const CHILD_ID = /^[A-Za-z0-9_.:-]{1,200}$/
+export function noteChild(this: Runner, parent: string, child: string): void {
+  if (!child || child === parent || !CHILD_ID.test(child) || !this.owns(parent)) return
+  this.children.set(child, parent)
 }
 export function cardOf(this: Runner, id: string): string | undefined {
   const session = this.active.get(id)

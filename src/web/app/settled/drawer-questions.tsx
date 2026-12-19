@@ -1,4 +1,3 @@
-import { Div, Spn } from "../log/dom.tsx"
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((row) => row && typeof row === "object") as Record<string, unknown>[] : []
 }
@@ -16,7 +15,7 @@ export function DrawerQuestions({ questions }: { questions: unknown }) {
   const answered = rows.filter((item) => item.state === "answered").length
   return (
     <section class="drawer-section">
-      <Div class="section-head"><h3>Questions</h3>{answered ? <Spn class="meta">{answered} answered</Spn> : null}</Div>
+      <div class="section-head"><h3>Questions</h3>{answered ? <span class="meta">{answered} answered</span> : null}</div>
       <ul class="threads">
         {rows.map((item) => {
           const planner = item.answeredBy === "planner" || item.routed === "planner" || typeof item.plannerAnswer === "string"
@@ -31,7 +30,7 @@ export function DrawerQuestions({ questions }: { questions: unknown }) {
               <p>{String(item.question ?? "")}</p>
               {struck ? (
                 <>
-                  <p><del><Spn class="vh">Planner's answer, replaced: </Spn>{struck}</del> <span class="mark">{note}</span></p>
+                  <p><del><span class="vh">Planner's answer, replaced: </span>{struck}</del> <span class="mark">{note}</span></p>
                   {current ? <p><b>You</b> {current}</p> : null}
                 </>
               ) : current ? (

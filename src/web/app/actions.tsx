@@ -5,7 +5,6 @@ import { composerReadOnly, replyLead } from "../text.ts"
 import { Button } from "./ui/button.tsx"
 import { rowShortcut } from "./ui/action.ts"
 import { ActionButton, ActionError } from "./ui/action-button.tsx"
-import { Div } from "./log/dom.tsx"
 
 function seenOf(item: NeedRow): Seen | null {
   const seen = item.seen
@@ -26,35 +25,35 @@ export function ActionRow({ item, place, left = 0, onExit, retry, onDecide }: { 
   if (!writeMode.value) {
     if (place === "drawer") {
       return (
-        <Div class="action-row" onClick={(event) => event.stopPropagation()}>
+        <div class="action-row" onClick={(event) => event.stopPropagation()}>
           <p class="meta" id="drawer-ro">{composerReadOnly}</p>
-          {actions.length ? <Div class="actions">
+          {actions.length ? <div class="actions">
             {actions.map((action) => (
               <Button label={retry?.id === action.id ? retry.label : action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} disabled title={composerReadOnly} />
             ))}
-          </Div> : null}
-        </Div>
+          </div> : null}
+        </div>
       )
     }
     const commands = readOnlyCommands(item)
     if (!commands.length && !actions.length && !spec) return null
     if (commands.length) {
       return (
-        <Div class="action-row" onClick={(event) => event.stopPropagation()}>
+        <div class="action-row" onClick={(event) => event.stopPropagation()}>
           <p class="meta">{replyLead}</p>
           {commands.map((command) => <code>{command}</code>)}
-        </Div>
+        </div>
       )
     }
     return (
-      <Div class="action-row" onClick={(event) => event.stopPropagation()}>
+      <div class="action-row" onClick={(event) => event.stopPropagation()}>
         <p class="meta">{replyLead}</p>
-        <Div class="actions">
+        <div class="actions">
           {actions.map((action) => (
             <Button label={action.label} detail={action.detail} variant={action.filled ? "accent" : "ghost"} disabled title={replyLead} />
           ))}
-        </Div>
-      </Div>
+        </div>
+      </div>
     )
   }
   if (!actions.length && !spec) return null
@@ -82,14 +81,14 @@ export function ActionRow({ item, place, left = 0, onExit, retry, onDecide }: { 
   const id = String(item.id ?? "")
   if (answered) return <p data-answered>Answered</p>
   return (
-    <Div class="action-row" onClick={(event) => event.stopPropagation()}>
+    <div class="action-row" onClick={(event) => event.stopPropagation()}>
       {noteFor ? (
         <label class="field">Note
           <textarea ref={noteRef} value={note} aria-label="Note" onInput={(event) => setNote(event.currentTarget.value)} />
         </label>
       ) : null}
       {error ? <p class="field-error" role="alert">{error}</p> : null}
-      <Div class="actions">
+      <div class="actions">
         {actions.map((action) => (
           <ActionButton
             key={action.id}
@@ -108,8 +107,8 @@ export function ActionRow({ item, place, left = 0, onExit, retry, onDecide }: { 
           />
         ))}
         {spec ? <a href={`#record=${encodeURIComponent(spec)}`} onClick={(event) => { event.preventDefault(); openId.value = spec }}>Open spec</a> : null}
-      </Div>
+      </div>
       <ActionError cardId={id} onReload={() => { openId.value = "" }} />
-    </Div>
+    </div>
   )
 }

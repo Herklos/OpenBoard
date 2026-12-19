@@ -26,11 +26,10 @@ import { MenuItem } from "./ui/menu.tsx"
 import { ToastHost } from "./ui/toast.tsx"
 import { LiveRegion } from "./ui/use-action.tsx"
 import { ExpiredLink, OfflineBanner, RestartStrip, Skeleton, StatesSheet, StoppedBanner, ViewError, loadScreen } from "./states.tsx"
-import { AH, BT, Btn, Div, Spn } from "./log/dom.tsx"
 
 function Mark() {
   return (
-    <svg class="mark" width="18" height="18" viewBox="0 0 18 18" {...AH}>
+    <svg class="mark" width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
       <rect width="18" height="18" rx="5" fill="currentColor" />
       <path d="M4 9h10M4 6h6M4 12h8" stroke="var(--bg)" stroke-width="1.4" />
     </svg>
@@ -38,7 +37,7 @@ function Mark() {
 }
 
 function Glyph({ d }: { d: string }) {
-  return <svg width="18" height="18" viewBox="0 0 18 18" {...AH}><path d={d} fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
+  return <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" stroke-width="1.4" /></svg>
 }
 
 function Gear() {
@@ -165,28 +164,28 @@ function Shortcuts({ onClose }: { onClose: () => void }) {
   return (
     <Dialog title={helpTitle} bare onClose={onClose}>
       <Button class="dialog-x" label="Close" icon={X} iconOnly onClick={onClose} />
-      <Div class="shortcuts">
+      <div class="shortcuts">
         {HELP_GROUPS.map((group) => (
           <section key={group.title}>
             <h3>{group.title}</h3>
             <dl>
               {group.rows.map((row) => (
-                <Div class="cut" key={row.label}>
+                <div class="cut" key={row.label}>
                   <dt>{row.label}</dt>
                   <dd>
                     {row.chords.map((chord, index) => (
-                      <Spn class="chord" key={chord.join()}>
-                        {index > 0 && chord.length === 1 && row.chords[0]!.length > 1 ? <Spn class="or">or</Spn> : null}
+                      <span class="chord" key={chord.join()}>
+                        {index > 0 && chord.length === 1 && row.chords[0]!.length > 1 ? <span class="or">or</span> : null}
                         {chord.map((key) => <kbd key={key}>{key}</kbd>)}
-                      </Spn>
+                      </span>
                     ))}
                   </dd>
-                </Div>
+                </div>
               ))}
             </dl>
           </section>
         ))}
-      </Div>
+      </div>
       <p class="shortcut-note">{helpNote}</p>
     </Dialog>
   )
@@ -325,37 +324,37 @@ export function Shell() {
   return (
     <>
       <header class="shell">
-        <Div class="bar">
+        <div class="bar">
           <a class="brand" href="#/" aria-label="OpenBoard Home" title="Home" aria-current={homeOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/") }}>
             <Mark />
-            <Spn class="wordmark">OpenBoard</Spn>
+            <span class="wordmark">OpenBoard</span>
           </a>
           <nav class="nav-links" aria-label="Surfaces">
-            <a class="nav-link" href="#/product/signals" aria-current={productOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/product/signals") }}><Glyph d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z" /><Spn>Product</Spn></a>
-            <a class="nav-link" href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><Spn>Board</Spn></a>
+            <a class="nav-link" href="#/product/signals" aria-current={productOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/product/signals") }}><Glyph d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z" /><span>Product</span></a>
+            <a class="nav-link" href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><span>Board</span></a>
             <a class="nav-link" href="#/needs" data-needs aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}>
-              <Inbox size={18} {...AH} />
-              <Spn class="needs-label">Needs me</Spn><Spn class="vh">{needsName}{needsDetail}</Spn>
-              {badgeCount > 0 ? <Spn class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} {...AH}>{badgeCount}</Spn> : null}
+              <Inbox size={18} aria-hidden="true" />
+              <span class="needs-label">Needs me</span><span class="vh">{needsName}{needsDetail}</span>
+              {badgeCount > 0 ? <span class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{badgeCount}</span> : null}
             </a>
           </nav>
-          <Spn class="screen-title">{routeName.value}</Spn>
-          <Div class="grow" />
-          <Div class="cluster" data-cluster="right">
-            <Spn class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></Spn>
-            <Spn class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" disabled={!writeMode.value} title={writeMode.value ? newLabel.value : readOnlyReason} onClick={() => { if (writeMode.value) panel.value = "new" }} /></Spn>
-            <Spn class="slot slot-agents" data-slot="agents">
-              <Btn {...BT} class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.aria} title={pill.label} aria-haspopup="dialog" aria-expanded={menu === "agents" ? "true" : "false"} aria-current={agentsOn ? "page" : undefined} onClick={() => setMenu(menu === "agents" ? "" : "agents")}>
-                <Bot size={16} {...AH} />
-                <Spn class="agents-mark mark" data-mark={pill.mark === "octagon" ? "stop" : pill.mark === "limit" ? "clock" : pill.mark} data-degraded={pill.degraded ? "" : undefined} {...AH} />
-                <Spn class="agents-words">{pill.label}</Spn>
-                {pill.count ? <Spn class="agents-count">{pill.count}</Spn> : null}
-              </Btn>
+          <span class="screen-title">{routeName.value}</span>
+          <div class="grow" />
+          <div class="cluster" data-cluster="right">
+            <span class="slot slot-search" data-slot="search"><Button label="Search" icon={SearchIcon} iconOnly onClick={() => { panel.value = "search" }} /></span>
+            <span class="slot slot-new" data-slot="new"><Button textClass="new-label" label={newLabel.value} icon={Plus} variant="accent" disabled={!writeMode.value} title={writeMode.value ? newLabel.value : readOnlyReason} onClick={() => { if (writeMode.value) panel.value = "new" }} /></span>
+            <span class="slot slot-agents" data-slot="agents">
+              <button type="button" class="agents-pill" data-kind={pill.kind} data-tone={pill.tone} data-status aria-label={pill.aria} title={pill.label} aria-haspopup="dialog" aria-expanded={menu === "agents" ? "true" : "false"} aria-current={agentsOn ? "page" : undefined} onClick={() => setMenu(menu === "agents" ? "" : "agents")}>
+                <Bot size={16} aria-hidden="true" />
+                <span class="agents-mark mark" data-mark={pill.mark === "octagon" ? "stop" : pill.mark === "limit" ? "clock" : pill.mark} data-degraded={pill.degraded ? "" : undefined} aria-hidden="true" />
+                <span class="agents-words">{pill.label}</span>
+                {pill.count ? <span class="agents-count">{pill.count}</span> : null}
+              </button>
               {menu === "agents" ? <AgentsPop pill={pill} onClose={() => setMenu("")} /> : null}
-            </Spn>
-            <Spn class="slot slot-wide" data-slot="settings"><Btn {...BT} class="btn btn-ghost btn-icon" aria-label="Settings" title="Settings" aria-current={settingsOn ? "page" : undefined} onClick={() => go("#/settings")}><Gear /></Btn></Spn>
-          </Div>
-        </Div>
+            </span>
+            <span class="slot slot-wide" data-slot="settings"><button type="button" class="btn btn-ghost btn-icon" aria-label="Settings" title="Settings" aria-current={settingsOn ? "page" : undefined} onClick={() => go("#/settings")}><Gear /></button></span>
+          </div>
+        </div>
       </header>
       {restarted.value && !offline.value && statusKind.value !== "stopped" && !showStall ? <RestartStrip /> : null}
       {offline.value ? <OfflineBanner seconds={retryIn.value} /> : null}
@@ -372,11 +371,11 @@ export function Shell() {
         {bootState.value === "ready" && !["home", "agents", "needs", "states", "settings"].includes(routeKey.value) ? <ScreenView /> : null}
       </main>
       <nav class="bottom" data-bottom aria-label="Primary">
-        <a href="#/" aria-current={homeOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/") }}><Home size={18} {...AH} /><Spn>Home</Spn></a>
-        <a href="#/product/signals" aria-current={productOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/product/signals") }}><Glyph d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z" /><Spn>Product</Spn></a>
-        <a href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><Spn>Board</Spn></a>
-        <a href="#/needs" aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}><Inbox size={18} {...AH} /><Spn>Needs me</Spn><Spn class="vh">{needsName}{needsDetail}</Spn>{badgeCount > 0 ? <Spn class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} {...AH}>{badgeCount}</Spn> : null}</a>
-        <Btn {...BT} aria-label="More" title="More" aria-expanded={menu === "more" ? "true" : "false"} onClick={() => setMenu(menu === "more" ? "" : "more")}><Ellipsis size={18} {...AH} /><Spn>More</Spn></Btn>
+        <a href="#/" aria-current={homeOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/") }}><Home size={18} aria-hidden="true" /><span>Home</span></a>
+        <a href="#/product/signals" aria-current={productOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/product/signals") }}><Glyph d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z" /><span>Product</span></a>
+        <a href="#/board" aria-current={boardOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/board") }}><Glyph d="M4 3v12M9 3v12M14 3v12" /><span>Board</span></a>
+        <a href="#/needs" aria-current={needsOn ? "page" : undefined} onClick={(event) => { event.preventDefault(); go("#/needs") }}><Inbox size={18} aria-hidden="true" /><span>Needs me</span><span class="vh">{needsName}{needsDetail}</span>{badgeCount > 0 ? <span class="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{badgeCount}</span> : null}</a>
+        <button type="button" aria-label="More" title="More" aria-expanded={menu === "more" ? "true" : "false"} onClick={() => setMenu(menu === "more" ? "" : "more")}><Ellipsis size={18} aria-hidden="true" /><span>More</span></button>
       </nav>
       {menu === "more" ? (
         <ul class="menu" role="menu" style="position:fixed;right:8px;bottom:64px">

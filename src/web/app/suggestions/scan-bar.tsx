@@ -5,7 +5,6 @@ import { offline, postAction } from "../data.ts"
 import { Button } from "../ui/button.tsx"
 import { say } from "../ui/use-action.tsx"
 import { elapsed, type ScanView } from "./model.ts"
-import { AH, BT, Btn, Spn } from "../log/dom.tsx"
 
 export type ScanProps = {
   target: "rules" | "context"
@@ -64,7 +63,7 @@ export function useScan(props: ScanProps): { action: VNode | null; status: VNode
     void postAction({ action: "scan.cancel", target: props.target, ...(scan.taskId ? { id: scan.taskId } : {}) }).then(() => props.onReload())
   }
   const action = props.write ? <Button variant="secondary" size="sm" icon={icon} iconClass={busy ? "act-spin" : undefined} label={button} disabled={disabled} describedBy={disabled ? `${props.target}-scan-status` : undefined} onClick={start} /> : null
-  const status = line ? <p class="scan-status" id={`${props.target}-scan-status`} data-tone={tone}><Spn class="scan-dot" {...AH} /><Spn class="txt">{line}</Spn>{props.write && (state === "queued" || state === "running") ? <Btn {...BT} class="link-btn" onClick={cancel}>Cancel</Btn> : null}{props.write && state === "error" ? <a class="link-btn" href="#/activity">View log</a> : null}</p> : null
+  const status = line ? <p class="scan-status" id={`${props.target}-scan-status`} data-tone={tone}><span class="scan-dot" aria-hidden="true" /><span class="txt">{line}</span>{props.write && (state === "queued" || state === "running") ? <button type="button" class="link-btn" onClick={cancel}>Cancel</button> : null}{props.write && state === "error" ? <a class="link-btn" href="#/activity">View log</a> : null}</p> : null
   return { action, status }
 }
 

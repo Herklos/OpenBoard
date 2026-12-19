@@ -1,5 +1,6 @@
 import { openId } from "../data.ts"
 import { decodeHashPart, formatHash, hashParams, hashPath, noteDrawerOpener, openSession } from "../route.ts"
+import { toolVerb } from "./tools.ts"
 
 function write(mode: "pushState" | "replaceState", hash: string, state: unknown): void {
   history[mode](state, "", location.pathname + location.search + hash)
@@ -33,6 +34,7 @@ export function logHref(session: string, card?: string): string {
 }
 
 export function openLog(session: string, card?: string, opener?: EventTarget | null): void {
+  toolVerb("read", false)
   const node = opener ?? (typeof document === "undefined" ? null : document.activeElement)
   if (node instanceof HTMLElement && node !== document.body && node !== document.documentElement) noteDrawerOpener(node)
   openSession.value = session
