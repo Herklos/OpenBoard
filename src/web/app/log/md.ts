@@ -12,7 +12,7 @@ export type MdBlock =
   | { type: "code"; lang: string; text: string }
 
 const LIST = /^\s*(?:[-*]|\d+\.)\s+/
-export const HTTP_LINK = /https?:\/\/[^\s)]+/g
+export const HTTP_LINK = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|https?:\/\/[^\s)]+/g
 export const LINK_TARGET = "_blank"
 export const LINK_REL = "noopener noreferrer"
 const HEAD = /^#{1,6}\s/
@@ -44,7 +44,7 @@ export function mdBlocks(src: string): MdBlock[] {
 }
 
 export function linkHrefs(text: string): string[] {
-  return [...text.matchAll(HTTP_LINK)].map((match) => match[0])
+  return [...text.matchAll(HTTP_LINK)].map((match) => match[2] || match[0])
 }
 
 function rich(text: string, key: string): ComponentChildren[] {
@@ -57,7 +57,7 @@ function rich(text: string, key: string): ComponentChildren[] {
     for (const match of part.text.matchAll(HTTP_LINK)) {
       const at = match.index ?? 0
       if (at > last) out.push(part.text.slice(last, at))
-      out.push(h("a", { key: id + at, href: match[0], target: LINK_TARGET, rel: LINK_REL }, match[0]))
+      out.push(h("a", { key: id + at, href: match[2] || match[0], target: LINK_TARGET, rel: LINK_REL }, match[1] || match[0]))
       last = at + match[0].length
     }
     if (last < part.text.length) out.push(part.text.slice(last))

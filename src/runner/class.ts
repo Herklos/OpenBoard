@@ -36,6 +36,7 @@ export interface Runner {
   causeOf(value: unknown, rejected: boolean): Cause | undefined
   needsModelCheck(id: string): boolean
   owns(id: string): boolean
+  tracking(id: string): boolean
   noteChild(parent: string, child: string): void
   cardOf(id: string): string | undefined
   directoryOf(id: string): string | undefined

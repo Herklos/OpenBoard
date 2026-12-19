@@ -1,11 +1,11 @@
 import { h } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { getJson, offline, revision } from "../data.ts"
+import { clearSession } from "../route.ts"
 import { Drawer, logBones } from "../ui/drawer.tsx"
 import { logHello, onLog, type LogBusEvent } from "./bus.ts"
 import { copyText, el } from "./copy.ts"
-import { applyLog, deletedNote, elapsedMs, exportMarkdown as toMarkdown, freshToolFails, gateNote, headerMeta, liveOutcome, LOG_ERR, LOG_LEG, LOG_RO, mergeFetched, mergeSse } from "./log-state.ts"
-import { backLog } from "./open.ts"
+import { applyLog, deletedNote, elapsedMs, exportCommand, exportMarkdown as toMarkdown, freshToolFails, gateNote, headerMeta, jumpText, liveOutcome, LOG_ERR, LOG_LEG, LOG_RO, mergeFetched, mergeSse } from "./log-state.ts"
 import { LogBlocks } from "./parts.tsx"
 import { BTN, DIV, ERR, FAIL, formatMs, LOAD, MISS, READY, RUN, SP } from "./tools.ts"
 
@@ -18,6 +18,7 @@ const GHOST = "btn btn-ghost"
 const TITLE = "Session log"
 const TID = "log-title"
 type Page = { id: string; head: TranscriptHead; gates: { text: boolean; reasoning: boolean; output: boolean }; readOnly: boolean; lines: LogLine[]; next: number; legacy: boolean; capped: boolean; more?: boolean; reset?: boolean; gen?: string; fb?: number }
+const backLog = () => clearSession()
 const note = (text: string) => el("p", "sln", text)
 const press = (cls: string, onClick: () => void, label: string, ...kids: (string | number)[]) => h(BTN, { type: BTN, class: cls, "aria-label": label || undefined, onClick }, ...kids)
 
@@ -32,7 +33,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const [now, setNow] = useState(0)
   const box = useRef<HTMLDivElement>(null)
   const grow = useRef<HTMLDivElement>(null)
-  const z = useRef({ n: 0, l: [] as LogLine[], f: null as Set<string> | null, b: true, t: 0, p: LOAD as string, d: [] as LogBusEvent[], s: false, i: session, q: 0, g: false, G: "", u: 0, o: true, a: false } as { n: number; l: LogLine[]; f: Set<string> | null; b: boolean; t: number; p: string; d: LogBusEvent[]; s: boolean; i: string; q: number; g: boolean; G: string; u: number; o: boolean; a: boolean; k: number; w: string }).current
+  const z = useRef({ n: 0, l: [] as LogLine[], f: null as Set<string> | null, b: true, t: 0, p: LOAD as string, d: [] as LogBusEvent[], s: false, i: session, q: 0, g: false, G: "", u: 0, o: true, a: false, c: 0 } as { n: number; l: LogLine[]; f: Set<string> | null; b: boolean; t: number; p: string; d: LogBusEvent[]; s: boolean; i: string; q: number; g: boolean; G: string; u: number; o: boolean; a: boolean; k: number; w: string; c: number }).current
   z.i = session
   const stale = () => z.s || z.i !== session
   const pin = (node: HTMLElement | null) => { if (node) node.scrollTop = node.scrollHeight }
@@ -64,6 +65,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     const mine = ++z.q
     let from = z.g ? 0 : after
     for (let hop = 0; hop < 32; hop++) {
+      const prevFb = z.u
       let q = "after=" + from
       if (z.G) q += "&gen=" + encodeURIComponent(z.G)
       if (z.u) q += "&fb=" + z.u
@@ -82,8 +84,12 @@ export function LogView(props: { session: string; card: string; onClose: () => v
       if (z.g && pending.length) { from = 0; continue }
       if (!z.g && pending.some(applyEvent)) { from = z.n; continue }
       go(READY)
-      if (merged.stop || !body.more) break
-      if (body.next === from && !body.fb) break
+      if (body.more === true) {
+        if (body.next === from && (body.fb ?? prevFb) === prevFb) break
+        from = body.next
+        continue
+      }
+      if (merged.stop || body.next === from) break
       from = body.next
     }
   }
@@ -95,6 +101,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     z.u = 0
     z.f = null
     z.a = false
+    z.c = 0
     go(LOAD)
     z.d = []
     z.l = []; setLines([]); setPage(null); z.n = 0
@@ -117,11 +124,6 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const ended = Boolean(state && state !== RUN)
   const parts = applyLog(lines, ended)
   const running = state === RUN && !offline.value
-  useEffect(() => {
-    if (!running) return
-    const id = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(id)
-  }, [running])
   const onKeyDown = (event: { key: string }) => {
     if (event.key !== "End") return
     const node = box.current
@@ -140,6 +142,13 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     z.t = top
   }
   const shown = page?.gates.text === false ? parts.filter((part) => part.k !== "text") : parts
+  const ticking = running || shown.some((part) => part.k === "tool" && part.s === RUN || part.k === "think" && !part.end)
+  useEffect(() => {
+    if (!ticking) return
+    setNow(Date.now())
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [ticking])
   const who = head?.role || "agent", on = head?.card || card
   useEffect(() => {
     if (phase !== READY) return
@@ -158,8 +167,9 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const pill = running ? "Running" : state === FAIL ? "Failed" : state === "advanced" || state === "done" ? "Advanced" : "Ended"
   const pillCls = "pill pill-" + (running ? "accent" : state === FAIL ? "danger" : "neutral")
   const ready = phase === READY
-  const cliCmd = (head as { cli?: string } | undefined)?.cli || (ready && session ? `openboard session ${session}` : "")
+  const cliCmd = ready && session ? exportCommand(session) : ""
   z.o = follow
+  if (follow) z.c = shown.length
   useEffect(() => {
     const node = grow.current
     if (!node || typeof ResizeObserver !== "function") return
@@ -197,13 +207,13 @@ export function LogView(props: { session: string; card: string; onClose: () => v
           gates ? note(gates) : null,
           page?.readOnly ? note(LOG_RO) : null,
           page?.legacy ? note(LOG_LEG) : null,
-          LogBlocks(shown, Boolean(page?.legacy), false, open, toggle),
+          LogBlocks(shown, Boolean(page?.legacy), false, open, toggle, now),
           running ? shown.length ? el("p", "working", "● Working…") : h(DIV, null, head?.model ? note("Started with " + head.model) : null, el("p", "working", "● Starting… The agent hasn't written anything yet.")) : null,
         ],
       ),
     ),
     el(DIV, DR + "foot",
-      running && !follow ? press("jump", () => { setFollow(true); pin(box.current); setTimeout(() => box.current?.focus()) }, "", "Jump to latest") : null,
+      running && !follow ? press("jump", () => { z.c = shown.length; setFollow(true); pin(box.current); setTimeout(() => box.current?.focus()) }, "", jumpText(z.c, shown.length)) : null,
       press(SEC, () => { void copyText(toMarkdown(head ?? {}, shown, lines, meta), "Log copied.") }, "", "Copy log"),
       cliCmd ? press(GHOST, () => { void copyText(cliCmd, "Command copied.") }, "", "Copy CLI") : null,
     ),

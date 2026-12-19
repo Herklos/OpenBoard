@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto"
-import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { appendFileSync, closeSync, fstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { logBlock } from "./redact.ts"
 import { sealToolLine } from "./shape.ts"
 import { FILE_CAP, LOG_TYPES, PAGE_BYTES, type LogGates, type LogLine, type TranscriptHead, type TranscriptPage } from "./types.ts"
+import { lifeOf } from "./life.ts"
 
 const SAFE = /^[A-Za-z0-9_-]{1,100}$/
 
@@ -42,17 +43,11 @@ export function sessionAlias(boardDir: string, key: string): string {
 
 export type ReadOpts = { show: readonly string[]; readOnly: boolean; roots: Array<string | undefined>; gen?: string; fb?: number }
 
-export function fileGen(path: string, stat: { ino: number; size: number; birthtimeMs: number; ctimeMs: number }): string {
+export function fileGen(stat: { dev?: number; ino: number; birthtimeMs: number; ctimeMs: number }, head: Buffer): string {
   const born = stat.birthtimeMs > 0 ? stat.birthtimeMs : stat.ctimeMs
-  let prefix = ""
-  const n = Math.min(128, stat.size)
-  if (n > 0) {
-    const buf = Buffer.alloc(n)
-    const fd = openSync(path, "r")
-    try { readSync(fd, buf, 0, n, 0) } finally { closeSync(fd) }
-    prefix = createHash("sha1").update(buf).digest("hex").slice(0, 12)
-  }
-  return `${stat.ino}:${Math.trunc(born)}:${prefix}`
+  const cut = head.indexOf(0x0a)
+  const mark = cut >= 0 ? createHash("sha1").update(head.subarray(0, cut)).digest("hex").slice(0, 12) : "pending"
+  return `${stat.dev ?? 0}:${stat.ino}:${Math.trunc(born)}:${mark}`
 }
 
 export const gatesOf = (show: readonly string[]): LogGates => ({
@@ -102,6 +97,15 @@ function headOf(lines: ActivityLine[]): TranscriptHead {
     if (Object.keys(tokens).length) head.tokens = tokens
   }
   if (typeof end?.cost === "number") head.cost = end.cost
+  return head
+}
+
+function applyLife(head: TranscriptHead, boardDir: string, id: string): TranscriptHead {
+  const life = lifeOf(boardDir, id)
+  if (!life) return head
+  if (!head.startedAt && (life.started || life.created)) head.startedAt = life.started || life.created
+  if (!head.endedAt && life.ended) head.endedAt = life.ended
+  if (life.outcome && (head.state === "unknown" || head.state === "running")) head.state = life.outcome
   return head
 }
 
@@ -173,15 +177,15 @@ export function showChildren(boardDir: string, lines: LogLine[]): LogLine[] {
   })
 }
 
-function toolIds(path: string): Set<string> {
-  const ids = new Set<string>()
+function toolState(path: string): Map<string, string> {
+  const ids = new Map<string, string>()
   let raw = ""
   try { raw = readFileSync(path, "utf8") } catch { return ids }
   for (const line of raw.split("\n")) {
     if (!line.includes('"type":"tool"')) continue
     try {
-      const row = JSON.parse(line) as { type?: string; id?: string }
-      if (row.type === "tool" && row.id) ids.add(row.id)
+      const row = JSON.parse(line) as { type?: string; id?: string; status?: string }
+      if (row.type === "tool" && row.id && row.status) ids.set(row.id, row.status)
     } catch { /* torn row */ }
   }
   return ids
@@ -193,32 +197,38 @@ function jsonBytes(lines: LogLine[]): number {
 }
 
 function readSlice(path: string, after: number, maxBytes: number, clientGen?: string): { text: string; next: number; size: number; capped: boolean; more: boolean; reset: boolean; gen: string } | undefined {
-  let st: ReturnType<typeof statSync>
-  try { st = statSync(path) } catch { return }
-  const size = st.size
-  const gen = fileGen(path, st)
-  const mismatch = !!clientGen && clientGen !== gen
-  const reset = mismatch || (Number.isFinite(after) && after > size)
-  const start = reset || !(Number.isFinite(after) && after > 0) ? 0 : after
-  const len = Math.max(0, Math.min(maxBytes, size - start))
-  const buf = Buffer.alloc(len)
-  if (len) {
-    const fd = openSync(path, "r")
-    try { readSync(fd, buf, 0, len, start) } finally { closeSync(fd) }
-  }
-  let end = buf.lastIndexOf(0x0a)
-  if (end < 0) return { text: "", next: start, size, capped: false, more: false, reset, gen }
-  const chunk = buf.subarray(0, end)
-  let capped = chunk.includes(Buffer.from('"type":"cap"'))
-  if (!capped && start > 0) {
-    const probeLen = Math.min(start, 64 * 1024)
-    const probe = Buffer.alloc(probeLen)
-    const fd = openSync(path, "r")
-    try { readSync(fd, probe, 0, probeLen, start - probeLen) } finally { closeSync(fd) }
-    capped = probe.includes(Buffer.from('"type":"cap"'))
-  }
-  const next = start + end + 1
-  return { text: chunk.toString("utf8"), next, size, capped, more: next > start && next < size, reset, gen }
+  let fd = -1
+  try {
+    fd = openSync(path, "r")
+    const st = fstatSync(fd)
+    const size = st.size
+    const headN = Math.min(size, 4096)
+    const head = Buffer.alloc(headN)
+    if (headN) readSync(fd, head, 0, headN, 0)
+    const gen = fileGen(st, head)
+    const mismatch = !!clientGen && clientGen !== gen
+    const reset = mismatch || (Number.isFinite(after) && after > size)
+    const start = reset || !(Number.isFinite(after) && after > 0) ? 0 : after
+    const len = Math.max(0, Math.min(maxBytes, size - start))
+    const buf = Buffer.alloc(len)
+    if (len) readSync(fd, buf, 0, len, start)
+    const end = buf.lastIndexOf(0x0a)
+    if (end < 0) return { text: "", next: start, size, capped: false, more: false, reset, gen }
+    const chunk = buf.subarray(0, end)
+    let capped = chunk.includes(Buffer.from('"type":"cap"'))
+    if (!capped && start > 0) {
+      const probeLen = Math.min(start, 64 * 1024)
+      const probe = Buffer.alloc(probeLen)
+      readSync(fd, probe, 0, probeLen, start - probeLen)
+      capped = probe.includes(Buffer.from('"type":"cap"'))
+    }
+    const next = start + end + 1
+    return { text: chunk.toString("utf8"), next, size, capped, more: next > start && next < size, reset, gen }
+  } catch (error) {
+    const code = (error as { code?: string }).code
+    if (code === "ENOENT" || code === "EACCES" || code === "EPERM") return
+    return
+  } finally { if (fd >= 0) try { closeSync(fd) } catch { /* closed */ } }
 }
 
 export function readTranscript(boardDir: string, id: string, after = 0, maxBytes = PAGE_BYTES, opts: ReadOpts): TranscriptPage | null {
@@ -237,11 +247,13 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
   }))
   if (!slice) {
     const lines = shown(synthesize(daily, gates, opts.roots, output))
-    const fitted = fitBudget(lines, maxBytes)
+    const head = applyLife(headOf(daily), boardDir, id)
+    const live = head.state === "running" && lines.length === 0 && !!head.startedAt
+    const fitted = fitBudget(lines, maxBytes, opts.fb ?? 0)
     return {
-      id, head: headOf(daily), gates, readOnly: opts.readOnly, lines: fitted.lines,
-      next: 0, legacy: true, capped: false, size: 0, more: fitted.more, reset: after > 0,
-      ...(fitted.fb ? { fb: fitted.fb } : {}),
+      id, head, gates, readOnly: opts.readOnly, lines: fitted.lines,
+      next: 0, legacy: !live, capped: false, size: 0, more: fitted.more, reset: after > 0,
+      ...(fitted.fb !== undefined ? { fb: fitted.fb } : {}),
     }
   }
   const lines = parseLogLines(slice.text, opts.roots, output)
@@ -259,18 +271,33 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
       }
     } catch { /* unreadable */ }
   }
-  if ((slice.reset || after <= 0) && lines.length) {
-    const first = lines[0]!.ts
-    const older = daily.filter((line) => line.ts < first)
-    lines.unshift(...synthesize(older, gates, opts.roots, output))
-  }
+  const head = applyLife(headOf(daily), boardDir, id)
   let fb: number | undefined
   let more = slice.more
-  if (capped && !slice.more) {
-    const seen = toolIds(path)
-    const extra = synthesize(daily, gates, opts.roots, output).filter((row) => row.type === "tool" && !seen.has(row.id))
+  let next = slice.next
+  if ((slice.reset || after <= 0) && lines.length) {
+    const first = lines[0]!.ts
+    const older = synthesize(daily.filter((line) => line.ts < first), gates, opts.roots, output)
+    const from = slice.reset ? 0 : Math.max(0, opts.fb ?? 0)
+    if (older.length && from < older.length && jsonBytes([...older.slice(from), ...lines]) > maxBytes) {
+      const fitted = fitBudget(older, maxBytes, from)
+      return {
+        id, head, gates, readOnly: opts.readOnly, lines: shown(fitted.lines), next: 0,
+        legacy: false, capped, size: slice.size, more: true, reset: slice.reset, gen: slice.gen,
+        fb: fitted.fb ?? older.length,
+      }
+    }
+    if (from < older.length) lines.unshift(...older.slice(from))
+  }
+  if (capped && !slice.more && jsonBytes(lines) <= maxBytes) {
+    const seen = toolState(path)
+    const extra = synthesize(daily, gates, opts.roots, output).filter((row) => {
+      if (row.type !== "tool") return false
+      const prev = seen.get(row.id)
+      if (!prev) return true
+      return prev === "running" && row.status !== "running"
+    })
     const start = slice.reset ? 0 : Math.max(0, opts.fb ?? 0)
-    let used = jsonBytes(lines)
     let take = start
     for (let i = start; i < extra.length; i++) {
       const row = extra[i]!
@@ -278,24 +305,22 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
       if (lines.length && nextUsed > maxBytes) break
       if (!lines.length && nextUsed > maxBytes && i > start) break
       lines.push(row)
-      used = nextUsed
       take = i + 1
-      if (used >= maxBytes) break
     }
     if (take < extra.length) { more = true; fb = take }
   }
   return {
-    id, head: headOf(daily), gates, readOnly: opts.readOnly, lines: shown(lines), next: slice.next,
+    id, head, gates, readOnly: opts.readOnly, lines: shown(lines), next,
     legacy: false, capped, size: slice.size, more, reset: slice.reset, gen: slice.gen,
     ...(fb !== undefined ? { fb } : {}),
   }
 }
 
-function fitBudget(lines: LogLine[], maxBytes: number): { lines: LogLine[]; more: boolean; fb?: number } {
-  if (jsonBytes(lines) <= maxBytes) return { lines, more: false }
+function fitBudget(lines: LogLine[], maxBytes: number, start = 0): { lines: LogLine[]; more: boolean; fb?: number } {
   const kept: LogLine[] = []
-  for (const line of lines) {
-    if (kept.length && jsonBytes([...kept, line]) > maxBytes) return { lines: kept, more: true, fb: kept.length }
+  for (let i = Math.max(0, start); i < lines.length; i++) {
+    const line = lines[i]!
+    if (kept.length && jsonBytes([...kept, line]) > maxBytes) return { lines: kept, more: true, fb: i }
     kept.push(line)
   }
   return { lines: kept, more: false }

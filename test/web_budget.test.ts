@@ -42,18 +42,24 @@ test("built browser assets fit the byte budget", async () => {
   assert.equal(fromApp.has(logName), false, "/app.js statically imports the log chunk")
   for (const name of fromApp) {
     const body = name === "app.js" ? appJs : pageAssets[`/${name}`]?.body ?? ""
-    for (const marker of ["openboard-log-view", "Web search", "Log copied.", "Thought for"]) {
+    for (const marker of ["openboard-log-view", "Web search", "Log copied.", "Thought for", "Updating todos"]) {
       assert.equal(body.includes(marker), false, `${name} contains ${marker}`)
     }
   }
   const fromLog = reach(logName, linked)
+  const logMark = /openboard-log-view|Web search|Log copied\.|Thought for|Updating todos/
   let logBytes = 0
   for (const name of fromLog) {
-    if (name !== logName && fromApp.has(name)) continue
-    logBytes += Buffer.byteLength(pageAssets[`/${name}`]!.body)
+    const body = pageAssets[`/${name}`]!.body
+    const sharedStartup = name !== logName && fromApp.has(name) && !logMark.test(body)
+    if (sharedStartup) continue
+    logBytes += Buffer.byteLength(body)
   }
-  assert.ok(logBytes <= 14_000, `log chunk is ${logBytes} B (limit 14000 B)`)
-  assert.ok(sum <= 416_500, `js chunks sum to ${sum} B (limit 416500 B)`)
+  let startup = 0
+  for (const name of fromApp) startup += Buffer.byteLength(name === "app.js" ? appJs : pageAssets[`/${name}`]?.body ?? "")
+  assert.ok(startup <= 270_877, `startup js is ${startup} B (limit 270877 B)`)
+  assert.ok(logBytes <= 18_100, `log chunk is ${logBytes} B (limit 18100 B)`)
+  assert.ok(sum <= 417_200, `js chunks sum to ${sum} B (limit 417200 B)`)
 })
 
 function call(port: number, path: string): Promise<{ status: number; type: string }> {

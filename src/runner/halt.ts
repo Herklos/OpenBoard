@@ -142,6 +142,7 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
         why = why ? `${why} ${error.message}` : error.message
       }
     }
+    try { this.deps.onSessionEnd?.(id) } catch { /* transcript flush */ }
     this.active.delete(id)
     this.reserved.delete(id)
     if (record) {

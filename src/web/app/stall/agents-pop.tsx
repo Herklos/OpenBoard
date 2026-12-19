@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { go, home, liveAgents, needs, openId, postAction, shellStatus, writeMode } from "../data.ts"
-import { logHref, openLog } from "../log/open.ts"
+import { logHref, openLog } from "../route.ts"
 import { formatElapsed } from "../present.ts"
 import { agentsPopover, type AgentPill, type SessionRow } from "../states.ts"
 import { IdChip } from "../ui/id-chip.tsx"

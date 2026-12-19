@@ -1,4 +1,4 @@
-import { closeSync, mkdirSync, openSync, readdirSync, readSync, statSync, watch, type FSWatcher } from "node:fs"
+import { closeSync, fstatSync, mkdirSync, openSync, readdirSync, readSync, statSync, watch, type FSWatcher } from "node:fs"
 import { join } from "node:path"
 import type { ServerResponse } from "node:http"
 import { fileGen, gatesOf, maskReadOnly, parseLogLines, readTranscript, sessionAlias, showChildren, type ReadOpts } from "./read.ts"
@@ -75,71 +75,65 @@ export function sessionDirStamp(dir: string): string {
   return bits.sort().join("|")
 }
 
-function committed(path: string): { at: number; ino: number } | undefined {
+function withFile<T>(path: string, fn: (fd: number, size: number, ino: number, dev: number, born: number, ctime: number) => T): T | undefined {
+  let fd = -1
   try {
-    const st = statSync(path)
-    if (!st.size) return { at: 0, ino: st.ino }
-    const n = Math.min(st.size, 65536)
+    fd = openSync(path, "r")
+    const st = fstatSync(fd)
+    return fn(fd, st.size, st.ino, st.dev, st.birthtimeMs, st.ctimeMs)
+  } catch (error) {
+    if (gone(error)) return
+    return
+  } finally { if (fd >= 0) try { closeSync(fd) } catch { /* closed */ } }
+}
+
+function committed(path: string): { at: number; ino: number } | undefined {
+  return withFile(path, (fd, size, ino) => {
+    if (!size) return { at: 0, ino }
+    const n = Math.min(size, 65536)
     const buf = Buffer.alloc(n)
-    const fd = openSync(path, "r")
-    try { readSync(fd, buf, 0, n, st.size - n) } finally { closeSync(fd) }
+    readSync(fd, buf, 0, n, size - n)
     const cut = buf.lastIndexOf(0x0a)
-    return { at: cut < 0 ? 0 : st.size - n + cut + 1, ino: st.ino }
-  } catch { return }
+    return { at: cut < 0 ? 0 : size - n + cut + 1, ino }
+  })
 }
 
 export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) => void, opts: { readOnly: () => boolean; roots: Array<string | undefined>; show?: () => readonly string[] }): { close(): void } {
   const dir = join(boardDir, "state", "sessions")
   try { mkdirSync(dir, { recursive: true }) } catch { /* ignore */ }
   const offsets = new Map<string, { at: number; ino: number }>()
-  try {
-    for (const name of readdirSync(dir)) {
-      if (!name.endsWith(".ndjson")) continue
-      const path = join(dir, name)
-      const mark = committed(path)
-      if (mark) offsets.set(path, mark)
-    }
-  } catch { /* missing */ }
   let watcher: FSWatcher | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
+  let poll: ReturnType<typeof setInterval> | undefined
   const pending = new Set<string>()
   const take = (name: string) => {
     if (!name.endsWith(".ndjson")) return
     const path = join(dir, name)
-    try {
-      let size = 0
-      let ino = 0
-      try {
-        const st = statSync(path)
-        size = st.size
-        ino = st.ino
-      } catch (error) {
-        if (gone(error)) { offsets.delete(path); return }
-        return
-      }
+    const read = withFile(path, (fd, size, ino, dev, born, ctime) => {
       const prev = offsets.get(path)
       const replaced = !!prev && prev.ino !== ino
       const from = !prev || replaced || size < prev.at ? 0 : prev.at
       if (size <= from) { offsets.set(path, { at: from, ino }); return }
       const buf = Buffer.alloc(size - from)
-      const fd = openSync(path, "r")
-      try { readSync(fd, buf, 0, buf.length, from) } finally { closeSync(fd) }
+      readSync(fd, buf, 0, buf.length, from)
       const end = buf.lastIndexOf(0x0a)
       if (end < 0) { offsets.set(path, { at: from, ino }); return }
       const next = from + end + 1
       offsets.set(path, { at: next, ino })
-      const show = opts.show?.()
-      const output = !opts.readOnly() && (show ? show.includes("output") : true)
-      const lines = showChildren(boardDir, parseLogLines(buf.subarray(0, end).toString("utf8"), opts.roots, output))
-      if (!lines.length) return
-      const key = name.slice(0, -".ndjson".length)
-      let gen: string | undefined
-      try { gen = fileGen(path, statSync(path)) } catch { /* gone */ }
-      const event: LogSseEvent = { session: sessionAlias(boardDir, key), from, next, lines, ...(gen ? { gen } : {}) }
-      emit(opts.readOnly() ? stripReadOnlyEvent(event, opts.show?.() ?? []) : event)
-    } catch (error) {
-      if (gone(error)) offsets.delete(path)
-    }
+      const headN = Math.min(size, 4096)
+      const head = Buffer.alloc(headN)
+      if (headN) readSync(fd, head, 0, headN, 0)
+      const gen = fileGen({ dev, ino, birthtimeMs: born, ctimeMs: ctime }, head)
+      return { from, next, gen, text: buf.subarray(0, end).toString("utf8") }
+    })
+    if (!read) { offsets.delete(path); return }
+    const show = opts.show?.()
+    const output = !opts.readOnly() && (show ? show.includes("output") : true)
+    const lines = showChildren(boardDir, parseLogLines(read.text, opts.roots, output))
+    if (!lines.length) return
+    const key = name.slice(0, -".ndjson".length)
+    const event: LogSseEvent = { session: sessionAlias(boardDir, key), from: read.from, next: read.next, lines, gen: read.gen }
+    emit(opts.readOnly() ? stripReadOnlyEvent(event, opts.show?.() ?? []) : event)
   }
   const flush = () => {
     timer = undefined
@@ -157,10 +151,28 @@ export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) =>
     timer = setTimeout(flush, 100)
     timer.unref?.()
   }
-  try { watcher = watch(dir, (_, file) => kick(file)); watcher.unref() } catch { /* poll is not required */ }
+  const armPoll = () => {
+    if (poll) return
+    poll = setInterval(() => { try { for (const name of readdirSync(dir)) if (name.endsWith(".ndjson")) pending.add(name) } catch { /* missing */ } kick() }, 1000)
+    poll.unref?.()
+  }
+  try {
+    watcher = watch(dir, (_, file) => kick(file))
+    watcher.on("error", () => { try { watcher?.close() } catch { /* already closed */ } watcher = undefined; armPoll() })
+    watcher.unref()
+  } catch { armPoll() }
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".ndjson")) continue
+      const path = join(dir, name)
+      const mark = committed(path)
+      if (mark) offsets.set(path, mark)
+    }
+  } catch { /* missing */ }
   return {
     close() {
       if (timer) clearTimeout(timer)
+      if (poll) clearInterval(poll)
       watcher?.close()
     },
   }

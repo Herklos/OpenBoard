@@ -1,6 +1,4 @@
-import { signal } from "@preact/signals"
-
-export const openSession = signal("")
+import { openId, openSession } from "./data.ts"
 
 export type RouteScreen = { id: string; title: string; builtin?: string; kind?: string }
 export type RouteRow = { name: string; scope?: string; defaultNew?: string; screens: RouteScreen[] }
@@ -97,20 +95,11 @@ export function formatHash(path: string, params: URLSearchParams): string {
   return path === "/" ? `#/?${query}` : `#${path}&${query}`
 }
 
-let drawerOpener: HTMLElement | null = null
-export function noteDrawerOpener(node: EventTarget | null): void {
-  if (node instanceof HTMLElement) drawerOpener = node
-}
-export function takeDrawerOpener(): HTMLElement | null {
-  const node = drawerOpener
-  drawerOpener = null
-  return node
-}
+export const decodeHashPart = (raw: string): string => { try { return decodeURIComponent(raw) } catch { return "" } }
 
-export function decodeHashPart(raw: string): string {
-  if (/%(?![0-9A-Fa-f]{2})/.test(raw)) return ""
-  try { return decodeURIComponent(raw) } catch { return "" }
-}
+let drawerOpener: HTMLElement | null = null
+export const noteDrawerOpener = (node: EventTarget | null): void => { if (node instanceof HTMLElement) drawerOpener = node }
+export const takeDrawerOpener = (): HTMLElement | null => { const node = drawerOpener; drawerOpener = null; return node }
 
 export function canonicalHash(hash: string, key: string): string {
   if (key === "states") return hash.startsWith("#") ? hash : `#${hash}`
@@ -192,14 +181,10 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   const screen = params.get("screen")
   const domainParam = params.get("domain")
   const dscreen = params.get("dscreen")
-  const overlay = Boolean(params.get("card") || params.get("record") || path.startsWith("/log/"))
+  const overlay = Boolean(params.get("card") || params.get("record"))
   const boardRow = rows.find((item) => item.scope !== "global" && item.screens.some((itemScreen) => itemScreen.id === "board" || itemScreen.builtin === "board"))
   const domain = domainParam || (path === "/board" ? boardRow?.name : undefined)
-  if (path === "/log" || path.startsWith("/log/")) {
-    const stay = current ? known(current.key, rows, current.domain) : null
-    if (stay) return stay
-    return routeOf(PATHS["/"]!, rows)
-  }
+  if (path.startsWith("/log")) return (current && known(current.key, rows, current.domain)) || routeOf(PATHS["/"]!, rows)
   if (path) {
     const spec = PATHS[path]
     if (spec) return routeOf(spec, rows, domain)
@@ -220,11 +205,40 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   return routeOf(PATHS["/"]!, rows)
 }
 
-const KIND_LABEL: Record<string, string> = { epic: "New epic", idea: "New signal", decision: "New decision", task: "New task" }
-export function newKindLabel(kind?: string): string {
-  return (kind && KIND_LABEL[kind]) || "New"
+const bits = (hash: string) => [hashParams(hash), hashPath(hash) || "/"] as const
+
+export function sessionInHash(hash: string): { session: string; card: string } {
+  const [params, path] = bits(hash)
+  const hit = /^\/log\/([^/]+)$/.exec(path)
+  return { session: hit ? decodeHashPart(hit[1]!) : params.get("session") || "", card: params.get("card") || params.get("record") || "" }
 }
 
-export function domainTitle(name: string, title?: string): string {
-  return title?.trim() || (name ? name.charAt(0).toUpperCase() + name.slice(1) : "Domain")
+function hashFor(session: string, card?: string): string {
+  const [params, path] = bits(location.hash)
+  params.set("session", session)
+  if (card) params.set("card", card)
+  return formatHash(path, params)
 }
+
+export const logHref = (session: string, card?: string): string => { try { return hashFor(session, card) } catch { return "#/" } }
+
+export function openLog(session: string, card?: string, opener?: EventTarget | null): void {
+  try {
+    if (opener instanceof HTMLElement) noteDrawerOpener(opener)
+    openSession.value = session
+    if (card) openId.value = card
+    const next = hashFor(session, card)
+    if (location.hash !== next) history.pushState({ obCard: card || "" }, "", next)
+  } catch { /* unit tests have no location */ }
+}
+
+export function clearSession(): void {
+  openSession.value = ""
+  try {
+    const [params, path] = bits(location.hash)
+    if (!params.has("session")) return
+    params.delete("session")
+    history.replaceState(history.state, "", formatHash(path, params))
+  } catch { /* unit tests have no location */ }
+}
+

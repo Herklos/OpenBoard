@@ -18,6 +18,7 @@ import { Primary } from "./primary.ts"
 import { pruneActivity, shortenTarget } from "./activity.ts"
 import { publicHostPath } from "./session-log/shape.ts"
 import { attachTranscript } from "./session-log/writer.ts"
+import { activityText, LOG_EVENT_TYPES } from "./session-log/events.ts"
 import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./runner.ts"
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
@@ -96,27 +97,7 @@ function toolTarget(input: unknown, roots: Array<string | undefined> = []): stri
   }
 }
 
-function activityText(ev: { type?: string; data?: any }): { body: string; final: boolean } | undefined {
-  const data = ev?.data
-  if (!data || typeof data !== "object") return
-  const info = data.info
-  const role = info?.role ?? data.role ?? data.part?.role
-  if (role && role !== "assistant") return
-  if (ev.type === "message.part.updated") {
-    const part = data.part
-    if (part?.type && part.type !== "text") return
-    const body = typeof part?.text === "string" ? part.text : typeof data.text === "string" ? data.text : ""
-    return body ? { body, final: false } : undefined
-  }
-  if (ev.type === "message.updated") {
-    const parts = data.parts ?? info?.parts
-    const body = Array.isArray(parts)
-      ? parts.flatMap((part) => part?.type === "text" && typeof part.text === "string" ? [part.text] : []).join(" ")
-      : ""
-    const final = typeof info?.finish === "string" || typeof info?.time?.completed === "number"
-    return final && body ? { body, final: true } : undefined
-  }
-}
+
 
 const PLUGIN_GEN = Symbol.for("openboard.pluginGen")
 
@@ -367,6 +348,7 @@ export default {
           board, boardDir, now: () => new Date(), sandbox, env: process.env, client: runnerClient, project: root,
           config: () => board.config.runner, familyOfAgent: familyOfRole, fingerprint, credentialFingerprint, providerOf, modelOf, modelProblem: modelProblemOf,
           activityText: () => board.config.observability?.show.includes("text") === true,
+          onSessionEnd: () => { try { transcript?.flush() } catch { /* transcript flush */ } },
         })
         attachRunner(runner)
         if (!info.takeover) noteStart(runner.gate())
@@ -379,13 +361,13 @@ export default {
       transcript?.close()
       if (live) {
       transcript = attachTranscript(boardDir, {
-        owns: (sid) => live.owns(sid),
+        owns: (sid) => live.tracking(sid),
         adopt: (parent, child) => live.noteChild(parent, child),
         show: () => config().observability.show,
         roots: (sid) => [fileRoot(sid), root],
       })
       void (async () => {
-        for await (const ev of ctx.event.subscribe({ types: ["message.updated", "message.part.updated", "message.part.delta"], signal: writerStop.signal })) {
+        for await (const ev of ctx.event.subscribe({ types: LOG_EVENT_TYPES, signal: writerStop.signal })) {
           const data = ev?.data as { sessionID?: string; info?: { sessionID?: string } } | undefined
           const id = data?.sessionID ?? data?.info?.sessionID
           if (typeof id !== "string") continue

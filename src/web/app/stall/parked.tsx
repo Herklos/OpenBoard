@@ -1,6 +1,6 @@
 import { CirclePause } from "lucide-preact"
 import { needs } from "../data.ts"
-import { logHref, openLog } from "../log/open.ts"
+import { logHref, openLog } from "../route.ts"
 import { decidePayload, type Seen } from "../model.ts"
 import { toast } from "../ui/toast.tsx"
 import { say } from "../ui/use-action.tsx"

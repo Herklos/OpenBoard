@@ -34,10 +34,10 @@ export type OpenPart = {
 
 export function holdAt(raw: string, ended: boolean, clipped: boolean, rootList: Array<string | undefined>): number {
   if (!raw || ended || clipped) return raw.length
-  let at = raw.length
+  if (raw.length <= HOLD_BACK) return 0
+  let at = raw.length - HOLD_BACK
   const secret = openHold(raw)
   if (secret) at = Math.min(at, raw.length - secret.length)
-  if (raw.length > HOLD_BACK) at = Math.min(at, raw.length - HOLD_BACK)
   at = coverSecrets(raw, at)
   const full = logBlock(raw, 1 << 20, [], rootList).text
   for (let hop = 0; hop < 6 && at > 0; hop++) {

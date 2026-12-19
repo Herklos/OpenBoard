@@ -5,9 +5,9 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { build } from "esbuild"
 import { logHello, takeLog } from "../../src/web/app/log/bus.ts"
-import { applyHeldSse, applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, gateNote, headerMeta, helloCatchUp, holdLoadingSse, liveOutcome, LOG_CAP, LOG_CUT, LOG_ERR, LOG_LEG, LOG_RO, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
+import { applyHeldSse, applyLog, catchUp, deletedNote, elapsedMs, exportCommand, exportMarkdown, freshToolFails, gateNote, headerMeta, helloCatchUp, holdLoadingSse, jumpText, liveOutcome, LOG_CAP, LOG_CUT, LOG_ERR, LOG_LEG, LOG_RO, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
 import { isSensitiveReadPath } from "../../src/session-log/redact.ts"
-import { accessName, formatMs, groupItems, milestoneText, splitTarget, toolFace, toolHeld, toolTail, toolVerb } from "../../src/web/app/log/tools.ts"
+import { accessName, formatMs, groupItems, liveMs, milestoneText, splitTarget, toolFace, toolHeld, toolTail, toolVerb } from "../../src/web/app/log/tools.ts"
 import type { LogLine } from "../../src/session-log/types.ts"
 
 const line = (row: LogLine): LogLine => row
@@ -18,6 +18,7 @@ await build({
     contents: `export { h, render } from "preact"
 export { LogBlocks } from "./src/web/app/log/parts.tsx"
 export { Markdown, mdBlocks, linkHrefs, LINK_REL, LINK_TARGET } from "./src/web/app/log/md.ts"
+export { armCss } from "./src/web/app/log/entry.tsx"
 export { ToastHost } from "./src/web/app/ui/toast.tsx"
 `,
     resolveDir: new URL("../..", import.meta.url).pathname,
@@ -163,7 +164,7 @@ test("markdown blocks and http links", () => {
   assert.equal(LINK_TARGET, "_blank")
   assert.equal(LINK_REL, "noopener noreferrer")
   const view = readFileSync(new URL("../../src/web/app/log/md.ts", import.meta.url), "utf8")
-  assert.match(view, /h\("a", \{ key: id \+ at, href: match\[0\], target: LINK_TARGET, rel: LINK_REL \}, match\[0\]\)/)
+  assert.match(view, /href: match\[2\] \|\| match\[0\], target: LINK_TARGET, rel: LINK_REL \}, match\[1\] \|\| match\[0\]/)
   const code = blocks.find((block) => block.type === "code")
   assert.equal(code && code.type === "code" ? code.text : "", "const n = 1\n\nnext")
   assert.equal(linkHrefs("see https://example.com/a and javascript:alert(1)").join(","), "https://example.com/a")
@@ -415,16 +416,73 @@ test("thinking preview, copy toasts, tool row name and End focus", async () => {
   assert.equal(acc(diffPre).includes("removed: ---"), false)
   assert.equal(await toastOf("Input"), "Input copied.")
   assert.equal(await toastOf("ts"), "Code copied.")
-  ui.render(ui.Markdown("see https://example.com/a and javascript:alert(1)"), root)
-  const link = walk(root).find((node) => node.nodeName === "A")
-  assert.equal(link?.getAttribute("href"), "https://example.com/a")
-  assert.equal(link?.getAttribute("rel"), "noopener noreferrer")
+  ui.render(ui.Markdown("see https://example.com/a and javascript:alert(1) plus [docs](https://example.com/docs) and [nope](javascript:alert(1))"), root)
+  const links = walk(root).filter((node) => node.nodeName === "A")
+  assert.deepEqual(links.map((node) => [node.getAttribute("href"), node.textContent]), [
+    ["https://example.com/a", "https://example.com/a"],
+    ["https://example.com/docs", "docs"],
+  ])
+  assert.equal(links[0]?.getAttribute("rel"), "noopener noreferrer")
+  assert.equal(links[0]?.getAttribute("target"), "_blank")
   assert.equal(walk(root).some((node) => (node.getAttribute("href") ?? "").startsWith("javascript:")), false)
+  assert.equal((root.textContent ?? "").includes("[docs](https://example.com/docs)"), false)
+  assert.match(root.textContent ?? "", /\[nope\]\(javascript:alert\(1\)\)/)
   ui.render(ui.LogBlocks([{ k: "think", id: "th", x: clip, ms: 12000, end: true, c: true }], false, true, new Set(["th"]), () => {}), root)
   assert.match(root.textContent ?? "", /Thinking clipped at 8 KB\./)
   ui.render(null, root)
   const view = readFileSync(new URL("../../src/web/app/log/log-view.tsx", import.meta.url), "utf8")
   assert.match(view, /if \(event\.key !== "End"\) return[\s\S]{0,240}box\.current\?\.focus\(\)/)
+})
+
+test("copy CLI, jump count, live timers, todos and stylesheet retry", async () => {
+  assert.equal(exportCommand("ses_7f3a"), "opencode session export ses_7f3a")
+  assert.equal(exportCommand("ses id"), "opencode session export 'ses id'")
+  assert.equal(exportCommand("a'b"), "opencode session export 'a'\\''b'")
+  assert.equal(jumpText(4, 4), "Jump to latest")
+  assert.equal(jumpText(4, 7), "Jump to latest · 3 new")
+  const view = readFileSync(new URL("../../src/web/app/log/log-view.tsx", import.meta.url), "utf8")
+  assert.match(view, /exportCommand\(session\)/)
+  assert.match(view, /jumpText\(z\.c, shown\.length\)/)
+  assert.equal(view.includes("openboard session"), false)
+  const now = Date.parse("2020-01-01T00:00:05.000Z")
+  assert.equal(liveMs(10, "2020-01-01T00:00:00.000Z", now, true), 5000)
+  const root = installDom()
+  const ui = uiMod
+  ui.render(ui.LogBlocks([
+    { k: "tool", id: "run", u: "bash", s: "running", g: "npm test", t0: "2020-01-01T00:00:00.000Z", ms: 10 },
+    { k: "think", id: "th", x: "hmm", ms: 10, end: false, c: false, t0: "2020-01-01T00:00:00.000Z" },
+    { k: "tool", id: "td", u: "todowrite", s: "completed", g: "1 of 2 done", input: "done: ship the log\nopen: write tests" },
+  ], false, true, new Set(["td"]), () => {}, now), root)
+  assert.match(root.textContent ?? "", /5s/)
+  assert.match(root.textContent ?? "", /Thinking… 5s/)
+  assert.match(root.textContent ?? "", /☑/)
+  assert.match(root.textContent ?? "", /☐/)
+  assert.match(root.textContent ?? "", /done:.*ship the log/)
+  assert.match(root.textContent ?? "", /open:.*write tests/)
+  assert.equal((root.textContent ?? "").includes("Input"), false)
+  const links: { id: string; sheet: object | null; onload: (() => void) | null; onerror: (() => void) | null; remove: () => void }[] = []
+  const g = globalThis as { document: { getElementById: (id: string) => unknown; head: { appendChild: (el: unknown) => unknown }; createElement: (name: string) => unknown } }
+  const real = g.document
+  g.document = {
+    ...real,
+    getElementById: (id: string) => links.find((link) => link.id === id) ?? null,
+    createElement: (name: string) => {
+      const link = { id: "", rel: "", href: "", sheet: null as object | null, onload: null as (() => void) | null, onerror: null as (() => void) | null, remove() { const at = links.indexOf(link); if (at >= 0) links.splice(at, 1) } }
+      return name === "link" ? link : real.createElement(name)
+    },
+    head: { appendChild(el: { id: string }) { links.push(el as typeof links[number]); return el } },
+  }
+  const failed = ui.armCss()
+  const first = links[0]
+  assert.ok(first)
+  first.onerror?.()
+  await assert.rejects(failed)
+  assert.equal(links.length, 0)
+  const again = ui.armCss()
+  links[0]!.onload?.()
+  await again
+  g.document = real
+  ui.render(null, root)
 })
 
 type El = {

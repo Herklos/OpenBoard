@@ -71,7 +71,7 @@ export function redactSecrets(value: string, extra: readonly string[] = []): str
     .replace(/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[redacted]")
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, "[redacted]")
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
-    .replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=(\S*)/gm, (all, lead: string, name: string, raw: string) => SECRET_NAME.test(name) && raw ? `${lead}${name}=[redacted]` : all)
+    .replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=(?:"([^"]*)"|'([^']*)'|(\S*))/gm, (all, lead: string, name: string, quoted: string, single: string, raw: string) => SECRET_NAME.test(name) && (quoted ?? single ?? raw) ? `${lead}${name}=[redacted]` : all)
   text = text.replace(/(?<![\w+/])[\da-f]{40}(?![\w+/=])/gi, (id) => id.slice(0, 7))
   return text
     .replace(/\b[a-fA-F0-9]{32,}\b/g, "[redacted]")
@@ -93,7 +93,7 @@ const SPANS = [
   /\bgh[pousr]_[A-Za-z0-9_]{10,}\b/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, /\bAKIA[0-9A-Z]{16}\b/g,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
   /(?<![\w+/])[\da-f]{40}(?![\w+/=])/gi, /\b[A-Za-z0-9+/]{40,}={0,2}\b/g,
-  /(^|\n)([A-Za-z_][A-Za-z0-9_]*)=(\S*)/g,
+  /(^|\n)([A-Za-z_][A-Za-z0-9_]*)=(?:"[^"]*"|'[^']*'|\S*)/g,
 ]
 
 /** Pull a cut left so a finished secret is never split across a flush. */

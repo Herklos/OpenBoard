@@ -3,7 +3,7 @@ import { dot, usageLabel } from "./log-merge.ts"
 import { CAP, ERR, FAIL, formatMs, MILE, milestoneText, RUN, STOP, TEXT, THINK, TOOL, toolVerb, type ToolRow, type ToolStatus } from "./tools.ts"
 
 export { deletedNote, elapsedMs, liveOutcome, usageLabel } from "./log-merge.ts"
-export { LOG_CAP, LOG_CUT, LOG_ERR, LOG_LEG, LOG_RO, applyHeldSse, catchUp, gateNote, headerMeta, helloCatchUp, holdLoadingSse, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "./log-merge.ts"
+export { LOG_CAP, LOG_CUT, LOG_ERR, LOG_LEG, LOG_RO, applyHeldSse, catchUp, exportCommand, gateNote, headerMeta, helloCatchUp, holdLoadingSse, jumpText, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "./log-merge.ts"
 
 import type { TranscriptHead } from "../../../session-log/types.ts"
 
@@ -43,6 +43,7 @@ export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
       if (line.end) prev.end = true
       if (line.clipped) prev.c = true
       if (think && typeof line.ms === "number") prev.ms = line.ms
+      if (think && line.ts && !prev.t0) prev.t0 = line.ts
       continue
     }
     if (line.type !== TOOL) continue
@@ -54,6 +55,7 @@ export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
     const row = prev as unknown as Record<string, unknown>
     const src = line as unknown as Record<string, unknown>
     for (const name in src) { const val = src[name]; if (val !== undefined && val !== "") row[name] = val }
+    if (!prev.t0 && line.ts) prev.t0 = line.ts
     if (!prev.meta && typeof prev.add === "number") prev.meta = prev.del !== undefined ? `+${prev.add} −${prev.del}` : `+${prev.add}`
     if (!prev.meta && prev.s === ERR && prev.exit !== undefined) prev.meta = `exit ${prev.exit}`
   }

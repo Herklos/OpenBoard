@@ -56,15 +56,44 @@ export function mergePage(cursor: number, prior: LogLine[], page: { next: number
 
 type FetchPage = { next: number; lines: LogLine[]; reset?: boolean; legacy?: boolean; more?: boolean; gen?: string; fb?: number }
 
+const doneTool = (line: LogLine) => line.type === "tool" && line.status !== "running"
+function keepTools(prior: LogLine[], page: LogLine[]): LogLine[] {
+  const upd = new Map<string, LogLine>()
+  for (const line of page) if (doneTool(line)) upd.set(line.id, line)
+  if (!upd.size) return prior
+  const seen = new Set<string>()
+  let hit = false
+  const rows = prior.map((line) => {
+    if (line.type !== "tool") return line
+    seen.add(line.id)
+    const next = upd.get(line.id)
+    if (!next || line.status !== "running") return line
+    hit = true
+    return next
+  })
+  const extra = [...upd.values()].filter((line) => !seen.has(line.id))
+  return hit || extra.length ? rows.concat(extra) : prior
+}
+
 export function mergeFetched(at: number, lines: LogLine[], from: number, page: FetchPage, replace: boolean, priorLegacy = false, priorGen = "", priorFb = 0) {
-  const gen = page.gen ?? priorGen, fb = page.fb ?? 0
+  const gen = page.gen ?? priorGen, fb = page.fb ?? priorFb
   const out = (cursor: number, rows: LogLine[], stop: boolean, retry: boolean, nextFb = fb) => ({ cursor, lines: rows, stop, retry, gen, fb: nextFb })
   const flip = Boolean(page.reset || (priorGen && page.gen && page.gen !== priorGen) || (priorLegacy && page.legacy === false))
-  if (page.legacy) return out(0, page.lines, page.more !== true, false, page.fb ?? 0)
+  if (page.legacy) return out(0, replace ? page.lines : lines.concat(page.lines), page.more !== true, false)
   if (flip) return from ? out(0, [], false, true, 0) : out(page.next, page.lines, false, false)
-  if (!replace && at > from) return out(at, lines, page.next <= at, page.next > at, page.fb ?? priorFb)
-  if (!replace && (page.next < at || (page.next === at && !page.lines.length))) return out(at, lines, true, false, page.fb ?? priorFb)
+  const behind = !replace && (at > from || page.next < at || (page.next === at && !page.lines.length))
+  if (behind) return out(at, keepTools(lines, page.lines), page.next <= at, at > from && page.next > at)
   return out(page.next > at ? page.next : at, replace ? page.lines : lines.concat(page.lines), false, false)
+}
+
+export function exportCommand(session: string): string {
+  const arg = /^[A-Za-z0-9_./:@%+=,-]+$/.test(session) ? session : `'${session.replaceAll("'", "'\\''")}'`
+  return `opencode session export ${arg}`
+}
+
+export function jumpText(seen: number, total: number): string {
+  const n = total - seen
+  return n > 0 ? `Jump to latest · ${n} new` : "Jump to latest"
 }
 
 export function helloCatchUp(cursor: number): { cursor: number; refetch: boolean } {

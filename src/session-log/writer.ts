@@ -1,12 +1,13 @@
 import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs"
-import { DIFF_CAP, ERR_CAP, FILE_CAP, FLUSH_MS, INPUT_CAP, OUTPUT_CAP, REASONING_CAP, TARGET_CAP, TEXT_CAP, type LogLine } from "./types.ts"
-import { clipBytes, isSensitiveReadPath, logBlock } from "./redact.ts"
-import { sealToolLine, toolShape } from "./shape.ts"
+import { FILE_CAP, FLUSH_MS, REASONING_CAP, TEXT_CAP, type LogLine } from "./types.ts"
+import { clipBytes, logBlock } from "./redact.ts"
 import { noteSessionId, sessionPath } from "./read.ts"
 import { holdAt, msgRole, repairTail, type MsgRole, type OpenPart, type PartKind, type TranscriptAttach } from "./hold.ts"
+import { writeTool, type ToolMem } from "./tool-write.ts"
+import { noteLife } from "./life.ts"
+import { handleV2, type V2Host } from "./v2.ts"
 
-const TARGET_KEYS = ["filePath", "file", "path", "command", "pattern", "url", "query", "description", "id", "card", "record"]
-type SessionBuf = { parts: Map<string, OpenPart>; tools: Map<string, { status: string; output: boolean }>; known: Map<string, boolean>; roles: Map<string, MsgRole>; step: number; capped: boolean; closing: boolean; timer?: ReturnType<typeof setTimeout>; lines: string[] }
+type SessionBuf = { parts: Map<string, OpenPart>; tools: Map<string, ToolMem>; known: Map<string, boolean>; roles: Map<string, MsgRole>; step: number; capped: boolean; drop: boolean; timer?: ReturnType<typeof setTimeout>; lines: string[] }
 export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { onEvent(ev: unknown): void; flush(): void; close(): void; peek(): { sessions: number; parts: number; tools: number; raw: number; writes: number } } {
   const sessions = new Map<string, SessionBuf>()
   const cappedIds = new Set<string>()
@@ -21,7 +22,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
   const session = (id: string): SessionBuf => {
     const hit = sessions.get(id)
     if (hit) return hit
-    const created: SessionBuf = { parts: new Map(), tools: new Map(), known: new Map(), roles: new Map(), step: steps.get(id) ?? 0, capped: cappedIds.has(id), closing: false, lines: [] }
+    const created: SessionBuf = { parts: new Map(), tools: new Map(), known: new Map(), roles: new Map(), step: steps.get(id) ?? 0, capped: cappedIds.has(id), drop: false, lines: [] }
     noteSessionId(boardDir, id)
     try { repairTail(sessionPath(boardDir, id)) } catch { /* unreadable until the next append */ }
     try {
@@ -144,116 +145,39 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
   const flushSession = (id: string, forceEnd: boolean) => {
     const buf = sessions.get(id)
     if (!buf) return
-    if (forceEnd || buf.closing) for (const part of buf.parts.values()) part.ended = true
+    if (forceEnd) for (const part of buf.parts.values()) part.ended = true
     for (const [partId, part] of buf.parts) release(id, partId, part)
     write(id)
-    if ((forceEnd || buf.closing) && !buf.lines.length) {
+    if ((forceEnd || buf.drop) && !buf.lines.length) {
       buf.parts.clear()
       buf.tools.clear()
       if (buf.timer) clearTimeout(buf.timer)
       sessions.delete(id)
+      return
     }
+    buf.drop = false
   }
-  const targetOf = (input: Record<string, unknown>) => {
-    for (const key of TARGET_KEYS) if (typeof input[key] === "string" && input[key]) return { key, value: input[key] }
+  const toolLine = (id: string, part: Record<string, unknown>) => writeTool({
+    now, roots, outputGate: () => gate().output,
+    known: (sid, call) => session(sid).known.get(call),
+    remember: (sid, call, allow) => session(sid).known.set(call, allow),
+    mem: (sid, call) => session(sid).tools.get(call),
+    save: (sid, call, mem) => session(sid).tools.set(call, mem),
+    enqueue, adopt: hooks.adopt,
+  }, id, part)
+  const finishMessage = (id: string, messageId: string) => {
+    const buf = sessions.get(id)
+    if (!buf) return
+    let hit = false
+    for (const part of buf.parts.values()) if (part.message === messageId) { part.ended = true; hit = true }
+    if (hit) arm(id)
   }
-  const counts = (diff: string) => {
-    let add = 0
-    let del = 0
-    for (const row of diff.split("\n")) {
-      if (row.startsWith("+++") || row.startsWith("---")) continue
-      if (row.startsWith("+")) add++
-      else if (row.startsWith("-")) del++
-    }
-    return { add, del }
-  }
-  const toolLine = (id: string, part: Record<string, unknown>) => {
-    const state = part.state && typeof part.state === "object" ? part.state as Record<string, unknown> : {}
-    const status = state.status
-    if (status !== "running" && status !== "completed" && status !== "error") return
-    const call = String(part.callID ?? part.id ?? "")
-    if (!call) return
-    const buf = session(id)
-    const mem = buf.tools.get(call)
-    if (mem?.status === status && status === "running") return
-    const allow = mem?.output ?? buf.known.get(call) ?? gate().output
-    buf.tools.set(call, { status, output: allow })
-    buf.known.set(call, allow)
-    const metaBag = (part.metadata && typeof part.metadata === "object" ? part.metadata : state.metadata && typeof state.metadata === "object" ? state.metadata : {}) as Record<string, unknown>
-    const tool = String(part.tool ?? part.name ?? "tool")
-    const input = state.input && typeof state.input === "object" && !Array.isArray(state.input) ? state.input as Record<string, unknown> : {}
-    const found = targetOf(input)
-    const output = typeof state.output === "string" ? state.output : state.output === undefined ? undefined : JSON.stringify(state.output)
-    const diff = typeof metaBag.diff === "string" ? metaBag.diff : undefined
-    const filediff = metaBag.filediff && typeof metaBag.filediff === "object" ? metaBag.filediff as { additions?: unknown; deletions?: unknown } : undefined
-    const line: LogLine = { ts: now().toISOString(), id: call, type: "tool", tool, status }
-    if (allow) line.detail = true
-    const shaped = toolShape(tool, input, output, metaBag)
-    if (shaped.target) {
-      const target = (logBlock(shaped.target, TARGET_CAP * 4, [], roots(id)).text.split(/\r?\n/, 1)[0] ?? "").trim()
-      if (target) line.target = target.length > TARGET_CAP ? target.slice(0, TARGET_CAP) : target
-    }
-    if (shaped.title) line.title = shaped.title
-    if (shaped.meta) line.meta = shaped.meta
-    if (shaped.child) line.child = shaped.child
-    const childTool = tool === "task" || tool === "subagent"
-    if (found && !line.target) {
-      const target = (logBlock(found.value, TARGET_CAP * 4, [], roots(id)).text.split(/\r?\n/, 1)[0] ?? "").trim()
-      if (target) line.target = target.length > TARGET_CAP ? target.slice(0, TARGET_CAP) : target
-    }
-    if (!line.title && typeof state.title === "string" && state.title) line.title = logBlock(state.title, 300, [], roots(id)).text.split("\n")[0]
-    if (!line.target && line.title && !tool.startsWith("board_")) line.target = line.title
-    if (output && (tool === "read" || tool === "grep" || tool === "glob" || tool === "list")) {
-      const rows = output.split("\n").filter((row) => row.length > 0)
-      if (tool === "read") line.meta = `${output.split("\n").length} lines`
-      else if (tool === "grep") line.meta = `${rows.length} matches`
-      else line.meta = `${rows.length} files`
-    }
-    const diffCount = diff ? counts(diff) : undefined
-    const additions = typeof filediff?.additions === "number" ? filediff.additions : diffCount?.add
-    const deletions = typeof filediff?.deletions === "number" ? filediff.deletions : diffCount?.del
-    if (typeof additions === "number") line.add = additions
-    if (typeof deletions === "number") line.del = deletions
-    if (typeof metaBag.exit === "number") line.exit = metaBag.exit
-    const time = state.time && typeof state.time === "object" ? state.time as { start?: unknown; end?: unknown } : undefined
-    if (typeof time?.start === "number" && typeof time.end === "number") line.ms = time.end - time.start
-    const done = status === "completed" || status === "error"
-    if (done && typeof state.error === "string" && state.error) {
-      const err = logBlock(state.error, ERR_CAP * 4, [], roots(id)).text.split("\n")[0] ?? ""
-      if (err) line.err = err.length > ERR_CAP ? err.slice(0, ERR_CAP) : err
-    }
-    if (childTool && typeof metaBag.sessionId === "string") line.child = metaBag.sessionId
-    const hide = tool === "read" && found ? isSensitiveReadPath(found.value) : false
-    if (done && hide) line.secret = true
-    if (tool === "bash" && done && allow && !hide && typeof input.command === "string" && input.command) {
-      const block = logBlock(input.command, INPUT_CAP, [], roots(id))
-      if (block.text) line.cmd = block.text
-    }
-    if (done && allow && !hide) {
-      const rest = Object.entries(input).filter(([key]) => key !== found?.key)
-      if (rest.length) {
-        const rendered = rest.map(([key, value]) => `${key}: ${typeof value === "string" ? value : JSON.stringify(value)}`).join("\n")
-        const block = logBlock(rendered, INPUT_CAP, [], roots(id))
-        if (block.text) line.input = block.text
-      }
-      if (shaped.input && tool === "todowrite") line.input = logBlock(shaped.input, INPUT_CAP, [], roots(id)).text
-      if (output && !tool.startsWith("board_")) {
-        const block = logBlock(output, OUTPUT_CAP, [], roots(id), true)
-        if (block.text) line.output = block.text
-        if (typeof block.clipped === "string") line.clipped = block.clipped
-      }
-      if (!line.output && typeof state.error === "string" && state.error) {
-        const full = logBlock(state.error, OUTPUT_CAP, [], roots(id))
-        if (full.text) line.output = full.text
-      }
-      if (diff) {
-        const block = logBlock(diff, DIFF_CAP, [], roots(id))
-        if (block.text) line.diff = block.text
-      }
-    }
-    const sealed = sealToolLine(line, allow, roots(id))
-    if (sealed.child && childTool) hooks.adopt?.(id, sealed.child)
-    enqueue(id, sealed)
+  const finishSession = (id: string) => {
+    const buf = sessions.get(id)
+    if (!buf) return
+    buf.drop = true
+    for (const part of buf.parts.values()) part.ended = true
+    flushSession(id, false)
   }
   const bindRole = (id: string, messageId: string, explicit: unknown): MsgRole | "pending" | undefined => {
     const buf = session(id)
@@ -274,6 +198,10 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
   }
   const onPart = (id: string, part: Record<string, unknown>, explicit: unknown) => {
     const type = part.type
+    if (typeof part.delta === "string" && (type === "text" || type === "reasoning")) {
+      ingest({ type: "message.part.delta", data: { sessionID: id, partID: part.id, field: type, delta: part.delta, messageID: part.messageID, role: part.role, part: { type, messageID: part.messageID } } })
+      return
+    }
     if (type === "text" || type === "reasoning") {
       const partId = String(part.id ?? "")
       if (!partId) return
@@ -317,6 +245,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
   }
   const ingest = (ev: unknown) => {
     const event = ev as { type?: string; data?: Record<string, unknown> }
+    if (handleV2(event, v2)) return
     const data = event.data
     if (!data) return
     const info = data.info && typeof data.info === "object" ? data.info as { id?: unknown; role?: unknown; sessionID?: unknown; finish?: unknown; time?: { completed?: unknown } } : undefined
@@ -367,13 +296,27 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       if (infoId && announced) applyRole(id, infoId, announced)
       const finished = typeof info?.finish === "string" || typeof info?.time?.completed === "number"
       if (!finished || announced === "other") return
+      if (infoId) { finishMessage(id, infoId); return }
       const buf = session(id)
-      buf.closing = true
+      buf.drop = true
       for (const part of buf.parts.values()) part.ended = true
       const running = [...buf.tools.values()].some((tool) => tool.status === "running")
-      if (!buf.lines.length && buf.parts.size === 0 && !running) { if (buf.timer) clearTimeout(buf.timer); sessions.delete(id) }
-      else arm(id)
+      if (!buf.lines.length && [...buf.parts.values()].every((part) => part.ended) && !running && buf.parts.size === 0) {
+        if (buf.timer) clearTimeout(buf.timer)
+        sessions.delete(id)
+      } else arm(id)
     }
+  }
+  const v2: V2Host = {
+    owns: (id) => hooks.owns(id),
+    adopt: (parent, child) => hooks.adopt?.(parent, child),
+    now: () => now().toISOString(),
+    life: (id, patch) => { try { noteLife(boardDir, id, patch) } catch { /* sidecar */ } },
+    role: (id, messageId) => applyRole(id, messageId, "assistant"),
+    part: (id, part) => onPart(id, part, "assistant"),
+    tool: (id, part) => toolLine(id, part),
+    step: (id, part) => onPart(id, part, "assistant"),
+    finishMessage, finishSession, arm,
   }
   const peek = () => {
     let raw = 0, parts = 0, tools = 0

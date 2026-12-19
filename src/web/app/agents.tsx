@@ -1,8 +1,8 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, agents, getJson, go, home, liveAgents, openId, runner, shellStatus, token } from "./data.ts"
 import { fallbackCountsForRows, fallbackCountsFromSources, fallbackLinkText, overrideUntil, untilClock } from "./fallback/model.ts"
-import { logHref, openLog } from "./log/open.ts"
-import { noteDrawerOpener } from "./ui/drawer.tsx"
+import { logHref, openLog } from "./route.ts"
+
 import { activityLines } from "../event-label.ts"
 import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
 import { Card } from "./ui/card.tsx"
@@ -102,7 +102,7 @@ export function AgentsScreen() {
               </header>
               <p data-why>{agent.why}</p>
               </a>
-              {agent.session ? <a class="linkish" href={logHref(agent.session, agent.card?.id)} onClick={(event) => { event.preventDefault(); noteDrawerOpener(event.currentTarget); openLog(agent.session!, agent.card?.id, event.currentTarget) }}>View log</a> : last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
+              {agent.session ? <a class="linkish" href={logHref(agent.session, agent.card?.id)} onClick={(event) => { event.preventDefault(); openLog(agent.session!, agent.card?.id, event.currentTarget) }}>View log</a> : last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
               <ul class="events">
                 {(agent.recentEvents ?? []).slice(-4).map((event) => (
                   <li key={event.seq ?? event.t}>

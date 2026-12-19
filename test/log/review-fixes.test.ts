@@ -1,11 +1,12 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { appendActivity } from "../../src/activity.ts"
-import { noteSessionId, pruneTranscripts, readTranscript, sessionPath } from "../../src/session-log/read.ts"
-import { clipBytes } from "../../src/session-log/redact.ts"
+import { fileGen, noteSessionId, pruneTranscripts, readTranscript, sessionPath } from "../../src/session-log/read.ts"
+import { clipBytes, redactSecrets } from "../../src/session-log/redact.ts"
+import { mergeFetched } from "../../src/web/app/log/log-merge.ts"
 import { attachTranscript } from "../../src/session-log/writer.ts"
 import { watchSessionLogs } from "../../src/session-log/route.ts"
 import { decodeHashPart } from "../../src/web/app/route.ts"
@@ -159,4 +160,97 @@ test("a cap on a later page still merges daily tools and stays in order", () => 
   assert.ok(capAt >= 0 && lateAt > capAt)
   assert.equal(decodeHashPart("%E0%A4%A"), "")
   assert.equal(decodeHashPart("ses_ok"), "ses_ok")
+})
+
+test("quoted secret assignments redact the whole value, including spaces", () => {
+  const dir = board()
+  const w = writer(dir)
+  const body = `API_KEY="secret value here" and token='my secret token' done`
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", text: body, time: { end: 1 } } } })
+  w.flush()
+  const raw = readFileSync(sessionPath(dir, "ses_ok"), "utf8")
+  assert.equal(raw.includes("secret value here"), false)
+  assert.equal(raw.includes("my secret token"), false)
+  assert.match(raw, /API_KEY=\[redacted\]/)
+  assert.match(raw, /token=\[redacted\]/)
+  assert.equal(redactSecrets(`API_KEY="secret value here"`).includes("value"), false)
+  const page = readTranscript(dir, "ses_ok", 0, undefined, { show: ["text", "output"], readOnly: false, roots: [] })
+  const add = page?.lines.find((line) => line.type === "text")
+  assert.ok(add && add.type === "text")
+  assert.equal(String(add.add).includes("secret value"), false)
+  w.close()
+})
+
+test("an open part shorter than 256 characters stays unflushed until it ends", () => {
+  const dir = board()
+  const w = writer(dir)
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field: "text", delta: "short secret text", part: { type: "text" } } })
+  w.flush()
+  const mid = existsSync(sessionPath(dir, "ses_ok")) ? readFileSync(sessionPath(dir, "ses_ok"), "utf8") : ""
+  assert.equal(mid.includes("short secret"), false)
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", time: { end: 1 } } } })
+  w.flush()
+  assert.match(readFileSync(sessionPath(dir, "ses_ok"), "utf8"), /short secret text/)
+  w.close()
+})
+
+test("fallback cursor, mixed budget, capped terminal tools, live empty, and stable generation", () => {
+  const dir = board()
+  mkdirSync(join(dir, "state", "sessions"), { recursive: true })
+  const opts = { show: ["text", "output"], readOnly: false, roots: [] as string[] }
+  for (let i = 0; i < 4; i++) appendActivity(dir, { session: "ses_fb", role: "builder", type: "tool", tool: "bash", target: "y".repeat(40), ok: true, call: `row-${i}` }, new Date(`2026-06-01T00:00:0${i}.000Z`))
+  const first = readTranscript(dir, "ses_fb", 0, 180, opts)
+  assert.ok(first?.legacy)
+  assert.equal(first.more, true)
+  assert.equal(typeof first.fb, "number")
+  const second = readTranscript(dir, "ses_fb", 0, 180, { ...opts, fb: first.fb })
+  assert.ok(second)
+  const ids = (page: { lines: { type: string; id: string }[] }) => page.lines.filter((line) => line.type === "tool").map((line) => line.id)
+  assert.equal(ids(second).some((id) => ids(first).includes(id)), false)
+  assert.ok(ids(second).length > 0)
+
+  const file = sessionPath(dir, "ses_mix")
+  const row = JSON.stringify({ ts: "2026-06-01T00:00:09.000Z", id: "live", type: "text", add: "from-file", end: true }) + "\n"
+  writeFileSync(file, row)
+  for (let i = 0; i < 6; i++) appendActivity(dir, { session: "ses_mix", role: "builder", type: "text", text: "old ".repeat(30) }, new Date(`2026-06-01T00:00:0${i}.000Z`))
+  const mixed = readTranscript(dir, "ses_mix", 0, 400, opts)
+  assert.ok(mixed)
+  assert.equal(Buffer.byteLength(JSON.stringify(mixed.lines)) <= 400, true)
+  assert.equal(mixed.lines.some((line) => line.type === "text" && line.add === "from-file"), false)
+  assert.equal(mixed.more, true)
+  const mixedNext = readTranscript(dir, "ses_mix", 0, 400, { ...opts, fb: mixed.fb })
+  assert.equal(mixedNext?.lines.some((line) => line.type === "text" && line.add === "from-file") || (mixedNext?.fb ?? 0) > (mixed.fb ?? 0), true)
+
+  const capped = sessionPath(dir, "ses_cap")
+  const running = JSON.stringify({ ts: "2026-06-01T00:00:01.000Z", id: "call-1", type: "tool", tool: "read", status: "running", target: "a.ts" }) + "\n"
+  const cap = JSON.stringify({ ts: "2026-06-01T00:00:02.000Z", id: "cap", type: "cap" }) + "\n"
+  writeFileSync(capped, running + cap)
+  appendActivity(dir, { session: "ses_cap", role: "builder", type: "tool", tool: "read", target: "a.ts", ok: true, call: "call-1" }, new Date("2026-06-01T00:00:03.000Z"))
+  const done = readTranscript(dir, "ses_cap", Buffer.byteLength(running + cap), undefined, opts)
+  assert.equal(done?.lines.some((line) => line.type === "tool" && line.id === "call-1" && line.status === "completed"), true)
+
+  appendActivity(dir, { session: "ses_new", role: "builder", type: "start", model: "gpt-5.5" }, new Date("2026-06-01T00:00:00.000Z"))
+  const fresh = readTranscript(dir, "ses_new", 0, undefined, opts)
+  assert.equal(fresh?.legacy, false)
+  assert.equal(fresh?.lines.length, 0)
+  assert.equal(fresh?.head.state, "running")
+
+  const small = sessionPath(dir, "ses_gen")
+  writeFileSync(small, "{\"id\":\"a\",\"type\":\"text\"}\n")
+  const fd = openSync(small, "r")
+  const st = fstatSync(fd)
+  const head = Buffer.alloc(Math.min(64, st.size))
+  readSync(fd, head, 0, head.length, 0)
+  closeSync(fd)
+  const before = fileGen(st, head)
+  appendFileSync(small, "{\"id\":\"b\",\"type\":\"text\"}\n")
+  const fd2 = openSync(small, "r")
+  const st2 = fstatSync(fd2)
+  const head2 = Buffer.alloc(Math.min(64, st2.size))
+  readSync(fd2, head2, 0, head2.length, 0)
+  closeSync(fd2)
+  assert.equal(fileGen(st2, head2), before)
+  const prior = [{ ts: "t", id: "call-1", type: "tool" as const, tool: "read", status: "running" as const }]
+  const kept = mergeFetched(40, prior, 10, { next: 20, lines: [{ ts: "t", id: "call-1", type: "tool", tool: "read", status: "completed" }] }, false)
+  assert.equal(kept.lines.some((line) => line.type === "tool" && line.status === "completed"), true)
 })

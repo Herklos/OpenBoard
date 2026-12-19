@@ -26,9 +26,22 @@ export function owns(this: Runner, id: string): boolean {
   }
   return false
 }
+export function tracking(this: Runner, id: string): boolean {
+  const seen = new Set<string>()
+  let cur = id
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    if (this.active.has(cur)) return true
+    const parent = this.children.get(cur)
+    if (!parent) return false
+    cur = parent
+  }
+  return false
+}
 const CHILD_ID = /^[A-Za-z0-9_.:-]{1,200}$/
 export function noteChild(this: Runner, parent: string, child: string): void {
-  if (!child || child === parent || !CHILD_ID.test(child) || !this.owns(parent)) return
+  if (!child || child === parent || !CHILD_ID.test(child) || !this.tracking(parent)) return
+  if (!this.active.has(parent) && !this.children.has(parent)) return
   this.children.set(child, parent)
 }
 export function cardOf(this: Runner, id: string): string | undefined {
@@ -84,7 +97,7 @@ export function noteText(this: Runner, id: string, text: string, final = false):
   const recordText = typeof this.deps.activityText === "function" ? this.deps.activityText() : this.deps.activityText
   if (!recordText) return
   const session = this.active.get(id)
-  if (!session || session.stopping) return
+  if (!session || (session.stopping && !final)) return
   const body = text.trim()
   if (!body) return
   const now = this.deps.now().getTime()
@@ -138,10 +151,20 @@ function holdCard(runner: Runner, id: string, session: ActiveSession): string | 
 export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number; call?: string }): void {
   try {
     const session = this.active.get(id)
-    if (!session || session.stopping) return
+    if (!session) return
     session.lastActivity = this.deps.now().getTime()
     session.lastTool = tool
     this.deps.board.note("runner_tool", { session: id, tool: sanitizeProviderText(tool, 80) })
+    const target = extra?.target ? shortenTarget(extra.target, [this.deps.project, this.directoryOf(id)]) : undefined
+    if (session.stopping) {
+      this.act({
+        session: id, role: session.role, type: "tool", tool, ok,
+        ...(target ? { target } : {}),
+        ...(typeof extra?.ms === "number" ? { ms: extra.ms } : {}),
+        ...(extra?.call ? { call: extra.call } : {}),
+      })
+      return
+    }
     session.steps++
     session.stepLimit = limitsFor(this.config(), this.deps.board.config.roles[session.role]).max_steps_per_session
     if (ok && ["board_submit", "board_verify", "board_request_approval", "board_answer", "board_escalate"].includes(tool)) session.progress = true
@@ -153,7 +176,6 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
       session.noneInARow = none ? session.noneInARow + 1 : 0
       if (!none) this.noteClaim(id)
     }
-    const target = extra?.target ? shortenTarget(extra.target, [this.deps.project, this.directoryOf(id)]) : undefined
     this.act({
       session: id, role: session.role, type: "tool", tool, ok,
       ...(target ? { target } : {}),

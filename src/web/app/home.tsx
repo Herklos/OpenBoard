@@ -1,8 +1,8 @@
 import { useEffect, useState } from "preact/hooks"
 import { Check, Copy } from "lucide-preact"
 import { activityEvents, domains, go, home, liveAgents, needs, openId, panel, postAction, setup, setupHold, writeMode } from "./data.ts"
-import { logHref, openLog } from "./log/open.ts"
-import { noteDrawerOpener } from "./ui/drawer.tsx"
+import { logHref, openLog } from "./route.ts"
+
 
 import { activityLines } from "../event-label.ts"
 import { formatTokenCount } from "../../text.ts"
@@ -122,7 +122,7 @@ export function HomeScreen() {
   const handoff = view.latestHandoff
   const [seen, setSeen] = useState("")
   const fresh = Boolean(handoff && seen !== `${handoff.id}@${handoff.at}` && handoffFresh(handoff.id, handoff.at))
-  const openAgent = (agent: { session?: string; card?: { id?: string } }) => { if (agent.session) openLog(agent.session, agent.card?.id); else if (agent.card?.id) openId.value = agent.card.id }
+  const openAgent = (agent: { session?: string; card?: { id?: string } }, opener?: EventTarget | null) => { if (agent.session) openLog(agent.session, agent.card?.id, opener); else if (agent.card?.id) openId.value = agent.card.id }
   const openHandoff = () => {
     if (!handoff) return
     rememberHandoff(handoff.id, handoff.at)
@@ -155,7 +155,7 @@ export function HomeScreen() {
                 const lease = leaseView(agent.startedAt, agent.lease?.expiresAt, now)
                 const elapsed = agent.startedAt ? formatElapsed(now - Date.parse(agent.startedAt)) : "n/a"
                 return (
-                  <a class="run-row" key={agent.role} href={agent.session ? logHref(agent.session, agent.card?.id) : agent.card?.id ? `#card=${encodeURIComponent(agent.card.id)}` : "#/"} onClick={(event) => { event.preventDefault(); noteDrawerOpener(event.currentTarget); openAgent(agent) }}>
+                  <a class="run-row" key={agent.role} href={agent.session ? logHref(agent.session, agent.card?.id) : agent.card?.id ? `#card=${encodeURIComponent(agent.card.id)}` : "#/"} onClick={(event) => { event.preventDefault(); openAgent(agent, event.currentTarget) }}>
                     <b>{agent.role}</b>
                     <span class="stack">{agent.card?.id ? <IdChip id={agent.card.id} /> : <span class="na">n/a</span>} <span>{agent.card?.title}</span>{last ? <span class="quiet">{last.verb}{last.target ? ` ${last.target}` : ""}</span> : null}</span>
                     <span class="stack">{agent.model ?? "n/a"}<span class="quiet">{agent.provider ?? ""}</span></span>

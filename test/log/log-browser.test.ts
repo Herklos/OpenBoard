@@ -35,7 +35,7 @@ function seed(dir: string, show: boolean): string {
   ].map((row) => JSON.stringify(row)).join("\n") + "\n"
   writeFileSync(join(root, `state/activity/${day}.ndjson`), activity)
   const lines = [
-    { ts, id: "p1", type: "text", add: "Hello log\n\n# Title\n\n- item\n\n```\ncode\n```", end: true },
+    { ts, id: "p1", type: "text", add: "Hello log\n\n# Title\n\n- item\n\n1. one\n2. two\n3. three\n4. four\n\n```\ncode\n```", end: true },
     { ts, id: "r1", type: "reasoning", add: "I thought hard", end: true, ms: 12000 },
     { ts, id: "c1", type: "tool", tool: "read", status: "completed", target: "src/a.ts", meta: "3 lines", output: "file body", ms: 40 },
     { ts, id: "c2", type: "tool", tool: "read", status: "completed", target: "src/b.ts", meta: "2 lines", output: "more", ms: 20 },
@@ -172,8 +172,7 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   assert.equal(await waitFor(async () => !(await read(`document.querySelector("[aria-label='Session log']")`))), true)
   await read(`location.hash = "#/activity&session=ses_7f3a"`)
   assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector(".slg")`))), true)
-  await read(`document.querySelector(".slg").insertAdjacentHTML("beforeend", "<ol class='md'><li>one</li><li>two</li><li>three</li><li>four</li></ol>")`)
-  const hidden = await read(`(() => { const items = [...document.querySelectorAll(".slg .md li")]; return items.length >= 4 && items.every((node) => getComputedStyle(node).display !== "none" && node.getBoundingClientRect().height > 0) })()`)
+  const hidden = await read(`(() => { const items = [...document.querySelectorAll(".slg .md ol li")]; return items.length >= 4 && items.map((node) => node.textContent).join(",") === "one,two,three,four" && items.every((node) => getComputedStyle(node).display !== "none" && node.getBoundingClientRect().height > 0) })()`)
   assert.equal(hidden, true)
   const cmdBoard = join(project.dir, ".board")
   const cmdWriter = attachTranscript(cmdBoard, { owns: () => true, show: () => ["text", "reasoning", "output"] })
@@ -247,9 +246,10 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   await paint("live")
   const started = new Date().toISOString()
   appendFileSync(join(liveRoot, `state/activity/${started.slice(0, 10)}.ndjson`), JSON.stringify({ ts: started, session: "ses_fresh", role: "builder", type: "start", model: "gpt-5.5", card: "T-1" }) + "\n")
-  writeFileSync(join(liveRoot, "state/sessions/ses_fresh.ndjson"), "")
   await read(`location.hash = "#/activity&session=ses_fresh"`)
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("hasn't written anything yet")), true)
+  assert.equal(String(await read(`document.body.innerText`)).includes("Started with gpt-5.5"), true)
+  assert.equal(await read(`document.body.innerText.includes("Recorded before full logs")`), false)
   await paint("just-started")
   await read(`location.hash = "#/activity&session=ses_legacy"`)
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("Recorded before full logs")), true)
