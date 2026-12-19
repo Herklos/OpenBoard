@@ -17,7 +17,7 @@ export type ToolRow = {
   clipped?: string
   child?: string
 }
-export type Grouped = (ToolRow & { kind: "tool" }) | { kind: "group"; id: string; family: string; verb: string; name: string; items: ToolRow[] }
+export type Grouped = (ToolRow & { kind: "tool" }) | { kind: "group"; id: string; family: string; verb: string; name?: string; items: ToolRow[] }
 
 const BASE: Record<string, string> = {
   read: "Read", edit: "Edit", multiedit: "Edit", write: "Write", patch: "Patch", apply_patch: "Patch",
@@ -47,10 +47,21 @@ export function splitTarget(target: string): { dir: string; base: string } {
   const cut = target.lastIndexOf("/")
   return cut < 0 ? { dir: "", base: target } : { dir: target.slice(0, cut + 1), base: target.slice(cut + 1) }
 }
+const SENS = /(^|[\\/])(\.env|\.npmrc|\.netrc|id_rsa|id_ed25519|credentials|secrets)|\.(pem|key|p12)$/i
+export function toolFace(row: ToolRow): string {
+  const dur = row.status === "stopped" ? "stopped" : row.ms === undefined ? "" : formatMs(row.ms)
+  return [toolVerb(row.tool, row.status === "running"), row.target, row.meta ?? "", dur].filter(Boolean).join(" ")
+}
+export function toolHeld(row: ToolRow): boolean {
+  return row.tool === "read" && row.status === "completed" && !row.output && SENS.test(row.target)
+}
+export function toolTail(row: ToolRow): string {
+  return row.clipped ? `Showing first 3 KB and last 1 KB · ${row.clipped} hidden` : toolHeld(row) ? "Output not kept for this file." : ""
+}
 export function formatMs(ms: number): string {
   const n = Math.max(0, ms)
   const sec = n < 1e4 ? Math.max(1, Math.round(n / 100)) / 10 : Math.round(n / 1e3)
-  const tail = `${n < 6e4 ? sec : sec % 60}`.replace(/\.0$/, "")
+  const tail = `${n < 6e4 ? sec : sec % 60}`
   return n < 6e4 ? `${tail}s` : `${Math.floor(sec / 60)}m ${tail.padStart(2, "0")}s`
 }
 function pick(input: string | undefined, key: string): string {
@@ -108,7 +119,7 @@ export function pack(rows: ToolRow[], legacy = false): Grouped[] {
     if (!key || key !== prevKey || !prev) { out.push({ ...row, kind: "tool" }); continue }
     const items = prev.kind === "tool" ? [prev, row] : [...prev.items, row]
     const family = toolFamily(row.tool)
-    out[out.length - 1] = { kind: "group", id: `g-${items[0]!.id}`, family: family || "legacy", verb: family ? verbOf(family, items) : `${items.length} ${toolVerb(row.tool, false).toLowerCase()}s`, name: "", items }
+    out[out.length - 1] = { kind: "group", id: `g-${items[0]!.id}`, family: family || "legacy", verb: family ? verbOf(family, items) : `${items.length} ${toolVerb(row.tool, false).toLowerCase()}s`, items }
   }
   return out
 }

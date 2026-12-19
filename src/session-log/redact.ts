@@ -72,9 +72,7 @@ export function logBlock(value: string, maxBytes: number, secrets: readonly stri
   return { text: clipBytes(cleaned, maxBytes), clipped: true }
 }
 
+const SENS = /(^|[\\/])(\.env|\.npmrc|\.netrc|id_rsa|id_ed25519|credentials|secrets)|\.(pem|key|p12)$/i
 export function isSensitiveReadPath(target: string): boolean {
-  const base = (target.split(/[/\\]/).pop() ?? target).toLowerCase()
-  if (base === ".npmrc" || base === ".netrc") return true
-  if (base.startsWith(".env") || base.startsWith("id_rsa") || base.startsWith("id_ed25519")) return true
-  return base.endsWith(".pem") || base.endsWith(".key") || base.endsWith(".p12")
+  return SENS.test(target)
 }

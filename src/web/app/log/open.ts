@@ -1,9 +1,8 @@
 import { openId } from "../data.ts"
 import { formatHash, hashParams, hashPath, openSession } from "../route.ts"
 
-function write(hash: string, mode: "push" | "replace", state: unknown): void {
-  const url = `${location.pathname}${location.search}${hash}`
-  history[mode === "push" ? "pushState" : "replaceState"](state, "", url)
+function write(mode: "pushState" | "replaceState", hash: string, state: unknown): void {
+  history[mode](state, "", location.pathname + location.search + hash)
 }
 
 export function sessionInHash(hash: string): { session: string; card: string } {
@@ -22,7 +21,7 @@ export function openLog(session: string, card?: string): void {
     if (card) params.set("card", card)
     const path = hashPath(location.hash) || "/"
     const next = formatHash(path, params)
-    if (location.hash !== next) write(next, "push", { obLog: session, obCard: card ?? "" })
+    if (location.hash !== next) write("pushState", next, { obLog: session, obCard: card ?? "" })
   } catch { /* unit tests have no location */ }
 }
 
@@ -32,7 +31,7 @@ function forget(force: boolean): void {
     const params = hashParams(location.hash)
     if (!force && !params.has("session")) return
     params.delete("session")
-    write(formatHash(hashPath(location.hash) || "/", params), "replace", history.state)
+    write("replaceState", formatHash(hashPath(location.hash) || "/", params), history.state)
   } catch { /* unit tests have no location */ }
 }
 

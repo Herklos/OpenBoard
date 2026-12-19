@@ -1,26 +1,25 @@
 import { h, type ComponentChildren } from "preact"
-import { copyText } from "./copy.ts"
 import type { LogPart, ThinkPart } from "./log-state.ts"
 import { Markdown } from "./md.tsx"
-import { formatMs, pack, toolVerb, type ToolRow } from "./tools.ts"
+import { formatMs, pack, toolFace, toolHeld, toolTail, type ToolRow } from "./tools.ts"
 
 const b = "button"
 const d = "div"
 const yes = (v: boolean) => v ? "true" : "false"
 const ah = { "aria-hidden": "true" }
 const mark = (name: string, spin?: boolean) => spin ? h("span", { class: "spin", ...ah }) : h("span", { class: name === "chev" ? "chev" : "tc-ic", ...ah }, name === "chev" ? "›" : name === "alert" ? "!" : "•")
-const copy = (label: string, text: string) => h(b, { class: "copy", "aria-label": `Copy ${label}`, onClick: () => { void copyText(text, `${label} copied.`) } }, "Copy")
-const blk = (label: string, text?: string) => text ? h(d, { class: "kd" }, h(d, { class: "bh" }, label, copy(label, text)), h("pre", { tabIndex: 0, "aria-label": label }, text)) : null
+const blk = (label: string, text?: string) => text ? h(d, { class: "kd" }, h(d, { class: "bh" }, label), h("pre", { tabIndex: 0, "aria-label": label }, text)) : null
 const tone = (status: string) => status === "error" || status === "running" ? status : "done"
-const face = (row: ToolRow) => [toolVerb(row.tool, row.status === "running"), row.target, row.meta ?? "", row.status === "stopped" || row.ms === undefined ? "" : formatMs(row.ms)].filter(Boolean).join(" ")
 
 function rowView(row: ToolRow, open: boolean, toggle: (id: string) => void, output: boolean, legacy: boolean) {
-  const extra = output && !legacy && !!(row.output || row.input || row.diff || row.tool === "bash")
+  const held = toolHeld(row)
+  const extra = output && !legacy && !!(row.output || row.input || row.diff || row.tool === "bash" || held)
   const ic = mark(row.status === "running" ? "spin" : row.status === "error" ? "alert" : "done", row.status === "running")
   const head = extra
-    ? h(b, { class: "tc-row", "aria-expanded": yes(open), onClick: () => toggle(row.id) }, ic, face(row), mark("chev"))
-    : h(d, { class: "tc-row" }, ic, face(row))
-  const panel = extra && open ? h(d, { class: "pn" }, row.tool === "bash" ? blk("Command", row.target) : null, blk("Input", row.input), blk("Diff", row.diff), blk("Output", row.output)) : null
+    ? h(b, { class: "tc-row", "aria-expanded": yes(open), onClick: () => toggle(row.id) }, ic, toolFace(row), mark("chev"))
+    : h(d, { class: "tc-row" }, ic, toolFace(row))
+  const tail = toolTail(row)
+  const panel = extra && open ? h(d, { class: "pn" }, row.tool === "bash" ? blk("Command", row.target) : null, blk("Input", row.input), blk("Diff", row.diff), blk("Output", row.output), tail ? h("p", { class: "sln" }, tail) : null) : null
   return h(d, { class: "tc", key: row.id, "data-st": tone(row.status) }, head, row.err ? h("p", { class: "er" }, row.err) : null, panel)
 }
 

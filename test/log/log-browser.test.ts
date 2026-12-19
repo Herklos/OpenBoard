@@ -24,6 +24,7 @@ function seed(dir: string, show: boolean): void {
   const activity = [
     { ts, session: "ses_7f3a", role: "builder", type: "start", model: "gpt-5.5", card: "T-21" },
     { ts, session: "ses_7f3a", role: "builder", type: "tool", tool: "read", target: "src/a.ts", ok: true, ms: 40, card: "T-21" },
+    { ts, session: "ses_7f3a", role: "builder", type: "end", outcome: "advanced", card: "T-21" },
     { ts, session: "ses_legacy", role: "builder", type: "start", model: "gpt-5.5", card: "T-17" },
     { ts, session: "ses_legacy", role: "builder", type: "tool", tool: "read", target: "old.ts", ok: true, ms: 10, card: "T-17" },
   ].map((row) => JSON.stringify(row)).join("\n") + "\n"
@@ -33,6 +34,10 @@ function seed(dir: string, show: boolean): void {
     { ts, id: "r1", type: "reasoning", add: "I thought hard", end: true, ms: 12000 },
     { ts, id: "c1", type: "tool", tool: "read", status: "completed", target: "src/a.ts", meta: "3 lines", output: "file body", ms: 40 },
     { ts, id: "c2", type: "tool", tool: "read", status: "completed", target: "src/b.ts", meta: "2 lines", output: "more", ms: 20 },
+    { ts, id: "p2", type: "text", add: `${"pad\n".repeat(30)}tail`, end: true },
+    { ts, id: "c3", type: "tool", tool: "bash", status: "completed", target: "npm test", output: "ok", clipped: "212 lines" },
+    { ts, id: "c4", type: "tool", tool: "read", status: "completed", target: ".env" },
+    { ts, id: "c5", type: "tool", tool: "read", status: "running", target: "src/c.ts" },
   ].map((row) => JSON.stringify(row)).join("\n") + "\n"
   writeFileSync(join(root, "state/sessions/ses_7f3a.ndjson"), lines)
   if (show) writeFileSync(join(root, "config.yaml"), `${readFileSync(join(root, "config.yaml"), "utf8")}\nobservability:\n  terminal: quiet\n  show: [text, reasoning, output]\n  keep_days: 9\n`, "utf8")
@@ -73,6 +78,17 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   assert.equal(await read(`document.querySelector(".slg button.tr")?.getAttribute("aria-expanded")`), "true")
   assert.equal(await read(`document.body.innerText.includes("I thought hard")`), true)
   assert.equal(await read(`document.body.innerText.includes("Read 2 files")`), true)
+  await read(`[...document.querySelectorAll("button.tc-row")].filter((node) => (node.textContent || "").includes("Read 2 files")).at(-1)?.click()`)
+  assert.match(String(await read(`document.body.innerText`)), /Read src\/c\.ts stopped/)
+  await read(`[...document.querySelectorAll("button.tc-row")].find((node) => (node.textContent || "").includes("npm test"))?.click()`)
+  assert.match(String(await read(`document.body.innerText`)), /Showing first 3 KB and last 1 KB · 212 lines hidden/)
+  await read(`[...document.querySelectorAll("button.tc-row")].find((node) => (node.textContent || "").includes(".env"))?.click()`)
+  assert.equal(await read(`document.body.innerText.includes("Output not kept for this file.")`), true)
+  await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); node.style.maxHeight = "120px"; node.scrollTop = 0; node.dispatchEvent(new Event("scroll", { bubbles: true })); return node.scrollHeight > node.clientHeight + 32 })()`)
+  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("button.jump")`))), true)
+  await read(`document.querySelector("button.jump").click()`)
+  assert.equal(await waitFor(async () => !(await read(`document.querySelector("button.jump")`))), true)
+  assert.equal(await waitFor(async () => Boolean(await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); return node.scrollHeight - node.scrollTop - node.clientHeight <= 32 })()`))), true)
   for (const theme of ["dark", "light"] as const) {
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)

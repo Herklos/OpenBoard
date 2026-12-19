@@ -4,10 +4,10 @@ import { getJson, offline, revision } from "../data.ts"
 import { Drawer } from "../ui/drawer.tsx"
 import { logEvents } from "./bus.ts"
 import { copyText } from "./copy.ts"
-import { applyLog, deletedNote, elapsedMs, exportMarkdown, freshToolFails, gateNote, liveOutcome, mergePage, mergeSse } from "./log-state.ts"
+import { applyLog, deletedNote, exportMarkdown, freshToolFails, gateNote, liveOutcome, mergePage, mergeSse } from "./log-state.ts"
 import { backLog } from "./open.ts"
 import { LogBlocks } from "./parts.tsx"
-import { formatMs } from "./tools.ts"
+
 import type { LogLine, TranscriptHead } from "../../../session-log/types.ts"
 
 const MARK = "openboard-log-view"
@@ -26,6 +26,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [live, setLive] = useState("")
   const [keep, setKeep] = useState(14)
+  const [follow, setFollow] = useState(true)
   const box = useRef<HTMLDivElement>(null)
   const nextRef = useRef(0)
   const linesRef = useRef<LogLine[]>([])
@@ -34,11 +35,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const boot = useRef(true)
   useEffect(() => {
     if (document.getElementById("lc")) return
-    const link = document.createElement("link")
-    link.id = "lc"
-    link.rel = "stylesheet"
-    link.href = "/log.css"
-    document.head.append(link)
+    document.head.append(Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" }))
   }, [])
   const take = async (after: number, replace: boolean) => {
     let from = after
@@ -91,7 +88,11 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const ended = Boolean(state && state !== "running")
   const parts = applyLog(lines, ended)
   const running = state === "running" && !offline.value
-  useEffect(() => { const node = box.current; if (node) node.scrollTop = node.scrollHeight }, [parts.length, lines.length])
+  const onScroll = () => {
+    const node = box.current
+    if (node) setFollow(node.scrollHeight - node.scrollTop - node.clientHeight <= 32)
+  }
+  useEffect(() => { const node = box.current; if (follow && node) node.scrollTop = node.scrollHeight }, [parts.length, lines.length, follow])
   useEffect(() => {
     if (phase !== "ready") return
     const hit = freshToolFails(knownFails.current, parts)
@@ -100,8 +101,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     else if (head && state !== "running") setLive(liveOutcome(head.role || "agent", state, head.card || props.card))
   }, [parts, phase, state])
   const title = head ? `${head.role || "agent"} on ${head.card || props.card || "a card"}` : "Session log"
-  const elapsed = head ? elapsedMs(head.startedAt, head.endedAt, state === "running", Date.now()) : undefined
-  const meta = head ? [head.model, elapsed !== undefined ? formatMs(elapsed) : "", head.steps ? `${head.steps} steps` : ""].filter(Boolean).join(" · ") : ""
+  const meta = head ? [head.model, head.steps ? `${head.steps} steps` : ""].filter(Boolean).join(" · ") : ""
   const gates = page ? gateNote(page.gates) : ""
   const pill = state === "running" ? "Running" : state === "failed" ? "Failed" : state === "advanced" || state === "done" ? "Advanced" : "Ended"
   const ready = phase === "ready"
@@ -116,19 +116,20 @@ export function LogView(props: { session: string; card: string; onClose: () => v
       ready && !offline.value ? h(div, { class: "drawer-state" }, h(span, { class: `pill ${state === "running" ? "pill-accent" : state === "failed" ? "pill-danger" : "pill-neutral"}` }, state === "running" ? h(span, { class: "dot", "aria-hidden": "true" }) : null, pill), h(span, null, meta)) : null,
     ),
     h("p", { class: "vh", role: "status", "aria-live": "polite" }, live),
-    h(div, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log" },
+    h(div, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log", onScroll },
       phase === "loading" ? h(div, { class: "skeleton", role: "status", "aria-label": "Loading log" }, h(span, null), h(span, null), h(span, null)) : null,
       phase === "error" ? h("p", { class: "callout callout-danger" }, "Couldn't load this log. ", press("btn btn-secondary", () => { setPhase("loading"); void take(0, true).catch(() => setPhase("error")) }, "", "Retry")) : null,
       phase === "missing" ? h(div, { class: "callout" }, h("strong", null, "This log was deleted."), h(span, null, deletedNote(keep))) : null,
       ready ? [
         gates ? note(gates) : null,
         page?.readOnly ? note("Hidden on read-only links.") : null,
-        page?.legacy ? note("Recorded before full logs: tool calls only, no input or output.") : null,
+        page?.legacy ? note("Recorded before full logs.") : null,
         h(LogBlocks, { parts, legacy: Boolean(page?.legacy), output: Boolean(page?.gates.output), open, onToggle: (id: string) => setOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else next.add(id); return next }) }),
         running && parts.length ? note("Working…") : null,
       ] : null,
     ),
     h(div, { class: "drawer-foot" },
+      follow || !ready ? null : press("jump", () => setFollow(true), "", "Jump to latest"),
       press("btn btn-secondary", () => { void copyText(exportMarkdown(head ?? {}, parts), "Log copied.") }, "", "Copy log"),
       press("btn btn-ghost quiet", () => { void copyText(`opencode session export ${props.session}`, "Command copied.") }, "", "Copy CLI"),
     ),

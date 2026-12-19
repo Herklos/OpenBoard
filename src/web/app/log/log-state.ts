@@ -14,6 +14,10 @@ export function logGap(next: number, event: { from: number; next: number }): boo
   return event.from !== next
 }
 
+export function logFollow(top: number, height: number, view: number): boolean {
+  return height - top - view <= 32
+}
+
 export function mergePage(cursor: number, prior: LogLine[], page: { next: number; lines: LogLine[] }, replace: boolean): { cursor: number; lines: LogLine[]; stop: boolean } {
   if (!replace && page.next <= cursor) return { cursor, lines: prior, stop: true }
   return { cursor: page.next, lines: replace ? page.lines : prior.concat(page.lines), stop: false }

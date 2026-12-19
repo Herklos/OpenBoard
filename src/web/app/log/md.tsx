@@ -4,12 +4,12 @@ import { inlineParts } from "../model.ts"
 const LIST = /^\s*(?:[-*]|\d+\.)\s+/
 const HEAD = /^#{1,6}\s/
 
-const link = (href: string) => h("a", { href, target: "_blank", rel: "noopener noreferrer" }, href)
+const link = (href: string) => h("a", { href, target: "_blank", rel: "noreferrer" }, href)
 
 function bits(text: string): ComponentChildren[] {
   const out: ComponentChildren[] = []
   for (const part of inlineParts(text)) {
-    if (part.kind !== "text") { out.push(h(part.kind === "code" ? "code" : part.kind === "strong" ? "strong" : "em", null, part.text)); continue }
+    if (part.kind !== "text") { out.push(h(part.kind, null, part.text)); continue }
     for (const seg of part.text.split(/(https?:\/\/[^\s)]+)/)) {
       if (seg) out.push(/^https?:\/\//.test(seg) ? link(seg) : seg)
     }

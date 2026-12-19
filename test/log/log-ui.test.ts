@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { mdBlocks, linkHrefs } from "../../src/web/app/log/md.ts"
-import { applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, liveOutcome, logGap, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
-import { accessName, formatMs, groupItems, milestoneText, splitTarget, toolVerb } from "../../src/web/app/log/tools.ts"
+import { applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, liveOutcome, logFollow, logGap, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
+import { isSensitiveReadPath } from "../../src/session-log/redact.ts"
+import { accessName, formatMs, groupItems, milestoneText, splitTarget, toolFace, toolHeld, toolTail, toolVerb } from "../../src/web/app/log/tools.ts"
 import type { LogLine } from "../../src/session-log/types.ts"
 
 const line = (row: LogLine): LogLine => row
@@ -150,6 +151,20 @@ test("new tool failures are announced once and retention copy uses keep_days", (
   assert.equal(next.text, "Bash failed: npm run lint.")
   assert.equal(deletedNote(9), "Logs are kept for 9 days (observability.keep_days). The card's timeline still lists this session's tool calls.")
   assert.match(deletedNote(Number.NaN), /14 days/)
+})
+
+test("follow pauses when scrolled up and the tool face covers clip, secrets and stopped", () => {
+  assert.equal(logFollow(10, 400, 100), false)
+  assert.equal(logFollow(280, 400, 100), true)
+  assert.equal(logFollow(368, 400, 100), true)
+  for (const target of [".env", "secrets/api.yaml", "id_ed25519", "a.pem", "credentials.json"]) {
+    assert.equal(isSensitiveReadPath(target), true)
+    assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target }), true)
+  }
+  assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target: "src/a.ts" }), false)
+  assert.equal(toolTail({ id: "b", tool: "bash", status: "completed", target: "npm test", output: "ok", clipped: "212 lines" }), "Showing first 3 KB and last 1 KB · 212 lines hidden")
+  assert.equal(toolTail({ id: "e", tool: "read", status: "completed", target: ".env" }), "Output not kept for this file.")
+  assert.equal(toolFace({ id: "s", tool: "read", status: "stopped", target: "a.ts", ms: 40 }), "Read a.ts stopped")
 })
 
 function item(tool: string, target: string, ms = 100) {
