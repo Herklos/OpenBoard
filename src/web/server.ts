@@ -899,7 +899,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       } catch {
         decoded = ""
       }
-      if (path.toLowerCase().includes("%2e%2e") || decoded.includes("..") || decoded.includes("\\")) return fail(404)
+      if (!/^\/api\/session\/[^/]+\/log$/.test(path) && (path.toLowerCase().includes("%2e%2e") || decoded.includes("..") || decoded.includes("\\"))) return fail(404)
       const length = req.headers["content-length"]
       const bytes = length === undefined ? 0 : Number(length)
       const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")

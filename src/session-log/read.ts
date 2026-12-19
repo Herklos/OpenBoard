@@ -130,6 +130,7 @@ function paint(line: LogLine, roots: Array<string | undefined>): LogLine {
     if (next.input) next.input = touch(next.input)
     if (next.output) next.output = touch(next.output)
     if (next.diff) next.diff = touch(next.diff)
+    if (next.cmd) next.cmd = touch(next.cmd)
     return next
   }
   return line
@@ -178,7 +179,13 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
   const slice = readSlice(path, after, maxBytes)
   if (!slice && !daily.length) return null
   const gates = gatesOf(opts.show)
-  const shown = (rows: LogLine[]) => opts.readOnly ? rows.map((line) => maskReadOnly(line, gates)) : rows
+  const shown = (rows: LogLine[]) => rows.map((line) => {
+    const next = opts.readOnly ? maskReadOnly(line, gates) : line
+    if (gates.output || next.type !== "tool" || !next.cmd) return next
+    const hidden = { ...next }
+    delete hidden.cmd
+    return hidden
+  })
   if (!slice) {
     return {
       id, head: headOf(daily), gates, readOnly: opts.readOnly, lines: shown(synthesize(daily, gates, opts.roots)),

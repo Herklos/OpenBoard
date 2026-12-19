@@ -30,8 +30,10 @@ type OpenPart = {
   raw: string
   out: string
   bytes: number
+  emitted: number
   clipped: boolean
   deltas: boolean
+  over: boolean
   ended: boolean
   gate: boolean
   gates: { text: boolean; reasoning: boolean }
@@ -116,7 +118,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     }
     const show = gate()
     const gates = { text: show.text, reasoning: show.reasoning }
-    const created: OpenPart = { kind, raw: "", out: "", bytes: 0, clipped: false, deltas: false, ended: false, gate: kind === "text" ? gates.text : kind === "reasoning" ? gates.reasoning : false, gates, started: false }
+    const created: OpenPart = { kind, raw: "", out: "", bytes: 0, emitted: 0, clipped: false, deltas: false, over: false, ended: false, gate: kind === "text" ? gates.text : kind === "reasoning" ? gates.reasoning : false, gates, started: false }
     buf.parts.set(partId, created)
     return created
   }
@@ -147,7 +149,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       const room = cap - part.bytes
       if (room <= 0) { add = ""; part.clipped = true; line.clipped = true }
       else if (Buffer.byteLength(add) > room) { add = clipBytes(add, room); part.clipped = true; line.clipped = true }
-      if (add) { line.add = add; part.bytes += Buffer.byteLength(add); part.out += add }
+      if (add) { line.add = add; part.bytes += Buffer.byteLength(add); part.emitted = part.bytes; part.out += add }
       if (part.bytes >= cap) { part.clipped = true; line.clipped = true }
     }
     if (part.ended) {
@@ -201,7 +203,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     const filediff = metaBag.filediff && typeof metaBag.filediff === "object" ? metaBag.filediff as { additions?: unknown; deletions?: unknown } : undefined
     const line: LogLine = { ts: now().toISOString(), id: call, type: "tool", tool, status }
     if (found) {
-      const target = logBlock(found.value.replace(/[\r\n]+/g, " "), TARGET_CAP * 4, [], roots(id)).text.replace(/\s+/g, " ").trim()
+      const target = (logBlock(found.value, TARGET_CAP * 4, [], roots(id)).text.split(/\r?\n/, 1)[0] ?? "").trim()
       if (target) line.target = target.length > TARGET_CAP ? target.slice(0, TARGET_CAP) : target
     }
     if (typeof state.title === "string" && state.title) line.title = logBlock(state.title, 300, [], roots(id)).text.split("\n")[0]
@@ -256,7 +258,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       const partId = String(part.id ?? "")
       if (!partId) return
       const open = partOf(id, partId, type)
-      if (open.gate && !open.clipped && !open.deltas && typeof part.text === "string" && (part.text.startsWith(open.raw) || part.text.length >= open.raw.length)) open.raw = part.text
+      if (open.gate && !open.clipped && typeof part.text === "string" && (open.emitted === 0 || (!open.deltas && (part.text.startsWith(open.raw) || part.text.length >= open.raw.length)))) open.raw = part.text
       const time = part.time && typeof part.time === "object" ? part.time as { start?: unknown; end?: unknown; completed?: unknown } : undefined
       if (type === "reasoning" && typeof time?.start === "number" && typeof time.end === "number") open.ms = time.end - time.start
       if (time?.end !== undefined || time?.completed !== undefined) open.ended = true
@@ -292,13 +294,11 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       const open = partOf(id, partId, kind)
       open.deltas = true
       const blind = open.kind === "unknown" && !open.gates.text && !open.gates.reasoning
-      if (!blind && !open.clipped && (open.kind === "unknown" || open.gate)) {
+      if (!blind && !open.clipped && (open.kind === "unknown" || open.gate) && !(open.kind === "unknown" && open.over)) {
         open.raw += data.delta
-        if (open.kind === "unknown" && Buffer.byteLength(open.raw) > TEXT_CAP) {
-          const buf = Buffer.from(open.raw)
-          let start = buf.length - TEXT_CAP
-          while (start < buf.length && (buf[start]! & 0xc0) === 0x80) start++
-          open.raw = buf.subarray(start).toString("utf8")
+        if (open.kind === "unknown" && Buffer.byteLength(open.raw) > TEXT_CAP * 4) {
+          open.raw = clipBytes(open.raw, TEXT_CAP * 4)
+          open.over = true
         }
       }
       arm(id)

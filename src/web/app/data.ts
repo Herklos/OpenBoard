@@ -10,6 +10,7 @@ import { canonicalHash, domainTitle, newKindLabel, resolveRoute, takeHashToken }
 import { refusedRows, type RefusedFile } from "./rejected/model.ts"
 import { showSkeleton, statusPill, type StatusInput, SKELETON_AFTER_MS } from "./states.ts"
 
+
 export type ScreenRef = { id: string; title: string; builtin?: string; kind?: string; statuses?: string[] }
 export type DomainRow = {
   name: string

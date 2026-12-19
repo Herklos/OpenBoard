@@ -507,6 +507,63 @@ test("a running tool update does not store output, diff or err", () => {
   w.close()
 })
 
+test("an oversized untyped delta keeps the opening so secrets redact", () => {
+  const dir = board()
+  const w = writer(dir)
+  const prose = "Once upon a time sk-abcdEFGH1234 "
+  let stream = prose
+  while (Buffer.byteLength(stream) <= TEXT_CAP) stream += "tail "
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", delta: stream } })
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", time: { end: 1 } } } })
+  w.flush()
+  let raw = readRaw(dir)
+  assert.match(raw, /Once upon a time/)
+  assert.doesNotMatch(raw, /sk-abcdEFGH1234/)
+  assert.match(raw, /\[redacted\]/)
+  const marker = "PEMKEYMARKER99"
+  const pem = `-----BEGIN PRIVATE KEY-----\n${marker}\n-----END PRIVATE KEY-----\n`
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "q", delta: "A".repeat(TEXT_CAP + 80) } })
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "q", type: "text", text: pem + "B".repeat(TEXT_CAP), time: { end: 2 } } } })
+  w.flush()
+  raw = readRaw(dir)
+  assert.equal(raw.includes(marker), false)
+  assert.doesNotMatch(raw, /BEGIN PRIVATE KEY/)
+  w.close()
+})
+
+test("bash keeps a multiline command off the one-line target and read redacts it", () => {
+  const dir = board()
+  const w = writer(dir)
+  const command = "echo one\necho two\nTOKEN=supersecretvalue"
+  w.onEvent({
+    type: "message.part.updated",
+    data: { sessionID: "ses_ok", part: { id: "t", callID: "c", type: "tool", tool: "bash", state: { status: "completed", input: { command }, output: "ok" } } },
+  })
+  w.flush()
+  const line = JSON.parse(readRaw(dir).trim()) as { target?: string; cmd?: string }
+  assert.equal(line.target, "echo one")
+  assert.match(line.cmd ?? "", /echo two/)
+  assert.doesNotMatch(line.cmd ?? "", /supersecretvalue/)
+  const opts = { roots: [] as Array<string | undefined> }
+  const hidden = readTranscript(dir, "ses_ok", 0, undefined, { show: ["output"], readOnly: true, ...opts })
+  const masked = hidden?.lines.find((row) => row.type === "tool")
+  assert.equal(masked && masked.type === "tool" ? masked.cmd : "x", undefined)
+  assert.equal(masked && masked.type === "tool" ? masked.target : "", "echo one")
+  assert.equal(JSON.stringify(masked).includes("echo two"), false)
+  const gated = readTranscript(dir, "ses_ok", 0, undefined, { show: ["text"], readOnly: false, ...opts })
+  const bare = gated?.lines.find((row) => row.type === "tool")
+  assert.equal(bare && bare.type === "tool" ? bare.cmd : "x", undefined)
+  w.close()
+  const planted = "echo sk-abcdEFGH1234\nnext line"
+  writeFileSync(join(dir, "state", "sessions", "ses_ok.ndjson"), JSON.stringify({ ts: "2026-06-01T00:00:00.000Z", id: "c2", type: "tool", tool: "bash", status: "completed", target: "echo", cmd: planted }) + "\n")
+  const painted = readTranscript(dir, "ses_ok", 0, undefined, { show: ["output"], readOnly: false, ...opts })
+  const cmd = painted?.lines.find((row) => row.type === "tool" && row.id === "c2")
+  const text = cmd && cmd.type === "tool" ? cmd.cmd ?? "" : ""
+  assert.match(text, /next line/)
+  assert.doesNotMatch(text, /sk-abcdEFGH1234/)
+  assert.match(text, /\[redacted\]/)
+})
+
 test("odd session ids are stored under sha1 and ignored when not owned", () => {
   const dir = board()
   const w = writer(dir)

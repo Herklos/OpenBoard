@@ -12,7 +12,7 @@ export const LINK_REL = "noopener noreferrer"
 const HEAD = /^#{1,6}\s/
 
 export function mdBlocks(src: string): MdBlock[] {
-  const lines = src.replace(/\r\n/g, "\n").split("\n")
+  const lines = src.split(/\r?\n/)
   const out: MdBlock[] = []
   let i = 0
   const at = () => lines[i] ?? ""
