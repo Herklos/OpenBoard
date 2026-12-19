@@ -232,6 +232,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
       const real = window.fetch.bind(window)
       const queue = []
       window.__contextHeld = 0
+      window.__contextFetches = 0
       window.__contextReleased = false
       window.__releaseContext = () => {
         window.__contextReleased = true
@@ -239,6 +240,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
       }
       window.fetch = (input, init) => {
         const url = typeof input === "string" ? input : input?.url || ""
+        if (String(url).includes("/api/context")) window.__contextFetches += 1
         if (String(url).includes("/api/context") && !window.__contextReleased) {
           window.__contextHeld += 1
           const pending = real(input, init)
@@ -269,6 +271,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
     assert.equal(pitch, "Keep me", pitch === "Keep me" ? "" : String(await page.read(`document.querySelector("[data-save-receipt]")?.textContent || ""`) ?? ""))
     assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), false)
     assert.equal(Number(await page.read(`window.__contextHeld || 0`)), 1)
+    assert.equal(Number(await page.read(`window.__contextFetches || 0`)), 1)
   } finally {
     await page.close()
     await web.close()
