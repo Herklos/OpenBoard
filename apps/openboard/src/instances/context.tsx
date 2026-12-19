@@ -1,0 +1,54 @@
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { ApiError } from "@openboard/api"
+import { bootWebSession } from "../auth/hash-boot"
+import { createLocalClient, createLocalInstance, mapStatusFromError, type BoardInstance, type InstanceStatus } from "./store"
+
+export type InstancesValue = {
+  active: BoardInstance
+  status: InstanceStatus
+  client: ReturnType<typeof createLocalClient>
+  token: string
+  redirectPath: string | null
+}
+
+const InstancesContext = createContext<InstancesValue | null>(null)
+
+export function InstanceProvider({ children }: { children: ReactNode }) {
+  const boot = useMemo(() => bootWebSession(), [])
+  const client = useMemo(() => createLocalClient("", boot.token), [boot.token])
+  const [active, setActive] = useState<BoardInstance>(() => createLocalInstance(""))
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    let live = true
+    const apply = (status: InstanceStatus, error?: string) => {
+      if (!live) return
+      setActive((prev) => ({ ...prev, status, ...(error ? { error } : { error: undefined }) }))
+    }
+    client
+      .getHealth({ signal: ctrl.signal })
+      .then(() => client.getSnapshot({ signal: ctrl.signal }))
+      .then(() => apply("connected"))
+      .catch((error: unknown) => {
+        if (!live) return
+        if (error instanceof ApiError && error.kind === "aborted") return
+        apply(mapStatusFromError(error), error instanceof Error ? error.message : undefined)
+      })
+    return () => {
+      live = false
+      ctrl.abort()
+    }
+  }, [client])
+
+  const value = useMemo<InstancesValue>(
+    () => ({ active, status: active.status, client, token: boot.token, redirectPath: boot.redirectPath }),
+    [active, client, boot.token, boot.redirectPath],
+  )
+  return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>
+}
+
+export function useInstances(): InstancesValue {
+  const value = useContext(InstancesContext)
+  if (!value) throw new Error("useInstances must be used within InstanceProvider")
+  return value
+}

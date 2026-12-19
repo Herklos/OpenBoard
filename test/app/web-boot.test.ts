@@ -1,0 +1,82 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { ApiError } from "../../packages/api/src/index.ts"
+import { bootWebSession, hashToAppPath, takeHashToken } from "../../apps/openboard/src/auth/hash-boot.ts"
+import { createLocalInstance, mapStatusFromError, statusBadge } from "../../apps/openboard/src/instances/store.ts"
+
+test("takeHashToken extracts and strips #t= and #token= while preserving path and params", () => {
+  assert.deepEqual(takeHashToken("#t=secret123"), { token: "secret123", hash: "" })
+  assert.deepEqual(takeHashToken("#token=tok_abc"), { token: "tok_abc", hash: "" })
+  assert.deepEqual(takeHashToken("#/board&t=sec&q=hello"), { token: "sec", hash: "#/board&q=hello" })
+  assert.deepEqual(takeHashToken("#/needs?token=sec&filter=open"), { token: "sec", hash: "#/needs&filter=open" })
+  assert.deepEqual(takeHashToken("#/activity"), { token: "", hash: "#/activity" })
+  assert.deepEqual(takeHashToken(""), { token: "", hash: "" })
+})
+
+test("hashToAppPath maps legacy hash routes to Expo Router paths", () => {
+  assert.equal(hashToAppPath("#/board"), "/board")
+  assert.equal(hashToAppPath("#/needs"), "/needs")
+  assert.equal(hashToAppPath("#/activity"), "/activity")
+  assert.equal(hashToAppPath("#/agents"), "/agents")
+  assert.equal(hashToAppPath("#/settings"), "/settings")
+  assert.equal(hashToAppPath("#/"), "/board")
+  assert.equal(hashToAppPath("#/board/roadmap"), "/board")
+  assert.equal(hashToAppPath("#/product/signals"), "/board")
+  assert.equal(hashToAppPath("#/board&q=bug&scope=bugs"), "/board?q=bug&scope=bugs")
+  assert.equal(hashToAppPath("#/needs?filter=approvals"), "/needs?filter=approvals")
+  assert.equal(hashToAppPath(""), null)
+  assert.equal(hashToAppPath("#t=onlytoken"), null)
+})
+
+test("bootWebSession saves hash token, strips it from URL, and resolves redirect path", () => {
+  const store = new Map<string, string>()
+  const replaced: string[] = []
+  const env = {
+    location: { pathname: "/x/", search: "", hash: "#/needs&t=my-token&filter=open" },
+    history: { replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) } },
+    storage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+    },
+  }
+  const boot = bootWebSession(env)
+  assert.equal(boot.token, "my-token")
+  assert.equal(store.get("openboard-token"), "my-token")
+  assert.equal(boot.redirectPath, "/needs?filter=open")
+  assert.deepEqual(replaced, ["/x/"])
+})
+
+test("bootWebSession falls back to stored token when hash has no token", () => {
+  const store = new Map<string, string>([["openboard-token", "saved-tok"]])
+  const replaced: string[] = []
+  const env = {
+    location: { pathname: "/x/board", search: "", hash: "" },
+    history: { replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) } },
+    storage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+    },
+  }
+  const boot = bootWebSession(env)
+  assert.equal(boot.token, "saved-tok")
+  assert.equal(boot.redirectPath, null)
+  assert.deepEqual(replaced, [])
+})
+
+test("local instance store defaults and error status mapping", () => {
+  const local = createLocalInstance("")
+  assert.equal(local.id, "local")
+  assert.equal(local.name, "This board")
+  assert.equal(local.kind, "local")
+  assert.equal(local.status, "connecting")
+
+  assert.equal(mapStatusFromError(new ApiError({ kind: "revoked", status: 401, message: "revoked" })), "revoked")
+  assert.equal(mapStatusFromError(new ApiError({ kind: "expired", status: 401, message: "expired" })), "expired")
+  assert.equal(mapStatusFromError(new ApiError({ kind: "http_read_only", status: 403, message: "http" })), "read_only_http")
+  assert.equal(mapStatusFromError(new ApiError({ kind: "scope", status: 403, message: "scope" })), "read_only_scope")
+  assert.equal(mapStatusFromError(new ApiError({ kind: "network", status: 0, message: "offline" })), "unreachable")
+
+  const badge = statusBadge("connected")
+  assert.ok(badge.label.length > 0)
+  assert.ok(badge.glyph.length > 0)
+})
