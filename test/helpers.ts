@@ -219,6 +219,8 @@ export const stylesReadySource = `(async () => {
 
 type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
 
+const startupErrorTrap = `(() => { const errors = window.__obStartupErrors = []; addEventListener("error", (e) => { errors.push(e.message || (e.target && e.target.src) || "error") }, true); addEventListener("unhandledrejection", (e) => { errors.push(String(e.reason)) }) })()`
+
 export async function openChromeSession(url: string, release: () => Promise<void>, setup: [string, object?][] = []) {
   const ws = await openChromeSocket(url, release)
   let seq = 0
@@ -262,7 +264,7 @@ export async function openChromeSession(url: string, release: () => Promise<void
     const ready = (async () => {
         await send("Runtime.enable")
         await send("Page.enable")
-        for (const [method, params] of [["Network.enable"], ["Network.setCacheDisabled", { cacheDisabled: true }], ...setup] as [string, object?][]) await send(method, params)
+        for (const [method, params] of [["Network.enable"], ["Network.setCacheDisabled", { cacheDisabled: true }], ["Page.addScriptToEvaluateOnNewDocument", { source: startupErrorTrap }], ...setup] as [string, object?][]) await send(method, params)
       })()
       ready.catch(() => undefined)
       await Promise.race([ready, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("debugger setup timed out")), 10_000) })])
@@ -423,6 +425,7 @@ export async function waitForMounted(
     if (readyDoc) {
       if (await page.read(`document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? 0) === 0`)) {
         if (!emptySince) emptySince = Date.now()
+        if (Date.now() - emptySince >= 1_500 && await page.read("(window.__obStartupErrors || []).length > 0")) return false
         if (reloads < 2 && Date.now() - emptySince >= 1_500) {
           reloads += 1
           emptySince = 0

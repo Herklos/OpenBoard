@@ -137,10 +137,10 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
         done: document.querySelector("[data-done-line]")?.textContent || "",
         board: document.querySelector("[data-board]")?.innerText || "",
       })`) as typeof summary
-      if (/^\d+ cards$/.test(summary.count) && summary.board.includes("Ship the ledger") && summary.board.includes("Loose card") && /Last 7 days|No cards done yet/.test(summary.done)) break
+      if (summary.count === `${total} cards` && summary.board.includes("Ship the ledger") && summary.board.includes("Loose card") && /Last 7 days|No cards done yet/.test(summary.done)) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    assert.match(summary.count, /^\d+ cards$/)
+    assert.equal(summary.count, `${total} cards`)
     assert.match(summary.board, /Ship the ledger/)
     assert.match(summary.board, /Loose card/)
     assert.match(summary.done, /Last 7 days|No cards done yet/)
