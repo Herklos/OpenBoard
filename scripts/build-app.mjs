@@ -54,6 +54,7 @@ const inputFiles = () => {
   for (const name of ["package.json", "app.json", "tsconfig.json", "metro.config.js"]) addTree(files, join(appDir, name), name)
   addTree(files, join(appDir, "src"), "src")
   addTree(files, join(appDir, "assets"), "assets")
+  addTree(files, join(root, "package-lock.json"), "package-lock.json")
   files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
   return files
 }

@@ -60,7 +60,8 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
   }
   const asset = bundle.assets[found.key]!
   const raw = Buffer.from(asset.body, asset.encoding)
-  const gzip = String(req.headers["accept-encoding"] ?? "").toLowerCase().includes("gzip") && compressible(asset.type) && raw.length > 1024
+  const eligible = compressible(asset.type) && raw.length > 1024
+  const gzip = String(req.headers["accept-encoding"] ?? "").toLowerCase().includes("gzip") && eligible
   const payload = gzip ? gzipSync(raw) : raw
   finish(req, res, found.status, {
     "Content-Type": asset.type,
@@ -68,7 +69,8 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
     "Content-Security-Policy": buildExpoCsp(bundle.csp),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    ...(gzip ? { "Content-Encoding": "gzip", Vary: "Accept-Encoding" } : {}),
+    ...(eligible ? { Vary: "Accept-Encoding" } : {}),
+    ...(gzip ? { "Content-Encoding": "gzip" } : {}),
   }, payload)
   return true
 }

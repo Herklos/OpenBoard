@@ -81,6 +81,7 @@ test("the entry script is immutable and gzipped", async () => {
   assert.equal(plain.status, 200)
   assert.match(String(plain.headers["content-type"] ?? ""), /javascript/)
   assert.match(String(plain.headers["cache-control"] ?? ""), /immutable/)
+  assert.equal(plain.headers["vary"], "Accept-Encoding")
   const gzipped = await call(port, path, "GET", { "accept-encoding": "gzip" })
   assert.equal(gzipped.status, 200)
   assert.equal(gzipped.headers["content-encoding"], "gzip")
