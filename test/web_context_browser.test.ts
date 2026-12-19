@@ -142,24 +142,25 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     const boardDir = join(project.dir, ".board")
     const waitInbox = () => waitFor(async () => existsSync(inbox) && readdirSync(inbox).some((name) => name.endsWith(".json")), { timeout: 10_000, interval: 50 })
     assert.equal(await waitInbox(), true)
+    let receipt = { text: "", role: "" }
+    await waitFor(async () => {
+      receipt = await page.read(`(() => {
+        const node = document.querySelector("[data-context] [data-save-receipt]")
+        return { text: (node?.textContent || "").trim(), role: node?.getAttribute("role") || "" }
+      })()`) as typeof receipt
+      return receipt.role === "status" && /^Saved · \d{2}:\d{2}$/.test(receipt.text)
+    }, { timeout: 10_000, interval: 30 })
+    assert.equal(receipt.role, "status")
+    assert.match(receipt.text, /^Saved · \d{2}:\d{2}$/)
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
     assert.match(readFileSync(join(boardDir, "context.yaml"), "utf8"), /pitch:\s*Round trip/)
-    let saved = { pitch: "", receipt: "", role: "" }
+    let saved = ""
     await waitFor(async () => {
-      saved = await page.read(`(() => {
-        const node = document.querySelector("[data-context] [data-save-receipt]")
-        return {
-          pitch: document.querySelector("#pitch")?.value || "",
-          receipt: (node?.textContent || "").trim(),
-          role: node?.getAttribute("role") || "",
-        }
-      })()`) as typeof saved
-      return saved.pitch === "Round trip" && saved.role === "status" && /^Saved\b/.test(saved.receipt)
+      saved = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
+      return saved === "Round trip"
     }, { timeout: 60_000, interval: 100 })
-    assert.equal(saved.pitch, "Round trip")
-    assert.equal(saved.role, "status")
-    assert.match(saved.receipt, /^Saved\b/)
+    assert.equal(saved, "Round trip")
     await page.read(`document.querySelector('[aria-label^="Delete note"]').click(); true`)
     await page.read(`document.querySelector('[role="dialog"] [aria-label="Delete note"]').click(); true`)
     assert.equal(await waitInbox(), true)
@@ -229,7 +230,8 @@ test("save stays disabled until the first context load finishes", { skip: chrome
         const url = typeof input === "string" ? input : input?.url || ""
         if (String(url).includes("/api/context") && !window.__contextReleased) {
           window.__contextHeld += 1
-          return new Promise((resolve, reject) => { queue.push(() => real(input, init).catch(() => real(input, init)).then(resolve, reject)) })
+          const run = (left) => real(input, init).catch((err) => left > 0 ? new Promise((r) => setTimeout(r, 100)).then(() => run(left - 1)) : Promise.reject(err))
+          return new Promise((resolve, reject) => { queue.push(() => run(2).then(resolve, reject)) })
         }
         return real(input, init)
       }

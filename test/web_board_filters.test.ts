@@ -97,13 +97,19 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     while (Date.now() < cleared && String(await page.read("location.hash")).includes("epic=")) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("epic="), false)
     const unfilteredUntil = Date.now() + 8_000
-    let unfiltered = { count: "", board: "" }
+    let unfiltered = { count: "", ids: "" }
     while (Date.now() < unfilteredUntil) {
-      unfiltered = await page.read(`({ count: (document.querySelector("[data-board-count]")?.textContent || "").trim(), board: document.querySelector("[data-board]")?.innerText || "" })`) as typeof unfiltered
-      if (/^\d+ cards$/.test(unfiltered.count) && unfiltered.board.includes("Ship the ledger") && unfiltered.board.includes("Loose card")) break
+      unfiltered = await page.read(`({
+        count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
+        ids: [...document.querySelectorAll("[data-board] .bcard-id")].map((node) => (node.textContent || "").trim()).sort().join(","),
+      })`) as typeof unfiltered
+      const ids = unfiltered.ids ? unfiltered.ids.split(",") : []
+      if (/^\d+ cards$/.test(unfiltered.count) && ids.includes(feature) && ids.includes(loose)) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.match(unfiltered.count, /^\d+ cards$/)
+    assert.equal(unfiltered.ids.split(",").includes(feature), true, unfiltered.ids)
+    assert.equal(unfiltered.ids.split(",").includes(loose), true, unfiltered.ids)
     const total = Number(/^(\d+)/.exec(unfiltered.count)?.[1])
     assert.match(await openMenu("agent"), /builder/)
     await page.read(`document.querySelector("[data-menu='agent'] [data-option='builder']")?.click()`)
@@ -197,3 +203,22 @@ test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrow
     for (const width of [1280, 820]) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false })
       for (const name of ["epic", "agent", "filter"]) {
+        await page.read(`document.querySelector("[data-filter='${name}']")?.click()`)
+        const box = await page.read(`(() => {
+          const menu = document.querySelector("[data-menu='${name}']")?.closest(".pick-menu")
+          if (!menu) return null
+          const rect = menu.getBoundingClientRect()
+          const view = document.documentElement.clientWidth
+          return { left: rect.left, right: rect.right, view, overflow: document.documentElement.scrollWidth > view + 1 }
+        })()`) as { left: number; right: number; view: number; overflow: boolean } | null
+        assert.ok(box, `${name} at ${width}`)
+        assert.equal(box.overflow, false, `${name} overflow at ${width}`)
+        assert.ok(box.left >= -1 && box.right <= box.view + 1, `${name} box ${box.left}-${box.right} view ${box.view}`)
+        await page.read(`document.querySelector("[data-filter='${name}']")?.click()`)
+      }
+    }
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
