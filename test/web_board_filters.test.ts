@@ -81,6 +81,8 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("epic="), false)
     await openMenu("epic")
+    const optionReadyAgain = Date.now() + 8_000
+    while (Date.now() < optionReadyAgain && !await page.read(`Boolean(document.querySelector("[data-menu='epic'] [data-option='${epic.id}']"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(await page.read(`Boolean(document.querySelector("[data-menu='epic'] [data-option='${epic.id}']"))`), true)
     await page.read(`document.querySelector("[data-menu='epic'] [data-option='${epic.id}']").click()`)
     await page.read(`document.querySelector("[data-menu='epic'] [data-apply]")?.click()`)
