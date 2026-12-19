@@ -178,12 +178,12 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderCtrlRef.current = null
     olderAfterRef.current = 0
     olderMinRef.current = null
+    setTruncated(false)
     if (!cardId) {
       loadRef.current = null
       setStatus("idle")
       setRecord(null)
       setEvents([])
-      setTruncated(false)
       setError(null)
       return
     }
@@ -200,6 +200,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         setStatus("loading")
         setActionError(null)
         setEvents([])
+        setTruncated(false)
       }
       client.getRecord(cardId, { signal: reqCtrl.signal }).then((nextRecord) => {
         if (!live || id !== reqId) return
@@ -223,6 +224,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         if (initial) setTruncated(page.truncated === true)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || ignored(reason)) return
+        if (initial) setTruncated(false)
         setError((prev) => prev ?? message(reason))
       })
     }
