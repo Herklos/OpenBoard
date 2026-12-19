@@ -206,7 +206,7 @@ export const stylesReadySource = `(async () => {
       link.addEventListener("error", () => resolve(true), { once: true })
     }))
   }
-  await Promise.all(pending)
+  await Promise.race([Promise.all(pending), new Promise((resolve) => setTimeout(resolve, 2000))])
   const deadline = performance.now() + 2000
   const pendingMotion = () => document.getAnimations().some((anim) => {
     const timing = anim.effect && anim.effect.getTiming ? anim.effect.getTiming() : null
@@ -504,7 +504,8 @@ export async function waitForMounted(
         if (${canReload}) {
           const booted = Boolean(window.__obApiStarted) || (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
           const appFailed = (window.__obScriptErrors || []).some((s) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(String(s))) || !(performance.getEntriesByType?.("resource") || []).some((e) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(e.name))
-          if (appFailed && !booted) {
+          const hasAppTag = [...document.querySelectorAll('script[type="module"][src]')].some((el) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(el.getAttribute("src") || el.src || ""))
+          if (hasAppTag && appFailed && !booted) {
             window.__obReloading = true
             location.reload()
             return "reload"

@@ -51,7 +51,7 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
   const openCard = async (id: string) => {
     const search = `?v=${++nav}`
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&card=${encodeURIComponent(id)}` })
-    assert.equal(await waitForMounted(page, `document.querySelector(".drawer-idrow")?.innerText?.includes(${JSON.stringify(id)}) && Boolean(document.querySelector("#card-title"))`, { search, timeout: 20_000, interval: 60 }), true, id)
+    assert.equal(await waitForMounted(page, `!document.querySelector("[data-view-error], [data-offline]") && document.querySelector(".drawer-idrow")?.innerText?.includes(${JSON.stringify(id)}) && Boolean(document.querySelector("#card-title"))`, { search, timeout: 20_000, interval: 60 }), true, id)
   }
   const scan = async (label: string) => {
     await page.read(axeSource)
