@@ -1,0 +1,176 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createApiClient, type FetchLike } from "../../packages/api/src/index.ts"
+import {
+  buildFilterChips,
+  buildOneTapPayload,
+  cardTapMode,
+  extractCardJump,
+  filterRoadmapRows,
+  formatCardCost,
+  formatCardFooter,
+  formatCardReason,
+  formatProgress,
+  parseBoardQuery,
+  roadmapStageCounts,
+  stageLabel,
+} from "../../apps/openboard/src/board/model.ts"
+import {
+  extractAcceptance,
+  extractCardSummary,
+  extractEvidenceFiles,
+  formatUsage,
+  mergeTimelineEvents,
+  resolveCardActions,
+} from "../../apps/openboard/src/board/card-model.ts"
+
+function mockFetch(responseBody: unknown): { fetch: FetchLike; urls: string[] } {
+  const urls: string[] = []
+  const fetch: FetchLike = async (input) => {
+    urls.push(String(input))
+    return new Response(JSON.stringify(responseBody), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })
+  }
+  return { fetch, urls }
+}
+
+test("api client getBoard encodes query params and getRoadmap hits /api/view/roadmap", async () => {
+  const boardMock = mockFetch({ columns: [], offscreen: { failed: 0, cancelled: 0, columns: [] }, counts: { all: 0 }, total: 0 })
+  const client = createApiClient({ baseUrl: "http://127.0.0.1:4173", fetch: boardMock.fetch })
+  await client.getBoard({ scope: "bugs", q: "crash", epic: "E-1", agent: "builder", type: "Bug", blocked: true, done: "30d" })
+  assert.equal(
+    boardMock.urls[0],
+    "http://127.0.0.1:4173/api/board?scope=bugs&q=crash&epic=E-1&agent=builder&type=Bug&blocked=1&done=30d",
+  )
+
+  const defaultMock = mockFetch({ columns: [], offscreen: { failed: 0, cancelled: 0, columns: [] }, counts: {}, total: 0 })
+  const client2 = createApiClient({ baseUrl: "http://127.0.0.1:4173", fetch: defaultMock.fetch })
+  await client2.getBoard({ scope: "all", done: "7d" })
+  assert.equal(defaultMock.urls[0], "http://127.0.0.1:4173/api/board?scope=all")
+
+  const roadMock = mockFetch({ releases: [] })
+  const client3 = createApiClient({ baseUrl: "http://127.0.0.1:4173", fetch: roadMock.fetch })
+  const road = await client3.getRoadmap()
+  assert.equal(roadMock.urls[0], "http://127.0.0.1:4173/api/view/roadmap")
+  assert.deepEqual(road.releases, [])
+})
+
+test("board query parsing, stage labels, filter chips, and card jump", () => {
+  assert.equal(stageLabel("needs_you"), "Needs me")
+  assert.equal(stageLabel("failed"), "Failed")
+  assert.equal(stageLabel("cancelled"), "Cancelled")
+  assert.equal(stageLabel("running"), "Running")
+
+  const parsed = parseBoardQuery({ scope: "features", q: "auth", epic: "E-1,none", blocked: "1", done: "30d" })
+  assert.deepEqual(parsed, { scope: "features", q: "auth", epic: "E-1,none", agent: "", type: "", blocked: true, done: "30d" })
+
+  const fallback = parseBoardQuery({ scope: "invalid", done: "nope" })
+  assert.equal(fallback.scope, "all")
+  assert.equal(fallback.done, "7d")
+  assert.equal(fallback.blocked, false)
+
+  const chips = buildFilterChips(parsed, new Map([["E-1", "Auth"]]))
+  assert.deepEqual(
+    chips.map((c) => c.label),
+    ["Epic: E-1 Auth", "Epic: No epic", "Blocked only"],
+  )
+
+  assert.equal(extractCardJump("TASK-42"), "TASK-42")
+  assert.equal(extractCardJump("#SPEC-7"), "SPEC-7")
+  assert.equal(extractCardJump("hello world"), null)
+})
+
+test("card formatting helpers and one-tap payloads", () => {
+  assert.deepEqual(formatCardCost(null), { text: "—", warn: false, show: false })
+  assert.deepEqual(formatCardCost({ usd: 1.5, budgetUsd: 2 }), { text: "$1.5 / $2", warn: false, show: true })
+  assert.deepEqual(formatCardCost({ usd: 1.8, budgetUsd: 2 }), { text: "$1.8 / $2", warn: true, show: true })
+  assert.deepEqual(formatCardCost({ usd: 1250, partial: true }), { text: "≥ $1.25k", warn: false, show: true })
+
+  assert.equal(
+    formatProgress({ mode: "steps", steps: ["a", "b", "c"], current: 1, stepName: "Build", subtasks: { done: 2, total: 5 } }),
+    "Build · step 2 of 3 · 2 of 5 subtasks",
+  )
+  assert.equal(
+    formatProgress({ mode: "children", done: 3, total: 4, checks: { done: 2, total: 2 } }),
+    "3 of 4 tasks · 2 of 2 checks",
+  )
+
+  assert.equal(formatCardReason("TASK-1", "TASK-1: waiting on review"), "Waiting on review")
+  assert.equal(formatCardReason("TASK-1", "Needs approval"), "Needs approval")
+
+  const now = Date.parse("2026-12-19T12:00:00Z")
+  assert.equal(
+    formatCardFooter({ stage: "draft", ctx: { parent: { id: "EPIC-1", title: "P", kind: "epic" } } }, now),
+    "starts when you approve EPIC-1",
+  )
+  assert.equal(
+    formatCardFooter({ stage: "running", whoLine: { role: "builder", verb: "working", since: "2026-12-19T11:55:00Z", live: true } }, now),
+    "builder · working 5m",
+  )
+
+  assert.equal(cardTapMode(undefined), "open")
+  assert.equal(cardTapMode({ verb: "open", label: "Open", oneTap: true }), "open")
+  assert.equal(cardTapMode({ verb: "approve", label: "Approve", oneTap: false }), "open")
+  assert.equal(cardTapMode({ verb: "approve", label: "Approve", oneTap: true }), "act")
+
+  const seen = { phase: "review", step: "gate", pendingHash: "abc" }
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "approve", label: "Approve", seen }),
+    { action: "approve", id: "TASK-9", seen },
+  )
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "choose", label: "Option A", option: "a", hash: "h1" }),
+    { action: "choose", id: "TASK-9", option: "a", hash: "h1" },
+  )
+})
+
+test("roadmap filtering and stage counts", () => {
+  const rows = [
+    { id: "v0.12", title: "0.12", released: true, stages: { done: 5 }, toGo: 0 },
+    { id: "v0.13", title: "0.13", released: false, stages: { done: 2, running: 1, ready: 3 }, toGo: 4 },
+  ]
+  const activeOnly = filterRoadmapRows(rows, false, "")
+  assert.deepEqual(activeOnly.shown.map((r) => r.id), ["v0.13"])
+  assert.equal(activeOnly.releasedCount, 1)
+
+  const withReleased = filterRoadmapRows(rows, true, "v0.12")
+  assert.deepEqual(withReleased.shown.map((r) => r.id), ["v0.12"])
+  assert.equal(withReleased.picked, "v0.12")
+
+  const stages = roadmapStageCounts(rows[1]!)
+  assert.deepEqual(
+    stages.map((s) => [s.stage, s.count]),
+    [["done", 2], ["running", 1], ["ready", 3]],
+  )
+})
+
+test("card detail model helpers extract summary, acceptance, files, usage, timeline, and actions", () => {
+  assert.equal(extractCardSummary({ goal: "Ship A6", body: "Ignored when goal set" }), "Ship A6")
+  assert.equal(extractCardSummary({ body: "Fallback body" }), "Fallback body")
+
+  const acc = extractAcceptance({ acceptance: [{ text: "Works on phone", met: true }, { text: "Passes gate", met: false }] })
+  assert.deepEqual(acc, [{ text: "Works on phone", met: true }, { text: "Passes gate", met: false }])
+
+  const files = extractEvidenceFiles({ evidence: { files: [{ path: "apps/openboard/src/app/board.tsx" }] } })
+  assert.deepEqual(files, ["apps/openboard/src/app/board.tsx"])
+
+  assert.equal(formatUsage({ usage: { tokens: 12500, cost_usd: 0.42 } }), "12.5k tokens · $0.42")
+
+  const merged = mergeTimelineEvents(
+    [{ seq: 2, t: "2026-12-19T10:01:00Z", verb: "edit", target: "board.tsx" }],
+    [
+      { seq: 1, at: "2026-12-19T10:00:00Z", event: "created", actor: "user" },
+      { seq: 2, at: "2026-12-19T10:01:00Z", event: "duplicate" },
+    ],
+  )
+  assert.deepEqual(merged.map((e) => e.seq), [1, 2])
+  assert.equal(merged[0]!.label, "created · user")
+  assert.equal(merged[1]!.label, "edit · board.tsx")
+
+  const seen = { phase: "review", step: "check", pendingHash: "h99" }
+  const actions = resolveCardActions({ id: "TASK-5", status: "needs_you", seen })
+  assert.deepEqual(actions.map((a) => a.verb), ["approve", "reject"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "done" }), [])
+})

@@ -1,4 +1,4 @@
-import type { Agents, CardEvents, Health, Inbox, Pulse, Query, Snapshot } from "../contract/types.ts"
+import type { Agents, BoardPayload, BoardQuery, CardEvents, Health, Inbox, Pulse, Query, RoadmapPayload, Snapshot } from "../contract/types.ts"
 import type { Transport } from "./request.ts"
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -51,6 +51,21 @@ export function readEndpoints(transport: Transport) {
     },
     getSetup(init?: Query): Promise<unknown> {
       return transport.request("GET", "/api/setup", init)
+    },
+    getBoard(init?: BoardQuery & Query): Promise<BoardPayload> {
+      const path = `/api/board${query({
+        scope: init?.scope || "all",
+        q: init?.q || undefined,
+        epic: init?.epic || undefined,
+        agent: init?.agent || undefined,
+        type: init?.type || undefined,
+        blocked: init?.blocked === true ? "1" : undefined,
+        done: init?.done && init.done !== "7d" ? init.done : undefined,
+      })}`
+      return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
+    },
+    getRoadmap(init?: Query): Promise<RoadmapPayload> {
+      return transport.request("GET", "/api/view/roadmap", init)
     },
   }
 }

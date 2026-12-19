@@ -1,0 +1,208 @@
+import { useCallback, useEffect, useState } from "react"
+import { ApiError, subscribeLive, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
+import { useInstances } from "../instances/context"
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : "Request failed"
+}
+
+function ignored(error: unknown): boolean {
+  return error instanceof ApiError && error.kind === "aborted"
+}
+
+export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload | null; loading: boolean; error: string | null; refresh: () => void } {
+  const { client, token, active } = useInstances()
+  const [data, setData] = useState<BoardPayload | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  const refresh = useCallback(() => setTick((value) => value + 1), [])
+  const key = `${query.scope}|${query.q}|${query.epic}|${query.agent}|${query.type}|${query.blocked ? 1 : 0}|${query.done}`
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    let live = true
+    setLoading(true)
+    const load = () => {
+      client.getBoard({ ...query, signal: ctrl.signal }).then((next) => {
+        if (!live) return
+        setData(next)
+        setError(null)
+        setLoading(false)
+      }).catch((reason: unknown) => {
+        if (!live || ignored(reason)) return
+        setError(message(reason))
+        setLoading(false)
+      })
+    }
+    load()
+    void subscribeLive({
+      baseUrl: active.baseUrl,
+      token,
+      signal: ctrl.signal,
+      onEvent: (event) => {
+        if (event.type === "changed" || event.type === "reset") load()
+      },
+      onPoll: () => {
+        load()
+      },
+    })
+    return () => {
+      live = false
+      ctrl.abort()
+    }
+  }, [client, token, active.baseUrl, key, tick, query])
+
+  return { data, loading, error, refresh }
+}
+
+export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolean; error: string | null; refresh: () => void } {
+  const { client, token, active } = useInstances()
+  const [data, setData] = useState<RoadmapPayload | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+  const refresh = useCallback(() => setTick((value) => value + 1), [])
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    let live = true
+    setLoading(true)
+    const load = () => {
+      client.getRoadmap({ signal: ctrl.signal }).then((next) => {
+        if (!live) return
+        setData(next)
+        setError(null)
+        setLoading(false)
+      }).catch((reason: unknown) => {
+        if (!live || ignored(reason)) return
+        setError(message(reason))
+        setLoading(false)
+      })
+    }
+    load()
+    void subscribeLive({
+      baseUrl: active.baseUrl,
+      token,
+      signal: ctrl.signal,
+      onEvent: (event) => {
+        if (event.type === "changed" || event.type === "reset") load()
+      },
+      onPoll: () => {
+        load()
+      },
+    })
+    return () => {
+      live = false
+      ctrl.abort()
+    }
+  }, [client, token, active.baseUrl, tick])
+
+  return { data, loading, error, refresh }
+}
+
+export type CardDetailModel = {
+  status: "idle" | "loading" | "missing" | "error" | "ready"
+  record: Record<string, unknown> | null
+  events: CardEvent[]
+  truncated: boolean
+  error: string | null
+  actionError: string | null
+  busy: string | null
+  refresh: () => void
+  loadOlder: () => void
+  runAction: (payload: Record<string, unknown>) => Promise<void>
+}
+
+export function useCardDetail(cardId: string | null): CardDetailModel {
+  const { client } = useInstances()
+  const [status, setStatus] = useState<CardDetailModel["status"]>(cardId ? "loading" : "idle")
+  const [record, setRecord] = useState<Record<string, unknown> | null>(null)
+  const [events, setEvents] = useState<CardEvent[]>([])
+  const [truncated, setTruncated] = useState(false)
+  const [cursor, setCursor] = useState<number | undefined>(undefined)
+  const [error, setError] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [tick, setTick] = useState(0)
+
+  useEffect(() => {
+    if (!cardId) {
+      setStatus("idle")
+      setRecord(null)
+      setEvents([])
+      setTruncated(false)
+      setCursor(undefined)
+      setError(null)
+      return
+    }
+    const ctrl = new AbortController()
+    let live = true
+    setStatus("loading")
+    setActionError(null)
+    Promise.all([
+      client.getRecord(cardId, { signal: ctrl.signal }),
+      client.getCardEvents(cardId, { signal: ctrl.signal }),
+    ]).then(([nextRecord, page]) => {
+      if (!live) return
+      setRecord(nextRecord)
+      setEvents(page.events)
+      setTruncated(page.truncated === true)
+      setCursor(page.next)
+      setError(null)
+      setStatus("ready")
+    }).catch((reason: unknown) => {
+      if (!live || ignored(reason)) return
+      if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
+        setStatus("missing")
+        setRecord(null)
+        setError(null)
+        return
+      }
+      setError(message(reason))
+      setStatus("error")
+    })
+    return () => {
+      live = false
+      ctrl.abort()
+    }
+  }, [client, cardId, tick])
+
+  const refresh = useCallback(() => setTick((value) => value + 1), [])
+
+  const loadOlder = useCallback(() => {
+    if (!cardId || !truncated) return
+    const ctrl = new AbortController()
+    client.getCardEvents(cardId, { after: cursor, signal: ctrl.signal }).then((page) => {
+      setEvents((prev) => {
+        const bySeq = new Map(prev.map((event) => [event.seq, event]))
+        for (const event of page.events) bySeq.set(event.seq, event)
+        return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+      })
+      setTruncated(page.truncated === true)
+      setCursor(page.next)
+    }).catch((reason: unknown) => {
+      if (ignored(reason)) return
+      setActionError(message(reason))
+    })
+  }, [client, cardId, truncated, cursor])
+
+  const runAction = useCallback(async (payload: Record<string, unknown>) => {
+    setBusy(typeof payload.action === "string" ? payload.action : "action")
+    setActionError(null)
+    try {
+      const result = await client.postAction(payload)
+      if (result.code && result.sentence) {
+        setActionError(result.sentence)
+        return
+      }
+      setTick((value) => value + 1)
+    } catch (reason) {
+      setActionError(message(reason))
+    } finally {
+      setBusy(null)
+    }
+  }, [client])
+
+  return { status, record, events, truncated, error, actionError, busy, refresh, loadOlder, runAction }
+}

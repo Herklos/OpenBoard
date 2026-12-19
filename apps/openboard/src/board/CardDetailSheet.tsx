@@ -1,0 +1,104 @@
+import { ScrollView, Text, View } from "react-native"
+import type { ButtonVariant } from "../components/ui"
+import { Button, Card, Dialog, Pill } from "../components/ui"
+import { useTheme, useViewport } from "../theme"
+import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatUsage, mergeTimelineEvents, resolveCardActions } from "./card-model"
+import { stageLabel } from "./model"
+import { useCardDetail } from "./use-board-data"
+
+const TONE: Record<string, ButtonVariant> = { primary: "accent", danger: "danger", secondary: "secondary" }
+
+export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; onClose: () => void }) {
+  const { theme } = useTheme()
+  const { isPhone } = useViewport()
+  const detail = useCardDetail(cardId)
+  const record = detail.record
+  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
+  const meta = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
+  const title = typeof record?.title === "string" ? record.title : cardId ?? "Card"
+  const summary = record ? extractCardSummary(record) : ""
+  const acceptance = record ? extractAcceptance(record) : []
+  const files = record ? extractEvidenceFiles(record) : []
+  const usage = record ? formatUsage(record) : ""
+  const actions = record ? resolveCardActions(record) : []
+  const history = record && Array.isArray(record.history) ? record.history as Record<string, unknown>[] : []
+  const timeline = mergeTimelineEvents(detail.events, history)
+  const parked = record?.parked && typeof record.parked === "object" ? record.parked as { reason?: string; attempts?: number; error?: string; last?: string } : null
+  const kind = typeof record?.kind === "string" ? record.kind : typeof record?.type === "string" ? record.type : ""
+  const status = typeof record?.status === "string" ? record.status : ""
+
+  return (
+    <Dialog open={cardId !== null} onClose={onClose} title={detail.status === "ready" ? String(record?.id ?? cardId) : "Card"} testID="card-detail">
+      <ScrollView style={{ maxHeight: isPhone ? 520 : 640 }} contentContainerStyle={{ gap: theme.space[3], paddingBottom: theme.space[4] }}>
+        {detail.status === "loading" ? <Text style={ink}>Loading card…</Text> : null}
+        {detail.status === "missing" ? <Text style={ink}>This card was not found.</Text> : null}
+        {detail.status === "error" ? (
+          <View style={{ gap: theme.space[2] }}>
+            <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{detail.error}</Text>
+            <Button variant="secondary" onPress={detail.refresh}>Retry</Button>
+          </View>
+        ) : null}
+        {detail.status === "ready" && record ? (
+          <View style={{ gap: theme.space[3] }}>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
+              <Pill>{String(record.id ?? cardId)}</Pill>
+              {kind ? <Pill tone="info">{kind}</Pill> : null}
+              {status ? <Pill tone={status === "failed" || status === "blocked" ? "danger" : "neutral"}>{stageLabel(status)}</Pill> : null}
+            </View>
+            <Text style={{ ...ink, fontSize: theme.typography.drawer.fontSize, lineHeight: theme.typography.drawer.lineHeight, fontWeight: "700" }}>{title}</Text>
+            {summary ? <Text style={{ ...ink, fontSize: theme.typography.body.fontSize, lineHeight: theme.typography.body.lineHeight }}>{summary}</Text> : null}
+            {parked ? (
+              <Card tone="warn" padding="compact">
+                <Text style={{ ...ink, fontWeight: "600" }}>Parked</Text>
+                {parked.reason ? <Text style={meta}>{parked.reason}</Text> : null}
+                {parked.error ? <Text style={{ ...meta, color: theme.colors.danger }}>{parked.error}</Text> : null}
+                {typeof parked.attempts === "number" ? <Text style={meta}>{`${parked.attempts} attempts`}</Text> : null}
+                {parked.last ? <Text style={meta}>{parked.last}</Text> : null}
+              </Card>
+            ) : null}
+            {actions.length ? (
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
+                {actions.map((action) => (
+                  <Button
+                    key={action.verb}
+                    variant={TONE[action.tone] ?? "secondary"}
+                    busy={detail.busy === action.verb}
+                    disabled={detail.busy !== null && detail.busy !== action.verb}
+                    onPress={() => {
+                      void detail.runAction({ action: action.verb, id: String(record.id ?? cardId), ...(action.seen ? { seen: action.seen } : {}) })
+                    }}
+                  >
+                    {action.label}
+                  </Button>
+                ))}
+              </View>
+            ) : null}
+            {detail.actionError ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{detail.actionError}</Text> : null}
+            {acceptance.length ? (
+              <View style={{ gap: theme.space[2] }}>
+                <Text style={{ ...ink, fontWeight: "700" }}>Acceptance</Text>
+                {acceptance.map((item) => (
+                  <Text key={item.text} style={meta}>{`${item.met ? "✓" : "○"} ${item.text}`}</Text>
+                ))}
+              </View>
+            ) : null}
+            {usage || files.length ? (
+              <View style={{ gap: theme.space[1] }}>
+                <Text style={{ ...ink, fontWeight: "700" }}>Usage & evidence</Text>
+                {usage ? <Text style={meta}>{usage}</Text> : null}
+                {files.map((file) => <Text key={file} style={{ ...meta, fontFamily: theme.fonts.mono }}>{file}</Text>)}
+              </View>
+            ) : null}
+            <View style={{ gap: theme.space[2] }}>
+              <Text style={{ ...ink, fontWeight: "700" }}>Timeline</Text>
+              {timeline.length ? timeline.map((event) => (
+                <Text key={event.seq} style={meta}>{event.label}</Text>
+              )) : <Text style={meta}>No events yet.</Text>}
+              {detail.truncated ? <Button variant="secondary" size="sm" onPress={detail.loadOlder}>Load older</Button> : null}
+            </View>
+          </View>
+        ) : null}
+      </ScrollView>
+    </Dialog>
+  )
+}

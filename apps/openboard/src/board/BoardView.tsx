@@ -1,0 +1,159 @@
+import { useEffect, useMemo, useState } from "react"
+import { Pressable, ScrollView, Text, TextInput, View } from "react-native"
+import type { BoardColumn, BoardQuery } from "@openboard/api"
+import { Button, Pill } from "../components/ui"
+import { useInstances } from "../instances/context"
+import { useTheme, useViewport } from "../theme"
+import { BoardCardItem } from "./BoardCardItem"
+import { buildFilterChips, buildOneTapPayload, DONE_PERIODS, extractCardJump, SCOPES, stageLabel } from "./model"
+import { useBoardData } from "./use-board-data"
+
+function dropChip(query: Required<BoardQuery>, kind: string, value: string): Required<BoardQuery> {
+  const cut = (current: string) => current.split(",").map((item) => item.trim()).filter((item) => item && item !== value).join(",")
+  if (kind === "epic") return { ...query, epic: cut(query.epic) }
+  if (kind === "agent") return { ...query, agent: cut(query.agent) }
+  if (kind === "type") return { ...query, type: cut(query.type) }
+  return { ...query, blocked: false }
+}
+
+export function BoardView({ query, onQuery, onSelect }: {
+  query: Required<BoardQuery>
+  onQuery: (next: Required<BoardQuery>) => void
+  onSelect: (id: string) => void
+}) {
+  const { theme } = useTheme()
+  const { isPhone } = useViewport()
+  const { client } = useInstances()
+  const { data, loading, error, refresh } = useBoardData(query)
+  const [text, setText] = useState(query.q)
+  const [off, setOff] = useState(false)
+  const [stage, setStage] = useState("needs_you")
+
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      if (text !== query.q) onQuery({ ...query, q: text })
+    }, 250)
+    return () => clearTimeout(handle)
+  }, [text, query, onQuery])
+
+  const columns = useMemo(() => {
+    if (!data) return [] as BoardColumn[]
+    return off ? [...data.columns, ...data.offscreen.columns] : data.columns
+  }, [data, off])
+
+  useEffect(() => {
+    if (!columns.some((column) => column.stage === stage) && columns[0]) setStage(columns[0].stage)
+  }, [columns, stage])
+
+  const titles = useMemo(() => new Map((data?.options?.epics ?? []).map((epic) => [epic.id, epic.title])), [data])
+  const chips = buildFilterChips(query, titles)
+  const active = columns.find((column) => column.stage === stage) ?? columns[0]
+  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
+  const meta = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
+
+  const cycleDone = () => {
+    const index = DONE_PERIODS.indexOf(query.done)
+    const done = DONE_PERIODS[(index + 1) % DONE_PERIODS.length] ?? "7d"
+    onQuery({ ...query, done })
+  }
+
+  const act = (id: string, action: NonNullable<NonNullable<BoardColumn["cards"][number]["attention"]>["action"]>) => {
+    void client.postAction(buildOneTapPayload(id, action)).then(() => refresh()).catch(() => refresh())
+  }
+
+  return (
+    <View style={{ flex: 1, gap: theme.space[3] }}>
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        placeholder="Filter by title, ID or tag"
+        placeholderTextColor={theme.colors.ink3}
+        onSubmitEditing={() => {
+          const jump = extractCardJump(text)
+          if (jump) onSelect(jump)
+          onQuery({ ...query, q: text.trim() })
+        }}
+        style={{
+          height: isPhone ? theme.layout.controlHTouch : theme.layout.controlH,
+          borderWidth: 1,
+          borderColor: theme.colors.border,
+          borderRadius: theme.radius.control,
+          paddingHorizontal: theme.space[3],
+          color: theme.colors.ink,
+          backgroundColor: theme.colors.surface1,
+          fontFamily: theme.fonts.sans,
+          fontSize: theme.typography.body.fontSize,
+        }}
+      />
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2], alignItems: "center" }}>
+        {SCOPES.map(([id, label]) => {
+          const on = query.scope === id
+          const count = data?.counts[id] ?? (id === "all" ? data?.total ?? 0 : 0)
+          return (
+            <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => onQuery({ ...query, scope: id })}>
+              <Pill tone={on ? "accent" : "neutral"}>{`${label} ${count}`}</Pill>
+            </Pressable>
+          )
+        })}
+        <Pressable accessibilityRole="switch" accessibilityState={{ checked: query.blocked }} onPress={() => onQuery({ ...query, blocked: !query.blocked })}>
+          <Pill tone={query.blocked ? "warn" : "neutral"}>Blocked only</Pill>
+        </Pressable>
+        <Pressable accessibilityRole="button" onPress={cycleDone}>
+          <Pill tone="neutral">{`Done ${query.done}`}</Pill>
+        </Pressable>
+        {data && data.offscreen.failed + data.offscreen.cancelled > 0 ? (
+          <Pressable onPress={() => setOff((value) => !value)}>
+            <Pill tone={off ? "danger" : "neutral"}>{`Off-screen ${data.offscreen.failed + data.offscreen.cancelled}`}</Pill>
+          </Pressable>
+        ) : null}
+      </ScrollView>
+      {chips.length ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
+          {chips.map((chip) => (
+            <Pressable key={chip.key} accessibilityLabel={`Clear ${chip.label}`} onPress={() => onQuery(dropChip(query, chip.kind, chip.value))}>
+              <Pill>{`${chip.label} ×`}</Pill>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {loading && !data ? <Text style={{ ...ink, fontSize: theme.typography.body.fontSize }}>Loading board…</Text> : null}
+      {error ? (
+        <View style={{ gap: theme.space[2] }}>
+          <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{error}</Text>
+          <Button variant="secondary" onPress={refresh}>Retry</Button>
+        </View>
+      ) : null}
+      {!loading && !error && data && columns.every((column) => column.cards.length === 0) ? (
+        <Text style={meta}>No cards match these filters.</Text>
+      ) : null}
+      {!error && data && !isPhone ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[3], alignItems: "flex-start" }}>
+          {columns.map((column) => (
+            <View key={column.stage} style={{ width: 290, gap: theme.space[2] }}>
+              <Text style={{ ...ink, fontWeight: "700" }}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
+              {column.cards.length ? column.cards.map((card) => (
+                <BoardCardItem key={card.id} card={card} onSelect={onSelect} onAct={() => { const action = card.attention?.action; if (action) act(card.id, action) }} />
+              )) : <Text style={meta}>Nothing here</Text>}
+            </View>
+          ))}
+        </ScrollView>
+      ) : null}
+      {!error && data && isPhone && active ? (
+        <View style={{ gap: theme.space[2], flex: 1 }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }}>
+            {columns.map((column) => (
+              <Pressable key={column.stage} onPress={() => setStage(column.stage)}>
+                <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Pill>
+              </Pressable>
+            ))}
+          </ScrollView>
+          <ScrollView contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[6] }}>
+            {active.cards.length ? active.cards.map((card) => (
+              <BoardCardItem key={card.id} card={card} onSelect={onSelect} onAct={() => { const action = card.attention?.action; if (action) act(card.id, action) }} />
+            )) : <Text style={meta}>Nothing here</Text>}
+          </ScrollView>
+        </View>
+      ) : null}
+    </View>
+  )
+}

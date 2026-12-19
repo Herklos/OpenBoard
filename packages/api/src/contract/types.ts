@@ -86,3 +86,54 @@ export type LiveState = "open" | "retry" | "closed"
 export type TokenSource = string | null | (() => string | null)
 
 export type Query = { signal?: AbortSignal }
+
+export type BoardScope = "all" | "features" | "bugs" | "ops"
+export type BoardDonePeriod = "24h" | "7d" | "30d" | "all"
+export type BoardSeen = { phase: string; step: string; pendingHash: string }
+export type BoardQuery = {
+  scope?: BoardScope
+  q?: string
+  epic?: string
+  agent?: string
+  type?: string
+  blocked?: boolean
+  done?: BoardDonePeriod
+}
+export type BoardCardAttention = {
+  tone: "needs" | "blocked" | "fail" | "warn"
+  text: string
+  action?: { verb: string; label: string; oneTap: boolean; option?: string; hash?: string; seen?: BoardSeen }
+  moreOptions?: number
+}
+export type BoardCardProgress =
+  | { mode: "steps"; steps: string[]; current: number; stepName: string; loop?: { n: number; max: number }; subtasks?: { done: number; total: number } }
+  | { mode: "children"; done: number; total: number; checks?: { done: number; total: number } }
+export type BoardCard = {
+  id: string
+  type: string
+  title: string
+  stage: string
+  ctx?: { area?: { name: string; color?: string }; parent?: { id: string; title: string; kind: string }; release?: { name: string } }
+  progress?: BoardCardProgress
+  attention?: BoardCardAttention
+  repeat?: { cadence: string; run: number }
+  whoLine?: { role?: string; verb: string; since: string; live: boolean }
+  cost: { usd: number; partial?: boolean; budgetUsd?: number } | null
+  attachments?: number
+  version?: number
+  parked?: { reason?: string; attempts?: number; error?: string; last?: string }
+  seen?: BoardSeen
+}
+export type BoardColumn = { stage: string; cards: BoardCard[] }
+export type BoardEpicOption = { id: string; title: string; done: number; total: number; draft: boolean }
+export type BoardPayload = {
+  columns: BoardColumn[]
+  offscreen: { failed: number; cancelled: number; columns: BoardColumn[] }
+  counts: Record<string, number>
+  total: number
+  options?: { epics: BoardEpicOption[]; agents: string[]; types: string[]; noEpic: number }
+  done?: { period: BoardDonePeriod; hidden: number; total: number; counts: Record<BoardDonePeriod, number> }
+  stall?: unknown
+}
+export type RoadmapRow = { id: string; title: string; released: boolean; stages: Record<string, number>; toGo: number }
+export type RoadmapPayload = { releases: RoadmapRow[] }
