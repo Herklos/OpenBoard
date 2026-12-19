@@ -65,7 +65,7 @@ const browserEnv = (): BootEnv | null => {
   if (!win?.location || typeof win.history?.replaceState !== "function") return null
   let storage: Storage
   try {
-    storage = win.localStorage
+    storage = win.sessionStorage
     if (!storage) return null
   } catch {
     return null
@@ -80,14 +80,33 @@ const browserEnv = (): BootEnv | null => {
   }
 }
 
-export function bootWebSession(env?: BootEnv): { token: string; redirectPath: string | null } {
+export type WebBoot = { token: string; redirectPath: string | null }
+
+let browserBoot: WebBoot | null = null
+
+export function bootWebSession(env?: BootEnv): WebBoot {
+  if (!env && browserBoot) return browserBoot
   const live = env ?? browserEnv()
   if (!live) return { token: "", redirectPath: null }
   const taken = takeHashToken(live.location.hash)
   const redirectPath = hashToAppPath(taken.hash)
   let token = taken.token
-  if (token) live.storage.setItem(TOKEN_KEY, token)
-  else token = live.storage.getItem(TOKEN_KEY) ?? ""
-  if (taken.token || redirectPath) live.history.replaceState(null, "", live.location.pathname + live.location.search)
-  return { token, redirectPath }
+  if (token) {
+    try { live.storage.setItem(TOKEN_KEY, token) } catch { /* quota or private mode */ }
+  } else {
+    try { token = live.storage.getItem(TOKEN_KEY) ?? "" } catch { token = "" }
+  }
+  if (taken.token || redirectPath) {
+    try { live.history.replaceState(null, "", live.location.pathname + live.location.search) } catch { /* history can throw */ }
+  }
+  const result = { token, redirectPath }
+  if (!env) browserBoot = result
+  return result
+}
+
+export function consumeRedirect(): string | null {
+  if (!browserBoot?.redirectPath) return null
+  const path = browserBoot.redirectPath
+  browserBoot = { token: browserBoot.token, redirectPath: null }
+  return path
 }

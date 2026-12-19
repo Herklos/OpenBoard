@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import { ApiError } from "@openboard/api"
-import { bootWebSession } from "../auth/hash-boot"
+import { bootWebSession, type WebBoot } from "../auth/hash-boot"
 import { createLocalClient, createLocalInstance, mapStatusFromError, type BoardInstance, type InstanceStatus } from "./store"
 
 export type InstancesValue = {
@@ -13,8 +13,13 @@ export type InstancesValue = {
 
 const InstancesContext = createContext<InstancesValue | null>(null)
 
+const emptyBoot: WebBoot = { token: "", redirectPath: null }
+
 export function InstanceProvider({ children }: { children: ReactNode }) {
-  const boot = useMemo(() => bootWebSession(), [])
+  const [boot, setBoot] = useState<WebBoot>(emptyBoot)
+  useEffect(() => {
+    setBoot(bootWebSession())
+  }, [])
   const client = useMemo(() => createLocalClient("", boot.token), [boot.token])
   const [active, setActive] = useState<BoardInstance>(() => createLocalInstance(""))
 

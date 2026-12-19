@@ -56,11 +56,10 @@ export function createLocalClient(baseUrl: string, token: string): ApiClient {
 }
 
 const readKind = (error: unknown): string => {
+  if (error instanceof ApiError) return error.kind
   if (!error || typeof error !== "object") return ""
-  const kind = error instanceof ApiError ? error.kind : (error as { kind?: unknown }).kind
-  if (typeof kind === "string") return kind
-  if (kind && typeof kind === "object" && typeof (kind as { kind?: unknown }).kind === "string") return (kind as { kind: string }).kind
-  return ""
+  const kind = (error as { kind?: unknown }).kind
+  return typeof kind === "string" ? kind : ""
 }
 
 export function mapStatusFromError(error: unknown): InstanceStatus {

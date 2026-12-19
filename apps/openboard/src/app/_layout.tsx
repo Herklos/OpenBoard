@@ -1,6 +1,7 @@
-import { useEffect, useRef } from "react"
+import { useEffect } from "react"
 import { Slot, useRouter } from "expo-router"
 import { SafeAreaProvider } from "react-native-safe-area-context"
+import { consumeRedirect } from "../auth/hash-boot"
 import { AppShell } from "../components/shell"
 import { InstanceProvider, useInstances } from "../instances/context"
 import { ThemeProvider } from "../theme"
@@ -8,11 +9,11 @@ import { ThemeProvider } from "../theme"
 function BootRedirect() {
   const { redirectPath } = useInstances()
   const router = useRouter()
-  const once = useRef(false)
   useEffect(() => {
-    if (once.current || !redirectPath) return
-    once.current = true
-    router.replace(redirectPath)
+    if (!redirectPath) return
+    const path = consumeRedirect()
+    if (!path) return
+    router.replace(path)
   }, [redirectPath, router])
   return null
 }

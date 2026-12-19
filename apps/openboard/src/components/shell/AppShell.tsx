@@ -37,8 +37,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const statusPill = <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
 
-  const tabs = (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[1], flexWrap: "wrap" }}>
+  const tabRow = (phoneBar: boolean) => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: phoneBar ? 0 : theme.space[1], flexWrap: phoneBar ? "nowrap" : "wrap" }}>
       {items.map((item) => {
         const selected = item.key === tab
         return (
@@ -49,15 +49,17 @@ export function AppShell({ children }: { children: ReactNode }) {
             accessibilityLabel={item.label}
             onPress={() => go(item.href)}
             style={{
+              flex: phoneBar ? 1 : undefined,
               minHeight: theme.layout.controlHTouch,
-              minWidth: theme.layout.controlHTouch,
-              paddingHorizontal: theme.space[3],
+              minWidth: phoneBar ? 0 : theme.layout.controlHTouch,
+              paddingHorizontal: phoneBar ? theme.space[1] : theme.space[3],
+              alignItems: "center",
               justifyContent: "center",
               borderRadius: theme.radius.control,
               backgroundColor: selected ? theme.colors.accentSoft : theme.colors.bg,
             }}
           >
-            <Text style={{ color: selected ? theme.colors.accent : theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.row.fontSize, lineHeight: theme.typography.row.lineHeight, fontWeight: selected ? "700" : "500" }}>
+            <Text style={{ textAlign: "center", color: selected ? theme.colors.accent : theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.row.fontSize, lineHeight: theme.typography.row.lineHeight, fontWeight: selected ? "700" : "500" }}>
               {item.label}
             </Text>
           </Pressable>
@@ -92,7 +94,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Text>
               {statusPill}
             </View>
-            <View style={{ flex: 1, alignItems: "flex-end" }}>{tabs}</View>
+            <View style={{ flex: 1, alignItems: "flex-end" }}>{tabRow(false)}</View>
           </>
         )}
       </View>
@@ -108,7 +110,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             backgroundColor: theme.colors.surface1,
           }}
         >
-          {tabs}
+          {tabRow(true)}
         </View>
       ) : null}
     </View>
