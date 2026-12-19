@@ -24,7 +24,7 @@ export const settledRowKey = (seq: number, ref?: number) => questionFormKey(Stri
 
 export function overruleImpact(row: { id: string; canSendBack?: boolean; cardPhase?: string }): string {
   if (row.canSendBack) return `${row.id} has moved on. Send it back to Ready.`
-  return `${row.id} is ${row.cardPhase || "unknown"}. cannot show whether it was used.`
+  return `${row.id} is ${row.cardPhase || "unknown"}. Cannot show whether it was used.`
 }
 
 export type FilterOption = { id: string; label: string; count: number }
@@ -76,24 +76,22 @@ export function inboxDisposition(state: string | undefined, refused: boolean, mi
   return "pending"
 }
 
-export type WatchSnap = { id: string; seen: boolean; polls?: number }
+export type LiveWatch = { seen: boolean; polls: number; onApplied: (sentBack?: boolean) => void; onRefused: (message: string) => void; onCancelled: () => void; onUnconfirmed: () => void }
 
 const WATCH_BOUND = 3
 
-export function stepWatches(watches: readonly WatchSnap[], items: readonly { requestId?: string; state?: string }[], refusedIds: readonly string[], _settledIds: readonly string[] = []): { watches: WatchSnap[]; events: { id: string; outcome: "applied" | "refused" | "cancelled" | "unconfirmed" }[] } {
-  const events: { id: string; outcome: "applied" | "refused" | "cancelled" | "unconfirmed" }[] = []
-  const next: WatchSnap[] = []
-  for (const watch of watches) {
-    const hit = items.find((row) => row.requestId === watch.id)
-    if (refusedIds.includes(watch.id)) { events.push({ id: watch.id, outcome: "refused" }); continue }
-    if (hit?.state === "done" || hit?.state === "applied") { events.push({ id: watch.id, outcome: "applied" }); continue }
-    if (hit?.state === "cancelled") { events.push({ id: watch.id, outcome: "cancelled" }); continue }
-    if (hit) { next.push({ id: watch.id, seen: true, polls: 0 }); continue }
-    const polls = (watch.polls ?? 0) + 1
-    if (watch.seen || polls >= WATCH_BOUND) { events.push({ id: watch.id, outcome: "unconfirmed" }); continue }
-    next.push({ id: watch.id, seen: false, polls })
+export function stepWatches(watches: Map<string, LiveWatch>, items: readonly { requestId?: string; state?: string; sentBack?: boolean }[], refused: readonly { id: string; message?: string }[]): void {
+  for (const [id, watch] of [...watches]) {
+    const hit = items.find((row) => row.requestId === id)
+    const denied = refused.find((row) => row.id === id)
+    if (denied) { watches.delete(id); watch.onRefused(denied.message || "Refused."); continue }
+    if (hit?.state === "done" || hit?.state === "applied") { watches.delete(id); watch.onApplied(hit.sentBack); continue }
+    if (hit?.state === "cancelled") { watches.delete(id); watch.onCancelled(); continue }
+    if (hit) { watch.seen = true; watch.polls = 0; continue }
+    const polls = watch.polls + 1
+    if (watch.seen || polls >= WATCH_BOUND) { watches.delete(id); watch.onUnconfirmed(); continue }
+    watch.polls = polls
   }
-  return { watches: next, events }
 }
 
 export function fineErrorFor(rowKey: string, activeKey: string | null, message: string): string {

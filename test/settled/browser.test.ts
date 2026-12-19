@@ -192,7 +192,7 @@ test("planner-first questions, settled review, drawer, and settings", { skip: sk
     assert.match(form, /Ready|moved|hasn't used|answer/)
     const back = Boolean(await page.read(`!![...document.querySelectorAll(".settled .s-form label")].find((el) => (el.textContent || "").includes("Send card back to Ready"))`))
     assert.equal(back, true)
-    assert.match(form, /cannot show whether|already used|has moved on/)
+    assert.match(form, /Cannot show whether|already used|has moved on/)
     await page.read(`(() => { const box = document.querySelector(".settled .s-form input[type=checkbox]"); box.click(); return box.checked })()`)
     await page.read(`document.querySelector(".settled .s-form .btn-accent").click(); true`)
     assert.equal(await page.until(`document.querySelector(".settled .q-err")`), true)

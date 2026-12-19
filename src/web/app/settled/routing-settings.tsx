@@ -105,7 +105,7 @@ export function RoutingSettings({ settings, onSettingsChange, reload }: { settin
       choice("owner", "Always ask me", "Questions come to you.", "q-own"),
     ),
     ec("label", "opt",
-      el("input", { type: "number", min: 0, step: "any", "data-timeout-minutes": true, "aria-label": "Planner timeout (minutes)", value: mins, disabled: saving || !writeMode.value, onInput: (event: Event) => setMins((event.currentTarget as HTMLInputElement).value), onBlur: saveMinutes }),
+      el("input", { type: "number", min: 1, step: 1, "data-timeout-minutes": true, "aria-label": "Planner timeout (minutes)", value: mins, disabled: saving || !writeMode.value, onInput: (event: Event) => setMins((event.currentTarget as HTMLInputElement).value), onBlur: saveMinutes }),
       en("b", "Planner timeout (minutes)"),
     ),
     writeMode.value ? null : ec("p", "meta", "Read-only board"),

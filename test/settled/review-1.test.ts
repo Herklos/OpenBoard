@@ -28,33 +28,49 @@ test("queued, failed, and refused dispositions stay distinct from applied", () =
   assert.equal(inboxDisposition("queued", true), "refused")
 })
 
+function watchStep(rows: { id: string; seen: boolean; polls?: number }[], items: { requestId?: string; state?: string; sentBack?: boolean }[], refused: { id: string; message?: string }[]) {
+  const events: { id: string; outcome: "applied" | "refused" | "cancelled" | "unconfirmed"; sentBack?: boolean; message?: string }[] = []
+  const watches = new Map(rows.map((row) => [row.id, {
+    seen: row.seen,
+    polls: row.polls ?? 0,
+    onApplied: (sentBack?: boolean) => events.push({ id: row.id, outcome: "applied", ...(sentBack !== undefined ? { sentBack } : {}) }),
+    onRefused: (message: string) => events.push({ id: row.id, outcome: "refused", message }),
+    onCancelled: () => events.push({ id: row.id, outcome: "cancelled" }),
+    onUnconfirmed: () => events.push({ id: row.id, outcome: "unconfirmed" }),
+  }]))
+  stepWatches(watches, items, refused)
+  return { events, watches: [...watches].map(([id, watch]) => ({ id, seen: watch.seen, polls: watch.polls })) }
+}
+
 test("a watch above the row reports applied after the row is gone, and a vanished request is unconfirmed", () => {
-  const queued = stepWatches([{ id: "a", seen: false }], [{ requestId: "a", state: "queued" }], [])
+  const queued = watchStep([{ id: "a", seen: false }], [{ requestId: "a", state: "queued" }], [])
   assert.equal(queued.events.length, 0)
   assert.equal(queued.watches[0]?.seen, true)
-  const applied = stepWatches(queued.watches, [{ requestId: "a", state: "done" }], [])
-  assert.deepEqual(applied.events, [{ id: "a", outcome: "applied" }])
+  const applied = watchStep(queued.watches, [{ requestId: "a", state: "done", sentBack: true }], [])
+  assert.deepEqual(applied.events, [{ id: "a", outcome: "applied", sentBack: true }])
   assert.equal(applied.watches.length, 0)
-  const unseen = stepWatches([{ id: "b", seen: false }], [], [])
+  const unseen = watchStep([{ id: "b", seen: false }], [], [])
   assert.equal(unseen.events.length, 0)
   assert.equal(unseen.watches[0]?.seen, false)
-  const fellOut = stepWatches([{ id: "b", seen: true }], [], [])
+  const fellOut = watchStep([{ id: "b", seen: true }], [], [])
   assert.deepEqual(fellOut.events, [{ id: "b", outcome: "unconfirmed" }])
   assert.equal(fellOut.events.some((event) => event.outcome === "cancelled" || event.outcome === "applied"), false)
-  const cancelled = stepWatches([{ id: "c", seen: true }], [{ requestId: "c", state: "cancelled" }], [])
+  const cancelled = watchStep([{ id: "c", seen: true }], [{ requestId: "c", state: "cancelled" }], [])
   assert.deepEqual(cancelled.events, [{ id: "c", outcome: "cancelled" }])
-  const late = stepWatches([{ id: "late", seen: false }], [], [], ["late"])
+  const late = watchStep([{ id: "late", seen: false }], [], [])
   assert.deepEqual(late.events, [])
-  const dropped = stepWatches([{ id: "drop", seen: true }], [], [], ["drop"])
+  const dropped = watchStep([{ id: "drop", seen: true }], [], [])
   assert.deepEqual(dropped.events, [{ id: "drop", outcome: "unconfirmed" }])
-  const closedElsewhere = stepWatches([{ id: "gone", seen: true, polls: 0 }], [], [])
+  const closedElsewhere = watchStep([{ id: "gone", seen: true, polls: 0 }], [], [])
   assert.deepEqual(closedElsewhere.events, [{ id: "gone", outcome: "unconfirmed" }])
-  let waiting = stepWatches([{ id: "miss", seen: false }], [], [])
+  let waiting = watchStep([{ id: "miss", seen: false }], [], [])
   assert.equal(waiting.events.length, 0)
-  waiting = stepWatches(waiting.watches, [], [])
+  waiting = watchStep(waiting.watches, [], [])
   assert.equal(waiting.events.length, 0)
-  const gaveUp = stepWatches(waiting.watches, [], [], ["miss"])
+  const gaveUp = watchStep(waiting.watches, [], [])
   assert.deepEqual(gaveUp.events, [{ id: "miss", outcome: "unconfirmed" }])
+  const refused = watchStep([{ id: "no", seen: true }], [{ requestId: "no", state: "queued" }], [{ id: "no", message: "No." }])
+  assert.deepEqual(refused.events, [{ id: "no", outcome: "refused", message: "No." }])
   assert.equal(inboxDisposition(undefined, false, true), "cancelled")
   assert.equal(fineErrorFor("4:2", "4:2", "Couldn't save. Try again."), "Couldn't save. Try again.")
   assert.equal(fineErrorFor("4:9", "4:2", "Couldn't save. Try again."), "")
@@ -183,8 +199,8 @@ test("the seven-day trust cohort uses the snapshot clock", () => {
   assert.equal(overruled.week.overruled, 1)
   assert.equal(overruled.rows.find((row) => row.ref === 1)?.cardPhase, "done")
   assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "done" }), /is done/)
-  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "done" }), /cannot show whether/)
-  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "queued" }), /cannot show whether/)
+  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "done" }), /Cannot show whether/)
+  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "queued" }), /Cannot show whether/)
   assert.match(overruleImpact({ id, canSendBack: true, cardPhase: "held" }), /Ready/)
 })
 

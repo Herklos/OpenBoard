@@ -3,7 +3,7 @@ import { needs, openId, writeMode } from "../data.ts"
 import { focusAfterLeave } from "../ui/action.ts"
 import { toast } from "../ui/toast.tsx"
 import { clock, eb, ec, el, en, overruleImpact, overruleNotice, settledRowKey } from "./copy.ts"
-import { tell, useActionWatch, useBoardAction } from "./follow.tsx"
+import { tell, useBoardAction } from "./follow.tsx"
 
 type Row = NonNullable<NonNullable<typeof needs.value.settled>["rows"]>[number]
 
@@ -20,7 +20,6 @@ function pair(term: string, value: unknown) {
 export function SettledSection() {
   const view = needs.value.settled
   const rows = view?.rows ?? []
-  useActionWatch()
   const [open, setOpen] = useState<string | null>(null)
   const [form, setForm] = useState<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})
@@ -101,7 +100,7 @@ export function SettledSection() {
             shown ? el("dl", { class: "s-dl", id: `sd-${key}` },
               pair("Question", row.question),
               pair("Answer", row.answer),
-              row.model ? pair("Session", row.model) : null,
+              row.model ? pair("Model", row.model) : null,
             ) : null,
             editing && writable ? ec("div", "s-form",
               el("p", { class: "callout callout-warn", role: "note" }, overruleImpact(row)),
