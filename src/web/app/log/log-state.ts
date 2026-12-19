@@ -1,11 +1,22 @@
 import type { LogLine, TranscriptHead } from "../../../session-log/types.ts"
-import { deletedNote, elapsedMs, gateNote, liveOutcome, milestoneText, usageLabel } from "../model.ts"
+import { deletedNote, elapsedMs, liveOutcome, milestoneText, usageLabel } from "../model.ts"
 import { CAP, ERR, FAIL, formatMs, MILE, RUN, STOP, TEXT, THINK, TOOL, toolVerb, type ToolRow, type ToolStatus } from "./tools.ts"
 
-export { deletedNote, elapsedMs, gateNote, liveOutcome, usageLabel }
+export { deletedNote, elapsedMs, liveOutcome, usageLabel }
+
+export const LOG_ERR = "Couldn't load this log. The board server didn't answer."
+export const LOG_RO = "Thinking and tool output are hidden on read-only links."
+export const LOG_LEG = "Recorded before full logs: tool calls only, no input or output. Messages were cut at 200 characters."
+export const LOG_CUT = "Cut at 200 characters when recorded."
+export const LOG_CAP = "Log capped at 2 MB. Later tool calls are listed without output."
+
+export function gateNote(gates: { text: boolean; reasoning: boolean; output: boolean }): string {
+  const off = [[gates.text, "agent messages", "text"], [gates.reasoning, "thinking", "reasoning"], [gates.output, "tool output", "output"]].filter((row) => !row[0])
+  return off.length ? `Not recorded: ${off.map((row) => row[1]).join(", ")}. Add ${off.map((row) => row[2]).join(", ")} to observability.show in .board/config.yaml.` : ""
+}
 
 export type TextPart = { kind: "text"; id: string; text: string; end: boolean; clipped: boolean }
-export type ThinkPart = { kind: "think"; id: string; text: string; ms: number; end: boolean; clipped: boolean }
+export type ThinkPart = { kind: "think"; id: string; text: string; ms: number; end: boolean; clipped: boolean; t0?: string }
 export type MilePart = { kind: "milestone"; id: string; text: string }
 export type CapPart = { kind: "cap"; id: string }
 export type ToolPart = ToolRow & { kind: "tool" }
@@ -18,7 +29,7 @@ export function logGap(next: number, event: { from: number; next: number }): boo
 }
 
 export function logFollow(top: number, height: number, view: number): boolean {
-  return height - top - view <= 32
+  return height - top - view <= 48
 }
 
 export function mergePage(cursor: number, prior: LogLine[], page: { next: number; lines: LogLine[] }, replace: boolean): { cursor: number; lines: LogLine[]; stop: boolean } {
@@ -28,10 +39,8 @@ export function mergePage(cursor: number, prior: LogLine[], page: { next: number
 
 export function mergeFetched(at: number, lines: LogLine[], from: number, page: { next: number; lines: LogLine[] }, replace: boolean): { cursor: number; lines: LogLine[]; stop: boolean; retry: boolean } {
   if (at > from && (page.next <= at || !replace)) return { cursor: at, lines, stop: page.next <= at, retry: page.next > at }
-  const prior = replace ? [] : lines
-  const cursor = replace ? 0 : at
-  if (!replace && page.next <= cursor) return { cursor, lines: prior, stop: true, retry: false }
-  return { cursor: page.next, lines: replace ? page.lines : prior.concat(page.lines), stop: false, retry: false }
+  if (!replace && page.next <= at) return { cursor: at, lines, stop: true, retry: false }
+  return { cursor: page.next, lines: replace ? page.lines : lines.concat(page.lines), stop: false, retry: false }
 }
 
 export function helloCatchUp(cursor: number): { cursor: number; refetch: boolean } {
@@ -59,10 +68,13 @@ export function catchUp(cursor: number, _seq: number, _seen: number): number {
 }
 
 export function freshToolFails(seen: ReadonlySet<string> | null, parts: LogPart[]): { ids: string[]; text: string } {
-  const rows = parts.filter((part): part is ToolPart => part.kind === TOOL && part.status === ERR)
-  if (seen === null) return { ids: rows.map((part) => part.id), text: "" }
-  const news = rows.filter((part) => !seen.has(part.id))
-  return { ids: rows.map((part) => part.id), text: news.map((part) => `${toolVerb(part.tool, false) || part.tool} failed: ${part.target}.`).join(" ") }
+  const ids: string[] = []
+  const news: string[] = []
+  for (const part of parts) if (part.kind === TOOL && part.status === ERR) {
+    ids.push(part.id)
+    if (seen && !seen.has(part.id)) news.push(`${toolVerb(part.tool, false) || part.tool} failed: ${part.target}.`)
+  }
+  return { ids, text: news.join(" ") }
 }
 
 const COPY = "target,title,meta,err,input,cmd,output,diff,clipped,child,add,del,exit,ms,secret".split(",")
@@ -75,12 +87,9 @@ export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
     if (line.type === CAP) { caps.push({ kind: CAP, id: line.id || CAP }); continue }
     if (line.type === TEXT || line.type === "reasoning") {
       const think = line.type === "reasoning"
-      const key = `${think ? "r" : "t"}:${line.id}`
-      let prev = bag.get(key) as (TextPart & { ms: number }) | ThinkPart | undefined
-      if (!prev) {
-        prev = { kind: think ? THINK : TEXT, id: line.id, text: "", end: false, clipped: false, ms: 0 } as ThinkPart
-        bag.set(key, prev)
-      }
+      const key = (think ? "r:" : "t:") + line.id
+      let prev = bag.get(key) as ThinkPart | undefined
+      if (!prev) bag.set(key, prev = { kind: think ? THINK : TEXT, id: line.id, text: "", end: false, clipped: false, ms: 0, t0: line.ts } as ThinkPart)
       prev.text += line.add ?? ""
       if (line.end) prev.end = true
       if (line.clipped) prev.clipped = true
@@ -88,12 +97,9 @@ export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
       continue
     }
     if (line.type !== TOOL) continue
-    const key = `c:${line.id}`
+    const key = "c:" + line.id
     let prev = bag.get(key) as ToolAcc | undefined
-    if (!prev) {
-      prev = { kind: TOOL, id: line.id, tool: line.tool, status: line.status as ToolStatus, target: line.target ?? "" }
-      bag.set(key, prev)
-    }
+    if (!prev) bag.set(key, prev = { kind: TOOL, id: line.id, tool: line.tool, status: line.status as ToolStatus, target: line.target ?? "", t0: line.ts })
     if (line.tool) prev.tool = line.tool
     prev.status = line.status
     const row = prev as unknown as Record<string, unknown>

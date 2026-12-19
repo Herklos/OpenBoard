@@ -801,10 +801,6 @@ export function elapsedMs(startedAt?: string, endedAt?: string, running?: boolea
   const end = !running && endedAt ? Date.parse(endedAt) : now
   return Math.max(0, (Number.isFinite(end) ? end : now) - start)
 }
-export function gateNote(gates: { text: boolean; reasoning: boolean; output: boolean }): string {
-  const off = [[gates.text, "agent messages", "text"], [gates.reasoning, "thinking", "reasoning"], [gates.output, "tool output", "output"]].filter((row) => !row[0])
-  return off.length ? `Not recorded: ${off.map((row) => row[1]).join(", ")} (${off.map((row) => row[2]).join(", ")}).` : ""
-}
 export function usageLabel(head: { tokens?: Tok; cost?: number }, lines: { type?: string; tokens?: Tok; cost?: number }[] = []): string {
   const bag = head.tokens
   let n = bag ? (bag.input ?? 0) + (bag.output ?? 0) : 0

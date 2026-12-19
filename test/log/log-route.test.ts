@@ -85,6 +85,31 @@ test("log route pages by byte offset and holds a torn line", async () => {
   } finally { await web.close() }
 })
 
+test("watch emits only bytes appended after it starts", async () => {
+  const { board, web } = await serve(true)
+  try {
+    const dir = join(board, "state", "sessions")
+    mkdirSync(dir, { recursive: true })
+    const file = join(dir, "ses_old.ndjson")
+    const old = JSON.stringify({ ts: "2026-06-01T00:00:00.000Z", id: "a", type: "text", add: "HISTORICAL", end: true }) + "\n"
+    writeFileSync(file, old)
+    const events: { from: number; lines: { add?: string }[] }[] = []
+    const watch = watchSessionLogs(board, (event) => events.push(event), { readOnly: () => false, roots: [] })
+    await delay(30)
+    appendFileSync(file, JSON.stringify({ ts: "2026-06-01T00:00:01.000Z", id: "b", type: "text", add: "FRESH", end: true }) + "\n")
+    let hit = events.find((event) => event.lines.some((line) => line.add === "FRESH"))
+    for (let i = 0; i < 20 && !hit; i++) {
+      await delay(50)
+      hit = events.find((event) => event.lines.some((line) => line.add === "FRESH"))
+    }
+    watch.close()
+    assert.ok(hit)
+    assert.equal(hit.from, Buffer.byteLength(old))
+    assert.equal(hit.lines.some((line) => line.add === "HISTORICAL"), false)
+    assert.equal(events.some((event) => event.lines.some((line) => line.add === "HISTORICAL")), false)
+  } finally { await web.close() }
+})
+
 test("a transcript that vanishes during a watch tick does not throw", async () => {
   const { board, web } = await serve(true)
   const errors: unknown[] = []

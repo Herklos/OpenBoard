@@ -5,33 +5,50 @@ function write(mode: "pushState" | "replaceState", hash: string, state: unknown)
   history[mode](state, "", location.pathname + location.search + hash)
 }
 
+function read(hash: string): [URLSearchParams, string] {
+  return [hashParams(hash), hashPath(hash) || "/"]
+}
+
 export function sessionInHash(hash: string): { session: string; card: string } {
-  const params = hashParams(hash)
-  const embedded = /^\/log\/([^/]+)$/.exec(hashPath(hash))
-  const session = embedded ? decodeURIComponent(embedded[1]!) : (params.get("session") ?? "")
-  return { session, card: params.get("card") || params.get("record") || "" }
+  const [params, path] = read(hash)
+  const embedded = /^\/log\/([^/]+)$/.exec(path)
+  return { session: embedded ? decodeURIComponent(embedded[1]!) : (params.get("session") ?? ""), card: params.get("card") || params.get("record") || "" }
+}
+
+export function armCss(): Promise<void> {
+  const link = document.getElementById("lc") ?? document.head.appendChild(Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" }))
+  if (!("sheet" in link) || (link as HTMLLinkElement).sheet) return Promise.resolve()
+  return new Promise((done) => { link.onload = link.onerror = () => done() })
+}
+
+function hashFor(session: string, card?: string): string {
+  const [params, path] = read(location.hash)
+  params.set("session", session)
+  if (card) params.set("card", card)
+  return formatHash(path, params)
+}
+
+export function logHref(session: string): string {
+  try { return hashFor(session) } catch { return "#/" }
 }
 
 export function openLog(session: string, card?: string): void {
   openSession.value = session
   if (card) openId.value = card
   try {
-    const params = hashParams(location.hash)
-    params.set("session", session)
-    if (card) params.set("card", card)
-    const path = hashPath(location.hash) || "/"
-    const next = formatHash(path, params)
-    if (location.hash !== next) write("pushState", next, { obLog: session, obCard: card ?? "" })
+    const hash = location.hash
+    const next = hashFor(session, card)
+    if (hash !== next) write("pushState", next, { obLog: session, obCard: card ?? "" })
   } catch { /* unit tests have no location */ }
 }
 
 function forget(force: boolean): void {
   openSession.value = ""
   try {
-    const params = hashParams(location.hash)
+    const [params, path] = read(location.hash)
     if (!force && !params.has("session")) return
     params.delete("session")
-    write("replaceState", formatHash(hashPath(location.hash) || "/", params), history.state)
+    write("replaceState", formatHash(path, params), history.state)
   } catch { /* unit tests have no location */ }
 }
 

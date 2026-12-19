@@ -90,7 +90,7 @@ async function sessionFacts(ctx: any, sessionID: string): Promise<Record<string,
 function toolTarget(input: unknown, roots: Array<string | undefined> = []): string | undefined {
   if (!input || typeof input !== "object") return
   const row = input as Record<string, unknown>
-  for (const key of ["filePath", "file", "path", "command", "pattern"]) {
+  for (const key of ["filePath", "file", "path", "command", "pattern", "url", "query", "description"]) {
     if (typeof row[key] === "string" && row[key]) return shortenTarget(row[key], roots)
   }
 }

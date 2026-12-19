@@ -13,7 +13,7 @@ function rich(text: string, key: string): ComponentChildren[] {
   let n = 0
   for (const part of inlineParts(text)) {
     const id = `${key}${n++}`
-    if (part.kind !== TEXT) { out.push(h(part.kind === "code" ? "code" : part.kind === "strong" ? "strong" : "em", { key: id }, part.text)); continue }
+    if (part.kind !== TEXT) { out.push(h(part.kind, { key: id }, part.text)); continue }
     let last = 0
     for (const match of part.text.matchAll(HTTP_LINK)) {
       const at = match.index ?? 0

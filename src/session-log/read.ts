@@ -3,7 +3,7 @@ import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSy
 import { join } from "node:path"
 import { readActivity, type ActivityLine } from "../activity.ts"
 import { logBlock } from "./redact.ts"
-import { LOG_TYPES, PAGE_BYTES, type LogGates, type LogLine, type TranscriptHead, type TranscriptPage } from "./types.ts"
+import { FILE_CAP, LOG_TYPES, PAGE_BYTES, type LogGates, type LogLine, type TranscriptHead, type TranscriptPage } from "./types.ts"
 
 const SAFE = /^[A-Za-z0-9_-]{1,100}$/
 
@@ -195,7 +195,17 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
   const lines = parseLogLines(slice.text, opts.roots)
   let capped = slice.capped
   if (!capped) {
-    try { capped = readFileSync(path).includes('"type":"cap"') } catch { /* unreadable */ }
+    try {
+      const size = statSync(path).size
+      if (size >= FILE_CAP) capped = true
+      else if (size > 0) {
+        const n = Math.min(512, size)
+        const buf = Buffer.alloc(n)
+        const fd = openSync(path, "r")
+        try { readSync(fd, buf, 0, n, size - n) } finally { closeSync(fd) }
+        capped = buf.includes('"type":"cap"')
+      }
+    } catch { /* unreadable */ }
   }
   if (after <= 0 && lines.length) {
     const first = lines[0]!.ts

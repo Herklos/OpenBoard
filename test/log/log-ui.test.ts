@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { build } from "esbuild"
 import { linkHrefs, LINK_REL, LINK_TARGET, mdBlocks } from "../../src/web/app/log/md.ts"
 import { logHello, takeLog } from "../../src/web/app/log/bus.ts"
-import { applyHeldSse, applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, headerMeta, helloCatchUp, holdLoadingSse, liveOutcome, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
+import { applyHeldSse, applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, gateNote, headerMeta, helloCatchUp, holdLoadingSse, liveOutcome, LOG_CAP, LOG_CUT, LOG_ERR, LOG_LEG, LOG_RO, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
 import { isSensitiveReadPath } from "../../src/session-log/redact.ts"
 import { accessName, formatMs, groupItems, milestoneText, splitTarget, toolFace, toolHeld, toolTail, toolVerb } from "../../src/web/app/log/tools.ts"
 import type { LogLine } from "../../src/session-log/types.ts"
@@ -227,8 +227,17 @@ test("an append during a fetch wins and a hello catch-up ignores a steady revisi
 
 test("follow pauses when scrolled up and the tool face covers clip, secrets and stopped", () => {
   assert.equal(logFollow(10, 400, 100), false)
+  assert.equal(logFollow(251, 400, 100), false)
+  assert.equal(logFollow(252, 400, 100), true)
   assert.equal(logFollow(280, 400, 100), true)
   assert.equal(logFollow(368, 400, 100), true)
+  assert.equal(LOG_ERR, "Couldn't load this log. The board server didn't answer.")
+  assert.equal(LOG_RO, "Thinking and tool output are hidden on read-only links.")
+  assert.equal(LOG_LEG, "Recorded before full logs: tool calls only, no input or output. Messages were cut at 200 characters.")
+  assert.equal(LOG_CUT, "Cut at 200 characters when recorded.")
+  assert.equal(LOG_CAP, "Log capped at 2 MB. Later tool calls are listed without output.")
+  assert.equal(gateNote({ text: true, reasoning: true, output: true }), "")
+  assert.equal(gateNote({ text: false, reasoning: false, output: true }), "Not recorded: agent messages, thinking. Add text, reasoning to observability.show in .board/config.yaml.")
   for (const target of [".env", "secrets/api.yaml", "id_ed25519", "a.pem", "credentials.json"]) {
     assert.equal(isSensitiveReadPath(target), true)
     assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target, secret: true }), true)
@@ -263,6 +272,7 @@ await build({
 test("rendered tool rows show the child-session link and the full group summary", async () => {
   const root = installDom()
   const ui = await import(viewBundle)
+  ;(globalThis as { location: { hash: string } }).location.hash = "#/needs?card=T-1"
   ui.render(ui.h(ui.LogBlocks, {
     legacy: false,
     output: false,
@@ -286,7 +296,7 @@ test("rendered tool rows show the child-session link and the full group summary"
   assert.equal((groupBtn.textContent ?? "").includes("fetch.ts"), false)
   const link = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "A" && node.textContent === "View log")
   assert.ok(link)
-  assert.equal(link.getAttribute("href"), "#/?session=ses_child")
+  assert.equal(link.getAttribute("href"), "#/needs&card=T-1&session=ses_child")
   ui.render(null, root)
 })
 

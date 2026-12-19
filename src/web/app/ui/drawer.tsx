@@ -19,6 +19,8 @@ export function noteDrawerOpener(node: EventTarget | null): void {
   if (node instanceof HTMLElement) returnFocus = node
 }
 
+export const logBones = () => <div class="skeleton" role="status" aria-label="Loading log"><span /><span /><span /></div>
+
 export function Drawer(props: { title: string; labelledBy?: string; focusSelector?: string; view?: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
   const onClose = useRef(props.onClose)

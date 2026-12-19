@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact"
 import { useEffect, useState } from "preact/hooks"
 import { liveEvents, loadCardEvents, loadRecord, needs, openId, panel, routeKey, writeMode } from "./data.ts"
 import { formatHash, hashParams, hashPath } from "./route.ts"
@@ -37,18 +38,24 @@ function dailyLimit(): number | undefined {
 function list(value: unknown): Record<string, unknown>[] {
   return Array.isArray(value) ? value.filter((row) => row && typeof row === "object") as Record<string, unknown>[] : []
 }
+const str = (value: unknown) => typeof value === "string" ? value : ""
 const EVENT_ICON = { alert: AlertTriangle, check: Check, branch: GitBranch, play: Play, stop: Square, activity: Activity }
 const CHILD_ICON: Record<ChildIconName, typeof Activity> = { ...EVENT_ICON, terminal: Terminal, file: FileText, pencil: Pencil, search: Search, shield: Check }
+function shout(tone: string, Icon: typeof AlertTriangle, title: string, role: "alert" | undefined, ...rest: ComponentChildren[]) {
+  return <p class={`callout callout-${tone}`} role={role}><span class="callout-title"><Icon size={16} aria-hidden="true" /><strong>{title}</strong></span>{rest}</p>
+}
+function section(title: string, ...rest: ComponentChildren[]) {
+  return <section class="drawer-section"><h3>{title}</h3>{rest}</section>
+}
 function ChildIcon({ event }: { event: TimelineEvent }) {
   const Icon = CHILD_ICON[childIconName(event)]
   return <Icon size={14} aria-hidden="true" />
 }
 function groupOrigin(group: TimelineGroup): string {
-  let origin = ""
-  let best = Infinity
+  let origin = "", best = Infinity
   for (const event of group.events) {
     const ms = Date.parse(event.t)
-    if (Number.isFinite(ms) && ms < best) { best = ms; origin = event.t }
+    if (ms < best) { best = ms; origin = event.t }
   }
   return origin
 }
@@ -64,18 +71,19 @@ function Inline({ text }: { text: string }) {
 
 function historyEvents(rows: Record<string, unknown>[]): TimelineEvent[] {
   return rows.flatMap((entry, index) => {
-    const verb = typeof entry.event === "string" ? entry.event : typeof entry.milestone === "string" ? entry.milestone : ""
+    const verb = str(entry.event) || str(entry.milestone)
     if (!verb) return []
     const by = entry.by && typeof entry.by === "object" ? entry.by as { role?: unknown; via?: unknown } : {}
+    const reason = str(entry.reason), role = str(by.role), via = str(by.via), target = str(entry.milestone)
     return [{
       seq: typeof entry.seq === "number" ? entry.seq : -(index + 1),
-      t: typeof entry.ts === "string" ? entry.ts : "",
+      t: str(entry.ts),
       verb,
       kind: "history",
-      ...(typeof entry.reason === "string" ? { reason: entry.reason } : {}),
-      ...(typeof by.role === "string" ? { role: by.role } : {}),
-      ...(typeof by.via === "string" ? { via: by.via } : {}),
-      ...(typeof entry.milestone === "string" ? { target: entry.milestone } : {}),
+      ...(reason ? { reason } : {}),
+      ...(role ? { role } : {}),
+      ...(via ? { via } : {}),
+      ...(target ? { target } : {}),
     }]
   })
 }
@@ -97,7 +105,7 @@ function TimelineBlock({ group, expanded, onToggle }: { group: TimelineGroup; ex
         <EventIcon event={{ seq: 0, t: "", verb: group.outcome || group.label }} />
         <span>{bits.join(" · ")}</span>
       </button>
-      {group.key.startsWith("session:") ? <button type="button" class="linkish timeline-log" onClick={() => openLog(group.key.slice(8))}>View log</button> : null}
+      {group.key.startsWith("session:") ? <button type="button" class="linkish cluster" onClick={() => openLog(group.key.slice(8))}>View log</button> : null}
       {expanded ? <ul>{group.events.map((event) => {
         const label = eventLabel(event)
         return <li key={`${event.seq}-${event.target ?? ""}`} class="timeline-child"><ChildIcon event={event} /><span class="label" title={label}>{label}</span><time dateTime={event.t}>{childTime(groupOrigin(group), event.t)}</time></li>
@@ -123,16 +131,13 @@ function cardPath(): string {
 
 function editHash(id: string, push: boolean): void {
   try {
-    if (!id || typeof location === "undefined" || typeof history === "undefined") return
+    if (!id || typeof location === "undefined") return
     const params = hashParams(location.hash)
-    const same = params.get("card") === id || params.get("record") === id
-    if (push ? same : !same) return
+    if (push === (params.get("card") === id || params.get("record") === id)) return
     if (!push && (history.state as { obCard?: string } | null)?.obCard === id) { history.back(); return }
     for (const name of ["card", "record", "screen", "domain", "dscreen"]) params.delete(name)
     if (push) params.set("card", id)
-    const url = `${location.pathname}${location.search}${formatHash(cardPath() || "/", params)}`
-    if (push) history.pushState({ obCard: id }, "", url)
-    else history.replaceState(null, "", url)
+    history[push ? "pushState" : "replaceState"](push ? { obCard: id } : null, "", location.pathname + location.search + formatHash(cardPath() || "/", params))
   } catch { /* unit tests have no document URL */ }
 }
 
@@ -193,7 +198,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
     })
   }, [liveEvents.value, id])
   const loadOlder = () => {
-    const min = events.reduce((low, event) => Math.min(low, event.seq), Number.POSITIVE_INFINITY)
+    const min = events.reduce((low, event) => Math.min(low, event.seq), 1 / 0)
     const pull = async (after: number, guard: number): Promise<TimelineEvent[]> => {
       if (guard > 20) return []
       const page = await loadCardEvents(id, after)
@@ -244,7 +249,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const sentLabel = sentTimes === 1 ? "Sent back once" : sentTimes === 2 ? "Sent back twice" : sentTimes > 0 ? `Sent back ${sentTimes} times` : ""
   const questions = list(row.questions)
   const answered = questions.filter((item) => item.state === "answered").length
-  const journey = typeof row.journey === "string" ? row.journey : ""
+  const journey = str(row.journey)
   const done = doneCopy(row)
   const runUnblock = (action: string) => {
     if (action.startsWith("open:")) { openId.value = action.slice(5); return }
@@ -285,22 +290,10 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         {phase === "error" ? <p class="callout">Could not load {id} <Button label="Retry" onClick={() => setAttempt((value) => value + 1)} /></p> : null}
         {phase === "missing" ? <p class="callout">{id} no longer exists <Button label="Close" onClick={close} /></p> : null}
         {ready && gate.callout ? <DecisionCalloutView callout={gate.callout} /> : null}
-        {ready && !gate.callout && face.callout === "blocked" && !parked ? (
-          <p class="callout callout-danger" role="alert">
-            <span class="callout-title"><AlertTriangle size={16} aria-hidden="true" /><strong>Blocked: {blocked.title}</strong></span>
-            {blocked.detail ? <span>{blocked.detail}</span> : null}
-            {unblocks.length ? <span class="actions">{unblocks.map((action) => <Button key={action.id} label={action.label} variant={action.id === unblockPrimary ? "accent" : "ghost"} onClick={() => runUnblock(action.id)} />)}</span> : null}
-          </p>
-        ) : null}
-        {ready && !gate.callout && face.callout === "running" ? (
-          <p class="callout callout-accent">
-            <span class="callout-title"><Play size={16} aria-hidden="true" /><strong>{running.work}</strong></span>
-            {running.extra ? <span>{running.extra}</span> : null}
-            {running.leaseLeft ? <span class={leaseBar.warn ? "lease warn" : "lease"} aria-hidden="true"><i style={`width:${Math.round(leaseBar.ratio * 100)}%`} /></span> : null}
-          </p>
-        ) : null}
-        {ready && !gate.callout && face.callout === "review" ? <p class="callout callout-warn"><span class="callout-title"><AlertCircle size={16} aria-hidden="true" /><strong>{review.title}</strong></span><span>{review.sentence}</span></p> : null}
-        {ready && !gate.callout && face.callout === "done" ? <p class="callout callout-ok"><span class="callout-title"><Check size={16} aria-hidden="true" /><strong>{done.title}</strong></span>{done.line ? <span>{done.line}</span> : null}</p> : null}
+        {ready && !gate.callout && face.callout === "blocked" && !parked ? shout("danger", AlertTriangle, `Blocked: ${blocked.title}`, "alert", blocked.detail ? <span>{blocked.detail}</span> : null, unblocks.length ? <span class="actions">{unblocks.map((action) => <Button key={action.id} label={action.label} variant={action.id === unblockPrimary ? "accent" : "ghost"} onClick={() => runUnblock(action.id)} />)}</span> : null) : null}
+        {ready && !gate.callout && face.callout === "running" ? shout("accent", Play, running.work, undefined, running.extra ? <span>{running.extra}</span> : null, running.leaseLeft ? <span class={leaseBar.warn ? "lease warn" : "lease"} aria-hidden="true"><i style={`width:${Math.round(leaseBar.ratio * 100)}%`} /></span> : null) : null}
+        {ready && !gate.callout && face.callout === "review" ? shout("warn", AlertCircle, review.title, undefined, <span>{review.sentence}</span>) : null}
+        {ready && !gate.callout && face.callout === "done" ? shout("ok", Check, done.title, undefined, done.line ? <span>{done.line}</span> : null) : null}
         {ready && !gate.callout && face.callout === "wait" && row.waitingReason && typeof row.waitingReason === "object" && typeof (row.waitingReason as { text?: unknown }).text === "string"
           ? <p class="callout">{(row.waitingReason as { text: string }).text}</p> : null}
         {chip ? (
@@ -308,12 +301,12 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             ? <button type="button" class={`pill pill-${chip.tone}`} aria-label={chip.text} title={chip.text} onClick={() => copy(chip.copy!)}>{chip.text}</button>
             : <span class={`pill pill-${chip.tone}`}>{chip.text}</span>
         ) : null}
-        {summary ? <section class="drawer-section"><h3>Summary</h3><p><Inline text={summary} /></p></section> : null}
+        {summary ? section("Summary", <p><Inline text={summary} /></p>) : null}
         {ready ? <AttachSection id={id} readOnly={!writeMode.value} noRemove={row.status === "done" || row.status === "cancelled" || row.phase === "done" || row.phase === "cancelled"} ordinals={sessionOrdinals(events)} saved={list(row.attachments) as SavedAttachment[]} /> : null}
         {sentLabel ? (
           <p class="callout callout-danger">
-            <span class="callout-title"><strong>{sentLabel}</strong>{typeof sent?.rule === "string" && sent.rule ? <span>rule {sent.rule}</span> : null}</span>
-            {typeof sent?.clause === "string" && sent.clause ? <span>Failing clause: "{sent.clause}"</span> : null}
+            <span class="callout-title"><strong>{sentLabel}</strong>{str(sent?.rule) ? <span>rule {str(sent?.rule)}</span> : null}</span>
+            {str(sent?.clause) ? <span>Failing clause: "{str(sent?.clause)}"</span> : null}
           </p>
         ) : null}
         {acceptance.length ? (
@@ -327,12 +320,12 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
               const state = item.state === "pass" ? "met" : item.state === "fail" ? "failed" : "pending"
               const Icon = item.state === "pass" ? Check : item.state === "fail" ? X : Square
               const gate = item.gate === "test" ? "test" : "review"
-              const check = typeof item.check === "string" && item.check ? item.check : ""
+              const check = str(item.check)
               return <li key={String(item.id ?? item.text)}><Icon size={16} aria-hidden="true" /> <span><span class="clip">{state}</span>{String(item.text ?? "")}<span class="meta gate">gate {gate}{check ? ` · ${check}` : ""}</span></span></li>
             })}</ul>
           </section>
         ) : null}
-        {journey ? <section class="drawer-section"><h3>Journey</h3><p class="meta">{journey}</p></section> : null}
+        {journey ? section("Journey", <p class="meta">{journey}</p>) : null}
         {questions.length ? (
           <section class="drawer-section">
             <div class="section-head"><h3>Questions</h3>{answered ? <span class="meta">{answered} answered</span> : null}</div>
@@ -340,32 +333,20 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
           </section>
         ) : null}
         {ready ? <LinkedSection relations={row.relations as Record<string, unknown> | undefined} rollup={row.rollup as { done?: number; total?: number } | undefined} selfDone={face.badge === "Done"} onOpen={(next) => { openId.value = next }} /> : null}
-        {usageText ? (
-          <section class="drawer-section">
-            <h3>Usage</h3>
-            <p>
+        {usageText ? section("Usage", <p>
               {typeof usage.tokens === "number" ? <span title={String(Math.trunc(usage.tokens))}>{formatTokenCount(usage.tokens)} tokens</span> : null}
               {typeof usage.tokens === "number" && typeof usage.cost_usd === "number" ? " · " : ""}
               {typeof usage.cost_usd === "number" ? formatCost(usage.cost_usd) : null}
               {usageLine(usage, 0) && fileLabel ? " · " : ""}
               {fileLabel ? <button type="button" class="usage-files" aria-expanded={filesOpen ? "true" : "false"} onClick={() => setFilesOpen((value) => !value)}><span class="chev"><ChevronRight size={16} aria-hidden="true" /></span>{fileLabel}</button> : null}
-            </p>
-            {filesOpen ? <ul class="files">{evidence.map((item) => <li key={String(item.path ?? item)}>{String(item.path ?? item)}</li>)}</ul> : null}
-          </section>
-        ) : null}
-        {visible.length ? (
-          <section class="drawer-section">
-            <h3>Timeline</h3>
-            <ul class="timeline">
+            </p>, filesOpen ? <ul class="files">{evidence.map((item) => <li key={String(item.path ?? item)}>{String(item.path ?? item)}</li>)}</ul> : null) : null}
+        {visible.length ? section("Timeline", <ul class="timeline">
               {visible.map((group) => <TimelineBlock key={group.key} group={group} expanded={opened[group.key] ?? group.open} onToggle={(next) => setOpened((current) => ({ ...current, [group.key]: next }))} />)}
-            </ul>
-            {timeline.length > shown || older ? <button type="button" class="btn btn-ghost" onClick={() => { setShown((value) => value + 20); if (older) loadOlder() }}>Show older</button> : null}
-          </section>
-        ) : null}
+            </ul>, timeline.length > shown || older ? <button type="button" class="btn btn-ghost" onClick={() => { setShown((value) => value + 20); if (older) loadOlder() }}>Show older</button> : null) : null}
       </div>
       <div class="drawer-foot">
         {ready && gate.hold ? <DecisionHoldView hold={gate.hold} /> : ready ? <ActionRow item={withGroup(record, id)} place="drawer" retry={gate.retry ?? undefined} onDecide={gate.mark} /> : null}
-        {ready ? <Button label="Copy CLI" icon={Copy} class="quiet" onClick={() => { const command = copyCommand(withGroup(record ?? { id }, id)); if (command) void navigator.clipboard?.writeText(command) }} /> : null}
+        {ready ? <Button label="Copy CLI" icon={Copy} class="quiet" onClick={() => { const command = copyCommand(withGroup(record ?? { id }, id)); if (command) copy(command) }} /> : null}
       </div>
     </Drawer>
   )

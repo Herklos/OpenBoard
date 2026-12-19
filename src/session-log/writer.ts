@@ -1,12 +1,15 @@
 import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs"
-import { DIFF_CAP, ERR_CAP, FILE_CAP, FLUSH_MS, INPUT_CAP, OUTPUT_CAP, REASONING_CAP, TARGET_CAP, TEXT_CAP, type LogLine } from "./types.ts"
+import { DIFF_CAP, ERR_CAP, FILE_CAP, FLUSH_MS, HOLD_BACK, INPUT_CAP, OUTPUT_CAP, REASONING_CAP, TARGET_CAP, TEXT_CAP, type LogLine } from "./types.ts"
 import { clipBytes, isSensitiveReadPath, logBlock, openHold } from "./redact.ts"
 import { noteSessionId, sessionPath } from "./read.ts"
 
 const TARGET_KEYS = ["filePath", "file", "path", "command", "pattern", "url", "query", "description", "id", "card", "record"]
 
 function heldTail(raw: string, ended: boolean, clipped: boolean): string {
-  return ended || clipped ? "" : openHold(raw)
+  if (ended || clipped || !raw) return ""
+  const secret = openHold(raw)
+  const tail = raw.length > HOLD_BACK ? raw.slice(raw.length - HOLD_BACK) : raw
+  return secret.length > tail.length ? secret : tail
 }
 
 export type TranscriptAttach = {

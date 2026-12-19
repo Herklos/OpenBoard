@@ -76,6 +76,13 @@ export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) =>
   const dir = join(boardDir, "state", "sessions")
   try { mkdirSync(dir, { recursive: true }) } catch { /* ignore */ }
   const offsets = new Map<string, number>()
+  try {
+    for (const name of readdirSync(dir)) {
+      if (!name.endsWith(".ndjson")) continue
+      const path = join(dir, name)
+      try { offsets.set(path, statSync(path).size) } catch { /* gone */ }
+    }
+  } catch { /* missing */ }
   let watcher: FSWatcher | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const pending = new Set<string>()
