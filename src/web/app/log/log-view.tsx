@@ -30,16 +30,16 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const [css, setCss] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const box = useRef<HTMLDivElement>(null)
-  const z = useRef({ next: 0, lines: [] as LogLine[], fails: null as Set<string> | null, boot: true, top: 0, hello: logHello.value, phase: LOAD as string, held: [] as LogBusEvent[], stop: false, prev: 0, session: props.session }).current
-  z.session = props.session
-  const stale = () => z.stop || z.session !== props.session
-  const go = (next: typeof phase) => { z.phase = next; setPhase(next) }
+  const z = useRef({ n: 0, l: [] as LogLine[], f: null as Set<string> | null, b: true, t: 0, h: logHello.value, p: LOAD as string, d: [] as LogBusEvent[], s: false, v: 0, i: props.session }).current
+  z.i = props.session
+  const stale = () => z.s || z.i !== props.session
+  const go = (next: typeof phase) => { z.p = next; setPhase(next) }
   const fail = () => { if (!stale()) go(ERR) }
   const applyEvent = (event: LogBusEvent) => {
-    const merged = mergeSse(z.next, z.lines, event)
+    const merged = mergeSse(z.n, z.l, event)
     if (merged.refetch) return true
-    z.lines = merged.lines
-    z.next = merged.cursor
+    z.l = merged.lines
+    z.n = merged.cursor
     return false
   }
   useEffect(() => { let stop = false; void armCss().then(() => { if (!stop) setCss(true) }); return () => { stop = true } }, [])
@@ -49,29 +49,29 @@ export function LogView(props: { session: string; card: string; onClose: () => v
       const body = await getJson(`/api/session/${encodeURIComponent(props.session)}/log?after=${from}`) as Page
       if (stale()) return
       setPage(body)
-      const merged = mergeFetched(z.next, z.lines, from, body, hop === 0 && replace)
+      const merged = mergeFetched(z.n, z.l, from, body, hop === 0 && replace)
       if (merged.retry) { from = merged.cursor; continue }
-      z.lines = merged.lines
-      z.next = merged.cursor
-      if (z.held.splice(0).some(applyEvent)) { from = z.next; continue }
-      setLines(z.lines)
+      z.l = merged.lines
+      z.n = merged.cursor
+      if (z.d.splice(0).some(applyEvent)) { from = z.n; continue }
+      setLines(z.l)
       go(READY)
       if (merged.stop || !body.more || body.next === from) break
       from = body.next
     }
   }
   useEffect(() => {
-    z.stop = false
-    z.boot = true
-    z.fails = null
+    z.s = false
+    z.b = true
+    z.f = null
     go(LOAD)
-    z.held = []
-    z.lines = []; setLines([]); setPage(null); z.next = 0
+    z.d = []
+    z.l = []; setLines([]); setPage(null); z.n = 0
     const unlisten = onLog((ev) => {
-      if (ev.session !== z.session) return
-      if (z.phase !== READY) { z.held.push(ev); return }
-      if (applyEvent(ev)) { void take(z.next, false).catch(fail); return }
-      setLines(z.lines)
+      if (ev.session !== z.i) return
+      if (z.p !== READY) { z.d.push(ev); return }
+      if (applyEvent(ev)) { void take(z.n, false).catch(fail); return }
+      setLines(z.l)
     })
     void take(0, true).catch((error: unknown) => {
       if (stale()) return
@@ -79,17 +79,17 @@ export function LogView(props: { session: string; card: string; onClose: () => v
       if (error instanceof Error && error.message === "404") { setKeep(typeof days === "number" ? days : 14); go(MISS) }
       else fail()
     })
-    return () => { z.stop = true; unlisten() }
+    return () => { z.s = true; unlisten() }
   }, [props.session])
   useEffect(() => {
-    if (phase !== READY || logHello.value === z.hello) return
-    z.hello = logHello.value
-    void take(z.next, false).catch(() => {})
+    if (phase !== READY || logHello.value === z.h) return
+    z.h = logHello.value
+    void take(z.n, false).catch(() => {})
   }, [logHello.value, phase])
   useEffect(() => {
-    if (z.boot) { z.boot = false; return }
+    if (z.b) { z.b = false; return }
     if (phase !== READY) return
-    void take(z.next, false).catch(() => {})
+    void take(z.n, false).catch(() => {})
   }, [revision.value])
   const head = page?.head
   const state = head?.state
@@ -106,20 +106,21 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     const node = box.current
     if (!node) return
     node.scrollTop = node.scrollHeight
-    z.top = node.scrollTop
+    z.t = node.scrollTop
     setFollow(true)
+    box.current?.focus()
   }
   const onScroll = () => {
     const node = box.current
     if (!node) return
     const top = node.scrollTop
-    if (top < z.top) setFollow(false)
-    else if (top > z.top && node.scrollHeight - top - node.clientHeight <= 48) setFollow(true)
-    z.top = top
+    if (top < z.t) setFollow(false)
+    else if (top > z.t && node.scrollHeight - top - node.clientHeight <= 48) setFollow(true)
+    z.t = top
   }
   useEffect(() => {
-    const delta = lines.length - z.prev
-    z.prev = lines.length
+    const delta = lines.length - z.v
+    z.v = lines.length
     const node = box.current
     if (follow) {
       setUnread((n) => n ? 0 : n)
@@ -130,8 +131,8 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   }, [lines.length, follow])
   useEffect(() => {
     if (phase !== READY) return
-    const hit = freshToolFails(z.fails, parts)
-    z.fails = new Set(hit.ids)
+    const hit = freshToolFails(z.f, parts)
+    z.f = new Set(hit.ids)
     if (hit.text) setLive(hit.text)
     else if (head && state !== RUN) setLive(liveOutcome(head.role || "agent", state, head.card || props.card))
   }, [parts, phase, state])
@@ -153,13 +154,13 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     ),
     h("p", { class: "vh", role: "status", "aria-live": "polite" }, live),
     h(DIV, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log", onScroll, onKeyDown },
-      phase === ERR ? h("p", { class: "callout callout-danger" }, LOG_ERR, " ", press(SEC, () => { z.held = []; go(LOAD); void take(0, true).catch(fail) }, "", "Retry"))
+      phase === ERR ? h("p", { class: "callout callout-danger" }, LOG_ERR, " ", press(SEC, () => { z.d = []; go(LOAD); void take(0, true).catch(fail) }, "", "Retry"))
       : phase === MISS ? el(DIV, "callout", h("strong", null, "This log was deleted."), h(SP, null, deletedNote(keep)))
       : !ready || !css ? logBones() : [
         gates ? note(gates) : null,
         page?.readOnly ? note(LOG_RO) : null,
         page?.legacy ? note(LOG_LEG) : null,
-        page?.capped || parts.some((part) => part.kind === "cap") ? note(LOG_CAP) : null,
+        page?.capped || parts.some((part) => part.k === "cap") ? note(LOG_CAP) : null,
         h(LogBlocks, { parts, now: running ? now : 0, legacy: Boolean(page?.legacy), output: Boolean(page?.gates.output), open, onToggle: (id: string) => setOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else { next.add(id); setFollow(false) }; return next }) }),
         running && parts.length ? el("p", "working", "● Working…") : null,
         running && !parts.length ? h(DIV, null, head?.model ? note(`Started with ${head.model}`) : null, el("p", "working", "● Starting… The agent hasn't written anything yet.")) : null,

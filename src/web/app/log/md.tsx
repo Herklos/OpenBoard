@@ -26,28 +26,28 @@ function rich(text: string, key: string): ComponentChildren[] {
   return out
 }
 
+const fence = (row: string) => row.startsWith("```")
 export function Markdown(props: { text: string; caret?: boolean }) {
   const lines = props.text.split(/\r?\n/)
   const out: ComponentChildren[] = []
   let i = 0
-  const at = () => lines[i] ?? ""
-  const take = (ok: (row: string) => boolean) => { const buf: string[] = []; while (i < lines.length && ok(at())) buf.push(at()), i++; return buf }
+  const row = () => lines[i] ?? ""
+  const take = (ok: (line: string) => boolean) => { const buf: string[] = []; while (i < lines.length && ok(row())) buf.push(lines[i++] ?? ""); return buf }
   while (i < lines.length) {
-    const row = at()
-    const key = out.length
-    if (row.startsWith("```")) {
-      const lang = row.slice(3).trim()
+    const cur = row(), key = out.length
+    if (!cur.trim()) i++
+    else if (fence(cur)) {
+      const lang = cur.slice(3).trim()
       i++
-      const text = take((item) => !item.startsWith("```")).join("\n")
-      if (at().startsWith("```")) i++
+      const text = take((line) => !fence(line)).join("\n")
+      if (fence(row())) i++
       out.push(block(lang || "Code", text, h("code", null, text), key))
-    } else if (LIST.test(row)) {
-      const ordered = OL.test(row)
-      const items = take((item) => LIST.test(item) && OL.test(item) === ordered).map((item) => item.replace(LIST, ""))
-      out.push(h(ordered ? "ol" : "ul", { key }, items.map((item, n) => h("li", { key: n }, rich(item, String(key) + n)))))
-    } else if (!row.trim()) i++
-    else if (HEAD.test(row)) { out.push(h("p", { key, class: "h" }, rich(row.replace(HEAD, ""), String(key)))); i++ }
-    else out.push(h("p", { key }, rich(take((item) => !!item.trim() && !item.startsWith("```") && !LIST.test(item) && !HEAD.test(item)).join(" "), String(key))))
+    } else if (LIST.test(cur)) {
+      const ordered = OL.test(cur)
+      const items = take((line) => LIST.test(line) && OL.test(line) === ordered).map((line) => line.replace(LIST, ""))
+      out.push(h(ordered ? "ol" : "ul", { key }, items.map((item, n) => h("li", { key: n }, rich(item, key + "" + n)))))
+    } else if (HEAD.test(cur)) { out.push(h("p", { key, class: "h" }, rich(cur.replace(HEAD, ""), "" + key))); i++ }
+    else out.push(h("p", { key }, rich(take((line) => !!line.trim() && !fence(line) && !LIST.test(line) && !HEAD.test(line)).join(" "), "" + key)))
   }
   if (props.caret) out.push(el(SP, "caret"))
   return el("div", "md", out)

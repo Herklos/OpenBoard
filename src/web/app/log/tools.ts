@@ -22,9 +22,9 @@ export const AX = "aria-expanded" as const
 export type ToolStatus = "running" | "completed" | "error" | "stopped"
 export type ToolRow = {
   id: string
-  tool: string
-  status: ToolStatus
-  target: string
+  u: string
+  s: ToolStatus
+  g: string
   ms?: number
   meta?: string
   err?: string
@@ -36,12 +36,12 @@ export type ToolRow = {
   cmd?: string
   output?: string
   diff?: string
-  clipped?: string
+  c?: string
   child?: string
   secret?: true
   t0?: string
 }
-export type Grouped = (ToolRow & { kind: "tool" }) | { kind: "group"; id: string; family: string; verb: string; name?: string; items: ToolRow[] }
+export type Grouped = (ToolRow & { k: "tool" }) | { k: "group"; id: string; family: string; verb: string; name?: string; items: ToolRow[] }
 
 const BASE: Record<string, string> = {
   read: "Read", edit: "Edit", multiedit: "Edit", write: "Write", patch: "Patch", apply_patch: "Patch",
@@ -69,14 +69,14 @@ export function splitTarget(target: string): { dir: string; base: string } {
   return cut < 0 ? { dir: "", base: target } : { dir: target.slice(0, cut + 1), base: target.slice(cut + 1) }
 }
 export function toolFace(row: ToolRow): string {
-  const dur = row.status === STOP ? STOP : row.ms === undefined ? "" : formatMs(row.ms)
-  return [toolVerb(row.tool, row.status === RUN), row.target, row.meta ?? "", dur].filter(Boolean).join(" ")
+  const dur = row.s === STOP ? STOP : row.ms === undefined ? "" : formatMs(row.ms)
+  return [toolVerb(row.u, row.s === RUN), row.g, row.meta ?? "", dur].filter(Boolean).join(" ")
 }
 export function toolHeld(row: ToolRow): boolean {
-  return row.tool === "read" && row.status === "completed" && !row.output && row.secret === true
+  return row.u === "read" && row.s === "completed" && !row.output && row.secret === true
 }
 export function toolTail(row: ToolRow): string {
-  return row.clipped ? `Showing first 3 KB and last 1 KB · ${row.clipped} hidden` : toolHeld(row) ? "Output not kept for this file." : ""
+  return row.c ? `Showing first 3 KB and last 1 KB · ${row.c} hidden` : toolHeld(row) ? "Output not kept for this file." : ""
 }
 export function liveMs(ms: number | undefined, t0: string | undefined, now: number | undefined, live: boolean): number | undefined {
   const start = live && now && t0 ? Date.parse(t0) : NaN
@@ -94,19 +94,19 @@ export function accessName(row: { tool: string; status: string; target: string; 
   return [[toolVerb(row.tool, row.status === RUN), row.target].filter(Boolean).join(" "), meta, row.ms !== undefined && row.status !== STOP ? formatMs(row.ms) : "", state].filter(Boolean).join(", ")
 }
 const noun = (family: string) => family === "read" ? "files" : family === SRCH ? "searches" : "pages"
-const leg = (row: { tool: string; target: string }) => row.tool + "\n" + row.target
+const leg = (row: ToolRow) => row.u + "\n" + row.g
 function verbOf(family: string, items: ToolRow[]): string {
-  const run = items.find((row) => row.status === RUN)
+  const run = items.find((row) => row.s === RUN)
   const word = noun(family), n = items.length
-  return run ? `${toolVerb(run.tool, true)} ${items.indexOf(run) + 1} of ${n} ${word}` : `${family === "read" ? "Read " + n : n} ${word}`
+  return run ? `${toolVerb(run.u, true)} ${items.indexOf(run) + 1} of ${n} ${word}` : `${family === "read" ? "Read " + n : n} ${word}`
 }
 function named(family: string, verb: string, items: ToolRow[]): string {
-  if (family === "legacy") return `${verb}: ${items[0]?.target ?? ""}`
+  if (family === "legacy") return `${verb}: ${items[0]?.g ?? ""}`
   let names = "", bad = 0, ms = 0
   for (let i = 0; i < items.length; i++) {
     const row = items[i]!
-    if (i < 2) names += (i ? ", " : "") + (family === "read" ? row.target.slice(row.target.lastIndexOf("/") + 1) : row.target)
-    if (row.status === ERR) bad++
+    if (i < 2) names += (i ? ", " : "") + (family === "read" ? row.g.slice(row.g.lastIndexOf("/") + 1) : row.g)
+    if (row.s === ERR) bad++
     ms += row.ms ?? 0
   }
   return `${verb}: ${names}${items.length > 2 ? ` +${items.length - 2}` : ""}${bad ? `, ${bad} failed` : ""}${ms ? `, ${formatMs(ms)}` : ""}`
@@ -115,15 +115,15 @@ export function groupItems(rows: ToolRow[], legacy = false): Grouped[] {
   const out: Grouped[] = []
   let prevKey = ""
   for (const row of rows) {
-    if (row.tool === "todoread") continue
+    if (row.u === "todoread") continue
     const prev = out.at(-1)
-    if (prev?.kind === TOOL && prev.tool === "todowrite" && row.tool === "todowrite") { out[out.length - 1] = { ...row, kind: TOOL }; prevKey = ""; continue }
-    const key = toolFamily(row.tool) || (legacy ? leg(row) : "")
-    if (!prev || !key || key !== prevKey) { out.push({ ...row, kind: TOOL }); prevKey = key; continue }
-    const items = prev.kind === TOOL ? [prev, row] : [...prev.items, row]
-    const fam = toolFamily(row.tool) || "legacy"
-    const verb = fam === "legacy" ? `${items.length} ${toolVerb(row.tool, false).toLowerCase()}s` : verbOf(fam, items)
-    out[out.length - 1] = { kind: GRP, id: `g-${items[0]!.id}`, family: fam, verb, name: named(fam, verb, items), items }
+    if (prev?.k === TOOL && prev.u === "todowrite" && row.u === "todowrite") { out[out.length - 1] = { ...row, k: TOOL }; prevKey = ""; continue }
+    const key = toolFamily(row.u) || (legacy ? leg(row) : "")
+    if (!prev || !key || key !== prevKey) { out.push({ ...row, k: TOOL }); prevKey = key; continue }
+    const items = prev.k === TOOL ? [prev, row] : [...prev.items, row]
+    const fam = toolFamily(row.u) || "legacy"
+    const verb = fam === "legacy" ? `${items.length} ${toolVerb(row.u, false).toLowerCase()}s` : verbOf(fam, items)
+    out[out.length - 1] = { k: GRP, id: `g-${items[0]!.id}`, family: fam, verb, name: named(fam, verb, items), items }
     prevKey = key
   }
   return out

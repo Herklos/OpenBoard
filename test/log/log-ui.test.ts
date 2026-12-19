@@ -48,7 +48,7 @@ test("activity and transcript tool rows collapse on callID", () => {
     line({ ts: "t", id: "call-9", type: "tool", tool: "read", status: "completed", target: "src/a.ts" }),
     line({ ts: "t", id: "call-9", type: "tool", tool: "read", status: "completed", target: "src/a.ts", output: "body" }),
   ], false)
-  assert.equal(parts.filter((part) => part.kind === "tool").length, 1)
+  assert.equal(parts.filter((part) => part.k === "tool").length, 1)
 })
 
 test("tool verbs, path split and durations", () => {
@@ -80,8 +80,8 @@ test("accessible names keep the visible words", () => {
     item("read", "a/retry.ts"),
   ])
   assert.equal(grouped.length, 1)
-  assert.equal(grouped[0]?.kind, "group")
-  if (grouped[0]?.kind === "group") assert.equal(grouped[0].name, "Read 4 files: fetch.ts, fetch.test.ts +2, 0.4s")
+  assert.equal(grouped[0]?.k, "group")
+  if (grouped[0]?.k === "group") assert.equal(grouped[0].name, "Read 4 files: fetch.ts, fetch.test.ts +2, 0.4s")
 })
 
 test("grouping keeps writes alone and collapses todos", () => {
@@ -97,14 +97,14 @@ test("grouping keeps writes alone and collapses todos", () => {
     item("todowrite", "2 of 2"),
     item("todoread", "list"),
   ])
-  assert.deepEqual(rows.map((row) => row.kind === "group" ? row.family : row.tool), ["read", "bash", "read", "search", "edit", "edit", "todowrite"])
+  assert.deepEqual(rows.map((row) => row.k === "group" ? row.family : row.u), ["read", "bash", "read", "search", "edit", "edit", "todowrite"])
   const legacy = groupItems([
     item("edit", "a.ts", 10),
     item("edit", "a.ts", 20),
     item("edit", "a.ts", 30),
   ], true)
   assert.equal(legacy.length, 1)
-  if (legacy[0]?.kind === "group") assert.match(legacy[0].verb, /3 edits/)
+  if (legacy[0]?.k === "group") assert.match(legacy[0].verb, /3 edits/)
 })
 
 test("board calls become milestone lines unless they failed", () => {
@@ -117,10 +117,10 @@ test("board calls become milestone lines unless they failed", () => {
     line({ ts: "t", id: "b1", type: "tool", tool: "board_submit", status: "running", target: "T-21" }),
     line({ ts: "t", id: "b1", type: "tool", tool: "board_submit", status: "error", target: "T-21", err: "rejected" }),
   ], false)
-  assert.equal(failed.some((part) => part.kind === "milestone"), false)
+  assert.equal(failed.some((part) => part.k === "milestone"), false)
   assert.equal(failed.length, 1)
-  assert.equal(failed[0]?.kind === "tool" ? failed[0].status : "", "error")
-  assert.equal(failed[0]?.kind === "tool" ? failed[0].err : "", "rejected")
+  assert.equal(failed[0]?.k === "tool" ? failed[0].s : "", "error")
+  assert.equal(failed[0]?.k === "tool" ? failed[0].err : "", "rejected")
 })
 
 test("markdown blocks and http links", () => {
@@ -149,10 +149,10 @@ test("log state merges lines, spots gaps and exports markdown", () => {
     line({ ts: "t", id: "s1", type: "step", n: 1 }),
   ]
   const open = applyLog(lines, false)
-  assert.equal(open.find((part) => part.kind === "text")?.text, "Hello there")
-  assert.equal(open.find((part) => part.kind === "tool")?.status, "error")
+  assert.equal(open.find((part) => part.k === "text")?.x, "Hello there")
+  assert.equal(open.find((part) => part.k === "tool")?.s, "error")
   const stopped = applyLog([line({ ts: "t", id: "c2", type: "tool", tool: "read", status: "running", target: "a.ts" })], true)
-  assert.equal(stopped[0]?.status, "stopped")
+  assert.equal(stopped[0]?.k === "tool" ? stopped[0].s : "", "stopped")
   assert.equal(logGap(10, { from: 10, next: 12 }), false)
   assert.equal(logGap(10, { from: 8, next: 12 }), true)
   const md = exportMarkdown({ role: "builder", card: "T-21", model: "gpt-5.5" }, open)
@@ -179,12 +179,12 @@ test("log state merges lines, spots gaps and exports markdown", () => {
 })
 
 test("new tool failures are announced once and retention copy uses keep_days", () => {
-  const bash = { kind: "tool" as const, id: "b", tool: "bash", status: "error" as const, target: "npm test" }
+  const bash = { k: "tool" as const, id: "b", u: "bash", s: "error" as const, g: "npm test" }
   const first = freshToolFails(null, [bash])
   assert.equal(first.text, "")
   const again = freshToolFails(new Set(first.ids), [bash])
   assert.equal(again.text, "")
-  const next = freshToolFails(new Set(first.ids), [bash, { ...bash, id: "c", target: "npm run lint" }])
+  const next = freshToolFails(new Set(first.ids), [bash, { ...bash, id: "c", g: "npm run lint" }])
   assert.equal(next.text, "Bash failed: npm run lint.")
   assert.equal(deletedNote(9), "Logs are kept for 9 days (observability.keep_days). The card's timeline still lists this session's tool calls.")
   assert.match(deletedNote(Number.NaN), /14 days/)
@@ -240,22 +240,22 @@ test("follow pauses when scrolled up and the tool face covers clip, secrets and 
   assert.equal(gateNote({ text: false, reasoning: false, output: true }), "Not recorded: agent messages, thinking. Add text, reasoning to observability.show in .board/config.yaml.")
   for (const target of [".env", "secrets/api.yaml", "id_ed25519", "a.pem", "credentials.json"]) {
     assert.equal(isSensitiveReadPath(target), true)
-    assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target, secret: true }), true)
+    assert.equal(toolHeld({ id: "r", u: "read", s: "completed", g: target, secret: true }), true)
   }
   const long = `${"d.d/".repeat(80)}secret.pem`
   assert.ok(long.length > 300)
   assert.equal(long.slice(0, 300).endsWith(".pem"), false)
-  assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target: long.slice(0, 300), secret: true }), true)
-  assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target: "src/a.ts" }), false)
-  assert.equal(toolTail({ id: "b", tool: "bash", status: "completed", target: "npm test", output: "ok", clipped: "212 lines" }), "Showing first 3 KB and last 1 KB · 212 lines hidden")
-  assert.equal(toolTail({ id: "e", tool: "read", status: "completed", target: ".env", secret: true }), "Output not kept for this file.")
-  assert.equal(toolFace({ id: "s", tool: "read", status: "stopped", target: "a.ts", ms: 40 }), "Read a.ts stopped")
+  assert.equal(toolHeld({ id: "r", u: "read", s: "completed", g: long.slice(0, 300), secret: true }), true)
+  assert.equal(toolHeld({ id: "r", u: "read", s: "completed", g: "src/a.ts" }), false)
+  assert.equal(toolTail({ id: "b", u: "bash", s: "completed", g: "npm test", output: "ok", c: "212 lines" }), "Showing first 3 KB and last 1 KB · 212 lines hidden")
+  assert.equal(toolTail({ id: "e", u: "read", s: "completed", g: ".env", secret: true }), "Output not kept for this file.")
+  assert.equal(toolFace({ id: "s", u: "read", s: "stopped", g: "a.ts", ms: 40 }), "Read a.ts stopped")
 })
 
 const viewBundle = join(mkdtempSync(join(tmpdir(), "ob-log-")), "parts.mjs")
 await build({
   stdin: {
-    contents: `export { h, render } from "preact"\nexport { LogBlocks } from "./src/web/app/log/parts.tsx"\n`,
+    contents: `export { h, render } from "preact"\nexport { LogBlocks } from "./src/web/app/log/parts.tsx"\nexport { ToastHost } from "./src/web/app/ui/toast.tsx"\n`,
     resolveDir: new URL("../..", import.meta.url).pathname,
     sourcefile: "parts-entry.ts",
     loader: "ts",
@@ -279,9 +279,9 @@ test("rendered tool rows show the child-session link and the full group summary"
     open: new Set<string>(),
     onToggle: () => {},
     parts: [
-      { kind: "tool", id: "a", tool: "read", status: "completed", target: "src/fetch.ts", ms: 100 },
-      { kind: "tool", id: "b", tool: "read", status: "error", target: "src/fetch.test.ts", ms: 300, err: "nope" },
-      { kind: "tool", id: "c", tool: "task", status: "completed", target: "delegate work", child: "ses_child" },
+      { k: "tool", id: "a", u: "read", s: "completed", g: "src/fetch.ts", ms: 100 },
+      { k: "tool", id: "b", u: "read", s: "error", g: "src/fetch.test.ts", ms: 300, err: "nope" },
+      { k: "tool", id: "c", u: "task", s: "completed", g: "delegate work", child: "ses_child" },
     ],
   }), root)
   const text = root.textContent ?? ""
@@ -298,6 +298,73 @@ test("rendered tool rows show the child-session link and the full group summary"
   assert.ok(link)
   assert.equal(link.getAttribute("href"), "#/needs&card=T-1&session=ses_child")
   ui.render(null, root)
+})
+
+test("thinking preview, copy toasts, tool row name and End focus", async () => {
+  const root = installDom()
+  const ui = await import(viewBundle)
+  const clip = "line one\nline two " + "x".repeat(200)
+  ui.render(ui.h(ui.LogBlocks, {
+    legacy: false,
+    output: true,
+    open: new Set<string>(),
+    onToggle: () => {},
+    parts: [
+      { k: "think", id: "th", x: clip, ms: 12000, end: true, c: true },
+      { k: "text", id: "md", x: "```ts\nconst n = 1\n```", end: true },
+      { k: "tool", id: "rd", u: "read", s: "completed", g: "src/net/fetch.ts", meta: "7 lines", ms: 100, output: "body" },
+      { k: "tool", id: "sh", u: "bash", s: "error", g: "npm test -- fetch", meta: "exit 1", ms: 4200, cmd: "npm test -- fetch", output: "nope", diff: "--- a\n+++ b" },
+      { k: "tool", id: "ed", u: "edit", s: "completed", g: "a.ts", ms: 100, input: "patch" },
+    ],
+  }), root)
+  const think = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "BUTTON" && (node.textContent ?? "").includes("Thought for"))
+  assert.ok(think)
+  assert.match(think.textContent ?? "", /›/)
+  const preview = walk(think).find((node) => node.getAttribute("aria-hidden") === "true" && (node.textContent ?? "").includes("line one"))
+  assert.ok(preview)
+  assert.equal(preview.textContent, " · " + clip.replace(/\s+/g, " ").trim().slice(0, 140))
+  assert.equal((root.textContent ?? "").includes("Thinking clipped at 8 KB."), false)
+  const rows = walk(root).filter((node) => node.nodeType === 1 && (node.getAttribute("class") ?? "").includes("tc-row"))
+  const read = rows.find((node) => acc(node).startsWith("Read"))
+  const bash = rows.find((node) => acc(node).startsWith("Bash"))
+  assert.ok(read && bash)
+  assert.equal(read.getAttribute("aria-label"), null)
+  assert.equal(bash.getAttribute("aria-label"), null)
+  assert.equal(acc(read), "Read src/net/fetch.ts, 7 lines, 0.1s, done")
+  assert.equal(acc(bash), "Bash npm test -- fetch, exit 1, 4.2s, failed")
+  const du = walk(read).find((node) => node.getAttribute("class") === "du")
+  assert.ok(du)
+  assert.equal(walk(read).find((node) => node.getAttribute("class") === "dir")?.textContent, "src/net/")
+  assert.equal(walk(read).find((node) => node.getAttribute("class") === "base")?.textContent, "fetch.ts")
+  assert.match(walk(read).map((node) => node.getAttribute("class") === "vh" ? node.textContent : "").join(""), /, done/)
+  Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async () => {} } }, configurable: true })
+  const copies = walk(root).filter((node) => node.nodeType === 1 && node.nodeName === "BUTTON" && node.textContent === "Copy")
+  const toastOf = async (label: string) => {
+    const btn = copies.find((node) => (node.parentNode?.textContent ?? "").startsWith(label))
+    assert.ok(btn, label)
+    btn.click()
+    await Promise.resolve()
+    await Promise.resolve()
+    const host = (globalThis as { document: { createElement: (name: string) => El } }).document.createElement("div")
+    ui.render(ui.h(ui.ToastHost, null), host)
+    return host.textContent ?? ""
+  }
+  assert.equal(await toastOf("Command"), "Command copied.")
+  assert.equal(await toastOf("Output"), "Output copied.")
+  assert.equal(await toastOf("Diff"), "Diff copied.")
+  assert.equal(await toastOf("Input"), "Input copied.")
+  assert.equal(await toastOf("ts"), "Code copied.")
+  ui.render(ui.h(ui.LogBlocks, {
+    legacy: false,
+    output: true,
+    open: new Set(["th"]),
+    onToggle: () => {},
+    parts: [{ k: "think", id: "th", x: clip, ms: 12000, end: true, c: true }],
+  }), root)
+  assert.match(root.textContent ?? "", /Thinking clipped at 8 KB\./)
+  ui.render(null, root)
+  const view = readFileSync(new URL("../../src/web/app/log/log-view.tsx", import.meta.url), "utf8")
+  assert.match(view, /if \(event\.key !== "End"\) return[\s\S]{0,240}box\.current\?\.focus\(\)/)
 })
 
 type El = {
@@ -320,6 +387,12 @@ type El = {
 
 function walk(node: El): El[] {
   return [node, ...node.childNodes.flatMap(walk)]
+}
+
+function acc(node: El): string {
+  if (node.nodeType === 3) return node.data ?? ""
+  if (node.getAttribute("aria-hidden") === "true") return ""
+  return node.childNodes.map(acc).join("")
 }
 
 function installDom(): El {
@@ -350,8 +423,9 @@ function installDom(): El {
         bag.set(kind, [...(bag.get(kind) ?? []), fn])
         listen.set(node, bag)
       },
+      onclick: null,
       removeEventListener() {},
-      click() {},
+      click() { for (const fn of listen.get(node)?.get("click") ?? []) fn.call(node, { type: "click", preventDefault() {} }) },
     } as El
     return node
   }
@@ -372,5 +446,5 @@ function installDom(): El {
 }
 
 function item(tool: string, target: string, ms = 100) {
-  return { id: `${tool}-${target}-${ms}`, tool, status: "completed" as const, target, ms, meta: "" }
+  return { id: `${tool}-${target}-${ms}`, u: tool, s: "completed" as const, g: target, ms, meta: "" }
 }

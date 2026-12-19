@@ -44,8 +44,8 @@ test("board calls keep the record id when output recording is off", () => {
   const raw = readRaw(dir)
   assert.equal(raw.includes("hidden"), false)
   const page = readTranscript(dir, "ses_ok", 0, undefined, { show: ["text"], readOnly: false, roots: [] })
-  const miles = applyLog(page?.lines ?? [], false).filter((part) => part.kind === "milestone")
-  assert.deepEqual(miles.map((part) => part.kind === "milestone" ? part.text : ""), ["Claimed T-21", "Submitted T-22 for review"])
+  const miles = applyLog(page?.lines ?? [], false).filter((part) => part.k === "milestone")
+  assert.deepEqual(miles.map((part) => part.k === "milestone" ? part.x : ""), ["Claimed T-21", "Submitted T-22 for review"])
   w.close()
 })
 

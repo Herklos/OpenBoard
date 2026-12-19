@@ -243,8 +243,8 @@ test("a long sensitive read path stays withheld after the target is clipped", ()
   assert.equal(line.output, undefined)
   assert.equal(line.target.endsWith(".pem"), false)
   assert.ok(line.target.length <= 300)
-  const part = applyLog([line], false).find((row) => row.kind === "tool")
-  assert.equal(part && part.kind === "tool" ? part.secret : false, true)
+  const part = applyLog([line], false).find((row) => row.k === "tool")
+  assert.equal(part && part.k === "tool" ? part.secret : false, true)
   w.close()
 })
 
@@ -345,8 +345,8 @@ test("unknown types are skipped, legacy lines are synthesized, and a mid-session
   assert.ok(legacy.lines.some((line) => line.type === "tool" && line.tool === "read" && line.target === "src/a.ts"))
   assert.ok(legacy.lines.some((line) => line.type === "text" && line.end === true && line.add === "hello from daily"))
   assert.ok(legacy.lines.some((line) => line.type === "tool" && line.tool === "board_claim"))
-  const claimed = applyLog(legacy.lines, true).find((part) => part.kind === "milestone")
-  assert.equal(claimed && claimed.kind === "milestone" ? claimed.text : "", "Claimed T-21 · step build")
+  const claimed = applyLog(legacy.lines, true).find((part) => part.k === "milestone")
+  assert.equal(claimed && claimed.k === "milestone" ? claimed.x : "", "Claimed T-21 · step build")
   assert.equal(readTranscript(dir, "missing", 0, undefined, { show: [], readOnly: false, roots: [] }), null)
 
   const file = join(dir, "state", "sessions", "ses_old.ndjson")
@@ -485,7 +485,7 @@ test("tool rows prefer callID and legacy text follows the text gate and redactio
   writeFileSync(join(dir, "state", "sessions", "ses_old.ndjson"), JSON.stringify({ ts: "2026-06-02T12:00:02.000Z", id: "call-9", type: "tool", tool: "read", status: "completed", target: "src/a.ts", output: "body" }) + "\n")
   const mixed = readTranscript(dir, "ses_old", 0, undefined, { show: [], readOnly: false, roots: [] })
   assert.equal(mixed?.lines.some((line) => line.type === "text"), false)
-  assert.equal(applyLog(mixed?.lines ?? [], false).filter((part) => part.kind === "tool" && part.id === "call-9").length, 1)
+  assert.equal(applyLog(mixed?.lines ?? [], false).filter((part) => part.k === "tool" && part.id === "call-9").length, 1)
 })
 
 test("a running tool update does not store output, diff or err", () => {
