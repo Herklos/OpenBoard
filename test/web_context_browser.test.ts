@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
-import { addAgentNote, contextVersion } from "../src/context.ts"
+import { addAgentNote, contextVersion, readContext } from "../src/context.ts"
 import { drainInbox } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
@@ -133,13 +133,17 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     assert.deepEqual(queued, [])
     await page.read(`(() => { const node = document.querySelector("#pitch"); node.value = "Round trip"; node.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("#guidance").value = "Short"; document.querySelector("#guidance").dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
     await page.read(`(() => {
-      window.__savedReceipt = null
+      const state = window.__saveState = { saving: false, receipt: null }
       const root = document.querySelector("[data-context]")
       const check = () => {
-        const node = document.querySelector("[data-context] [data-save-receipt]")
-        const text = (node?.textContent || "").trim()
-        const role = node?.getAttribute("role") || ""
-        if (role === "status" && /^Saved · \\d{2}:\\d{2}$/.test(text)) { window.__savedReceipt = { text, role }; obs.disconnect() }
+        if (!state.saving && /Saving/.test(document.querySelector("[data-context] .context-foot")?.innerText || "")) state.saving = true
+        if (!state.receipt) {
+          const node = document.querySelector("[data-context] [data-save-receipt]")
+          const text = (node?.textContent || "").trim()
+          const role = node?.getAttribute("role") || ""
+          if (role === "status" && /^Saved · \\d{2}:\\d{2}$/.test(text)) state.receipt = { text, role }
+        }
+        if (state.saving && state.receipt) obs.disconnect()
       }
       const obs = new MutationObserver(check)
       if (root) obs.observe(root, { childList: true, subtree: true, characterData: true, attributes: true })
@@ -147,25 +151,25 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
       return true
     })()`)
     await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
-    let foot = ""
+    let saving = false
     await waitFor(async () => {
-      foot = String(await page.read(`document.querySelector("[data-context] .context-foot")?.innerText || ""`) ?? "")
-      return /Saving/.test(foot)
+      saving = Boolean(await page.read(`window.__saveState?.saving`))
+      return saving
     }, { timeout: 60_000, interval: 30 })
-    assert.match(foot, /Saving/)
+    assert.equal(saving, true)
     const boardDir = join(project.dir, ".board")
     const waitInbox = () => waitFor(async () => existsSync(inbox) && readdirSync(inbox).some((name) => name.endsWith(".json")), { timeout: 10_000, interval: 50 })
     assert.equal(await waitInbox(), true)
     let receipt: { text: string; role: string } | null = null
     await waitFor(async () => {
-      receipt = await page.read(`window.__savedReceipt`) as typeof receipt
+      receipt = await page.read(`window.__saveState?.receipt`) as typeof receipt
       return Boolean(receipt)
     }, { timeout: 10_000, interval: 30 })
     assert.equal(receipt?.role, "status")
     assert.match(receipt?.text ?? "", /^Saved · \d{2}:\d{2}$/)
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
-    assert.match(readFileSync(join(boardDir, "context.yaml"), "utf8"), /pitch:\s*Round trip/)
+    assert.equal(readContext(boardDir).pitch, "Round trip")
     let saved = ""
     await waitFor(async () => {
       saved = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
