@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
+import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome, stylesReadySource, waitForMounted } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -67,14 +67,7 @@ test("board and task lists open the styled card drawer", async (t) => {
   try {
     const openCard = async (hash: string, selector: string) => {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}` })
-      const until = Date.now() + 20_000
-      let shown = false
-      while (Date.now() < until) {
-        shown = Boolean(await page.read(`Boolean(document.querySelector(${JSON.stringify(selector)}))`))
-        if (shown) break
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-      assert.equal(shown, true, selector)
+      assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { timeout: 20_000, interval: 50 }), true, selector)
       await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
       const drawerAt = Date.now()
       let probe: { head?: boolean; title?: string } = {}
@@ -158,16 +151,13 @@ test("board and task lists open the styled card drawer", async (t) => {
       const style = getComputedStyle(drawer)
       return { width: Math.round(drawer.getBoundingClientRect().width), bg: style.backgroundColor, font: style.fontFamily }
     })()`
+    let navSeq = 0
     const openFrom = async (hash: string, selector: string) => {
-      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}` })
-      const until = Date.now() + 20_000
-      let shown = false
-      while (Date.now() < until) {
-        shown = Boolean(await page.read(`Boolean(document.querySelector(${JSON.stringify(selector)}))`))
-        if (shown) break
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-      assert.equal(shown, true, selector)
+      navSeq += 1
+      const search = `?v=${navSeq}`
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&${hash}` })
+      assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { search, timeout: 20_000, interval: 50 }), true, selector)
+      await page.read(stylesReadySource)
       await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
       const drawerAt = Date.now()
       let box: { width?: number; bg?: string; font?: string } | null = null
@@ -178,9 +168,10 @@ test("board and task lists open the styled card drawer", async (t) => {
       }
       return box
     }
+    const activityOpener = "[data-activity-rows] li .linkish"
     const fromNeeds = await openFrom("screen=needs", "[data-needs-page] [data-row]")
     const fromHome = await openFrom("screen=home", "[data-home-need]")
-    const fromActivity = await openFrom("screen=activity&range=7d&filter=all", ".linkish")
+    const fromActivity = await openFrom("screen=activity&range=7d&filter=all", activityOpener)
     assert.ok(fromNeeds && fromHome && fromActivity)
     assert.equal(fromNeeds.width, 480)
     assert.equal(fromHome.width, fromNeeds.width)
@@ -200,16 +191,17 @@ test("board and task lists open the styled card drawer", async (t) => {
     const shutAt = Date.now()
     let shut = false
     while (Date.now() - shutAt < 4_000) {
-      shut = Boolean(await page.read(`!document.querySelector(".drawer")`))
+      shut = Boolean(await page.read(`!document.querySelector(".drawer") && location.hash.includes("/activity") && !location.hash.includes("card=")`))
       if (shut) break
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(shut, true)
+    const activityHash = String(await page.read("location.hash"))
     const openerAt = Date.now()
     let opener = false
     while (Date.now() - openerAt < 4_000) {
       opener = Boolean(await page.read(`(() => {
-        const node = document.querySelector(".linkish")
+        const node = document.querySelector(${JSON.stringify(activityOpener)})
         node?.focus()
         return document.activeElement === node
       })()`))
@@ -217,7 +209,7 @@ test("board and task lists open the styled card drawer", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(opener, true)
-    await page.read(`document.querySelector(".linkish")?.click(); true`)
+    await page.read(`document.querySelector(${JSON.stringify(activityOpener)})?.click(); true`)
     const focusAt = Date.now()
     let titled = false
     while (Date.now() - focusAt < 8_000) {
@@ -239,16 +231,17 @@ test("board and task lists open the styled card drawer", async (t) => {
     const backAt = Date.now()
     let returned = false
     while (Date.now() - backAt < 4_000) {
-      returned = Boolean(await page.read(`!document.querySelector(".drawer") && document.activeElement?.classList?.contains("linkish")`))
+      returned = Boolean(await page.read(`!document.querySelector(".drawer") && document.activeElement === document.querySelector(${JSON.stringify(activityOpener)}) && location.hash === ${JSON.stringify(activityHash)}`))
       if (returned) break
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(returned, true)
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&card=${encodeURIComponent("T-1")}` })
+    await page.read(`window.__sameDoc = 1; true`)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=${navSeq}#t=${web.token}&card=${encodeURIComponent("T-1")}` })
     const hashAt = Date.now()
     let hashed = false
     while (Date.now() - hashAt < 8_000) {
-      hashed = Boolean(await page.read(`document.querySelector(".drawer-title")?.textContent === "Drawer card"`))
+      hashed = Boolean(await page.read(`document.querySelector(".drawer-title")?.textContent === "Drawer card" && window.__sameDoc === 1`))
       if (hashed) break
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
@@ -257,7 +250,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     const closedAt = Date.now()
     let closed = false
     while (Date.now() - closedAt < 4_000) {
-      closed = Boolean(await page.read(`!document.querySelector(".drawer")`))
+      closed = Boolean(await page.read(`!document.querySelector(".drawer") && location.hash === ${JSON.stringify(activityHash)} && window.__sameDoc === 1`))
       if (closed) break
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
@@ -282,15 +275,8 @@ test("board and task lists open the styled card drawer", async (t) => {
       const motion = getComputedStyle(document.querySelector(".drawer")).animationDuration
       return { failures, motion }
     })()`
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
-    const shownAt = Date.now()
-    let cardShown = false
-    while (Date.now() - shownAt < 8_000) {
-      cardShown = Boolean(await page.read(`Boolean(document.querySelector(".bcard"))`))
-      if (cardShown) break
-      await new Promise((resolve) => setTimeout(resolve, 40))
-    }
-    assert.equal(cardShown, true, "board for contrast")
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=${navSeq}#t=${web.token}&domain=engineering&dscreen=board` })
+    assert.equal(await waitForMounted(page, `Boolean(document.querySelector(".bcard"))`, { search: `?v=${navSeq}`, timeout: 8_000, interval: 40 }), true, "board for contrast")
     await page.read(`document.querySelector(".bcard")?.click(); true`)
     const openAt = Date.now()
     while (Date.now() - openAt < 8_000) {

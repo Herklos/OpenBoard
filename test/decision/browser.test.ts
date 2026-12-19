@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { loadConfig } from "../../src/config.ts"
 import { drainInbox } from "../../src/inbox.ts"
 import { Board } from "../../src/store.ts"
-import { A, B, findChrome, stylesReadySource, themeReadySource, tmpProject } from "../helpers.ts"
+import { A, B, findChrome, stylesReadySource, themeReadySource, tmpProject, waitForMounted } from "../helpers.ts"
 import { openChrome } from "../ui/chrome-page.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
@@ -47,9 +47,11 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
   const page = await openChrome(browser, "uxf-decision")
   const inboxDir = join(boardDir, "inbox")
   const inboxNames = () => { try { return readdirSync(inboxDir).filter((name) => name.endsWith(".json") && !name.startsWith(".")) } catch { return [] } }
+  let nav = 0
   const openCard = async (id: string) => {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&card=${encodeURIComponent(id)}` })
-    assert.equal(await page.until(`document.querySelector(".drawer-idrow")?.innerText?.includes(${JSON.stringify(id)}) && document.querySelector("#card-title")`), true, id)
+    const search = `?v=${++nav}`
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&card=${encodeURIComponent(id)}` })
+    assert.equal(await waitForMounted(page, `!document.querySelector("[data-view-error], [data-offline]") && document.querySelector(".drawer-idrow")?.innerText?.includes(${JSON.stringify(id)}) && Boolean(document.querySelector("#card-title"))`, { search, timeout: 20_000, interval: 60 }), true, id)
   }
   const scan = async (label: string) => {
     await page.read(axeSource)
@@ -91,6 +93,8 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
     }
     await openCard(main)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    assert.equal(await page.until(`Boolean(document.querySelector(".lrow"))`), true)
+    await page.read(stylesReadySource)
     const touch = Number(await page.read(`document.querySelector(".lrow")?.getBoundingClientRect().height || 0`))
     assert.ok(touch >= 44, String(touch))
     await scan("links")
