@@ -25,17 +25,19 @@ export default function BoardScreen() {
   const paramView = one(params.view) === "roadmap" ? "roadmap" : "board"
   const paramCard = one(params.card) || null
   const paramKey = JSON.stringify(serializeBoardParams(paramQuery, paramView, paramCard))
+  const filterKey = JSON.stringify(serializeBoardParams(paramQuery, "board", null))
   const [query, setQuery] = useState(paramQuery)
   const [view, setView] = useState<"board" | "roadmap">(paramView)
   const [cardId, setCardId] = useState<string | null>(paramCard)
+  const queryFilterKey = JSON.stringify(serializeBoardParams(query, "board", null))
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans, fontSize: theme.typography.body.fontSize }
 
   useEffect(() => {
     const parsed = JSON.parse(paramKey) as Record<string, string>
-    setQuery(parseBoardQuery(parsed))
+    if (filterKey !== queryFilterKey) setQuery(parseBoardQuery(parsed))
     setView(parsed.view === "roadmap" ? "roadmap" : "board")
     setCardId(parsed.card || null)
-  }, [paramKey])
+  }, [paramKey, filterKey, queryFilterKey])
 
   const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query) => {
     router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard) })

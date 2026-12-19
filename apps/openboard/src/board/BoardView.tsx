@@ -53,6 +53,8 @@ export function BoardView({ query, onQuery, onSelect }: {
   const [picker, setPicker] = useState<Picker | null>(null)
   const busyRef = useRef<string | null>(null)
 
+  useEffect(() => { setText(query.q) }, [query.q])
+
   useEffect(() => {
     const handle = setTimeout(() => {
       const trimmed = text.trim()

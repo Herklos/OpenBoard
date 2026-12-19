@@ -18,7 +18,8 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
   const [error, setError] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   const refresh = useCallback(() => setTick((value) => value + 1), [])
-  const key = `${query.scope}|${query.q}|${query.epic}|${query.agent}|${query.type}|${query.blocked ? 1 : 0}|${query.done}`
+  const { scope, q, epic, agent, type, blocked, done } = query
+  const key = `${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
   const lastKeyRef = useRef(key)
 
   useEffect(() => {
@@ -36,7 +37,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      client.getBoard({ ...query, signal: request.signal }).then((next) => {
+      client.getBoard({ scope, q, epic, agent, type, blocked, done, signal: request.signal }).then((next) => {
         if (!live || id !== reqId) return
         setData(next)
         setError(null)
@@ -64,7 +65,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
       ctrl.abort()
       inFlight?.abort()
     }
-  }, [client, token, active.baseUrl, key, tick, query])
+  }, [client, token, active.baseUrl, scope, q, epic, agent, type, blocked, done, key, tick])
 
   return { data, loading, error, refresh }
 }
