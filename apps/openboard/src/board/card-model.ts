@@ -1,7 +1,7 @@
 import type { ActionResult, BoardSeen, CardEvent } from "@openboard/api"
 
 export function actionErrorMessage(result: Pick<ActionResult, "status" | "sentence" | "outcome">): string | null {
-  if (result.status === 202) return null
+  if (result.status === 200 || result.status === 202) return null
   return result.sentence || result.outcome || "Action failed"
 }
 

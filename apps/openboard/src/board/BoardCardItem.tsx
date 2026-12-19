@@ -30,6 +30,7 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false }: {
 
   return (
     <Card padding="compact">
+      <View style={{ gap: theme.space[2] }}>
       <Pressable accessibilityRole="button" accessibilityLabel={`Open ${card.id} ${card.title}`} onPress={() => onSelect(card.id)}>
         <View style={{ gap: theme.space[2] }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
@@ -59,6 +60,7 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false }: {
           {action.label}
         </Button>
       ) : null}
+      </View>
     </Card>
   )
 }

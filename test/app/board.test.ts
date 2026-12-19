@@ -217,8 +217,9 @@ test("fetchOlderCardEvents walks after 0 then page.next, stops when seq reaches 
   assert.deepEqual(resumed.events.map((event) => event.seq), [3])
 })
 
-test("actionErrorMessage is null only for 202 and otherwise prefers sentence, then outcome", () => {
+test("actionErrorMessage is null for 200 and 202 and otherwise prefers sentence, then outcome", () => {
   assert.equal(actionErrorMessage({ status: 202, sentence: "ok", outcome: "queued" }), null)
+  assert.equal(actionErrorMessage({ status: 200, sentence: "done", outcome: "ok" }), null)
   assert.equal(actionErrorMessage({ status: 409, sentence: "Stale card", outcome: "conflict" }), "Stale card")
   assert.equal(actionErrorMessage({ status: 409, outcome: "conflict" }), "conflict")
   assert.equal(actionErrorMessage({ status: 409, sentence: "", outcome: "" }), "Action failed")

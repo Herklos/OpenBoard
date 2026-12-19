@@ -28,14 +28,16 @@ export function RoadmapView({ release, released, onChange }: { release: string; 
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: released }} onPress={() => onChange({ release, released: !released })}>
           <Pill tone={released ? "accent" : "neutral"}>{`Show released (${filtered.releasedCount})`}</Pill>
         </Pressable>
-        <Pressable onPress={() => onChange({ release: "", released })}>
-          <Pill tone={filtered.picked === "" ? "accent" : "neutral"}>All</Pill>
-        </Pressable>
-        {filtered.visible.map((row) => (
-          <Pressable key={row.id} onPress={() => onChange({ release: row.id, released })}>
-            <Pill tone={filtered.picked === row.id ? "accent" : "neutral"}>{`${row.title} · ${row.toGo} to go`}</Pill>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Releases" style={{ flexDirection: "row", gap: theme.space[2], alignItems: "center" }}>
+          <Pressable accessibilityRole="radio" accessibilityState={{ checked: filtered.picked === "" }} onPress={() => onChange({ release: "", released })}>
+            <Pill tone={filtered.picked === "" ? "accent" : "neutral"}>All</Pill>
           </Pressable>
-        ))}
+          {filtered.visible.map((row) => (
+            <Pressable key={row.id} accessibilityRole="radio" accessibilityState={{ checked: filtered.picked === row.id }} onPress={() => onChange({ release: row.id, released })}>
+              <Pill tone={filtered.picked === row.id ? "accent" : "neutral"}>{`${row.title} · ${row.toGo} to go`}</Pill>
+            </Pressable>
+          ))}
+        </View>
       </ScrollView>
       {loading && !data ? <Text style={ink}>Loading roadmap…</Text> : null}
       {error ? (
