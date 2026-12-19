@@ -147,7 +147,7 @@ export function agentPill(input: Omit<StatusInput, "blockers"> & { failures?: nu
   return pill("idle", "Idle", "", "muted", "ring")
 }
 
-export type SessionRow = { role: string; card: string; title: string; elapsed: string; startedAt?: string }
+export type SessionRow = { role: string; card: string; title: string; elapsed: string; startedAt?: string; session?: string }
 
 function popTitle(count: number, pill?: { kind: string; label: string }): string {
   if (pill?.kind === "paused") return "Paused"

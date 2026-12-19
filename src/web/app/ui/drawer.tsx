@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "preact/hooks"
 import type { ComponentChildren } from "preact"
+import { noteDrawerOpener, takeDrawerOpener } from "../route.ts"
 import { FOCUSABLE } from "./dialog.tsx"
 
-let returnFocus: HTMLElement | null = null
+export { noteDrawerOpener }
 let inertDepth = 0
 const INERT = ["header.shell", "main.screen", "nav.bottom"]
 
@@ -15,11 +16,9 @@ function holdPage(): () => void {
   }
 }
 
-export function noteDrawerOpener(node: EventTarget | null): void {
-  if (node instanceof HTMLElement) returnFocus = node
-}
+export const logBones = () => <div class="skeleton" role="status" aria-label="Loading log"><span /><span /><span /></div>
 
-export function Drawer(props: { title: string; labelledBy?: string; focusSelector?: string; onClose: () => void; children: ComponentChildren }) {
+export function Drawer(props: { title: string; labelledBy?: string; focusSelector?: string; view?: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
   const onClose = useRef(props.onClose)
   const focusSelector = useRef(props.focusSelector)
@@ -47,21 +46,20 @@ export function Drawer(props: { title: string; labelledBy?: string; focusSelecto
     return () => {
       document.removeEventListener("keydown", onKey)
       release()
-      const back = returnFocus?.isConnected ? returnFocus : previous?.isConnected ? previous : null
-      returnFocus = null
+      const opener = takeDrawerOpener()
+      const back = opener?.isConnected ? opener : previous?.isConnected ? previous : null
       back?.focus()
     }
   }, [])
   useEffect(() => {
     const root = ref.current
-    const preferred = props.focusSelector ? root?.querySelector?.(props.focusSelector) as HTMLElement | null : null
-    const first = root?.querySelectorAll?.<HTMLElement>(FOCUSABLE)?.[0]
-    if (preferred) preferred.focus()
-    else if (!props.focusSelector) (first ?? root)?.focus()
-  }, [props.title, props.focusSelector])
+    const sel = props.focusSelector
+    const pick = (sel ? root?.querySelector?.(sel) : root?.querySelector?.(FOCUSABLE) ?? root) as HTMLElement | null
+    pick?.focus()
+  }, [props.view, props.focusSelector])
   return (
     <div class="drawer-back" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose() }}>
-      <div class="drawer" role="dialog" aria-modal="true" aria-label={props.labelledBy ? undefined : props.title} aria-labelledby={props.labelledBy} tabIndex={-1} ref={ref} onMouseDown={(event) => {
+      <div class="drawer" data-view={props.view} role="dialog" aria-modal="true" aria-label={props.labelledBy ? undefined : props.title} aria-labelledby={props.labelledBy} tabIndex={-1} ref={ref} onMouseDown={(event) => {
         const node = event.target instanceof Element ? event.target.closest("button, summary") : null
         if (node && event.currentTarget.contains(node)) event.preventDefault()
       }}>

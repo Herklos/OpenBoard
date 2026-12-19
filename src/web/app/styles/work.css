@@ -34,6 +34,7 @@ main[data-dim="true"] { opacity: 0.55; }
 .drawer-foot { padding: 20px 24px; }
 .drawer-head { display: flex; flex-direction: column; align-items: stretch; gap: 8px; flex: none; }
 .drawer-idrow { display: flex; align-items: center; gap: 8px; }
+.drawer-head:has(> button.btn-icon) { flex-direction: row; justify-content: flex-end; }
 .drawer-idrow .meta { color: var(--ink-3); font: 500 var(--t-meta) var(--font-sans); }
 .drawer-idrow .btn-icon { margin-left: auto; }
 .drawer-title { margin: 0; font: 650 20px/28px var(--font-sans); }

@@ -1,3 +1,5 @@
+import { openId, openSession } from "./data.ts"
+
 export type RouteScreen = { id: string; title: string; builtin?: string; kind?: string }
 export type RouteRow = { name: string; scope?: string; defaultNew?: string; screens: RouteScreen[] }
 export type RouteCurrent = { key: string; domain: string }
@@ -93,13 +95,21 @@ export function formatHash(path: string, params: URLSearchParams): string {
   return path === "/" ? `#/?${query}` : `#${path}&${query}`
 }
 
+export const decodeHashPart = (raw: string): string => { try { return decodeURIComponent(raw) } catch { return "" } }
+
+let drawerOpener: HTMLElement | null = null
+export const noteDrawerOpener = (node: EventTarget | null): void => { if (node instanceof HTMLElement) drawerOpener = node }
+export const takeDrawerOpener = (): HTMLElement | null => { const node = drawerOpener; drawerOpener = null; return node }
+
 export function canonicalHash(hash: string, key: string): string {
   if (key === "states") return hash.startsWith("#") ? hash : `#${hash}`
   const path = KEY_PATH[key]
   if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
   const params = hashParams(hash)
+  const embedded = /^\/log\/([^/]+)$/.exec(hashPath(hash))
+  if (embedded && !params.get("session")) params.set("session", decodeHashPart(embedded[1]!))
   const next = new URLSearchParams()
-  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released", "focus", "role"]) {
+  for (const name of ["card", "record", "session", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released", "focus", "role"]) {
     const value = params.get(name)
     if (value) next.set(name, value)
   }
@@ -174,6 +184,7 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   const overlay = Boolean(params.get("card") || params.get("record"))
   const boardRow = rows.find((item) => item.scope !== "global" && item.screens.some((itemScreen) => itemScreen.id === "board" || itemScreen.builtin === "board"))
   const domain = domainParam || (path === "/board" ? boardRow?.name : undefined)
+  if (path.startsWith("/log")) return (current && known(current.key, rows, current.domain)) || routeOf(PATHS["/"]!, rows)
   if (path) {
     const spec = PATHS[path]
     if (spec) return routeOf(spec, rows, domain)
@@ -193,3 +204,32 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   if (overlay) return routeOf(PATHS["/board"]!, rows)
   return routeOf(PATHS["/"]!, rows)
 }
+
+const bits = (hash: string) => [hashParams(hash), hashPath(hash) || "/"] as const
+
+export function sessionInHash(hash: string): { session: string; card: string } {
+  const [params, path] = bits(hash)
+  const hit = /^\/log\/([^/]+)$/.exec(path)
+  return { session: hit ? decodeHashPart(hit[1]!) : params.get("session") || "", card: params.get("card") || params.get("record") || "" }
+}
+
+const hashFor = (s: string, c?: string) => { const [p, path] = bits(location.hash); p.set("session", s); if (c) p.set("card", c); return formatHash(path, p) }
+export const logHref = (s: string, c?: string): string => { try { return hashFor(s, c) } catch { return "#/" } }
+export function openLog(s: string, c?: string, o?: EventTarget | null): void {
+  try {
+    if (o instanceof HTMLElement) noteDrawerOpener(o)
+    openSession.value = s; if (c) openId.value = c
+    const h = hashFor(s, c)
+    if (location.hash !== h) history.pushState({ obCard: c || "" }, "", h)
+  } catch { /* no location */ }
+}
+export function clearSession(): void {
+  openSession.value = ""
+  try {
+    const [p, path] = bits(location.hash)
+    if (p.has("session")) { p.delete("session"); history.replaceState(history.state, "", formatHash(path, p)) }
+  } catch { /* no location */ }
+}
+
+
+export const logLink = (s: string, c?: string, after?: () => void) => ({ href: logHref(s, c), onClick: (e: Event) => { e.preventDefault(); openLog(s, c, e.currentTarget); after?.() } })
