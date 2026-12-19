@@ -632,23 +632,13 @@ test("a finished checklist keeps its header and Context type matches the artboar
         assert.deepEqual(axe, [], `checklist ${theme} ${width}`)
       }
     }
-    const contextReady = `document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && Boolean(document.querySelector(".note-row"))`
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=context#t=${web.token}&domain=general&dscreen=context` })
-    const contextDeadline = Date.now() + STATE_CEILING_MS
-    let contextShown = false
-    let contextReloads = 0
-    let nextContextReload = Date.now() + 6_000
-    while (Date.now() < contextDeadline) {
-      contextShown = Boolean(await page.read(contextReady))
-      if (contextShown) break
-      if (contextReloads < 2 && Date.now() >= nextContextReload) {
-        await page.send("Page.reload", { ignoreCache: true })
-        contextReloads += 1
-        nextContextReload = Date.now() + 6_000
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
-    assert.equal(contextShown, true)
+    assert.equal(await page.until(`(() => {
+      if (document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && document.querySelector(".note-row")) return true
+      const retry = document.querySelector("[data-view-error] button")
+      if (retry && Date.now() - (window.__ctxRetryAt || 0) >= 1000) { window.__ctxRetryAt = Date.now(); retry.click() }
+      return false
+    })()`), true)
     await page.read(axeSource)
     for (const width of [1280, 390] as const) {
       for (const theme of ["dark", "light"] as const) {

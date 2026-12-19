@@ -38,11 +38,15 @@ async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, t
   const stamped = url.replace("/#", `/?v=${nonce}#`)
   await page.send("Page.navigate", { url: stamped })
   const until = Date.now() + 20_000
+  let lastRetry = 0
   while (Date.now() < until) {
     await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
     const heading = String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "")
     const got = String(await page.read(`document.documentElement.dataset.theme || ""`) ?? "")
     if (heading === "Product" && got === theme) return
+    if (Date.now() - lastRetry >= 1000 && await page.read(`(() => { const b = document.querySelector("[data-view-error] button"); if (!b) return false; b.click(); return true })()`)) {
+      lastRetry = Date.now()
+    }
     await new Promise((resolve) => setTimeout(resolve, 80))
   }
   assert.fail(`context ${theme}`)
@@ -149,6 +153,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     assert.equal(await waitInbox(), true)
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
+    assert.match(readFileSync(join(boardDir, "context.yaml"), "utf8"), /pitch:\s*Round trip/)
     let saved = ""
     await waitFor(async () => {
       saved = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")

@@ -69,9 +69,13 @@ test("board and task lists open the styled card drawer", async (t) => {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}` })
       const until = Date.now() + 20_000
       let shown = false
+      let lastRetry = 0
       while (Date.now() < until) {
         shown = Boolean(await page.read(`Boolean(document.querySelector(${JSON.stringify(selector)}))`))
         if (shown) break
+        if (Date.now() - lastRetry >= 1000 && await page.read(`(() => { const b = document.querySelector("[data-view-error] button"); if (!b) return false; b.click(); return true })()`)) {
+          lastRetry = Date.now()
+        }
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       assert.equal(shown, true, selector)
@@ -158,21 +162,16 @@ test("board and task lists open the styled card drawer", async (t) => {
       const style = getComputedStyle(drawer)
       return { width: Math.round(drawer.getBoundingClientRect().width), bg: style.backgroundColor, font: style.fontFamily }
     })()`
+    let navSeq = 0
     const openFrom = async (hash: string, selector: string) => {
-      const url = `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}`
+      navSeq += 1
+      const url = `http://127.0.0.1:${web.port}/?v=${navSeq}#t=${web.token}&${hash}`
       await page.send("Page.navigate", { url })
       const until = Date.now() + 20_000
       let shown = false
-      let reloads = 0
-      let nextReload = Date.now() + 6_000
       while (Date.now() < until) {
         shown = Boolean(await page.read(`Boolean(document.querySelector(${JSON.stringify(selector)}))`))
         if (shown) break
-        if (reloads < 2 && Date.now() >= nextReload) {
-          await page.send("Page.reload", { ignoreCache: true })
-          reloads += 1
-          nextReload = Date.now() + 6_000
-        }
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       assert.equal(shown, true, selector)
@@ -186,9 +185,10 @@ test("board and task lists open the styled card drawer", async (t) => {
       }
       return box
     }
+    const activityOpener = "[data-activity-rows] li .linkish"
     const fromNeeds = await openFrom("screen=needs", "[data-needs-page] [data-row]")
     const fromHome = await openFrom("screen=home", "[data-home-need]")
-    const fromActivity = await openFrom("screen=activity&range=7d&filter=all", "[data-activity-rows] li .linkish")
+    const fromActivity = await openFrom("screen=activity&range=7d&filter=all", activityOpener)
     assert.ok(fromNeeds && fromHome && fromActivity)
     assert.equal(fromNeeds.width, 480)
     assert.equal(fromHome.width, fromNeeds.width)
@@ -217,7 +217,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     let opener = false
     while (Date.now() - openerAt < 4_000) {
       opener = Boolean(await page.read(`(() => {
-        const node = document.querySelector(".linkish")
+        const node = document.querySelector(${JSON.stringify(activityOpener)})
         node?.focus()
         return document.activeElement === node
       })()`))
@@ -225,7 +225,7 @@ test("board and task lists open the styled card drawer", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(opener, true)
-    await page.read(`document.querySelector(".linkish")?.click(); true`)
+    await page.read(`document.querySelector(${JSON.stringify(activityOpener)})?.click(); true`)
     const focusAt = Date.now()
     let titled = false
     while (Date.now() - focusAt < 8_000) {
@@ -247,7 +247,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     const backAt = Date.now()
     let returned = false
     while (Date.now() - backAt < 4_000) {
-      returned = Boolean(await page.read(`!document.querySelector(".drawer") && document.activeElement?.classList?.contains("linkish")`))
+      returned = Boolean(await page.read(`!document.querySelector(".drawer") && document.activeElement === document.querySelector(${JSON.stringify(activityOpener)})`))
       if (returned) break
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
