@@ -222,7 +222,7 @@ type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: n
 const startupErrorTrap = `(() => { const runtime = window.__obRuntimeErrors = []; const scripts = window.__obScriptErrors = []; addEventListener("error", (e) => { if (e instanceof ErrorEvent) runtime.push(e.message || "error"); else if (e.target && e.target.tagName === "SCRIPT") scripts.push(e.target.getAttribute?.("src") || e.target.src || "") }, true); addEventListener("unhandledrejection", (e) => { runtime.push(String(e.reason)) }); if (typeof window.fetch === "function") { const orig = window.fetch; window.fetch = function(input, init) { const url = typeof input === "string" ? input : input?.href || input?.url || ""; if (/\\/api\\//.test(url)) window.__obApiStarted = true; return orig.call(this, input, init) } } })()`
 
 
-type ScriptLoadEntry = { requests: Map<string, { url: string; type?: string; httpError: boolean }>; scriptHttpError: boolean; scriptFailed: boolean; appRequested: boolean }
+type ScriptLoadEntry = { reqs: Map<string, { url: string; type: string; httpError: boolean }>; scriptHttpError: boolean; scriptFailed: boolean; appRequested: boolean }
 type CdpParams = {
   frame?: { id?: string; parentId?: string; loaderId?: string }
   frameId?: string
@@ -233,7 +233,7 @@ type CdpParams = {
   request?: { url?: string }
   response?: { url?: string; status?: number }
 }
-const scriptLoadTrackers = new WeakMap<Function, () => { scriptHttpError: boolean; scriptFailed: boolean; appRequested: boolean } | undefined>()
+const scriptLoadTrackers = new WeakMap<(method: string, params?: object) => Promise<unknown>, () => { scriptHttpError: boolean; scriptFailed: boolean; appRequested: boolean } | undefined>()
 
 export async function openChromeSession(url: string, release: () => Promise<void>, setup: [string, object?][] = []) {
   const ws = await openChromeSocket(url, release)
@@ -243,10 +243,20 @@ export async function openChromeSession(url: string, release: () => Promise<void
   let currentLoaderId = ""
   const loaders = new Map<string, ScriptLoadEntry>()
   const requestToLoader = new Map<string, string>()
-  const isScript = (type: string | undefined, url: string, reqType?: string) => type === "Script" || reqType === "Script" || /(?:^|\/)[^/?#]+\.js(?:$|\?)/.test(url)
+  const isScript = (type: string | undefined, reqType: string | undefined, url: string) => type === "Script" || reqType === "Script" || /(?:^|\/)[^/?#]+\.js(?:$|\?)/.test(url)
   const boundSet = <K, V>(map: Map<K, V>, key: K, value: V, max: number) => {
-    if (!map.has(key) && map.size >= max) map.delete(map.keys().next().value as K)
+    if (map.has(key)) map.delete(key)
     map.set(key, value)
+    while (map.size > max) {
+      const oldest = map.keys().next().value
+      if (oldest === undefined) break
+      map.delete(oldest)
+    }
+  }
+  const ensure = (id: string) => {
+    const entry = loaders.get(id) ?? { reqs: new Map(), scriptHttpError: false, scriptFailed: false, appRequested: false }
+    boundSet(loaders, id, entry, 20)
+    return entry
   }
   const pending = new Map<number, { resolve: (message: ChromeReply) => void; reject: (error: Error) => void; method: string; timer: NodeJS.Timeout }>()
   ws.addEventListener("close", () => {
@@ -261,46 +271,41 @@ export async function openChromeSession(url: string, release: () => Promise<void
     const message = JSON.parse(String(event.data)) as ChromeReply & { id?: number; error?: { message?: string }; method?: string; params?: CdpParams }
     if (typeof message.id !== "number") {
       const params = message.params
-      if (message.method === "Page.frameNavigated" && params?.frame && !params.frame.parentId) {
-        if (params.frame.id) mainFrameId = params.frame.id
-        if (params.frame.loaderId) currentLoaderId = params.frame.loaderId
-      } else if (message.method === "Network.requestWillBeSent" && params?.loaderId) {
-        if (params.type === "Document" && (!mainFrameId || params.frameId === mainFrameId)) {
-          if (!mainFrameId && params.frameId) mainFrameId = params.frameId
-          currentLoaderId = params.loaderId
+      if (message.method && params) {
+        if (message.method === "Page.frameNavigated" && params.frame && !params.frame.parentId) {
+          if (params.frame.id) mainFrameId = params.frame.id
+          if (params.frame.loaderId) {
+            currentLoaderId = params.frame.loaderId
+            ensure(params.frame.loaderId)
+          }
+        } else if (message.method === "Network.requestWillBeSent") {
+          if (params.type === "Document" && params.loaderId && (!mainFrameId || params.frameId === mainFrameId)) currentLoaderId = params.loaderId
+          const loaderId = params.loaderId
+          const requestId = params.requestId
+          if (loaderId && requestId) {
+            const entry = ensure(loaderId)
+            const url = params.request?.url ?? ""
+            entry.reqs.set(requestId, { url, type: params.type ?? "", httpError: false })
+            boundSet(requestToLoader, requestId, loaderId, 200)
+            if (/(?:^|\/)app\.js(?:$|\?)/.test(url)) entry.appRequested = true
+          }
+        } else if (message.method === "Network.responseReceived") {
+          const requestId = params.requestId
+          const loaderId = (requestId && requestToLoader.get(requestId)) || params.loaderId
+          const entry = loaderId ? loaders.get(loaderId) : undefined
+          const req = requestId ? entry?.reqs.get(requestId) : undefined
+          const url = req?.url || params.response?.url || ""
+          if (entry && isScript(params.type, req?.type, url) && (params.response?.status ?? 0) >= 400) {
+            entry.scriptHttpError = true
+            if (req) req.httpError = true
+          }
+        } else if (message.method === "Network.loadingFailed" && params.requestId) {
+          const loaderId = requestToLoader.get(params.requestId)
+          const entry = loaderId ? loaders.get(loaderId) : undefined
+          const req = entry?.reqs.get(params.requestId)
+          const url = req?.url ?? ""
+          if (entry && loaderId === currentLoaderId && isScript(params.type, req?.type, url) && !req?.httpError) entry.scriptFailed = true
         }
-        let entry = loaders.get(params.loaderId)
-        if (!entry) {
-          entry = { requests: new Map(), scriptHttpError: false, scriptFailed: false, appRequested: false }
-          boundSet(loaders, params.loaderId, entry, 20)
-        }
-        const url = params.request?.url ?? ""
-        if (params.requestId) {
-          entry.requests.set(params.requestId, { url, type: params.type, httpError: false })
-          boundSet(requestToLoader, params.requestId, params.loaderId, 200)
-        }
-        if (/(?:^|\/)app\.js(?:$|\?)/.test(url)) entry.appRequested = true
-      } else if (message.method === "Network.responseReceived" && params?.requestId) {
-        const loaderId = requestToLoader.get(params.requestId) || params.loaderId
-        if (!loaderId) return
-        let entry = loaders.get(loaderId)
-        if (!entry) {
-          entry = { requests: new Map(), scriptHttpError: false, scriptFailed: false, appRequested: false }
-          boundSet(loaders, loaderId, entry, 20)
-        }
-        const req = entry.requests.get(params.requestId)
-        const url = params.response?.url || req?.url || ""
-        if (/(?:^|\/)app\.js(?:$|\?)/.test(url)) entry.appRequested = true
-        if (isScript(params.type, url, req?.type) && (params.response?.status ?? 0) >= 400) {
-          entry.scriptHttpError = true
-          if (req) req.httpError = true
-        }
-      } else if (message.method === "Network.loadingFailed" && params?.requestId) {
-        const loaderId = requestToLoader.get(params.requestId)
-        const entry = loaderId ? loaders.get(loaderId) : undefined
-        const req = entry?.requests.get(params.requestId)
-        const url = req?.url ?? ""
-        if (entry && isScript(params.type, url, req?.type) && !req?.httpError && !params.canceled) entry.scriptFailed = true
       }
       return
     }
@@ -490,8 +495,7 @@ export async function waitForMounted(
   let emptySince = 0
   while (Date.now() < until) {
     const cdp = scriptLoadTrackers.get(page.send)?.()
-    const browserDrop = Boolean(cdp && !cdp.scriptHttpError && (!cdp.appRequested || cdp.scriptFailed))
-    const canReload = Boolean(emptySince && Date.now() - emptySince >= 1_500 && reloads < 2)
+    const canReload = Boolean(emptySince && Date.now() - emptySince >= 1_500 && reloads < 2 && cdp && !cdp.scriptHttpError && (!cdp.appRequested || cdp.scriptFailed))
     const step = await page.read(`(() => {
       if (${JSON.stringify(Boolean(search))} && location.search !== ${JSON.stringify(search ?? "")}) return "nav"
       if ((window.__obRuntimeErrors || []).length) return "error"
@@ -499,7 +503,7 @@ export async function waitForMounted(
       if (document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? -1) === 0) {
         if (${canReload}) {
           const booted = Boolean(window.__obApiStarted) || (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
-          const appFailed = ${browserDrop} && ((window.__obScriptErrors || []).some((s) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(String(s))) || !(performance.getEntriesByType?.("resource") || []).some((e) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(e.name)))
+          const appFailed = (window.__obScriptErrors || []).some((s) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(String(s))) || !(performance.getEntriesByType?.("resource") || []).some((e) => /(?:^|\\/)app\\.js(?:$|\\?)/.test(e.name))
           if (appFailed && !booted) {
             window.__obReloading = true
             location.reload()
