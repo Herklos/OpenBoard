@@ -500,19 +500,18 @@ export default {
               const card = runner?.cardOf(sessionID)
               if (card) who.card = card
             }
-            const r = def.name === "board_decide" || def.name === "board_requeue"
-              ? toolBoard.runStamped({ via: "owner_agent" }, () => runTool(def, toolBoard, who, input))
-              : runTool(def, toolBoard, who, input)
-            if (runner && watch) {
-              if (r.ok && def.name === "board_claim") {
-                try { if (JSON.parse(r.text).none !== true) runner.noteClaim(sessionID) } catch {}
-              }
+            if (runner && watch && !READ_TOOLS.has(def.name)) {
               const verdict = runner.checkModel(sessionID, actual, configured)
               if (verdict === "mismatch") {
                 await flush()
                 throw refusal("model_mismatch", `The model in use is ${actual}, the configured model is ${configured}.`, "The runner stopped this session and released the record if this session held it.")
               }
             }
+            const r = def.name === "board_decide" || def.name === "board_requeue"
+              ? toolBoard.runStamped({ via: "owner_agent" }, () => runTool(def, toolBoard, who, input))
+              : runTool(def, toolBoard, who, input)
+            if (runner && watch && r.ok && def.name === "board_claim")
+              try { if (JSON.parse(r.text).none !== true) runner.noteClaim(sessionID) } catch {}
             if (runner) try {
               const none = r.ok && def.name === "board_claim" && JSON.parse(r.text).none === true
               runner.toolCalled(sessionID, def.name, r.ok, none, { target: toolTarget(input, [fileRoot(sessionID), root]), ms: Date.now() - activityStarted })

@@ -164,6 +164,25 @@ test("a queued product question is owner-visible before the runner journals esca
   assert.match(list.out, new RegExp(id))
 })
 
+test("switching routing back to owner keeps an escalated question in needs and list --needs-you", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const rootBoard = join(p.dir, ".board")
+  routing(rootBoard, "planner_first")
+  const live = Board.open(p.log, loadConfig(rootBoard))
+  const id = readyTask({ board: live, dir: p.dir, logPath: p.log, reopen: () => live }, "Escalated")
+  const ref = ask(live, id, "Which parser?", "technical")
+  live.escalate(id, ref, "Need the owner.", "planner")
+  const cfg = join(rootBoard, "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8").replace("questions: planner_first", "questions: owner"))
+  const needs = viewsFromBoard(live, { now: new Date(), view: "needs" }).needs as { items: { id: string }[] }
+  assert.equal(needs.items.some((item) => item.id === id), true)
+  assert.equal(live.list({ needsYou: true }).some((record) => record.id === id), true)
+  live.close()
+  const list = p.cli(["list", "--needs-you"])
+  assert.match(list.out, new RegExp(id))
+})
+
 test("doctor reports an invalid routing mode and a PR1a builder skill", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", "."]).code, 0)

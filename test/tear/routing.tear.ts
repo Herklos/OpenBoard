@@ -6,7 +6,7 @@ import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { readyTask } from "../helpers.ts"
 import { clockBoard } from "./clock.ts"
 
-type Act = { op: "product" } | { op: "technical" } | { op: "planner" } | { op: "owner" } | { op: "claim" }
+type Act = { op: "product" } | { op: "technical" } | { op: "planner" } | { op: "owner" } | { op: "claim" } | { op: "unblock" }
 type World = ReturnType<typeof clockBoard> & { id: string; acceptance: unknown; product?: number; technical?: number }
 type Snap = { phase: string; acceptanceSame: boolean; questions: { topic?: string; state: string; answeredBy?: string }[] }
 
@@ -33,6 +33,19 @@ const routing = host<World, Act, Record<string, never>, Snap>({
     }
     if (a.op === "planner" && w.technical !== undefined) {
       try { plannerAnswerQuestion(board, join(w.dir, "b"), w.id, w.technical, "stdlib", { agent: "planner", session: "s-p", model: "anthropic/claude" }) } catch { /* rules refuse */ }
+      return {}
+    }
+    if (a.op === "unblock") {
+      if (board.get(w.id).run.phase === "queued") {
+        const claimed = board.claim("builder", { session: "s-b", model: "openai/gpt", agent: "builder" }, w.id)
+        if (!("record" in claimed)) return {}
+        board.block("s-b", w.id, "question", "Ship it?", "product")
+        w.product = foldQuestions(board.events, w.id).find((item) => item.state === "open" && item.topic === "product")?.ref
+      }
+      if (board.get(w.id).run.phase === "leased") {
+        try { board.unblock("s-b", w.id) } catch { /* a product question stays open */ }
+        try { board.release("s-b", w.id) } catch { /* another session holds the lease */ }
+      }
       return {}
     }
     if (a.op === "owner") {
@@ -63,6 +76,7 @@ export default test<Act, {}, { routing: typeof routing }>({
     choice<Act>({ op: "planner" }),
     choice<Act>({ op: "owner" }),
     choice<Act>({ op: "claim" }),
+    choice<Act>({ op: "unblock" }),
   ],
   act: (w, a) => { w.hosts.routing.send(a) },
   check: (w) => {

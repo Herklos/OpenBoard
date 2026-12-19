@@ -1,6 +1,6 @@
 import { loadConfig } from "../config.ts"
 import { loadRoutingConfig } from "./config.ts"
-import { applyOpenWork, foldQuestions, type QuestionEvent, type QuestionThread, type WorkBlock } from "./questions.ts"
+import { applyOpenWork, foldQuestions, openQuestions, type QuestionEvent, type QuestionThread, type WorkBlock } from "./questions.ts"
 import { autoEscalateRule } from "./rules.ts"
 
 type Ruled = { id: string; kind: string; fields: Record<string, unknown>; cites: string[]; links: { target: string }[] }
@@ -70,7 +70,7 @@ export function recordListedForOwner(boardDir: string, events: readonly Question
   if (record.run.phase === "awaiting_approval" || record.run.phase === "held") return true
   const mode = loadRoutingConfig(boardDir).questions
   const threads = foldQuestions(events, record.id).filter((item) => item.state !== "answered")
-  if (mode !== "planner_first") return threads.some((item) => item.state === "open")
+  if (mode !== "planner_first") return openQuestions(events, record.id).length > 0
   const ruled: Ruled = { id: record.id, kind: record.kind ?? "", fields: record.fields ?? {}, cites: record.cites ?? [], links: record.links ?? [] }
   let config: Face["config"]
   try { config = loadConfig(boardDir) } catch { config = undefined }

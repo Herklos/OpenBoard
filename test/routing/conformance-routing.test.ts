@@ -1,9 +1,11 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import test from "node:test"
-import { readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
-import { A, PASS, approvedSpecAndTask, readyTask, tmpBoard } from "../helpers.ts"
+import { execFileSync } from "node:child_process"
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { join, resolve } from "node:path"
+import { pathToFileURL } from "node:url"
+import { A, PASS, ROOT, approvedSpecAndTask, readyTask, tmpBoard } from "../helpers.ts"
 import { Board } from "../../src/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
@@ -119,7 +121,7 @@ test("each escalation rule, owner mode, and overrule sendBack", () => {
   assert.equal(back.board.get(task.id).run.phase, "queued")
 })
 
-test("a 0.13 journal with escalated and ref-scoped unblock replays like 0.12.6", () => {
+test("a 0.13 journal with escalated and ref-scoped unblock replays like 0.12.6", async () => {
   const t = tmpBoard()
   const id = readyTask(t, "Replay")
   const before = { pos: t.board.get(id).run.pos, phase: t.board.get(id).run.phase, status: t.board.get(id).status, fields: structuredClone(t.board.get(id).fields) }
@@ -130,14 +132,47 @@ test("a 0.13 journal with escalated and ref-scoped unblock replays like 0.12.6",
   const parked = { pos: t.board.get(id).run.pos, phase: t.board.get(id).run.phase, status: t.board.get(id).status, fields: structuredClone(t.board.get(id).fields) }
   t.board.escalate(id, ref, "product call", "planner")
   t.board.answer(id, "The stdlib.", { ref, answeredBy: "owner" })
+  const again = ask(t.board, id, "Library?", "technical")
+  plannerAnswerQuestion(t.board, join(t.dir, "b"), id, again, "none", PLANNER)
+  t.board.overrule({ id, ref: again, text: "Use the stdlib." })
+  assert.equal(t.board.events.some((event) => event.type === "block" && event.data.topic === "technical"), true)
   assert.equal(t.board.events.some((event) => event.type === "escalated"), true)
   assert.equal(t.board.events.some((event) => event.type === "unblock" && event.data.ref === ref), true)
+  assert.equal(t.board.events.some((event) => event.type === "unblock" && event.data.supersedes !== undefined), true)
   t.board.close()
-  const full = Board.openReadOnly(t.logPath, loadConfig(join(t.dir, "b")))
-  assert.equal(full.get(id).run.phase, parked.phase)
-  assert.equal(full.get(id).run.pos, parked.pos)
-  assert.equal(full.get(id).status, parked.status)
-  assert.deepEqual(full.get(id).fields, parked.fields)
-  assert.deepEqual(full.get(id).fields, before.fields)
-  full.close()
+  const replay = (open: typeof Board.openReadOnly, config: typeof loadConfig) => {
+    const full = open(t.logPath, config(join(t.dir, "b")))
+    assert.equal(full.get(id).run.phase, parked.phase)
+    assert.equal(full.get(id).run.pos, parked.pos)
+    assert.equal(full.get(id).status, parked.status)
+    assert.deepEqual(full.get(id).fields, parked.fields)
+    assert.deepEqual(full.get(id).fields, before.fields)
+    full.close()
+  }
+  replay(Board.openReadOnly, loadConfig)
+  const legacy = tmpBoard()
+  const legacyId = readyTask(legacy, "Legacy")
+  legacy.board.claim("builder", A, legacyId)
+  legacy.board.block(A.session, legacyId, "question", "Which store?")
+  legacy.board.unblock(A.session, legacyId, "the stdlib")
+  const legacyParked = { phase: legacy.board.get(legacyId).run.phase, pos: legacy.board.get(legacyId).run.pos, status: legacy.board.get(legacyId).status, fields: structuredClone(legacy.board.get(legacyId).fields) }
+  legacy.board.close()
+  const legacyFull = Board.openReadOnly(legacy.logPath, loadConfig(join(legacy.dir, "b")))
+  assert.equal(legacyFull.get(legacyId).run.phase, legacyParked.phase)
+  assert.equal(legacyFull.get(legacyId).run.pos, legacyParked.pos)
+  assert.equal(legacyFull.get(legacyId).status, legacyParked.status)
+  assert.deepEqual(legacyFull.get(legacyId).fields, legacyParked.fields)
+  legacyFull.close()
+  let reachable = true
+  try { execFileSync("git", ["cat-file", "-e", "a651e36^{commit}"], { cwd: ROOT, stdio: "ignore" }) } catch { reachable = false }
+  if (!reachable) return
+  const v0126 = join(t.dir, "v0126")
+  mkdirSync(v0126)
+  const archive = join(v0126, "src.tar")
+  execFileSync("git", ["archive", "-o", archive, "a651e36", "package.json", "src", "templates"], { cwd: ROOT })
+  execFileSync("tar", ["-x", "-C", v0126, "-f", archive])
+  symlinkSync(resolve(ROOT, "node_modules"), join(v0126, "node_modules"))
+  const oldStore = await import(pathToFileURL(join(v0126, "src/store.ts")).href) as { Board: { openReadOnly: typeof Board.openReadOnly } }
+  const oldConfig = await import(pathToFileURL(join(v0126, "src/config.ts")).href) as { loadConfig: typeof loadConfig }
+  replay(oldStore.Board.openReadOnly, oldConfig.loadConfig)
 })

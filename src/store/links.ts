@@ -13,6 +13,7 @@ import { processAlive, processStart, sameProcessStart } from "../lock.ts"
 import { claimOrder, filingDomain, selectWorkflow } from "./workflow.ts"
 import { applyBreaker, applyRunner, countFor, repairSnapshotCuts, replayDays, rollBreaker, setRunnerValue, validRunnerV2, validRunnerV3 } from "./runner-state.ts"
 import { checkedTopic } from "../routing/answer.ts"
+import { openQuestions } from "../routing/questions.ts"
 import { acceptanceItem, acceptanceWithStates, checkedCriteria, checkedFields, checkedRule, decisionNote, duplicateLink, evidenceField, invalidLink, linkType, normalizeTag, OWNER_VIAS, roleOfEntry } from "./fields.ts"
 import { BOARD_FORMAT, BoardError, PREFIX, boundText, checkedNeedsReason, emptyBreaker, emptyRunner, emptyState, hasNew, historyActorOf, historyByOf, isCount, isObject, limits, sameLink, snapshotSum, stepLabel, type Actor, type BoardRecord, type Fields, type FileInput, type History, type Lease, type Link, type NeedsReason, type OwnerNote, type Phase, type ReviewNote, type Run, type RunnerState, type SnapshotState, type HistoryEntry, type Open, type PreparedFile, type State, type Submission, type SuspendedRole } from "./types.ts"
 import type { Board } from "./board.ts"
@@ -79,6 +80,8 @@ export function register(op: Ops) {
   const lease = op.holder(self, op.rec(self, id), session)
   if (note !== undefined && (typeof note !== "string" || note.length > limits.SUMMARY_MAX))
     throw new BoardError("too_large", `An unblock note is at most ${limits.SUMMARY_MAX} characters.`, `Shorten the note to ${limits.SUMMARY_MAX} characters or fewer.`)
+  if (openQuestions(self.log.events, id).some((item) => item.topic === "product"))
+    throw new BoardError("owner_answer_required", "A product question requires an owner answer.", "Wait for the owner to answer with openboard answer.")
   op.commit(self, "unblock", { id, ...(typeof note === "string" && note ? { note } : {}), role: lease.role, session })
   return op.rec(self, id)
 }

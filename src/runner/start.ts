@@ -9,7 +9,7 @@ import { mergeWaits } from "../status.ts"
 import { cardDependencyWait } from "./next.ts"
 import type { Runner } from "./class.ts"
 import { denialCause, promptErrorText } from "./facts.ts"
-import { buildQuestionPrompt } from "../routing/runner.ts"
+import { buildQuestionPrompt, escalateFailedQuestions } from "../routing/runner.ts"
 import { plannerOpenQuestions } from "../routing/questions.ts"
 import { isProviderFailure, modelOverride, type ActiveSession, type Fallback, type ModelOverride } from "./types.ts"
 import type { BoardRecord } from "../store.ts"
@@ -242,7 +242,11 @@ export async function startQuestionBody(this: Runner, pending: PendingQ[], exist
       return id
     } catch (error) {
       const providerFailure = fallback ? extractCause(error, true) : undefined
-      if (isProviderFailure(providerFailure)) return this.retryStart(session, providerFailure, id)
+      if (isProviderFailure(providerFailure)) {
+        const retried = await this.retryStart(session, providerFailure, id)
+        if (!retried && session.questionRefs?.length) escalateFailedQuestions(this.deps.board, session.questionRefs)
+        return retried
+      }
       const unavailable = extractCause(error)
       if (unavailable?.kind === "model_unavailable") {
         if (id === undefined) await this.suspend(role, unavailable)
@@ -324,7 +328,8 @@ export async function finishEnded(this: Runner, id: string, session: ActiveSessi
     cause = denialCause(session.lastDenial)
   const providerFailure = session.fallback ? extractCause(value, true) : undefined
   if (isProviderFailure(providerFailure)) {
-    await this.retryStart(session, providerFailure, id, value)
+    const retried = await this.retryStart(session, providerFailure, id, value)
+    if (!retried && session.cause === "question_open" && session.questionRefs?.length) escalateFailedQuestions(this.deps.board, session.questionRefs)
     void this.trigger()
     return
   }

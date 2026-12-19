@@ -187,12 +187,15 @@ export class Runner {
       families[role] = await schedulingFamily(this, role)
     }
     if (routed.enabled && routed.pending.length) {
+      const plannerDef = board.config.roles.planner
+      const retryAt = board.runner.retryUntil.planner
+      const plannerReady = !!plannerDef && plannerDef.mode !== "interactive" && !(retryAt && Date.parse(retryAt) > now().getTime())
       const busy = [...this.active.values()].some((session) => session.cause === "question_open" && !session.stopping)
       const day = now().toISOString().slice(0, 10)
       const room = this.active.size < cfg.max_concurrent && (board.runner.days[day] ?? 0) < cfg.max_sessions_per_day
       const occ = this.occupied()
       const free = occ.total < cfg.max_concurrent && occ.role("planner") < this.roleCap("planner", cfg)
-      if (!busy && board.config.roles.planner && !board.runner.suspended.planner && room && free) {
+      if (!busy && plannerReady && !board.runner.suspended.planner && room && free) {
         if ((await this.startQuestionSession(routed.pending)) === false) escalateFailedQuestions(board, routed.pending)
       }
     }

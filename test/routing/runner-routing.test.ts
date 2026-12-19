@@ -1,9 +1,9 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import test from "node:test"
-import { readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { A, approvedSpecAndTask, codeOf, readyTask, tmpBoard } from "../helpers.ts"
+import { A, approvedSpecAndTask, codeOf, readyTask, tmpBoard, tmpProject } from "../helpers.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../../src/config.ts"
 import { Runner } from "../../src/runner.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
@@ -158,6 +158,49 @@ test("provider fallback on a question_open session retries the question batch", 
   assert.ok(started.length >= 1)
   assert.equal(started.every((event) => event.data.cause === "question_open"), true)
   assert.equal(foldQuestions(routed.t.board.events, id)[0]?.state, "open")
+})
+
+test("an exhausted question_open provider fallback escalates the questions still open", async () => {
+  const routed = rig()
+  routed.t.board.config.providers = ["openai/gpt-6.2-sol"]
+  routed.runner.deps.modelOf = async () => "xai/grok-4.7"
+  const id = readyTask(routed.t, "Exhausted")
+  ask(routed.t.board, id, "Which parser?", "technical")
+  let creates = 0
+  routed.runner.deps.client.create = async () => {
+    creates++
+    if (creates > 1) throw { status: 503, message: "down" }
+    return `ses-${creates}`
+  }
+  await routed.runner.trigger()
+  assert.equal(creates, 1)
+  assert.equal(foldQuestions(routed.t.board.events, id)[0]?.state, "open")
+  routed.end("ses-1", { status: 503, message: "down" })
+  await new Promise((resolve) => setImmediate(resolve))
+  await routed.runner.trigger()
+  assert.ok(creates >= 2)
+  assert.equal(foldQuestions(routed.t.board.events, id)[0]?.escalated?.rule, "planner_failed")
+})
+
+test("interactive planner mode and planner retryUntil leave question_open work unescalated", async () => {
+  const interactive = rig()
+  const iid = readyTask(interactive.t, "Interactive")
+  ask(interactive.t.board, iid, "Which parser?", "technical")
+  interactive.t.board.config.roles.planner = { ...interactive.t.board.config.roles.planner!, mode: "interactive" }
+  await interactive.runner.trigger()
+  assert.deepEqual(interactive.created, [])
+  assert.equal(foldQuestions(interactive.t.board.events, iid)[0]?.state, "open")
+  assert.equal(foldQuestions(interactive.t.board.events, iid)[0]?.escalated, undefined)
+
+  const backed = rig()
+  backed.t.board.note("runner_stopped", { role: "planner", session: "earlier", outcome: "failed", reason: "ended" })
+  assert.ok(Date.parse(backed.t.board.runner.retryUntil.planner!) > backed.t.board.now?.getTime?.() || Date.parse(backed.t.board.runner.retryUntil.planner!) > Date.parse("2026-12-19T10:00:00.000Z"))
+  const bid = readyTask(backed.t, "Backoff")
+  ask(backed.t.board, bid, "Which parser?", "technical")
+  await backed.runner.trigger()
+  assert.deepEqual(backed.created, [])
+  assert.equal(foldQuestions(backed.t.board.events, bid)[0]?.state, "open")
+  assert.equal(foldQuestions(backed.t.board.events, bid)[0]?.escalated, undefined)
 })
 
 test("a busy planner leaves routed questions open", async () => {
@@ -316,4 +359,63 @@ test("a legacy unblock and a 0.13 escalated journal both replay", () => {
   assert.equal(row.state, "answered")
   assert.equal(row.answer, "Four.")
   replay.close()
+})
+
+test("a configured-model mismatch refuses board_answer and board_escalate before they write", async () => {
+  const { default: plugin } = await import("../../src/plugin.ts")
+  for (const tool of ["board_answer", "board_escalate"] as const) {
+    const p = tmpProject()
+    assert.equal(p.cli(["init", "."]).code, 0)
+    const rootBoard = join(p.dir, ".board")
+    routing(rootBoard, "planner_first")
+    const live = Board.open(p.log, (await import("../../src/config.ts")).loadConfig(rootBoard))
+    const id = readyTask({ board: live, dir: p.dir, logPath: p.log, reopen: () => live }, "Mismatch")
+    const ref = ask(live, id, "Which parser?", "technical")
+    live.close()
+    const original = process.env
+    process.env = { ...original, HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), OPENBOARD_OPENCODE_BIN: "/nonexistent/opencode" }
+    const registered = new Map<string, (input: unknown, ctx: unknown) => Promise<{ content: string }>>()
+    const ctx = {
+      location: { directory: p.dir },
+      tool: { transform: (f: Function) => f({ add: (def: { name: string; execute: (input: unknown, c: unknown) => Promise<{ content: string }> }) => registered.set(def.name, def.execute) }), hook() {} },
+      rpc: { register: async () => ({ events: { emit: async () => {} } }) },
+      shell: { hook() {} }, permission: { hook() {} },
+      storage: { get: async () => undefined, set: async () => {} },
+      session: {
+        list: async () => [], update: async () => {}, get: async () => ({}),
+        create: async (input?: { agent?: string }) => ({ id: input?.agent === "planner" ? "ses-plan" : "s-other" }),
+        prompt: async () => ({}),
+        wait: () => new Promise(() => {}),
+        interrupt: async () => {},
+        context: async () => [{ id: "m1", type: "assistant", model: { providerID: "opencode", id: "other" } }],
+        form: { create: async () => ({ id: "f1" }), cancel: async () => {} },
+      },
+      event: { subscribe: async function* () {} },
+      agent: { get: async () => ({ data: { model: { providerID: "anthropic", id: "claude" } } }) },
+    }
+    let close: (() => Promise<void>) | undefined
+    try {
+      close = await plugin.setup(ctx)
+      const { loadConfig } = await import("../../src/config.ts")
+      let started = false
+      for (let i = 0; i < 50 && !started; i++) {
+        const board = Board.openReadOnly(p.log, loadConfig(rootBoard))
+        started = board.events.some((event) => event.type === "runner_started" && event.data.cause === "question_open" && event.data.session === "ses-plan")
+        board.close()
+        if (!started) await new Promise((resolve) => setTimeout(resolve, 20))
+      }
+      assert.equal(started, true)
+      const input = tool === "board_answer" ? { id, ref, answer: "stdlib" } : { id, ref, why: "Need the owner." }
+      await assert.rejects(registered.get(tool)!(input, { sessionID: "ses-plan", messageID: "m1", agent: "planner" }), /model_mismatch/)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const board = Board.openReadOnly(p.log, loadConfig(rootBoard))
+      assert.equal(board.events.some((event) => event.type === "unblock"), false, tool)
+      assert.equal(board.events.some((event) => event.type === "escalated"), false, tool)
+      board.close()
+    } finally {
+      await close?.()
+      process.env = original
+      rmSync(p.dir, { recursive: true, force: true })
+    }
+  }
 })

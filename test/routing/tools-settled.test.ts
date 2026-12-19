@@ -81,6 +81,42 @@ test("board_answer and board_escalate are refused while routing.questions is own
   t.board.close()
 })
 
+test("a question_open session may read, answer, and escalate, and cannot link or claim", () => {
+  const t = tmpBoard()
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: planner_first\n  timeout_minutes: 30\n")
+  const id = readyTask(t, "Guarded")
+  const other = t.board.file({ kind: "spec_row", title: "Elsewhere" }, "owner")
+  const [technical, product] = ask(t.board, id, [
+    { cause: "Which parser?", topic: "technical" },
+    { cause: "Ship it?", topic: "product" },
+  ])
+  t.board.note("runner_started", { role: "planner", session: PLANNER.session, agent: "planner", cause: "question_open" })
+  const link = callTool(t.board, "board_link", PLANNER, { id, relation: "depends_on", target: other.id })
+  const claim = callTool(t.board, "board_claim", PLANNER, { role: "planner", prefer: id })
+  assert.equal(link.ok, false)
+  assert.equal(link.body.error, "question_session")
+  assert.equal(claim.ok, false)
+  assert.equal(claim.body.error, "question_session")
+  assert.equal(t.board.linksOf(id).some((item) => item.target === other.id), false)
+  const got = callTool(t.board, "board_get", PLANNER, { id })
+  assert.equal(got.ok, true)
+  const answered = callTool(t.board, "board_answer", PLANNER, { id, ref: technical, answer: "The stdlib." })
+  assert.equal(answered.ok, true)
+  const escalated = callTool(t.board, "board_escalate", PLANNER, { id, ref: product, why: "Product call." })
+  assert.equal(escalated.ok, true)
+  t.board.close()
+})
+
+test("board_unblock is refused while a product question is open", () => {
+  const t = tmpBoard()
+  const id = readyTask(t, "Product")
+  t.board.claim("builder", A, id)
+  t.board.block(A.session, id, "question", "Ship it?", "product")
+  assert.equal(codeOf(() => t.board.unblock(A.session, id)), "owner_answer_required")
+  assert.equal(foldQuestions(t.board.events, id)[0]?.state, "open")
+  t.board.close()
+})
+
 test("board_claim is refused for a question_open session", () => {
   const t = tmpBoard()
   const id = readyTask(t, "Claim")

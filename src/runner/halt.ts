@@ -156,7 +156,7 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
     : "failed"
   const shutdown = reason === "disabled" || reason === "stop_file" || reason === "demoted" || reason === "plugin_reloaded"
   const stillOpen = !!session.questionRefs?.some(({ id: card, ref }) => plannerOpenQuestions(board.events, card).some((q) => q.ref === ref))
-  if (session.cause === "question_open" && !retrying && session.questionRefs?.length && !shutdown && (fromSession !== undefined || outcome === "failed" || outcome === "idle" || outcome === "limit" || stillOpen)) escalateFailedQuestions(board, session.questionRefs)
+  if (session.cause === "question_open" && fromSession?.kind !== "model_mismatch" && !retrying && session.questionRefs?.length && !shutdown && (fromSession !== undefined || outcome === "failed" || outcome === "idle" || outcome === "limit" || stillOpen)) escalateFailedQuestions(board, session.questionRefs)
   const card = record ?? session.lastClaimed
   const reply = outcome === "neutral" ? undefined : lastAssistantText(facts) ?? lastAssistantText(session.waited?.value)
   const usage = sessionUsage(facts)
