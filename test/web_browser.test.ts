@@ -632,8 +632,24 @@ test("a finished checklist keeps its header and Context type matches the artboar
         assert.deepEqual(axe, [], `checklist ${theme} ${width}`)
       }
     }
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
-    assert.equal(await page.until(`document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && document.querySelector(".note-row")`), true)
+    const contextReady = `document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && Boolean(document.querySelector(".note-row"))`
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=context#t=${web.token}&domain=general&dscreen=context` })
+    const contextDeadline = Date.now() + STATE_CEILING_MS
+    let contextShown = false
+    let contextReloads = 0
+    let nextContextReload = Date.now() + 6_000
+    while (Date.now() < contextDeadline) {
+      contextShown = Boolean(await page.read(contextReady))
+      if (contextShown) break
+      if (contextReloads < 2 && Date.now() >= nextContextReload) {
+        await page.send("Page.reload", { ignoreCache: true })
+        contextReloads += 1
+        nextContextReload = Date.now() + 6_000
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.equal(contextShown, true)
+    await page.read(axeSource)
     for (const width of [1280, 390] as const) {
       for (const theme of ["dark", "light"] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })

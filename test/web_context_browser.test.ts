@@ -145,6 +145,8 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     }, { timeout: 60_000, interval: 30 })
     assert.match(foot, /Saving/)
     const boardDir = join(project.dir, ".board")
+    const waitInbox = () => waitFor(async () => existsSync(inbox) && readdirSync(inbox).some((name) => name.endsWith(".json")), { timeout: 10_000, interval: 50 })
+    assert.equal(await waitInbox(), true)
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
     let saved = ""
@@ -155,6 +157,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     assert.equal(saved, "Round trip")
     await page.read(`document.querySelector('[aria-label^="Delete note"]').click(); true`)
     await page.read(`document.querySelector('[role="dialog"] [aria-label="Delete note"]').click(); true`)
+    assert.equal(await waitInbox(), true)
     const again = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(again, boardDir) } finally { again.close() }
     let warn = true
@@ -209,23 +212,25 @@ test("save stays disabled until the first context load finishes", { skip: chrome
   try {
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
       const real = window.fetch.bind(window)
-      window.__releaseContext = false
+      const queue = []
+      window.__contextHeld = 0
+      window.__contextReleased = false
+      window.__releaseContext = () => {
+        window.__contextReleased = true
+        while (queue.length) queue.shift()()
+      }
       window.fetch = (input, init) => {
-        const url = typeof input === "string" ? input : input.url
-        if (String(url).includes("/api/context") && !window.__releaseContext) {
-          return new Promise((resolve, reject) => {
-            const timer = setInterval(() => {
-              if (!window.__releaseContext) return
-              clearInterval(timer)
-              real(input, init).then(resolve, reject)
-            }, 20)
-          })
+        const url = typeof input === "string" ? input : input?.url || ""
+        if (String(url).includes("/api/context") && !window.__contextReleased) {
+          window.__contextHeld += 1
+          return new Promise((resolve, reject) => { queue.push(() => real(input, init).then(resolve, reject)) })
         }
         return real(input, init)
       }
     })()` })
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark")
+    assert.equal(await waitFor(async () => Number(await page.read(`window.__contextHeld || 0`)) > 0 && Boolean(await page.read(`document.querySelector('[aria-label="Save"]')`)), { timeout: 20_000, interval: 50 }), true)
     const held = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
     assert.doesNotMatch(held, /No context yet/)
     assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), true)
@@ -235,7 +240,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
     const queued = existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
     assert.deepEqual(queued, [])
     assert.match(readFileSync(yaml, "utf8"), /Keep me/)
-    await page.read(`window.__releaseContext = true`)
+    await page.read(`window.__releaseContext(); true`)
     let pitch = ""
     await waitFor(async () => {
       pitch = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
