@@ -12,6 +12,7 @@ import { foldQuestions } from "../../src/routing/questions.ts"
 import { syncRoutingQuestions } from "../../src/routing/runner.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { settledView } from "../../src/routing/settled.ts"
+import { snapshotOf } from "../../src/projections.ts"
 
 const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
 
@@ -119,6 +120,58 @@ test("each escalation rule, owner mode, and overrule sendBack", () => {
   assert.equal(sent.sentBack, true)
   assert.equal(back.board.get(task.id).run.pos, 0)
   assert.equal(back.board.get(task.id).run.phase, "queued")
+})
+
+test("overrule send-back on a leased card restores in a snapshot and under 0.12.6", async () => {
+  const now = new Date("2026-12-19T12:00:00.000Z")
+  const back = tmpBoard(() => now)
+  const backDir = join(back.dir, "b")
+  routing(backDir, "planner_first")
+  const { task } = approvedSpecAndTask(back)
+  back.board.claim("builder", A, task.id)
+  back.board.block(A.session, task.id, "question", "Which parser?", "technical")
+  const ref = foldQuestions(back.board.events, task.id)[0]!.ref
+  back.board.release(A.session, task.id)
+  plannerAnswerQuestion(back.board, backDir, task.id, ref, "stdlib", PLANNER)
+  back.board.claim("builder", A, task.id)
+  back.board.submit(A.session, task.id, { summary: "done", evidence: PASS, files_changed: ["src/a.ts"] })
+  back.board.claim("reviewer", A, task.id)
+  assert.equal(back.board.get(task.id).run.phase, "leased")
+  const sent = back.board.overrule({ id: task.id, ref, text: "Use the other parser.", sendBack: true })
+  assert.equal(sent.sentBack, true)
+  assert.equal(back.board.get(task.id).run.phase, "queued")
+  assert.equal(back.board.get(task.id).run.pos, 0)
+  assert.equal(back.board.get(task.id).run.lease, undefined)
+  assert.equal(back.board.events.some((event) => event.type === "advanced" && event.data.phase === "queued" && event.data.pos === 0), true)
+  const snapDir = join(back.dir, "state")
+  mkdirSync(snapDir, { recursive: true })
+  writeFileSync(join(snapDir, "snapshot.json"), snapshotOf(back.board))
+  back.board.close()
+  const restored = Board.open(back.logPath, loadConfig(backDir), () => now)
+  assert.ok(restored.fromSnapshot > 0)
+  assert.equal(restored.get(task.id).run.phase, "queued")
+  assert.equal(restored.get(task.id).run.pos, 0)
+  assert.equal(restored.get(task.id).run.lease, undefined)
+  restored.close()
+  const replay = Board.openReadOnly(back.logPath, loadConfig(backDir), () => now, false)
+  assert.equal(replay.get(task.id).run.phase, "queued")
+  assert.equal(replay.get(task.id).run.pos, 0)
+  replay.close()
+  let reachable = true
+  try { execFileSync("git", ["cat-file", "-e", "a651e36^{commit}"], { cwd: ROOT, stdio: "ignore" }) } catch { reachable = false }
+  if (!reachable) return
+  const v0126 = join(back.dir, "v0126")
+  mkdirSync(v0126)
+  const archive = join(v0126, "src.tar")
+  execFileSync("git", ["archive", "-o", archive, "a651e36", "package.json", "src", "templates"], { cwd: ROOT })
+  execFileSync("tar", ["-x", "-C", v0126, "-f", archive])
+  symlinkSync(resolve(ROOT, "node_modules"), join(v0126, "node_modules"))
+  const oldStore = await import(pathToFileURL(join(v0126, "src/store.ts")).href) as { Board: { openReadOnly: typeof Board.openReadOnly } }
+  const oldConfig = await import(pathToFileURL(join(v0126, "src/config.ts")).href) as { loadConfig: typeof loadConfig }
+  const legacy = oldStore.Board.openReadOnly(back.logPath, oldConfig.loadConfig(backDir), () => now, false)
+  assert.equal(legacy.get(task.id).run.phase, "queued")
+  assert.equal(legacy.get(task.id).run.pos, 0)
+  legacy.close()
 })
 
 test("a 0.13 journal with escalated and ref-scoped unblock replays like 0.12.6", async () => {

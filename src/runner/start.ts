@@ -9,7 +9,7 @@ import { mergeWaits } from "../status.ts"
 import { cardDependencyWait } from "./next.ts"
 import type { Runner } from "./class.ts"
 import { denialCause, promptErrorText } from "./facts.ts"
-import { buildQuestionPrompt, escalateFailedQuestions } from "../routing/runner.ts"
+import { buildQuestionPrompt, escalateFailedQuestions, syncRoutingQuestions } from "../routing/runner.ts"
 import { plannerOpenQuestions } from "../routing/questions.ts"
 import { isProviderFailure, modelOverride, type ActiveSession, type Fallback, type ModelOverride } from "./types.ts"
 import type { BoardRecord } from "../store.ts"
@@ -274,7 +274,10 @@ export async function retryStart(this: Runner, session: ActiveSession, cause: Ca
   if (cause.kind === "auth") await this.pauseProvider(role, cause, true)
   if (this.gate().runner === "on" && this.deps.board.writable) {
     if (fallback.pending) {
-      const remaining = fallback.pending.filter((item) => plannerOpenQuestions(this.deps.board.events, item.id).some((q) => q.ref === item.ref))
+      const synced = syncRoutingQuestions(this.deps.board, this.deps.boardDir, this.deps.now())
+      if (!synced.enabled) return id ?? "owner"
+      const open = new Set(synced.pending.map((item) => `${item.id}:${item.ref}`))
+      const remaining = fallback.pending.filter((item) => open.has(`${item.id}:${item.ref}`))
       if (!remaining.length) return false
       return this.startQuestionBody(remaining, fallback, cause)
     }

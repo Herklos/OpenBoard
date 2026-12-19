@@ -2,6 +2,8 @@ process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import test from "node:test"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
+import { makeCause } from "../../src/cause.ts"
+import type { ActiveSession } from "../../src/runner/types.ts"
 import { join } from "node:path"
 import { A, approvedSpecAndTask, codeOf, readyTask, tmpBoard, tmpProject } from "../helpers.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../../src/config.ts"
@@ -65,7 +67,8 @@ test("planner_first batches open questions into one question_open session and ow
   assert.equal(routed.prompts.length, 1)
   const prompt = routed.prompts[0]!
   assert.match(prompt, /Do NOT call board_claim/)
-  assert.match(prompt, /acceptance/)
+  assert.match(prompt, /acceptance criteria/)
+  assert.match(prompt, /escalate with board_escalate instead of answering/)
   assert.match(prompt, /board_answer/)
   assert.match(prompt, /board_escalate/)
   assert.match(prompt, /Retry budget\?/)
@@ -405,12 +408,20 @@ test("a configured-model mismatch refuses board_answer and board_escalate before
         if (!started) await new Promise((resolve) => setTimeout(resolve, 20))
       }
       assert.equal(started, true)
-      const input = tool === "board_answer" ? { id, ref, answer: "stdlib" } : { id, ref, why: "Need the owner." }
-      await assert.rejects(registered.get(tool)!(input, { sessionID: "ses-plan", messageID: "m1", agent: "planner" }), /model_mismatch/)
+      const answer = registered.get("board_answer")!
+      const escalate = registered.get("board_escalate")!
+      const call = { sessionID: "ses-plan", messageID: "m1", agent: "planner" }
+      const calls = [
+        answer({ id, ref, answer: "stdlib" }, call),
+        escalate({ id, ref, why: "Need the owner." }, call),
+        answer({ id, ref, answer: "other" }, call),
+      ]
+      const refused = await Promise.allSettled(calls)
+      assert.equal(refused.every((item) => item.status === "rejected" && String((item as PromiseRejectedResult).reason).includes("model_mismatch")), true)
       await new Promise((resolve) => setTimeout(resolve, 50))
       const board = Board.openReadOnly(p.log, loadConfig(rootBoard))
       assert.equal(board.events.some((event) => event.type === "unblock"), false, tool)
-      assert.equal(board.events.some((event) => event.type === "escalated"), false, tool)
+      assert.equal(board.events.some((event) => event.type === "escalated" && event.data.rule !== "planner_failed"), false, tool)
       board.close()
     } finally {
       await close?.()
@@ -418,4 +429,72 @@ test("a configured-model mismatch refuses board_answer and board_escalate before
       rmSync(p.dir, { recursive: true, force: true })
     }
   }
+})
+
+function questionSession(refs: { id: string; ref: number }[], fallback?: ActiveSession["fallback"]): ActiveSession {
+  return {
+    role: "planner", cause: "question_open", questionRefs: refs, fallback,
+    lastActivity: 0, startedAt: 0, steps: 0, noneInARow: 0, progress: false, stepLimit: 30, denials: new Map(),
+  }
+}
+
+test("model mismatch and an exhausted idle fallback escalate only unresolved question refs", async () => {
+  const mismatched = rig()
+  const id = readyTask(mismatched.t, "Mismatch stop")
+  mismatched.t.board.claim("builder", A, id)
+  mismatched.t.board.block(A.session, id, "question", "Retry budget?", "technical")
+  mismatched.t.board.block(A.session, id, "question", "Diff library?", "technical")
+  const asked = foldQuestions(mismatched.t.board.events, id)
+  const first = asked.find((item) => item.question === "Retry budget?")!.ref
+  const second = asked.find((item) => item.question === "Diff library?")!.ref
+  mismatched.t.board.release(A.session, id)
+  plannerAnswerQuestion(mismatched.t.board, mismatched.boardDir, id, first, "3", PLANNER)
+  const session = questionSession([{ id, ref: first }, { id, ref: second }])
+  mismatched.runner.active.set("ses-x", session)
+  await mismatched.runner.stop("ses-x", session, "model_mismatch", makeCause("model_mismatch", "configured anthropic/claude, in use other"))
+  const threads = foldQuestions(mismatched.t.board.events, id)
+  assert.equal(threads.find((item) => item.ref === first)?.state, "answered")
+  assert.equal(threads.find((item) => item.ref === second)?.escalated?.rule, "planner_failed")
+
+  const exhausted = rig()
+  exhausted.t.board.config.providers = ["openai/gpt-6.2-sol"]
+  exhausted.runner.deps.modelOf = async () => "xai/grok-4.7"
+  exhausted.runner.deps.client.read = async () => ({ status: 503, message: "down" })
+  const eid = readyTask(exhausted.t, "Idle exhaust")
+  exhausted.t.board.claim("builder", A, eid)
+  exhausted.t.board.block(A.session, eid, "question", "Retry budget?", "technical")
+  exhausted.t.board.block(A.session, eid, "question", "Diff library?", "technical")
+  const asked2 = foldQuestions(exhausted.t.board.events, eid)
+  const answered = asked2.find((item) => item.question === "Retry budget?")!.ref
+  const open = asked2.find((item) => item.question === "Diff library?")!.ref
+  exhausted.t.board.release(A.session, eid)
+  plannerAnswerQuestion(exhausted.t.board, exhausted.boardDir, eid, answered, "3", PLANNER)
+  const held = questionSession(
+    [{ id: eid, ref: answered }, { id: eid, ref: open }],
+    { models: [], tried: ["openai/gpt-6.2-sol"], counted: true, pending: [{ id: eid, ref: answered }, { id: eid, ref: open }] },
+  )
+  exhausted.runner.active.set("ses-idle", held)
+  await exhausted.runner.stop("ses-idle", held, "idle")
+  const left = foldQuestions(exhausted.t.board.events, eid)
+  assert.equal(left.find((item) => item.ref === answered)?.state, "answered")
+  assert.equal(left.find((item) => item.ref === open)?.escalated?.rule, "planner_failed")
+  assert.equal(exhausted.created.length, 0)
+})
+
+test("switching routing.questions to owner before a provider retry does not start another model session", async () => {
+  const routed = rig("planner_first", { max_concurrent: 2, max_per_role: 2 })
+  routed.t.board.config.providers = ["openai/gpt-6.2-sol"]
+  routed.runner.deps.modelOf = async () => "xai/grok-4.7"
+  const id = readyTask(routed.t, "Switch")
+  ask(routed.t.board, id, "Which parser?", "technical")
+  await routed.runner.trigger()
+  assert.equal(routed.created.length, 1)
+  const path = join(routed.boardDir, "config.yaml")
+  writeFileSync(path, readFileSync(path, "utf8").replace("questions: planner_first", "questions: owner"))
+  routed.end("ses-1", { status: 503, message: "down" })
+  await new Promise((resolve) => setImmediate(resolve))
+  await routed.runner.trigger()
+  assert.equal(routed.created.length, 1)
+  assert.equal(foldQuestions(routed.t.board.events, id)[0]?.state, "open")
+  assert.equal(foldQuestions(routed.t.board.events, id)[0]?.escalated, undefined)
 })

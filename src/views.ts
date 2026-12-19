@@ -17,7 +17,7 @@ import { canonicalDomain } from "./domain-alias.ts"
 import { domainTag } from "./decisions.ts"
 import { applyOpenWork, foldQuestions, openWorkBlocksFor, type WorkBlock } from "./routing/questions.ts"
 import { settledView } from "./routing/settled.ts"
-import { needsQuestionState } from "./routing/views.ts"
+import { needsQuestionState, type NeedBlock, type OwnerQuestion } from "./routing/views.ts"
 import { boardRoot } from "./root.ts"
 import { duration } from "./web/text.ts"
 import { parkCommands, parkGate, parkReply, statusData, type StatusFacts } from "./status.ts"
@@ -184,7 +184,7 @@ type Card = {
   untrusted?: true
 }
 type NeedsItem = Omit<NeedsReason, "summary" | "blockers"> & {
-  blockers?: ReturnType<typeof viewBlockers>
+  blockers?: (NonNullable<ReturnType<typeof viewBlockers>>[number] | NeedBlock)[]
   sameAs?: string[]
   sameAsHash?: string
   id: string
@@ -205,7 +205,8 @@ type NeedsItem = Omit<NeedsReason, "summary" | "blockers"> & {
   blocked?: string
   parked?: NonNullable<ReturnType<typeof loopGuardInfo>>
   waitingReason?: { kind?: string; code: string; text: string }
-  question?: { ref: number; text: string; askedBy: string; route?: string; why?: string }
+  question?: OwnerQuestion
+  questions?: OwnerQuestion[]
   untrusted?: true
 }
 
@@ -817,11 +818,15 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
       const blocks = routed.blocks
       if (!blocks.length || record.run.phase === "cancelled" || record.status === "cancelled") continue
       const line = `Blocked: ${blocks[0]!.kind} · ${blocks[0]!.cause}`
-      const asked = routed.question ? { waitingReason: { kind: "question" as const, code: "question", text: "Waiting for an answer." }, question: routed.question } : {}
+      const asked = routed.question ? { waitingReason: { kind: "question" as const, code: "question", text: "Waiting for an answer." }, question: routed.question, ...(routed.questions.length ? { questions: routed.questions } : {}) } : {}
       const existing = items.find((item) => item.id === record.id)
       if (existing) {
         existing.blockers = [...(existing.blockers ?? []), ...blocks]
-        if (routed.question) { existing.waitingReason = asked.waitingReason; existing.question = routed.question }
+        if (routed.questions.length) existing.questions = [...(existing.questions ?? []), ...routed.questions]
+        if (routed.question) {
+          existing.waitingReason = { kind: "question", code: "question", text: "Waiting for an answer." }
+          existing.question ??= routed.question
+        }
         continue
       }
       const sinceUtc = blocks[0]!.since

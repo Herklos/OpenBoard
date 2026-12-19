@@ -36,6 +36,7 @@ export function buildQuestionPrompt(boardDir: string, pending: readonly Pick<Pen
   return [
     "OpenBoard runner. You are the planner role. You claim nothing. Do NOT call board_claim.",
     "Do not edit frozen acceptance, scope, or spec rows.",
+    "If answering the question would change frozen acceptance criteria, product scope, or a spec row, escalate with board_escalate instead of answering.",
     "You may call board_get for context.",
     "For each listed question call board_answer {id, ref, answer} or board_escalate {id, ref, why}, then stop.",
     ...lines,

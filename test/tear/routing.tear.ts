@@ -2,20 +2,39 @@ import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { assert, choice, host, test, type Choice } from "@anomaly/tear/mbt"
 import { foldQuestions } from "../../src/routing/questions.ts"
-import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { readyTask } from "../helpers.ts"
+import { runTool, TOOLS } from "../../src/tools.ts"
 import { clockBoard } from "./clock.ts"
 
 type Act = { op: "product" } | { op: "technical" } | { op: "planner" } | { op: "owner" } | { op: "claim" } | { op: "unblock" }
-type World = ReturnType<typeof clockBoard> & { id: string; acceptance: unknown; product?: number; technical?: number }
-type Snap = { phase: string; acceptanceSame: boolean; questions: { topic?: string; state: string; answeredBy?: string }[] }
+type World = ReturnType<typeof clockBoard> & { id: string; other: string; acceptance: unknown; product?: number; technical?: number; routed?: boolean; toolsRefused: boolean }
+type Snap = { phase: string; acceptanceSame: boolean; toolsRefused: boolean; questions: { topic?: string; state: string; answeredBy?: string }[] }
+
+const PLANNER = { session: "s-p", model: "anthropic/claude", agent: "planner" }
+const tool = (name: string) => TOOLS.find((item) => item.name === name)!
 
 const routing = host<World, Act, Record<string, never>, Snap>({
   open: () => {
     const w = clockBoard()
     writeFileSync(join(w.dir, "b", "config.yaml"), "routing:\n  questions: planner_first\n  timeout_minutes: 30\n", { flag: "a" })
-    const id = readyTask(w, "Routed")
-    return { ...w, id, acceptance: structuredClone(w.board.get(id).fields.acceptance) }
+    const id = readyTask(w, "Routed", { acceptance: [{ id: "a1", text: "Retries stay bounded" }] })
+    const other = w.board.file({ kind: "spec_row", title: "Elsewhere" }, "owner").id
+    const world = { ...w, id, other, acceptance: structuredClone(w.board.get(id).fields.acceptance), toolsRefused: true }
+    w.board.claim("builder", { session: "s-b", model: "openai/gpt", agent: "builder" }, id)
+    w.board.block("s-b", id, "question", "Which parser?", "technical")
+    w.board.block("s-b", id, "question", "Ship it?", "product")
+    const threads = foldQuestions(w.board.events, id)
+    world.technical = threads.find((item) => item.topic === "technical")?.ref
+    world.product = threads.find((item) => item.topic === "product")?.ref
+    w.board.release("s-b", id)
+    w.board.note("runner_started", { role: "planner", session: PLANNER.session, agent: "planner", cause: "question_open" })
+    world.routed = true
+    const claim = runTool(tool("board_claim"), w.board, PLANNER, { role: "planner", prefer: id })
+    const link = runTool(tool("board_link"), w.board, PLANNER, { id, relation: "depends_on", target: other })
+    if (claim.ok || link.ok) world.toolsRefused = false
+    runTool(tool("board_answer"), w.board, PLANNER, { id, ref: world.technical, answer: "stdlib" })
+    runTool(tool("board_escalate"), w.board, PLANNER, { id, ref: world.product, why: "Product call." })
+    return world
   },
   act: async (w, a) => {
     const board = w.board
@@ -31,8 +50,16 @@ const routing = host<World, Act, Record<string, never>, Snap>({
       else w.technical = ref
       return {}
     }
-    if (a.op === "planner" && w.technical !== undefined) {
-      try { plannerAnswerQuestion(board, join(w.dir, "b"), w.id, w.technical, "stdlib", { agent: "planner", session: "s-p", model: "anthropic/claude" }) } catch { /* rules refuse */ }
+    if (a.op === "planner") {
+      if (!w.routed) {
+        board.note("runner_started", { role: "planner", session: PLANNER.session, agent: "planner", cause: "question_open" })
+        w.routed = true
+      }
+      const claim = runTool(tool("board_claim"), board, PLANNER, { role: "planner", prefer: w.id })
+      const link = runTool(tool("board_link"), board, PLANNER, { id: w.id, relation: "depends_on", target: w.other })
+      if (claim.ok || link.ok) w.toolsRefused = false
+      if (w.technical !== undefined) runTool(tool("board_answer"), board, PLANNER, { id: w.id, ref: w.technical, answer: "stdlib" })
+      if (w.product !== undefined) runTool(tool("board_escalate"), board, PLANNER, { id: w.id, ref: w.product, why: "Product call." })
       return {}
     }
     if (a.op === "unblock") {
@@ -59,6 +86,7 @@ const routing = host<World, Act, Record<string, never>, Snap>({
   observe: (w) => ({
     phase: w.board.get(w.id).run.phase,
     acceptanceSame: JSON.stringify(w.board.get(w.id).fields.acceptance) === JSON.stringify(w.acceptance),
+    toolsRefused: w.toolsRefused,
     questions: foldQuestions(w.board.events, w.id).map((item) => ({ topic: item.topic, state: item.state, answeredBy: item.answeredBy })),
   }),
   close: (w) => w.dispose(),
@@ -82,6 +110,7 @@ export default test<Act, {}, { routing: typeof routing }>({
   check: (w) => {
     const snap = w.snapshots.routing
     assert(snap.acceptanceSame, "acceptance-frozen", "acceptance changed")
+    assert(snap.toolsRefused, "question-tools", "board_claim or board_link wrote")
     for (const q of snap.questions) {
       if (q.topic === "product") assert(q.state !== "answered" || q.answeredBy === "owner", "product-owner", "product question closed without the owner")
     }

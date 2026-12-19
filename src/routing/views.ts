@@ -12,6 +12,7 @@ type Face = {
 }
 
 export type OwnerQuestion = { ref: number; text: string; askedBy: string; route?: string; why?: string }
+export type NeedBlock = { kind: string; cause: string; since: string; ref?: number; route?: string; why?: string }
 
 function ruledBoard(state: Face) {
   return {
@@ -32,7 +33,7 @@ export function ownerSeesQuestion(mode: string, board: ReturnType<typeof ruledBo
   return thread.state === "escalated" || !!autoEscalateRule(board, boardDir, record, thread)
 }
 
-export function needsQuestionState(state: Face, boardDir: string | undefined, record: Ruled): { blocks: { kind: string; cause: string; since: string }[]; question?: OwnerQuestion } {
+export function needsQuestionState(state: Face, boardDir: string | undefined, record: Ruled): { blocks: NeedBlock[]; question?: OwnerQuestion; questions: OwnerQuestion[] } {
   const mode = boardDir ? loadRoutingConfig(boardDir).questions : "owner"
   const open: WorkBlock[] = []
   const next = { n: 0 }
@@ -41,8 +42,8 @@ export function needsQuestionState(state: Face, boardDir: string | undefined, re
     applyOpenWork(open, event, next)
   }
   const threads = foldQuestions(state.events, record.id)
-  const blocks: { kind: string; cause: string; since: string }[] = []
-  let question: OwnerQuestion | undefined
+  const blocks: NeedBlock[] = []
+  const questions: OwnerQuestion[] = []
   for (const block of open) {
     if (block.kind !== "question") {
       blocks.push({ kind: block.kind, cause: block.cause, since: block.since })
@@ -53,14 +54,16 @@ export function needsQuestionState(state: Face, boardDir: string | undefined, re
     const face = ruledBoard(state)
     if (!ownerSeesQuestion(mode, face, boardDir ?? "", record, thread)) continue
     const escalated = thread.state === "escalated" ? thread.escalated : undefined
-    blocks.push({ kind: block.kind, cause: block.cause, since: block.since })
-    if (question) continue
-    question = {
+    const route = escalated ? `asked by ${thread.askedBy || "agent"} › planner passed it on: ${escalated.why} › you` : undefined
+    const row: OwnerQuestion = {
       ref: thread.ref, text: thread.question, askedBy: thread.askedBy,
-      ...(escalated ? { route: `asked by ${thread.askedBy || "agent"} › planner passed it on: ${escalated.why} › you`, why: escalated.why } : {}),
+      ...(route ? { route, why: escalated!.why } : {}),
     }
+    questions.push(row)
+    blocks.push({ kind: block.kind, cause: block.cause, since: block.since, ref: thread.ref, ...(route ? { route, why: escalated!.why } : {}) })
   }
-  return { blocks, ...(question ? { question } : {}) }
+  const question = questions[0]
+  return { blocks, questions, ...(question ? { question } : {}) }
 }
 
 type Listed = { id: string; kind?: string; status?: string; fields?: Record<string, unknown>; cites?: string[]; links?: { target: string }[]; run: { phase: string } }

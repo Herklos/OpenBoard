@@ -14,6 +14,7 @@ import { EventLog } from "../events.ts"
 import { localDayStart } from "../clock.ts"
 import { acquireLock, readLock, LockHeld } from "../lock.ts"
 import { cancelInboxItem, checkChoice, choiceOf, decisionSeen, deposit, dismissRejected, inboxOverlay, inboxSignature, pendingHash, retryRejected, waitingItems } from "../inbox.ts"
+import { actionCardId } from "../routing/inbox.ts"
 import { pluginDrift } from "../install.ts"
 import { Board, BoardError, selectWorkflow, stepLabel } from "../store.ts"
 import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
@@ -48,7 +49,6 @@ import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
-
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
 const VIEW_NAMES = [...SNAPSHOT_VIEWS, "records"] as const
@@ -58,14 +58,12 @@ const URL_MAX = 2048
 const IDLE_MS = 30_000
 const DEBOUNCE_MS = 200
 const POLL_MS = 1000
-
 const SECURITY = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
   "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'",
   "Referrer-Policy": "no-referrer",
 }
-
 export type WebHandle = {
   port: number
   token: string
@@ -694,8 +692,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (name === "choose" && !proposal) return queueChoice(res, payload, meta)
     const action = actionFrom(payload)
     if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}), ...(action.field ? { field: action.field } : {}) })
-    if (typeof action.args.id === "string") {
-      const changed = staleCard(action.args.id, action.action, meta.baseVersion)
+    const target = actionCardId(logPath, config, action.action, action.args)
+    if (target === false) return json(res, 400, { error: "selector_conflict", field: "seq" })
+    if (typeof target === "string") {
+      const changed = staleCard(target, action.action, meta.baseVersion)
       if (changed) return json(res, 409, changed)
     }
     if (action.action === "note_delete" && !existsSync(join(boardDir, "notes", `${String(action.args.id)}.md`)))

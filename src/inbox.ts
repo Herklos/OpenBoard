@@ -21,7 +21,7 @@ import { refusedItems } from "./inbox/refused.ts"
 import { clip } from "./text.ts"
 import { resolveRelation, specCite } from "./relations.ts"
 import { applyAttach, applyOwnedAttachment, stageAttachments } from "./attachments/apply.ts"
-import { applyRoutingAction } from "./routing/inbox.ts"
+import { applyRoutingAction, recoverOverruleSendBack } from "./routing/inbox.ts"
 import { assertResumeModel, resumeRole } from "./fallback/resume.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
@@ -627,6 +627,7 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       item = parseItem(readFileSync(path, "utf8"), st.size)
       if (item.action === "chat" && hooks.deferChat) continue
       if (applied.has(item.id)) {
+        if (!recoverOverruleSendBack(board, item, stampOf(item))) continue
         const prior = appliedResult(board, item.id)
         place(dir, name, { ...item, result: prior ? { ...prior, already: true } : { already: true } }, "done")
         moved = true
@@ -694,8 +695,7 @@ export function watchInbox(opts: {
           if (!opts.holding()) return
         }
         await drainInbox(opts.board(), opts.boardDir, { runner: opts.runner(), primary: opts.primary, resolveProposal: opts.resolveProposal })
-      } catch { /* a bad item is rejected inside drain; nothing here stops the loop */ }
-      finally { running = false }
+      } catch { /* drain rejects a bad item */ } finally { running = false }
     })()
   }
   try { watcher = watch(dir, () => tick()) } catch { /* the platform has no watch; the timer still runs */ }

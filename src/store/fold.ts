@@ -236,7 +236,7 @@ export function register(op: Ops) {
     op.recordHistory(self, e)
     self.applied = e.seq
     if (e.type === "claimed") s.logged.set(d.id, d.lease)
-    else if (["released", "lease_expired", "lease_released", "advanced", "held", "cancelled"].includes(e.type)) s.logged.delete(d.id)
+    else if (["released", "lease_expired", "lease_released", "advanced", "held", "cancelled", "requeued"].includes(e.type)) s.logged.delete(d.id)
   }
   switch (e.type) {
     case "runner_started":

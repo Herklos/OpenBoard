@@ -82,6 +82,7 @@ export type ActiveSession = {
   lastClaimed?: string
   stopping?: boolean
   modelChecked?: boolean
+  modelMismatch?: boolean
   claimMs?: number
   lastTool?: string
   stepLimit: number

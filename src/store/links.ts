@@ -80,8 +80,8 @@ export function register(op: Ops) {
   const lease = op.holder(self, op.rec(self, id), session)
   if (note !== undefined && (typeof note !== "string" || note.length > limits.SUMMARY_MAX))
     throw new BoardError("too_large", `An unblock note is at most ${limits.SUMMARY_MAX} characters.`, `Shorten the note to ${limits.SUMMARY_MAX} characters or fewer.`)
-  if (openQuestions(self.log.events, id).some((item) => item.topic === "product"))
-    throw new BoardError("owner_answer_required", "A product question requires an owner answer.", "Wait for the owner to answer with openboard answer.")
+  if (openQuestions(self.log.events, id).some((item) => item.topic === "product" || item.state === "escalated"))
+    throw new BoardError("owner_answer_required", "An escalated or product question requires an owner answer.", "Wait for the owner to answer with openboard answer.")
   op.commit(self, "unblock", { id, ...(typeof note === "string" && note ? { note } : {}), role: lease.role, session })
   return op.rec(self, id)
 }

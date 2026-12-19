@@ -9,7 +9,9 @@ import type { ActiveSession } from "./types.ts"
 
 export function needsModelCheck(this: Runner, id: string): boolean {
   const session = this.active.get(id)
-  return !!session && !session.stopping && !session.modelChecked && this.config().require_configured_model !== false
+  if (!session) return false
+  if (session.modelMismatch) return true
+  return !session.stopping && !session.modelChecked && this.config().require_configured_model !== false
 }
 export function owns(this: Runner, id: string): boolean {
   const session = this.active.get(id)
@@ -43,7 +45,9 @@ export function noteClaim(this: Runner, id: string): void {
 }
 export function checkModel(this: Runner, id: string, actual: string | undefined, configured: string | undefined): "skip" | "off" | "ok" | "unknown" | "mismatch" {
   const session = this.active.get(id)
-  if (!session || session.stopping) return "skip"
+  if (!session) return "skip"
+  if (session.modelMismatch) return "mismatch"
+  if (session.stopping) return "skip"
   if (session.modelChecked) return "skip"
   session.modelChecked = true
   if (this.config().require_configured_model === false) return "off"
@@ -56,6 +60,7 @@ export function checkModel(this: Runner, id: string, actual: string | undefined,
     return "unknown"
   }
   if (actual === configured) return "ok"
+  session.modelMismatch = true
   session.stopping = true
   const cause = makeCause("model_mismatch", `configured ${configured}, in use ${actual}`, undefined, undefined, { configured, actual })
   void this.enqueue(() => this.stop(id, session, "model_mismatch", cause))

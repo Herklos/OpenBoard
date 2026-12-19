@@ -114,6 +114,7 @@ type OverruleBoard = {
   records(): { id: string }[]
   answer(id: string, text: string, opts?: AnswerOpts): unknown
   requeue(id: string, note?: string, pos?: number): unknown
+  note(type: string, data: Record<string, unknown>): unknown
   get(id: string): OverruleRecord
 }
 
@@ -127,23 +128,39 @@ function canSendBack(record: OverruleRecord, qPos: number | undefined): boolean 
   return (typeof qPos === "number" && (record.run.pos ?? 0) > qPos) || requeueable(record)
 }
 
+export function sendBackOverrule(board: OverruleBoard, id: string, ref: number, text: string | undefined): boolean {
+  const record = board.get(id)
+  const qPos = questionStepPos(board.events, id, ref)
+  if (!canSendBack(record, qPos)) return false
+  const moved = typeof qPos === "number" && (record.run.pos ?? 0) > qPos
+  const note = text && text.length > 0 ? text : undefined
+  if (moved && typeof qPos === "number") {
+    board.note("advanced", { id, phase: "queued", pos: qPos, ...(note ? { note } : {}) })
+    return true
+  }
+  board.requeue(id, text)
+  return true
+}
+
 export function overruleQuestion(board: OverruleBoard, args: { seq?: number; id?: string; ref?: number; text: unknown; sendBack?: boolean }): { sentBack: boolean } {
   const threads = board.records().flatMap((record) => foldQuestions(board.events, record.id).map((thread) => ({ id: record.id, thread })))
-  const hit = args.seq !== undefined
-    ? threads.find((item) => item.thread.answerSeq === args.seq)
-    : threads.find((item) => item.id === args.id && item.thread.ref === args.ref)
+  const bySeq = args.seq !== undefined ? threads.find((item) => item.thread.answerSeq === args.seq) : undefined
+  if (args.seq !== undefined && (args.id !== undefined || args.ref !== undefined)) {
+    const sameId = args.id === undefined || bySeq?.id === args.id
+    const sameRef = args.ref === undefined || bySeq?.thread.ref === args.ref
+    if (!bySeq || !sameId || !sameRef) throw new BoardError("selector_conflict", "Those question selectors name different cards.", "Pass the planner answer seq, or the card id and question ref.")
+  }
+  const hit = bySeq ?? threads.find((item) => item.id === args.id && item.thread.ref === args.ref)
   if (!hit || hit.thread.answerSeq === undefined) throw new BoardError("question_not_found", "No planner answer matches that question.", "Pass the planner answer seq, or the card id and question ref.")
   const planner = hit.thread.answeredBy === "planner" || hit.thread.routed === "planner"
   if (!planner) throw new BoardError("not_planner_answer", `Question ${hit.thread.ref} on ${hit.id} is not a planner answer.`, "Overrule a planner answer.")
   if (hit.thread.supersededBy !== undefined) throw new BoardError("already_overruled", `The planner answer on ${hit.id} is already overruled.`, "Leave the owner answer in place.")
   const record = board.get(hit.id)
   const qPos = questionStepPos(board.events, hit.id, hit.thread.ref)
-  const moved = typeof qPos === "number" && (record.run.pos ?? 0) > qPos
   const send = args.sendBack === true && canSendBack(record, qPos)
   const text = typeof args.text === "string" ? args.text : undefined
   board.answer(hit.id, args.text as string, { ref: hit.thread.ref, answeredBy: "owner", supersedes: hit.thread.answerSeq })
-  if (send && moved) board.requeue(hit.id, text, qPos)
-  else if (send) board.requeue(hit.id, text)
+  if (send) sendBackOverrule(board, hit.id, hit.thread.ref, text)
   return { sentBack: send }
 }
 
@@ -160,6 +177,8 @@ export function ownerAnswerText(event: QuestionEvent, threads: readonly Question
   const answeredBy = typeof event.data.answeredBy === "string" ? event.data.answeredBy : ""
   const routed = typeof event.data.routed === "string" ? event.data.routed : ""
   if (answeredBy !== "owner" && answeredBy !== "planner" && routed !== "planner") return
+  const plannerEvent = answeredBy === "planner" || routed === "planner"
+  if (plannerEvent && threads.some((item) => item.answerSeq === event.seq && item.supersededBy !== undefined)) return
   const raw = typeof event.data.answer === "string" ? event.data.answer : typeof event.data.note === "string" ? event.data.note : ""
   const answer = sanitizeAnswerNote(raw, limits.DECISION_NOTE_MAX)
   if (!answer.trim()) return

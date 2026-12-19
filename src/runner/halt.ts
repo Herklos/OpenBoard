@@ -19,8 +19,8 @@ export async function stop(this: Runner, id: string, session: ActiveSession, rea
   const found = cause ?? this.causeOf(facts, false)
   const providerFailure = session.fallback && reason === "idle" ? extractCause(facts, true) : undefined
   if (isProviderFailure(providerFailure)) {
-    await this.retryStart(session, providerFailure, id, facts)
-    return
+    const retried = await this.retryStart(session, providerFailure, id, facts)
+    if (retried !== false) return
   }
   await this.finish(id, session, reason, found, why, probe, facts)
 }
@@ -116,7 +116,10 @@ export async function suspend(this: Runner, role: string, cause: Cause | undefin
   })
 }
 export async function finish(this: Runner, id: string | null, session: ActiveSession, reason: string, fromSession?: Cause, why?: string, probeAttempt = false, facts?: unknown, retrying = false) {
-  if (id !== null && this.active.get(id) !== session) return
+  if (id !== null && this.active.get(id) !== session) {
+    if (!retrying && session.cause === "question_open" && session.questionRefs?.length) escalateFailedQuestions(this.deps.board, session.questionRefs)
+    return
+  }
   const { board } = this.deps
   const { role, steps, progress, claimedAny } = session
   const probe = probeAttempt || typeof board.runner.probe[role] === "string"
@@ -156,7 +159,7 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
     : "failed"
   const shutdown = reason === "disabled" || reason === "stop_file" || reason === "demoted" || reason === "plugin_reloaded"
   const stillOpen = !!session.questionRefs?.some(({ id: card, ref }) => plannerOpenQuestions(board.events, card).some((q) => q.ref === ref))
-  if (session.cause === "question_open" && fromSession?.kind !== "model_mismatch" && !retrying && session.questionRefs?.length && !shutdown && (fromSession !== undefined || outcome === "failed" || outcome === "idle" || outcome === "limit" || stillOpen)) escalateFailedQuestions(board, session.questionRefs)
+  if (session.cause === "question_open" && !retrying && session.questionRefs?.length && !shutdown && (fromSession !== undefined || outcome === "failed" || outcome === "idle" || outcome === "limit" || stillOpen)) escalateFailedQuestions(board, session.questionRefs)
   const card = record ?? session.lastClaimed
   const reply = outcome === "neutral" ? undefined : lastAssistantText(facts) ?? lastAssistantText(session.waited?.value)
   const usage = sessionUsage(facts)

@@ -56,11 +56,9 @@ import { parse } from "yaml"
 import { boardRoot, gitBin, gitEnv } from "./root.ts"
 import { branchView, diffUnder, opencodeLinkOk } from "./worktree.ts"
 import { boardStats, formatStats, verifierRoles } from "./stats.ts"
-
 declare const OPENBOARD_VERSION: string
 const version = typeof OPENBOARD_VERSION === "string" ? OPENBOARD_VERSION : JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version as string
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
-
 const STATS_USAGE = "openboard stats [--json] [--since <iso>] [--until <iso>]"
 
 const HELP = `openboard ${version}
@@ -115,6 +113,7 @@ const HELP = `openboard ${version}
   openboard signal --source <name> --signature <text> --title <text> [--body <text>] [--wait <s>]
   openboard choose <id> <option-id> [--note "…"] [--wait <s>]
   openboard answer <id> "<text>" [--question <seq>] [--wait <s>]
+  openboard settled [--all] [--json] | fine <seq> | overrule <seq> "<text>" [--send-back]
   openboard approve <id> [--note "…"] [--yes] [--wait <s>]
   openboard reject <id> --note "…" [--wait <s>]
   openboard requeue <id> [--note "…"] [--wait <s>]
@@ -552,7 +551,9 @@ Next:
       case "answer":
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         return await runAnswerCli(rest, boardDir, out, err)
-      case "settled": return await runSettledCli(rest, boardDir, out, err)
+      case "settled":
+        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+        return await runSettledCli(rest, boardDir, out, err)
       case "doctor": {
         if (flag("--dry-run") && !flag("--fix")) throw new InitError("usage", "`--dry-run` requires `--fix`.")
         if (flag("--fix")) {
@@ -699,7 +700,7 @@ Next:
     }
   } catch (e) {
     const x = e as { message: string; code?: string; next?: string }
-    const prefix = x.code === "server_running" || x.code === "backup_exists" || x.code === "linked_worktree" || x.code === "general_required" ? `${x.code}: ` : ""
+    const prefix = x.code === "server_running" || x.code === "backup_exists" || x.code === "linked_worktree" || x.code === "general_required" || x.code === "no_project" ? `${x.code}: ` : ""
     err(`${prefix}${x.message}${x.next ? ` ${x.next}` : ""}`)
     return 1
   }
