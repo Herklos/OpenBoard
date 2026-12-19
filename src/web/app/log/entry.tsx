@@ -1,6 +1,7 @@
-import { useEffect, useState } from "preact/hooks"
 import type { ComponentType } from "preact"
+import { useEffect, useState } from "preact/hooks"
 import { logBones } from "../ui/drawer.tsx"
+import { logChrome, logFail } from "./chrome.tsx"
 
 type P = { session: string; card: string; onClose: () => void; onReady?: () => void }
 
@@ -28,6 +29,6 @@ export function LogEntry(p: P) {
     void Promise.all([import("./log-view.tsx"), armCss()]).then(([m]) => { if (!on) return; setView(() => m.LogView); p.onReady?.() }).catch(() => { if (on) setBad(true) })
     return () => { on = false }
   }, [n])
-  if (bad) return <p>Couldn't load this log. The board server didn't answer. <button type="button" onClick={() => { setBad(false); setN(n + 1) }}>Retry</button></p>
-  return View ? <View key={p.session} {...p} /> : logBones()
+  if (bad) return logChrome(p.onClose, logFail(() => { setBad(false); setN(n + 1) }))
+  return View ? <View key={p.session} {...p} /> : logChrome(p.onClose, logBones())
 }

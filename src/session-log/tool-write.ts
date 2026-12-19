@@ -94,7 +94,7 @@ export function writeTool(ctx: ToolCtx, id: string, part: Record<string, unknown
     if (err) line.err = err.length > ERR_CAP ? err.slice(0, ERR_CAP) : err
   }
   if (childTool && child) line.child = child
-  const hide = tool === "read" && found ? isSensitiveReadPath(found.value) : false
+  const hide = tool === "read" && found ? isSensitiveReadPath(found.value.trim()) : false
   if (done && hide) line.secret = true
   if (allow && tool === "bash" && done && !hide && typeof input.command === "string" && input.command) {
     const block = logBlock(input.command, INPUT_CAP, [], roots)

@@ -162,5 +162,5 @@ export function logBlock(value: string, maxBytes: number, secrets: readonly stri
 
 const SENS = /(^|[\\/])(\.env|\.npmrc|\.netrc|id_rsa|id_ed25519|credentials|secrets)|\.(pem|key|p12)$/i
 export function isSensitiveReadPath(target: string): boolean {
-  return SENS.test(target)
+  return SENS.test(target.trim())
 }

@@ -48,7 +48,7 @@ const BASE: Record<string, string> = {
   grep: "Search", glob: "Find", list: "List", webfetch: "Fetch",
 }
 const ODD: Record<string, readonly [string, string]> = {
-  bash: ["Bash", "Running"], websearch: [["Web", "search"].join(" "), "Searching"], task: ["Agent", "Delegating"], todowrite: ["Todos", "Updating todos"],
+  bash: ["Bash", "Running"], websearch: ["Web search", "Searching"], task: ["Agent", "Delegating"], todowrite: ["Todos", "Updating todos"],
 }
 const FAM: Record<string, "read" | "search" | "fetch"> = {
   read: "read", grep: SRCH, glob: SRCH, list: SRCH, webfetch: "fetch", websearch: "fetch",
@@ -98,12 +98,9 @@ export function milestoneText(tool: string, fields: { target?: string; g?: strin
   if (name === "submit") return id ? `Submitted ${id} for review` : ""
   if (name === "verify" || name === "answer") return id ? `${name === "verify" ? "Verified" : "Answered"} ${id}` : ""
   if (name === "note") { const text = one("title"); return text ? `Noted: ${text}` : "" }
-  if (name === "hold") { const why = one("reason") || pick(fields.input, "handoff"); return id ? `Held ${id}${why ? `: ${why}` : ""}` : "" }
-  if (name === "block") {
-    if ((fields.meta || pick(fields.input, "kind")) === "question") return id ? `Asked a question on ${id}` : ""
-    const cause = one("cause") || pick(fields.input, "reason")
-    return id ? `Held ${id}${cause ? `: ${cause}` : ""}` : ""
-  }
+  const held = (why: string) => id ? `Held ${id}${why ? `: ${why}` : ""}` : ""
+  if (name === "hold") return held(one("reason") || pick(fields.input, "handoff"))
+  if (name === "block") return (fields.meta || pick(fields.input, "kind")) === "question" ? (id ? `Asked a question on ${id}` : "") : held(one("cause") || pick(fields.input, "reason"))
   const label = title || name.replaceAll("_", " ")
   return id ? `${label} ${id}` : title ? label : ""
 }

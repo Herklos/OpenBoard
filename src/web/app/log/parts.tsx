@@ -2,7 +2,7 @@ import { h, type ComponentChildren } from "preact"
 import { block, el } from "./copy.ts"
 import { LOG_CAP, LOG_CUT, type LogPart, type ThinkPart } from "./log-state.ts"
 import { Markdown } from "./md.ts"
-import { logHref, openLog } from "../route.ts"
+import { logLink } from "../route.ts"
 import { AX, BTN, CHEV, DIV, DONE, ERR, FAIL, formatMs, groupItems, GRP, liveMs, RUN, SP, splitTarget, STOP, TEXT, THINK, TOOL, toolTail, toolVerb, type ToolRow } from "./tools.ts"
 const AH = { "aria-hidden": "true" }
 const CHILD = /^[A-Za-z0-9_-]{1,100}$/
@@ -37,7 +37,7 @@ function rowView(row: ToolRow, open: boolean, toggle: (id: string, tail?: boolea
     note ? el("p", "sln", note) : null,
   ])
   const childId = row.child && CHILD.test(row.child) ? row.child : ""
-  const child = childId ? h("a", { class: "linkish", href: logHref(childId), onClick: (event: Event) => { event.preventDefault(); openLog(childId, undefined, event.currentTarget) } }, "View log") : null
+  const child = childId ? h("a", { class: "linkish", ...logLink(childId) }, "View log") : null
   return h(DIV, { class: "tc", key: row.id, "data-st": tone(row.s) }, head, child, row.err ? el("p", "er", row.err) : null, panel)
 }
 

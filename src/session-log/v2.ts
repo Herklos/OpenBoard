@@ -72,7 +72,12 @@ export function handleV2(ev: { type?: string; data?: unknown }, host: V2Host): b
   if (!data) return true
   const id = sid(data)
   if (idle(type, data)) { host.seal(id); return true }
-  if (terminal(type)) { host.finishSession(id); forget(id); return true }
+  if (terminal(type)) {
+    if (owned(host, id)) host.life(id, { ended: host.now(), outcome: type === "session.error" ? "failed" : "done" })
+    host.finishSession(id)
+    forget(id)
+    return true
+  }
   if (type === "session.created") {
     const parent = data.parentID
     if (typeof parent === "string" && id) host.adopt(parent, id)

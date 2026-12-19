@@ -18,7 +18,6 @@ const GHOST = "btn btn-ghost"
 const TITLE = "Session log"
 const TID = "log-title"
 type Page = { id: string; head: TranscriptHead; gates: { text: boolean; reasoning: boolean; output: boolean }; readOnly: boolean; lines: LogLine[]; next: number; legacy: boolean; capped: boolean; more?: boolean; reset?: boolean; gen?: string; fb?: number }
-const backLog = () => clearSession()
 const note = (text: string) => el("p", "sln", text)
 const press = (cls: string, onClick: () => void, label: string, ...kids: (string | number)[]) => h(BTN, { type: BTN, class: cls, "aria-label": label || undefined, onClick }, ...kids)
 
@@ -73,7 +72,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
       if (stale() || mine !== z.q) return
       setPage(body)
       const merged = mergeFetched(z.n, z.l, from, body, hop === 0 && replace, z.g, z.G, z.u)
-      z.g = Boolean(body.legacy)
+      z.g = !!body.legacy
       z.G = merged.gen
       z.u = merged.fb
       if (merged.retry) { from = 0; z.n = 0; z.l = merged.lines; z.u = 0; continue }
@@ -84,7 +83,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
       if (z.g && pending.length) { from = 0; continue }
       if (!z.g && pending.some(applyEvent)) { from = z.n; continue }
       go(READY)
-      if (body.more === true) {
+      if (body.more) {
         if (body.next === from && (body.fb ?? prevFb) === prevFb) break
         from = body.next
         continue
@@ -94,6 +93,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     }
   }
   useEffect(() => {
+    document.body?.setAttribute?.("data-fx", session + ":" + z.p)
     z.s = false
     z.o = true
     setFollow(true)
@@ -105,6 +105,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     z.a = false
     z.c = 0
     go(LOAD)
+    document.body?.setAttribute?.("data-go", session)
     z.d = []
     z.l = []; setLines([]); setPage(null); z.n = 0
     const unlisten = onLog((ev) => {
@@ -126,9 +127,9 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const ended = Boolean(state && state !== RUN)
   const parts = applyLog(lines, ended)
   const running = state === RUN && !offline.value
-  const onKeyDown = (event: { key: string }) => {
+  const onKeyDown = (event: { key: string; target?: unknown }) => {
     const node = box.current
-    if (!node) return
+    if (!node || event.target !== node) return
     if (event.key === "Home" || event.key === "PageUp") { z.o = false; setFollow(false); return }
     if (event.key !== "End") return
     pin(node)
@@ -193,7 +194,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   return [
     h(DIV, { class: DR + "head", "data-marker": MARK },
       el(DIV, DR + "idrow",
-        card ? press("linkish", () => { backLog(); document.getElementById("card-title")?.focus() }, "", "‹ " + card) : null,
+        card ? press("linkish", () => { clearSession(); document.getElementById("card-title")?.focus() }, "", "‹ " + card) : null,
         el(SP, "meta", [head?.role, session].filter(Boolean).join(" · ")),
         press(GHOST + " btn-icon", props.onClose, "Close", "×"),
       ),
@@ -208,16 +209,14 @@ export function LogView(props: { session: string; card: string; onClose: () => v
         phase === ERR ? el("p", "callout callout-danger", LOG_ERR, " ", press(SEC, () => { z.d = []; z.G = ""; z.u = 0; go(LOAD); void take(0, true).catch(boom) }, "", "Retry"))
         : phase === MISS ? el(DIV, "callout", h("strong", null, "This log was deleted."), h(SP, null, deletedNote(z.k)))
         : !ready ? logBones() : [
-          gates ? note(gates) : null,
-          page?.readOnly ? note(LOG_RO) : null,
-          page?.legacy ? note(LOG_LEG) : null,
-          LogBlocks(shown, Boolean(page?.legacy), open, toggle, now),
+          [gates, page?.readOnly ? LOG_RO : "", page?.legacy ? LOG_LEG : ""].map((text) => text ? note(text) : null),
+          LogBlocks(shown, !!page?.legacy, open, toggle, now),
           running ? shown.length ? el("p", "working", pulse(), "Working…") : h(DIV, null, head?.model ? note("Started with " + head.model) : null, el("p", "working", pulse(), "Starting… The agent hasn't written anything yet.")) : null,
         ],
       ),
     ),
     el(DIV, DR + "foot",
-      running && !follow ? press("jump", () => { z.o = true; z.c = shown.length; setFollow(true); pin(box.current); setTimeout(() => box.current?.focus()) }, "", jumpText(z.c, shown.length)) : null,
+      running && !follow ? press("jump", () => { z.o = true; z.c = shown.length; setFollow(true); pin(box.current); box.current?.focus() }, "", jumpText(z.c, shown.length)) : null,
       ready ? press(SEC, () => { void copyText(toMarkdown(head ?? {}, shown, lines, meta), "Log copied.") }, "", "Copy log") : null,
       cliCmd ? press(GHOST, () => { void copyText(cliCmd, "Command copied.") }, "", "Copy CLI") : null,
     ),

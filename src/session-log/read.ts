@@ -108,6 +108,10 @@ function applyLife(head: TranscriptHead, boardDir: string, id: string): Transcri
   if (!head.startedAt && (life.started || life.created)) head.startedAt = life.started || life.created
   if (!head.endedAt && life.ended) head.endedAt = life.ended
   if (life.outcome && (head.state === "unknown" || head.state === "running")) head.state = life.outcome
+  if (!life.ended && (life.started || life.created) && (!head.state || head.state === "unknown")) {
+    head.state = "running"
+    if (!head.startedAt) head.startedAt = life.started ?? life.created
+  }
   return head
 }
 
