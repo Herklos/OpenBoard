@@ -20,6 +20,7 @@ import {
   extractCardSummary,
   extractEvidenceFiles,
   formatUsage,
+  fetchOlderCardEvents,
   mergeTimelineEvents,
   resolveCardActions,
 } from "../../apps/openboard/src/board/card-model.ts"
@@ -144,6 +145,26 @@ test("roadmap filtering and stage counts", () => {
     stages.map((s) => [s.stage, s.count]),
     [["done", 2], ["running", 1], ["ready", 3]],
   )
+})
+
+test("fetchOlderCardEvents walks after 0 then page.next, stops when seq reaches minSeq, and respects maxPages", async () => {
+  const calls: number[] = []
+  const older = await fetchOlderCardEvents(async (after) => {
+    calls.push(after)
+    if (after === 0) return { events: [{ seq: 1, verb: "created" }, { seq: 2, verb: "edit" }], next: 2 }
+    if (after === 2) return { events: [{ seq: 5, verb: "review" }, { seq: 9, verb: "done" }], next: 9 }
+    return { events: [{ seq: 12, verb: "later" }], next: 12 }
+  }, 5)
+  assert.deepEqual(calls, [0, 2])
+  assert.deepEqual(older.map((event) => event.seq), [1, 2])
+
+  let pages = 0
+  const capped = await fetchOlderCardEvents(async (after) => {
+    pages += 1
+    return { events: [{ seq: after, verb: "old" }], next: after + 1 }
+  }, 100, 3)
+  assert.equal(pages, 3)
+  assert.deepEqual(capped.map((event) => event.seq), [0, 1, 2])
 })
 
 test("card detail model helpers extract summary, acceptance, files, usage, timeline, and actions", () => {

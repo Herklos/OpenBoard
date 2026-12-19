@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react"
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native"
 import type { BoardColumn, BoardQuery } from "@openboard/api"
-import { Button, Pill } from "../components/ui"
+import { Button, Card, Pill } from "../components/ui"
 import { useInstances } from "../instances/context"
 import { useTheme, useViewport } from "../theme"
 import { BoardCardItem } from "./BoardCardItem"
@@ -28,6 +28,7 @@ export function BoardView({ query, onQuery, onSelect }: {
   const [text, setText] = useState(query.q)
   const [off, setOff] = useState(false)
   const [stage, setStage] = useState("needs_you")
+  const [actionError, setActionError] = useState<string | null>(null)
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -57,8 +58,19 @@ export function BoardView({ query, onQuery, onSelect }: {
     onQuery({ ...query, done })
   }
 
-  const act = (id: string, action: NonNullable<NonNullable<BoardColumn["cards"][number]["attention"]>["action"]>) => {
-    void client.postAction(buildOneTapPayload(id, action)).then(() => refresh()).catch(() => refresh())
+  const act = async (id: string, action: NonNullable<NonNullable<BoardColumn["cards"][number]["attention"]>["action"]>) => {
+    const payload = buildOneTapPayload(id, action)
+    setActionError(null)
+    try {
+      const result = await client.postAction(payload)
+      if (result.code && result.sentence) {
+        setActionError(result.sentence)
+        return
+      }
+      refresh()
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Action failed")
+    }
   }
 
   return (
@@ -115,6 +127,14 @@ export function BoardView({ query, onQuery, onSelect }: {
             </Pressable>
           ))}
         </View>
+      ) : null}
+      {actionError ? (
+        <Card tone="danger">
+          <View style={{ gap: theme.space[2] }}>
+            <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{actionError}</Text>
+            <Button variant="secondary" size="sm" onPress={() => setActionError(null)}>Dismiss</Button>
+          </View>
+        </Card>
       ) : null}
       {loading && !data ? <Text style={{ ...ink, fontSize: theme.typography.body.fontSize }}>Loading board…</Text> : null}
       {error ? (

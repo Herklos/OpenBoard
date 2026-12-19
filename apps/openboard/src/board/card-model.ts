@@ -62,6 +62,26 @@ export function formatUsage(record: Record<string, unknown>): string {
   return parts.join(" · ")
 }
 
+type CardEventPage = { events: CardEvent[]; next?: number }
+
+export async function fetchOlderCardEvents(
+  getPage: (after: number) => Promise<CardEventPage>,
+  minSeq: number,
+  maxPages = 20,
+): Promise<CardEvent[]> {
+  const older: CardEvent[] = []
+  let after = 0
+  for (let page = 0; page < maxPages; page++) {
+    const nextPage = await getPage(after)
+    for (const event of nextPage.events) {
+      if (event.seq < minSeq) older.push(event)
+    }
+    if (nextPage.next === undefined || !nextPage.events.some((event) => event.seq < minSeq)) break
+    after = nextPage.next
+  }
+  return older
+}
+
 export function mergeTimelineEvents(events: CardEvent[], history: Record<string, unknown>[]): { seq: number; at: string; label: string }[] {
   const bySeq = new Map<number, { seq: number; at: string; label: string }>()
   for (const row of history) {

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, subscribeLive, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
+import { fetchOlderCardEvents } from "./card-model"
 import { useInstances } from "../instances/context"
 
 function message(error: unknown): string {
@@ -120,19 +121,22 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [events, setEvents] = useState<CardEvent[]>([])
   const [truncated, setTruncated] = useState(false)
-  const [cursor, setCursor] = useState<number | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
+  const olderCtrlRef = useRef<AbortController | null>(null)
+  const activeCardRef = useRef(cardId)
+  activeCardRef.current = cardId
 
   useEffect(() => {
+    olderCtrlRef.current?.abort()
+    olderCtrlRef.current = null
     if (!cardId) {
       setStatus("idle")
       setRecord(null)
       setEvents([])
       setTruncated(false)
-      setCursor(undefined)
       setError(null)
       return
     }
@@ -148,7 +152,6 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       setRecord(nextRecord)
       setEvents(page.events)
       setTruncated(page.truncated === true)
-      setCursor(page.next)
       setError(null)
       setStatus("ready")
     }).catch((reason: unknown) => {
@@ -165,6 +168,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     return () => {
       live = false
       ctrl.abort()
+      olderCtrlRef.current?.abort()
     }
   }, [client, cardId, tick])
 
@@ -172,20 +176,25 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
 
   const loadOlder = useCallback(() => {
     if (!cardId || !truncated) return
+    const minSeq = events.reduce((low, event) => Math.min(low, event.seq), Infinity)
+    if (!Number.isFinite(minSeq)) return
+    olderCtrlRef.current?.abort()
     const ctrl = new AbortController()
-    client.getCardEvents(cardId, { after: cursor, signal: ctrl.signal }).then((page) => {
+    olderCtrlRef.current = ctrl
+    void fetchOlderCardEvents((after) => client.getCardEvents(cardId, { after, signal: ctrl.signal }), minSeq).then((older) => {
+      if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
       setEvents((prev) => {
         const bySeq = new Map(prev.map((event) => [event.seq, event]))
-        for (const event of page.events) bySeq.set(event.seq, event)
+        for (const event of older) bySeq.set(event.seq, event)
         return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
       })
-      setTruncated(page.truncated === true)
-      setCursor(page.next)
+      setTruncated(false)
     }).catch((reason: unknown) => {
+      if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
       if (ignored(reason)) return
       setActionError(message(reason))
     })
-  }, [client, cardId, truncated, cursor])
+  }, [client, cardId, truncated, events])
 
   const runAction = useCallback(async (payload: Record<string, unknown>) => {
     setBusy(typeof payload.action === "string" ? payload.action : "action")
