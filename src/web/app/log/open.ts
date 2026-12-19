@@ -1,5 +1,5 @@
 import { openId } from "../data.ts"
-import { decodeHashPart, formatHash, hashParams, hashPath, openSession } from "../route.ts"
+import { decodeHashPart, formatHash, hashParams, hashPath, noteDrawerOpener, openSession } from "../route.ts"
 
 function write(mode: "pushState" | "replaceState", hash: string, state: unknown): void {
   history[mode](state, "", location.pathname + location.search + hash)
@@ -28,11 +28,13 @@ function hashFor(session: string, card?: string): string {
   return formatHash(path, params)
 }
 
-export function logHref(session: string): string {
-  try { return hashFor(session) } catch { return "#/" }
+export function logHref(session: string, card?: string): string {
+  try { return hashFor(session, card) } catch { return "#/" }
 }
 
-export function openLog(session: string, card?: string): void {
+export function openLog(session: string, card?: string, opener?: EventTarget | null): void {
+  const node = opener ?? (typeof document === "undefined" ? null : document.activeElement)
+  if (node instanceof HTMLElement && node !== document.body && node !== document.documentElement) noteDrawerOpener(node)
   openSession.value = session
   if (card) openId.value = card
   try {

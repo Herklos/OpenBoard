@@ -1,6 +1,6 @@
 import { CirclePause } from "lucide-preact"
 import { needs } from "../data.ts"
-import { openLog } from "../log/open.ts"
+import { logHref, openLog } from "../log/open.ts"
 import { decidePayload, type Seen } from "../model.ts"
 import { toast } from "../ui/toast.tsx"
 import { say } from "../ui/use-action.tsx"
@@ -8,6 +8,7 @@ import { deliverStall } from "./act.ts"
 import { loopPauseLabel } from "./face.ts"
 import { formatReset } from "./time.ts"
 import type { ParkedInfo } from "./types.ts"
+import { ACCENT, AH, BT, Btn, Div, GHOST, Spn } from "../log/dom.tsx"
 
 const ARCHIVE_UNDO_MS = 6000
 const archiveTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -70,10 +71,10 @@ function parkedAct(id: string, action: "requeue" | "cancel", record?: { seen?: u
 
 export function ParkActs({ id, record }: { id: string; record?: { seen?: unknown } }) {
   return (
-    <div class="attn-acts">
-      <button type="button" data-act onClick={(event) => { event.preventDefault(); event.stopPropagation(); parkedAct(id, "requeue", record) }}>Re-queue</button>
-      <button type="button" class="is-quiet" data-act onClick={(event) => { event.preventDefault(); event.stopPropagation(); parkedAct(id, "cancel", record) }}>Archive</button>
-    </div>
+    <Div class="attn-acts">
+      <Btn {...BT} data-act onClick={(event) => { event.preventDefault(); event.stopPropagation(); parkedAct(id, "requeue", record) }}>Re-queue</Btn>
+      <Btn {...BT} class="is-quiet" data-act onClick={(event) => { event.preventDefault(); event.stopPropagation(); parkedAct(id, "cancel", record) }}>Archive</Btn>
+    </Div>
   )
 }
 
@@ -87,10 +88,10 @@ export function ParkCallout({ id, parked, role, limit, record }: { id: string; p
   }
   const copyCli = () => { void navigator.clipboard?.writeText(`openboard requeue ${id}`) }
   return (
-    <div class="callout callout-warn park" role="note">
-      <span class="callout-title"><CirclePause size={16} aria-hidden="true" /><strong>{loopPauseLabel(parked.attempts, n)}</strong></span>
+    <Div class="callout callout-warn park" role="note">
+      <Spn class="callout-title"><CirclePause size={16} {...AH} /><strong>{loopPauseLabel(parked.attempts, n)}</strong></Spn>
       <p>The runner stopped retrying {id} so other Ready cards can run. Each attempt ended with the same error.</p>
-      <div class="park-errhead"><span>Error · same in all {n} attempts</span><button type="button" class="btn btn-ghost" onClick={copy}>Copy</button></div>
+      <Div class="park-errhead"><Spn>Error · same in all {n} attempts</Spn><Btn {...BT} class={GHOST} onClick={copy}>Copy</Btn></Div>
       <pre class="park-err">{parked.error}</pre>
       <dl class="park-facts">
         <dt>Role</dt><dd>{role || "builder"}</dd>
@@ -105,17 +106,17 @@ export function ParkCallout({ id, parked, role, limit, record }: { id: string; p
             const stamp = parked.attemptTimes?.[index] ?? parked.last
             const at = stamp ? formatReset(stamp) : ""
             return (
-              <li key={session}>{at || "—"} · {session} · {parked.errorCode || "error"} · <button type="button" class="btn btn-ghost" onClick={() => openLog(session, id)}>View log</button></li>
+              <li key={session}>{at || "—"} · {session} · {parked.errorCode || "error"} · <a class="btn btn-ghost" href={logHref(session, id)} onClick={(event) => { event.preventDefault(); openLog(session, id, event.currentTarget) }}>View log</a></li>
             )
           })}
         </ol>
       </details>
       {when ? <p class="meta">{role} · parked {when}</p> : null}
-      <div class="park-acts">
-        <button type="button" class="btn btn-accent" onClick={() => { parkedAct(id, "requeue", record) }}>Re-queue</button>
-        <button type="button" class="btn btn-ghost" onClick={() => { parkedAct(id, "cancel", record) }}>Archive</button>
-        <button type="button" class="btn btn-ghost" onClick={copyCli}>Copy CLI</button>
-      </div>
-    </div>
+      <Div class="park-acts">
+        <Btn {...BT} class={ACCENT} onClick={() => { parkedAct(id, "requeue", record) }}>Re-queue</Btn>
+        <Btn {...BT} class={GHOST} onClick={() => { parkedAct(id, "cancel", record) }}>Archive</Btn>
+        <Btn {...BT} class={GHOST} onClick={copyCli}>Copy CLI</Btn>
+      </Div>
+    </Div>
   )
 }

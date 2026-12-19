@@ -220,16 +220,11 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   return routeOf(PATHS["/"]!, rows)
 }
 
-export function newKindLabel(kind: string | undefined): string {
-  if (kind === "epic") return "New epic"
-  if (kind === "idea") return "New signal"
-  if (kind === "decision") return "New decision"
-  if (kind === "task") return "New task"
-  return "New"
+const KIND_LABEL: Record<string, string> = { epic: "New epic", idea: "New signal", decision: "New decision", task: "New task" }
+export function newKindLabel(kind?: string): string {
+  return (kind && KIND_LABEL[kind]) || "New"
 }
 
 export function domainTitle(name: string, title?: string): string {
-  const text = title?.trim()
-  if (text) return text
-  return name ? name.charAt(0).toUpperCase() + name.slice(1) : "Domain"
+  return title?.trim() || (name ? name.charAt(0).toUpperCase() + name.slice(1) : "Domain")
 }

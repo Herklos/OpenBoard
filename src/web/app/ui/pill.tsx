@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-preact"
 import { AlertTriangle, Check, Clock, Pause, Play, X } from "lucide-preact"
+import { AH, Spn } from "../log/dom.tsx"
 
 const VOCAB: Record<string, { label: string; tone: string; icon?: LucideIcon }> = {
   running: { label: "Running", tone: "accent", icon: Play },
@@ -36,9 +37,9 @@ export function Pill({ kind, label }: { kind: string; label?: string }) {
   const spec = VOCAB[kind] ?? { label: kind, tone: "neutral" }
   const Icon = spec.icon
   return (
-    <span class={`pill pill-${spec.tone}`}>
-      {Icon ? <Icon size={12} aria-hidden="true" /> : null}
+    <Spn class={`pill pill-${spec.tone}`}>
+      {Icon ? <Icon size={12} {...AH} /> : null}
       {label ?? spec.label}
-    </span>
+    </Spn>
   )
 }

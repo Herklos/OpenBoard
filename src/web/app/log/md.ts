@@ -1,3 +1,8 @@
+import { h, type ComponentChildren } from "preact"
+import { inlineParts } from "../model.ts"
+import { block, el } from "./copy.ts"
+import { SP, TEXT } from "./tools.ts"
+
 export type MdBlock =
   | { type: "p"; text: string }
   | { type: "h"; text: string }
@@ -11,26 +16,24 @@ export const LINK_TARGET = "_blank"
 export const LINK_REL = "noopener noreferrer"
 const HEAD = /^#{1,6}\s/
 
+const orderedLine = (row: string) => /^\s*\d+\./.test(row)
 export function mdBlocks(src: string): MdBlock[] {
-  const lines = src.split(/\r?\n/)
-  const out: MdBlock[] = []
+  const lines = src.split(/\r?\n/), out: MdBlock[] = []
   let i = 0
   const at = () => lines[i] ?? ""
   while (i < lines.length) {
     const row = at()
     if (row.startsWith("```")) {
-      const lang = row.slice(3).trim()
-      const buf: string[] = []
+      const lang = row.slice(3).trim(), buf: string[] = []
       for (i++; i < lines.length && !at().startsWith("```"); i++) buf.push(at())
       i++
       out.push({ type: "code", lang, text: buf.join("\n") })
     } else if (LIST.test(row)) {
-      const ordered = /^\s*\d+\./.test(row)
-      const items: string[] = []
-      while (LIST.test(at()) && /^\s*\d+\./.test(at()) === ordered) items.push(at().replace(LIST, "")), i++
+      const ordered = orderedLine(row), items: string[] = []
+      while (LIST.test(at()) && orderedLine(at()) === ordered) items.push(at().replace(LIST, "")), i++
       out.push({ type: ordered ? "ol" : "ul", items })
     } else if (!row.trim()) i++
-    else if (HEAD.test(row)) { out.push({ type: "h", text: row.replace(HEAD, "") }); i++ }
+    else if (HEAD.test(row)) out.push({ type: "h", text: row.replace(HEAD, "") }), i++
     else {
       const buf: string[] = []
       while (i < lines.length && at().trim() && !at().startsWith("```") && !LIST.test(at()) && !HEAD.test(at())) buf.push(at()), i++
@@ -42,4 +45,32 @@ export function mdBlocks(src: string): MdBlock[] {
 
 export function linkHrefs(text: string): string[] {
   return [...text.matchAll(HTTP_LINK)].map((match) => match[0])
+}
+
+function rich(text: string, key: string): ComponentChildren[] {
+  const out: ComponentChildren[] = []
+  let n = 0
+  for (const part of inlineParts(text)) {
+    const id = `${key}${n++}`
+    if (part.kind !== TEXT) { out.push(h(part.kind, { key: id }, part.text)); continue }
+    let last = 0
+    for (const match of part.text.matchAll(HTTP_LINK)) {
+      const at = match.index ?? 0
+      if (at > last) out.push(part.text.slice(last, at))
+      out.push(h("a", { key: id + at, href: match[0], target: LINK_TARGET, rel: LINK_REL }, match[0]))
+      last = at + match[0].length
+    }
+    if (last < part.text.length) out.push(part.text.slice(last))
+  }
+  return out
+}
+
+export function Markdown(text: string, caret?: boolean, key?: string | number) {
+  const out: ComponentChildren[] = mdBlocks(text).map((item, at) => item.type === "code"
+    ? block(item.lang || "Code", item.text, h("code", null, item.text), at)
+    : item.type === "ul" || item.type === "ol"
+      ? h(item.type, { key: at }, item.items.map((line, n) => h("li", { key: n }, rich(line, at + "" + n))))
+      : h("p", { key: at, class: item.type === "h" ? "h" : undefined }, rich(item.text, "" + at)))
+  if (caret) out.push(el(SP, "caret"))
+  return h("div", { key, class: "md" }, out)
 }

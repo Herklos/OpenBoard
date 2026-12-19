@@ -4,6 +4,7 @@ import { toast } from "../ui/toast.tsx"
 import { loadFallback, saveFallback, type FallbackRole, type FallbackSnapshot } from "./api.ts"
 import { FallbackChain } from "./chain.tsx"
 import { effectiveRoleModel, fallbackYamlPreview, focusChainControl, roleAddFieldId, roleDisclosureId, sameFamilyWarning, shortModel } from "./model.ts"
+import { AH, BT, Btn, Div, Spn } from "../log/dom.tsx"
 
 function focusNamed(name: string, root: ParentNode | null) {
   const node = (root ? focusChainControl(root, name) : null) ?? document.getElementById(name)
@@ -81,13 +82,13 @@ export function FallbackSettingsCard() {
   }
   return (
     <section class="card fb" data-fallback-settings aria-labelledby="fallback-heading">
-      <div class="vh" aria-live="polite">{live}</div>
-      <div class="fb-head"><h2 id="fallback-heading">Fallback models</h2><span class="pill pill-neutral">Applies to the next session</span></div>
+      <Div class="vh" aria-live="polite">{live}</Div>
+      <Div class="fb-head"><h2 id="fallback-heading">Fallback models</h2><Spn class="pill pill-neutral">Applies to the next session</Spn></Div>
       <p class="fb-why">A stop on <code>quota</code>, <code>auth</code>, <code>provider_error</code>, or <code>model_unavailable</code> pauses that provider and retries the next model. Other stops suspend the role.</p>
-      {err ? <p class="fb-hint err">{err} {err.includes("Reload") ? <button type="button" class="linkish" onClick={() => { setErr(""); void loadFallback().then((next) => adopt(next)) }}>Reload</button> : null}</p> : null}
+      {err ? <p class="fb-hint err">{err} {err.includes("Reload") ? <Btn {...BT} class="linkish" onClick={() => { setErr(""); void loadFallback().then((next) => adopt(next)) }}>Reload</Btn> : null}</p> : null}
       {snap ? (
         <>
-          <h3>Default chain <span>· all roles without their own</span></h3>
+          <h3>Default chain <Spn>· all roles without their own</Spn></h3>
           <FallbackChain
             label="Default fallback chain"
             models={snap.providers}
@@ -107,19 +108,19 @@ export function FallbackSettingsCard() {
               const summary = role.providers ? `Own chain · ${role.providers.length}` : snap.providers.length ? "Uses default chain" : "Uses default chain (empty)"
               return (
                 <li class="fb-role" key={role.name} data-fallback-role={role.name}>
-                  <button type="button" id={roleDisclosureId(role.name)} aria-expanded={expanded ? "true" : "false"} aria-controls={`fallback-role-${role.name}`} onClick={() => setOpen(expanded ? "" : role.name)}>
+                  <Btn {...BT} id={roleDisclosureId(role.name)} aria-expanded={expanded ? "true" : "false"} aria-controls={`fallback-role-${role.name}`} onClick={() => setOpen(expanded ? "" : role.name)}>
                     <b>{role.name}</b>
-                    <span class="m" title={role.model}>{shortModel(role.model) || "no model"}</span>
-                    <span class="meta">{summary}</span>
-                    <svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
-                  </button>
+                    <Spn class="m" title={role.model}>{shortModel(role.model) || "no model"}</Spn>
+                    <Spn class="meta">{summary}</Spn>
+                    <svg class="chev" viewBox="0 0 10 10" {...AH}><path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+                  </Btn>
                   {expanded ? (
-                    <div class="fb-body" id={`fallback-role-${role.name}`}>
+                    <Div class="fb-body" id={`fallback-role-${role.name}`}>
                       {role.independentOf ? (
-                        <div class="fb-note">
-                          <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M8 7.2v4M8 4.8v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
+                        <Div class="fb-note">
+                          <svg viewBox="0 0 16 16" {...AH}><circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" stroke-width="1.5" /><path d="M8 7.2v4M8 4.8v.1" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" /></svg>
                           <p>{role.name} checks {role.independentOf}'s work (<code>independent_of: {role.independentOf}</code>), so it needs a different family than the one that built the card. Fallbacks in the same family are skipped for those cards.</p>
-                        </div>
+                        </Div>
                       ) : null}
                       {role.providers ? (
                         <>
@@ -145,7 +146,7 @@ export function FallbackSettingsCard() {
                           <div><button type="button" class="btn btn-secondary" onClick={() => apply(null, role.name, snap.providers.slice(), `${role.name} now has its own chain.`, roleAddFieldId(role.name), role.name)}>Use own chain</button> <span class="fb-saved">starts as a copy of the default chain</span></div>
                         </>
                       )}
-                    </div>
+                    </Div>
                   ) : null}
                 </li>
               )

@@ -93,6 +93,7 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   writeFileSync(join(liveRoot, "state/sessions/ses_live.ndjson"), [
     JSON.stringify({ ts: liveTs, id: "p", type: "text", add: `${"- row\n".repeat(40)}marker-a`, end: true }),
     JSON.stringify({ ts: liveTs, id: "c", type: "tool", tool: "bash", status: "completed", target: "echo live", input: "echo live --full", output: "ok" }),
+    JSON.stringify({ ts: liveTs, id: "z", type: "text", add: "after the tool", end: true }),
     "",
   ].join("\n"))
   await read(`location.hash = "#/activity&session=ses_live"`)
@@ -102,11 +103,17 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("marker-open")), true)
   const stayed = await read(`document.querySelector("[aria-label='Session log']").scrollTop`) as number
   assert.ok(Math.abs(stayed - opened) < 4)
-  const paused = await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); node.style.maxHeight = "120px"; node.scrollTop = node.scrollHeight; node.dispatchEvent(new Event("scroll", { bubbles: true })); node.scrollTop = Math.max(0, node.scrollHeight - node.clientHeight - 8); node.dispatchEvent(new Event("scroll", { bubbles: true })); return node.scrollTop })()`) as number
+  const away = await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); node.style.maxHeight = "120px"; node.scrollTop = Math.max(0, node.scrollHeight - node.clientHeight - 200); node.dispatchEvent(new Event("scroll", { bubbles: true })); return node.scrollTop })()`) as number
   appendFileSync(join(liveRoot, "state/sessions/ses_live.ndjson"), JSON.stringify({ ts: new Date().toISOString(), id: "q", type: "text", add: "marker-b", end: true }) + "\n")
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("marker-b")), true)
   const held = await read(`document.querySelector("[aria-label='Session log']").scrollTop`) as number
-  assert.ok(Math.abs(held - paused) < 4)
+  assert.ok(Math.abs(held - away) < 4)
+  await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); node.scrollTop = Math.max(0, node.scrollHeight - node.clientHeight - 8); node.dispatchEvent(new Event("scroll", { bubbles: true })); return node.scrollTop })()`)
+  assert.equal(await waitFor(async () => (await read(`document.querySelector("button.jump")`)) == null), true)
+  appendFileSync(join(liveRoot, "state/sessions/ses_live.ndjson"), JSON.stringify({ ts: new Date().toISOString(), id: "r", type: "text", add: "marker-c", end: true }) + "\n")
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("marker-c")), true)
+  assert.equal(await waitFor(async () => Number(await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); return node.scrollHeight - node.scrollTop - node.clientHeight })()`)) <= 32), true)
+  await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); node.scrollTop = 0; node.dispatchEvent(new Event("scroll", { bubbles: true })); return true })()`)
   await read(`document.querySelector("button.jump").click()`)
   assert.equal(await waitFor(async () => (await read(`document.activeElement === document.querySelector("[aria-label='Session log']")`)) === true), true)
   assert.equal(await waitFor(async () => Boolean(await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); return node.scrollHeight - node.scrollTop - node.clientHeight <= 32 })()`))), true)
@@ -124,8 +131,10 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
     assert.deepEqual(await axe(), [], theme)
   }
   await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
-  await read(`document.documentElement.dataset.theme = "dark"`)
-  assert.deepEqual(await axe(), [], "mobile")
+  for (const theme of ["dark", "light"] as const) {
+    await read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+    assert.deepEqual(await axe(), [], `mobile ${theme}`)
+  }
   await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
   await read(`location.hash = "#/activity&session=ses_missing"`)
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("This log was deleted.")), true)
@@ -140,13 +149,22 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   await read(`document.querySelector("[aria-label='Close']")?.click()`)
   await read(`location.hash = "#/activity"`)
   assert.equal(await waitFor(async () => !(await read(`document.querySelector("[aria-label='Session log']")`))), true)
+  assert.equal(await waitFor(async () => Boolean(await read(`!![...document.querySelectorAll("a.linkish")].find((node) => (node.textContent || "").includes("View log"))`))), true)
+  await read(`(() => { const link = [...document.querySelectorAll("a.linkish")].find((node) => (node.textContent || "").includes("View log")); link.focus(); const href = link.getAttribute("href") || ""; link.click(); if (!location.hash.includes("session=")) location.hash = href; return true })()`)
+  assert.equal(await waitFor(async () => (await read(`document.activeElement?.id`)) === "log-title"), true)
+  await read(`document.querySelector("[aria-label='Close']")?.click()`)
+  assert.equal(await waitFor(async () => String(await read(`document.activeElement?.textContent || ""`)).includes("View log")), true)
+  await read(`location.hash = "#/activity&card=T-21&session=ses_7f3a"`)
+  assert.equal(await waitFor(async () => (await read(`document.activeElement?.id`)) === "log-title"), true)
+  await read(`(() => { const back = [...document.querySelectorAll(".drawer-head a.linkish, .drawer-head button.linkish")].find((node) => (node.textContent || "").includes("T-21")); back.focus(); back.click(); return true })()`)
+  assert.equal(await waitFor(async () => !(await read(`document.querySelector("[aria-label='Session log']")`)) && Boolean(await read(`document.querySelector(".drawer, [aria-label='Session log']")`))), true)
   await read(`location.hash = "#/log/ses_7f3a"`)
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("Hello log")), true)
   await read(`history.back()`)
   assert.equal(await waitFor(async () => !(await read(`document.querySelector("[aria-label='Session log']")`))), true)
   await read(`document.querySelector("[data-status]")?.click()`)
-  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("[data-agents-pop] button.linkish")`))), true)
-  await read(`document.querySelector("[data-agents-pop] button.linkish")?.click()`)
+  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("[data-agents-pop] a.linkish")`))), true)
+  await read(`(() => { const link = document.querySelector("[data-agents-pop] a.linkish"); link.focus(); link.click(); return document.activeElement === link })()`)
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("Hello log")), true)
   await read(`history.back()`)
   assert.equal(await waitFor(async () => !(await read(`document.querySelector("[aria-label='Session log']")`))), true)

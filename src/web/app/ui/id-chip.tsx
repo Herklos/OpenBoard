@@ -1,3 +1,4 @@
+import { Spn } from "../log/dom.tsx"
 export function IdChip({ id }: { id: string }) {
-  return <span class="idchip">{id}</span>
+  return <Spn class="idchip">{id}</Spn>
 }

@@ -1,6 +1,7 @@
 import { Dialog } from "../ui/dialog.tsx"
 import { Field } from "../ui/field.tsx"
 import { READ_ONLY_VIEWS } from "../../../view-query.ts"
+import { ACCENT, BT, Btn, Div, GHOST } from "../log/dom.tsx"
 
 export function ViewActions(props: {
   name: string
@@ -16,11 +17,11 @@ export function ViewActions(props: {
   const boardLocked = props.where === "board" && !props.write
   return (
     <ul class="menu view-actions" role="menu" data-view-actions>
-      <li role="none"><button type="button" role="menuitem" data-view-rename-start={props.name} disabled={boardLocked} title={boardLocked ? READ_ONLY_VIEWS : "Rename"} onClick={props.onRename}>Rename</button></li>
-      <li role="none"><button type="button" role="menuitem" data-view-move={props.name} disabled={!props.write} title={props.write ? "" : READ_ONLY_VIEWS} onClick={props.onMove}>{props.where === "board" ? "Keep only in this browser" : "Share to this board"}</button></li>
-      <li role="none"><button type="button" role="menuitemcheckbox" data-view-default={props.name} aria-checked={props.isDefault ? "true" : "false"} onClick={props.onDefault}>Open this view by default</button></li>
-      <li role="none"><button type="button" role="menuitem" data-view-link={props.name} onClick={props.onLink}>Copy link</button></li>
-      <li role="none"><button type="button" role="menuitem" data-view-delete={props.name} aria-label={`Delete view ${props.name}`} disabled={boardLocked} title={boardLocked ? READ_ONLY_VIEWS : `Delete view ${props.name}`} onClick={props.onDelete}>Delete</button></li>
+      <li role="none"><Btn {...BT} role="menuitem" data-view-rename-start={props.name} disabled={boardLocked} title={boardLocked ? READ_ONLY_VIEWS : "Rename"} onClick={props.onRename}>Rename</Btn></li>
+      <li role="none"><Btn {...BT} role="menuitem" data-view-move={props.name} disabled={!props.write} title={props.write ? "" : READ_ONLY_VIEWS} onClick={props.onMove}>{props.where === "board" ? "Keep only in this browser" : "Share to this board"}</Btn></li>
+      <li role="none"><Btn {...BT} role="menuitemcheckbox" data-view-default={props.name} aria-checked={props.isDefault ? "true" : "false"} onClick={props.onDefault}>Open this view by default</Btn></li>
+      <li role="none"><Btn {...BT} role="menuitem" data-view-link={props.name} onClick={props.onLink}>Copy link</Btn></li>
+      <li role="none"><Btn {...BT} role="menuitem" data-view-delete={props.name} aria-label={`Delete view ${props.name}`} disabled={boardLocked} title={boardLocked ? READ_ONLY_VIEWS : `Delete view ${props.name}`} onClick={props.onDelete}>Delete</Btn></li>
     </ul>
   )
 }
@@ -45,10 +46,10 @@ export function SaveViewDialog(props: {
         <label class={props.who === "board" ? "is-on" : ""}><input type="radio" name="view-who" data-view-who="board" disabled={!props.write} title={props.write ? "This board" : READ_ONLY_VIEWS} checked={props.who === "board"} onChange={() => { if (props.write) props.onWho("board") }} /> This board</label>
         <label class={props.who === "browser" ? "is-on" : ""}><input type="radio" name="view-who" data-view-who="browser" checked={props.who === "browser"} onChange={() => props.onWho("browser")} /> Only this browser</label>
       </fieldset>
-      <div class="dialog-actions">
-        <button type="button" class="btn btn-ghost" onClick={props.onClose}>Cancel</button>
-        <button type="button" class="btn btn-accent" data-view-save onClick={props.onSave}>Save view</button>
-      </div>
+      <Div class="dialog-actions">
+        <Btn {...BT} class={GHOST} onClick={props.onClose}>Cancel</Btn>
+        <Btn {...BT} class={ACCENT} data-view-save onClick={props.onSave}>Save view</Btn>
+      </Div>
     </Dialog>
   )
 }

@@ -3,10 +3,11 @@ import { openId } from "../data.ts"
 import { SuggestionDiff } from "./diff-view.tsx"
 import { RefuseForm, SuggestForm } from "./forms.tsx"
 import { clock, FIELD_LABEL, fieldOf, kindPill, titleOf, type Sug } from "./model.ts"
+import { ACCENT, BT, Btn, Div, GHOST, Spn } from "../log/dom.tsx"
 
 function evidenceLink(ref: string) {
   const card = /^[A-Z]+-\d+/.test(ref)
-  if (!card) return <span>{ref}</span>
+  if (!card) return <Spn>{ref}</Spn>
   return <a href={`#/board`} onClick={(event) => { event.preventDefault(); openId.value = ref }}>{ref}</a>
 }
 
@@ -40,27 +41,27 @@ export function SuggestionRow(props: {
   const steps = history(row)
   return (
     <article class="sug" aria-labelledby={head} data-suggestion={row.id}>
-      <div class="sug-head">
-        <span class="pill pill-info">{kindPill(row)}</span>
+      <Div class="sug-head">
+        <Spn class="pill pill-info">{kindPill(row)}</Spn>
         <h4 id={head} tabIndex={-1}>{title}</h4>
-        {row.target === "rule" && row.kind === "add" ? <span class="sug-ref">id on approve</span> : null}
-        {row.revises || row.source === "revise" ? <span class="pill pill-accent">Revised after your note</span> : null}
-        {revising ? <span class="pill pill-warn">Revising</span> : null}
-        <span class="sug-meta">{row.role ? row.role : ""}{row.task ? <>{row.role ? " · " : ""}<a href="#/board" onClick={(event) => { event.preventDefault(); if (row.task) openId.value = row.task }}>{row.task}</a></> : null}{row.at ? <>{(row.role || row.task) ? " · " : ""}{clock(row.at)}</> : null}</span>
-      </div>
-      {props.stale && !props.gone ? <p class="sug-flag" role="note"><span>{staleCopy(row, tag)} <button type="button" class="btn btn-ghost" onClick={() => { setSeed(prefillFor(row)); setForm("suggest") }}>Ask the agent to update it</button></span></p> : null}
-      {props.gone ? <p class="sug-flag" role="note"><span>{row.ref} was declined after this was suggested.</span></p> : null}
-      {row.flags?.includes("sent_back_citing_ref") ? <p class="sug-flag" role="note"><span>This agent's card was sent back citing {row.ref}.</span></p> : null}
+        {row.target === "rule" && row.kind === "add" ? <Spn class="sug-ref">id on approve</Spn> : null}
+        {row.revises || row.source === "revise" ? <Spn class="pill pill-accent">Revised after your note</Spn> : null}
+        {revising ? <Spn class="pill pill-warn">Revising</Spn> : null}
+        <Spn class="sug-meta">{row.role ? row.role : ""}{row.task ? <>{row.role ? " · " : ""}<a href="#/board" onClick={(event) => { event.preventDefault(); if (row.task) openId.value = row.task }}>{row.task}</a></> : null}{row.at ? <>{(row.role || row.task) ? " · " : ""}{clock(row.at)}</> : null}</Spn>
+      </Div>
+      {props.stale && !props.gone ? <p class="sug-flag" role="note"><Spn>{staleCopy(row, tag)} <Btn {...BT} class={GHOST} onClick={() => { setSeed(prefillFor(row)); setForm("suggest") }}>Ask the agent to update it</Btn></Spn></p> : null}
+      {props.gone ? <p class="sug-flag" role="note"><Spn>{row.ref} was declined after this was suggested.</Spn></p> : null}
+      {row.flags?.includes("sent_back_citing_ref") ? <p class="sug-flag" role="note"><Spn>This agent's card was sent back citing {row.ref}.</Spn></p> : null}
       {failed ? <p class="sug-flag" role="note"><span>Couldn't revise: {failed.text}. Decide on this version or send the note again.</span></p> : null}
-      {revising ? <p class="line">{`Revising after your note · ${row.role ?? ""} · ${row.model ?? ""}`}{props.write ? <button type="button" class="btn btn-ghost" onClick={props.onCancelRevision}>Cancel revision</button> : null}</p> : null}
+      {revising ? <p class="line">{`Revising after your note · ${row.role ?? ""} · ${row.model ?? ""}`}{props.write ? <Btn {...BT} class={GHOST} onClick={props.onCancelRevision}>Cancel revision</Btn> : null}</p> : null}
       <SuggestionDiff row={row} current={props.gone ? "" : current} tag={tag || undefined} />
       <p class="sug-why"><b>Why</b>{row.reason} {row.evidence?.length ? row.evidence.map((ref, i) => <>{i > 0 ? " · " : ""}{evidenceLink(ref)}</>) : null}</p>
       {props.error ? <p class="hot" role="alert">{props.error}</p> : null}
-      {props.write ? <div class="sug-actions">
-        <button type="button" class="btn btn-accent" disabled={revising || props.gone || props.busy === "approve"} onClick={() => props.onApprove()}>{props.busy === "approve" ? "Approving…" : approve}</button>
-        <button type="button" class="btn btn-ghost" aria-expanded={form === "suggest" ? "true" : "false"} aria-controls={`${row.id}-suggest`} disabled={revising} onClick={() => setForm(form === "suggest" ? "" : "suggest")}>{secondary}</button>
-        <button type="button" class="btn btn-ghost" aria-expanded={form === "refuse" ? "true" : "false"} aria-controls={`${row.id}-refuse`} disabled={revising} onClick={() => setForm(form === "refuse" ? "" : "refuse")}>Refuse</button>
-      </div> : null}
+      {props.write ? <Div class="sug-actions">
+        <Btn {...BT} class={ACCENT} disabled={revising || props.gone || props.busy === "approve"} onClick={() => props.onApprove()}>{props.busy === "approve" ? "Approving…" : approve}</Btn>
+        <Btn {...BT} class={GHOST} aria-expanded={form === "suggest" ? "true" : "false"} aria-controls={`${row.id}-suggest`} disabled={revising} onClick={() => setForm(form === "suggest" ? "" : "suggest")}>{secondary}</Btn>
+        <Btn {...BT} class={GHOST} aria-expanded={form === "refuse" ? "true" : "false"} aria-controls={`${row.id}-refuse`} disabled={revising} onClick={() => setForm(form === "refuse" ? "" : "refuse")}>Refuse</Btn>
+      </Div> : null}
       {form === "suggest" && props.write ? <SuggestForm row={row} prefill={seed} busy={props.busy === "note"} onSend={(text) => props.onNote(text)} onApprove={(text) => props.onApprove(text)} onCancel={() => setForm("")} /> : null}
       {form === "refuse" && props.write ? <RefuseForm row={row} busy={props.busy === "refuse"} onRefuse={(note) => props.onRefuse(note)} onCancel={() => setForm("")} /> : null}
       {steps.length ? <details class="sug-trail"><summary>History · {steps.length} steps</summary><ol>{steps.map((line) => <li>{line}</li>)}</ol></details> : null}

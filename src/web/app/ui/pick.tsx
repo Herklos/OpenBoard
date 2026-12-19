@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks"
+import { ACCENT, AH, BT, Btn, Div, GHOST, Spn } from "../log/dom.tsx"
 
 export type PickOption = { id: string; label: string; meta?: string; draft?: boolean; progress?: number }
 
@@ -25,20 +26,20 @@ export function PickList(props: {
   return (
     <div class="pick-list" data-menu={props.name} ref={root}>
       {props.search ? <input class="search" placeholder={props.search} value={q} onInput={(event) => setQ((event.currentTarget as HTMLInputElement).value)} /> : null}
-      {props.toggle ? <label class="pick-row"><input type="checkbox" data-toggle checked={props.toggle.on} onChange={(event) => props.onToggle?.((event.currentTarget as HTMLInputElement).checked)} /><span>{props.toggle.label}</span></label> : null}
-      <div class="pick-options">
+      {props.toggle ? <label class="pick-row"><input type="checkbox" data-toggle checked={props.toggle.on} onChange={(event) => props.onToggle?.((event.currentTarget as HTMLInputElement).checked)} /><Spn>{props.toggle.label}</Spn></label> : null}
+      <Div class="pick-options">
         {shown.map((option) => (
           <label class="pick-row" key={option.id} data-option={option.id}>
             <input type="checkbox" checked={props.draft.includes(option.id)} onChange={() => flip(option.id)} />
-            <span class="pick-label">{option.label}</span>
-            {option.draft ? <span class="pill pill-neutral">Draft</span> : option.meta ? <span class="pick-meta">{option.meta}{typeof option.progress === "number" ? <span class="progress" aria-hidden="true"><span style={{ width: `${Math.round(option.progress * 100)}%` }} /></span> : null}</span> : null}
+            <Spn class="pick-label">{option.label}</Spn>
+            {option.draft ? <Spn class="pill pill-neutral">Draft</Spn> : option.meta ? <Spn class="pick-meta">{option.meta}{typeof option.progress === "number" ? <Spn class="progress" {...AH}><Spn style={{ width: `${Math.round(option.progress * 100)}%` }} /></Spn> : null}</Spn> : null}
           </label>
         ))}
-      </div>
-      <div class="pick-actions">
-        <button type="button" class="btn btn-ghost" onClick={props.onClear}>Clear</button>
-        <button type="button" class="btn btn-accent" data-apply onClick={apply}>Apply</button>
-      </div>
+      </Div>
+      <Div class="pick-actions">
+        <Btn {...BT} class={GHOST} onClick={props.onClear}>Clear</Btn>
+        <Btn {...BT} class={ACCENT} data-apply onClick={apply}>Apply</Btn>
+      </Div>
     </div>
   )
 }
@@ -70,13 +71,13 @@ export function PickMenu(props: {
     return () => document.removeEventListener("keydown", onKey)
   }, [props.open])
   return (
-    <div class="pick">
-      <button type="button" class="board-filter" data-filter={props.name} aria-expanded={props.open ? "true" : "false"} aria-haspopup="dialog" onClick={() => props.open ? props.onClose() : props.onOpen()}>{props.label}</button>
+    <Div class="pick">
+      <Btn {...BT} class="board-filter" data-filter={props.name} aria-expanded={props.open ? "true" : "false"} aria-haspopup="dialog" onClick={() => props.open ? props.onClose() : props.onOpen()}>{props.label}</Btn>
       {props.open ? (
-        <div class="pick-menu" role="dialog" aria-label={props.label}>
+        <Div class="pick-menu" role="dialog" aria-label={props.label}>
           <PickList name={props.name} search={props.search} options={props.options} draft={draft} toggle={props.toggle ? { label: props.toggle.label, on: toggleOn } : undefined} onToggle={setToggleOn} onDraft={setDraft} onClear={() => { setDraft([]); setToggleOn(false) }} onApply={props.onApply} />
-        </div>
+        </Div>
       ) : null}
-    </div>
+    </Div>
   )
 }

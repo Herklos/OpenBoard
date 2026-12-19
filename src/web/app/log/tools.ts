@@ -95,17 +95,13 @@ export function accessName(row: { tool: string; status: string; target: string; 
 }
 const leg = (row: ToolRow) => row.u + "\n" + row.g
 function label(family: string, items: ToolRow[]): [string, string] {
-  const run = items.find((row) => row.s === RUN)
-  const n = items.length
-  const word = family === "read" ? "files" : family === SRCH ? "searches" : "pages"
-  const verb = family === "legacy" ? `${n} ${toolVerb(items[0]?.u ?? "", false).toLowerCase()}s`
-    : run ? `${toolVerb(run.u, true)} ${items.indexOf(run) + 1} of ${n} ${word}`
-    : `${family === "read" ? "Read " + n : n} ${word}`
+  const n = items.length, at = items.findIndex((row) => row.s === RUN), word = family === "read" ? "files" : family === SRCH ? "searches" : "pages"
+  const verb = family === "legacy" ? `${n} ${toolVerb(items[0]?.u ?? "", false).toLowerCase()}s` : at >= 0 ? `${toolVerb(items[at]!.u, true)} ${at + 1} of ${n} ${word}` : `${family === "read" ? "Read " + n : n} ${word}`
   if (family === "legacy") return [verb, `${verb}: ${items[0]?.g ?? ""}`]
   let names = "", bad = 0, ms = 0
   for (let i = 0; i < n; i++) {
     const row = items[i]!
-    if (i < 2) names += (i ? ", " : "") + (family === "read" ? row.g.slice(row.g.lastIndexOf("/") + 1) : row.g)
+    if (i < 2) names += (names ? ", " : "") + (family === "read" ? row.g.slice(row.g.lastIndexOf("/") + 1) : row.g)
     if (row.s === ERR) bad++
     ms += row.ms ?? 0
   }
@@ -118,10 +114,10 @@ export function groupItems(rows: ToolRow[], legacy = false): Grouped[] {
     if (row.u === "todoread") continue
     const prev = out.at(-1)
     if (prev?.k === TOOL && prev.u === "todowrite" && row.u === "todowrite") { out[out.length - 1] = { ...row, k: TOOL }; prevKey = ""; continue }
-    const key = toolFamily(row.u) || (legacy ? leg(row) : "")
+    const key = legacy ? leg(row) : (toolFamily(row.u) || "")
     if (!prev || !key || key !== prevKey) { out.push({ ...row, k: TOOL }); prevKey = key; continue }
     const items = prev.k === TOOL ? [prev, row] : [...prev.items, row]
-    const fam = toolFamily(row.u) || "legacy"
+    const fam = legacy ? "legacy" : (toolFamily(row.u) || "legacy")
     const [verb, name] = label(fam, items)
     out[out.length - 1] = { k: GRP, id: `g-${items[0]!.id}`, family: fam, verb, name, items }
     prevKey = key

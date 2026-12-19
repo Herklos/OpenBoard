@@ -1,8 +1,8 @@
 import type { LogLine, TranscriptHead } from "../../../session-log/types.ts"
-import { deletedNote, elapsedMs, liveOutcome, milestoneText, usageLabel } from "../model.ts"
+import { milestoneText, usageLabel } from "../model.ts"
 import { CAP, ERR, FAIL, formatMs, MILE, RUN, STOP, TEXT, THINK, TOOL, toolVerb, type ToolRow, type ToolStatus } from "./tools.ts"
 
-export { deletedNote, elapsedMs, liveOutcome, usageLabel }
+export { deletedNote, elapsedMs, liveOutcome, usageLabel } from "../model.ts"
 
 export const LOG_ERR = "Couldn't load this log. The board server didn't answer."
 export const LOG_RO = "Thinking and tool output are hidden on read-only links."
@@ -38,7 +38,8 @@ export function mergePage(cursor: number, prior: LogLine[], page: { next: number
   return { cursor: page.next, lines: replace ? page.lines : prior.concat(page.lines), stop: false }
 }
 
-export function mergeFetched(at: number, lines: LogLine[], from: number, page: { next: number; lines: LogLine[] }, replace: boolean): { cursor: number; lines: LogLine[]; stop: boolean; retry: boolean } {
+export function mergeFetched(at: number, lines: LogLine[], from: number, page: { next: number; lines: LogLine[]; reset?: boolean; legacy?: boolean }, replace: boolean, priorLegacy = false): { cursor: number; lines: LogLine[]; stop: boolean; retry: boolean } {
+  if (page.reset || (page.legacy && page.next === 0) || (priorLegacy && page.legacy === false)) return { cursor: page.next, lines: page.lines, stop: page.legacy === true, retry: false }
   if (at > from && (page.next <= at || !replace)) return { cursor: at, lines, stop: page.next <= at, retry: page.next > at }
   if (!replace && page.next <= at) return { cursor: at, lines, stop: true, retry: false }
   return { cursor: page.next, lines: replace ? page.lines : lines.concat(page.lines), stop: false, retry: false }
@@ -82,15 +83,15 @@ const COPY = "title,meta,err,input,cmd,output,diff,child,add,del,exit,ms,secret"
 
 export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
   const bag = new Map<string, LogPart>()
-  const caps: CapPart[] = []
+  const order: LogPart[] = []
   for (const line of lines) {
     if (line.type === "step") continue
-    if (line.type === CAP) { caps.push({ k: CAP, id: line.id || CAP }); continue }
+    if (line.type === CAP) { order.push({ k: CAP, id: line.id || CAP }); continue }
     if (line.type === TEXT || line.type === "reasoning") {
       const think = line.type === "reasoning"
       const key = (think ? "r:" : "t:") + line.id
       let prev = bag.get(key) as ThinkPart | undefined
-      if (!prev) bag.set(key, prev = { k: think ? THINK : TEXT, id: line.id, x: "", end: false, c: false, ms: 0, t0: line.ts } as ThinkPart)
+      if (!prev) { bag.set(key, prev = { k: think ? THINK : TEXT, id: line.id, x: "", end: false, c: false, ms: 0, t0: line.ts } as ThinkPart); order.push(prev) }
       prev.x += line.add ?? ""
       if (line.end) prev.end = true
       if (line.clipped) prev.c = true
@@ -100,7 +101,7 @@ export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
     if (line.type !== TOOL) continue
     const key = "c:" + line.id
     let prev = bag.get(key) as ToolAcc | undefined
-    if (!prev) bag.set(key, prev = { k: TOOL, id: line.id, u: line.tool, s: line.status as ToolStatus, g: line.target ?? "", t0: line.ts })
+    if (!prev) { bag.set(key, prev = { k: TOOL, id: line.id, u: line.tool, s: line.status as ToolStatus, g: line.target ?? "", t0: line.ts }); order.push(prev) }
     if (line.tool) prev.u = line.tool
     prev.s = line.status
     if (line.target) prev.g = line.target
@@ -112,12 +113,11 @@ export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
     if (!prev.meta && prev.s === ERR && prev.exit !== undefined) prev.meta = `exit ${prev.exit}`
   }
   const parts: LogPart[] = []
-  for (const part of bag.values()) {
-    if (part.k !== TOOL || part.s === ERR) { parts.push(part); continue }
-    const words = milestoneText(part.u, { target: part.g, title: part.title, input: part.input })
+  for (const part of order) {
+    if (part.k !== TOOL || part.s === ERR || part.s === RUN) { parts.push(part); continue }
+    const words = milestoneText(part.u, { target: part.g, title: part.title, input: part.input, status: part.s, meta: part.meta })
     parts.push(words ? { k: MILE, id: `m:${part.id}`, x: words } : part)
   }
-  for (const cap of caps) parts.push(cap)
   const merged = mergeThink(parts)
   if (ended) for (const part of merged) {
     if (part.k === TEXT || part.k === THINK) part.end = true
@@ -147,20 +147,11 @@ export function headerMeta(head: TranscriptHead, dur: string, lines: LogLine[]):
   return [head.model, dur, head.steps ? `${head.steps} steps` : "", usageLabel(head, lines)].filter(Boolean).join(" · ")
 }
 
-export function exportMarkdown(head: TranscriptHead, parts: LogPart[], lines: LogLine[] = []): string {
-  const out = [`# ${head.role || "agent"} on ${head.card || ""}`.trim()]
-  const meta = [head.model, head.state, usageLabel(head, lines)].filter(Boolean).join(" · ")
-  if (meta) out.push(meta)
-  for (const part of parts) {
-    const row = part.k === TEXT ? part.x
-      : part.k === THINK ? `_Thought for ${formatMs(part.ms)}_`
-      : part.k === MILE ? part.x
-      : part.k === CAP ? "Capped."
-      : part.k === TOOL ? `- ${toolVerb(part.u, false) || part.u} \`${part.g}\`${part.s === ERR ? ` · failed: ${part.err ?? part.meta ?? FAIL}` : ""}`
-      : ""
-    if (row) out.push(row)
-  }
-  return `${out.join("\n\n")}\n`
+export function exportMarkdown(head: TranscriptHead, parts: LogPart[], lines: LogLine[] = [], shown = ""): string {
+  const meta = shown || [head.model, head.state, usageLabel(head, lines)].filter(Boolean).join(" · ")
+  const rows = [`# ${head.role || "agent"} on ${head.card || ""}`.trim(), meta]
+  for (const part of parts) rows.push(part.k === TEXT ? part.x : part.k === THINK ? `_Thought for ${formatMs(part.ms)}_` : part.k === MILE ? part.x : part.k === CAP ? "Capped." : part.k === TOOL ? `- ${toolVerb(part.u, false) || part.u} \`${part.g}\`${part.s === ERR ? ` · failed: ${part.err ?? part.meta ?? FAIL}` : ""}` : "")
+  return `${rows.filter(Boolean).join("\n\n")}\n`
 }
 
 

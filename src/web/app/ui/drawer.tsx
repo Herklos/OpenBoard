@@ -2,6 +2,7 @@ import { useEffect, useRef } from "preact/hooks"
 import type { ComponentChildren } from "preact"
 import { noteDrawerOpener, takeDrawerOpener } from "../route.ts"
 import { FOCUSABLE } from "./dialog.tsx"
+import { Div, Spn } from "../log/dom.tsx"
 
 export { noteDrawerOpener }
 let inertDepth = 0
@@ -16,7 +17,7 @@ function holdPage(): () => void {
   }
 }
 
-export const logBones = () => <div class="skeleton" role="status" aria-label="Loading log"><span /><span /><span /></div>
+export const logBones = () => <Div class="skeleton" role="status" aria-label="Loading log"><Spn /><Spn /><Spn /></Div>
 
 export function Drawer(props: { title: string; labelledBy?: string; focusSelector?: string; view?: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -54,16 +55,16 @@ export function Drawer(props: { title: string; labelledBy?: string; focusSelecto
       const back = opener?.isConnected ? opener : previous?.isConnected ? previous : null
       back?.focus()
     }
-  }, [])
+  }, [props.view])
   return (
-    <div class="drawer-back" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose() }}>
+    <Div class="drawer-back" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose() }}>
       <div class="drawer" data-view={props.view} role="dialog" aria-modal="true" aria-label={props.labelledBy ? undefined : props.title} aria-labelledby={props.labelledBy} tabIndex={-1} ref={ref} onMouseDown={(event) => {
         const node = event.target instanceof Element ? event.target.closest("button, summary") : null
         if (node && event.currentTarget.contains(node)) event.preventDefault()
       }}>
         {props.children}
       </div>
-    </div>
+    </Div>
   )
 }
 

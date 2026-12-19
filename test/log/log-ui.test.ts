@@ -4,7 +4,6 @@ import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { build } from "esbuild"
-import { linkHrefs, LINK_REL, LINK_TARGET, mdBlocks } from "../../src/web/app/log/md.ts"
 import { logHello, takeLog } from "../../src/web/app/log/bus.ts"
 import { applyHeldSse, applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, gateNote, headerMeta, helloCatchUp, holdLoadingSse, liveOutcome, LOG_CAP, LOG_CUT, LOG_ERR, LOG_LEG, LOG_RO, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
 import { isSensitiveReadPath } from "../../src/session-log/redact.ts"
@@ -12,6 +11,28 @@ import { accessName, formatMs, groupItems, milestoneText, splitTarget, toolFace,
 import type { LogLine } from "../../src/session-log/types.ts"
 
 const line = (row: LogLine): LogLine => row
+
+const viewBundle = join(mkdtempSync(join(tmpdir(), "ob-log-")), "parts.mjs")
+await build({
+  stdin: {
+    contents: `export { h, render } from "preact"
+export { LogBlocks } from "./src/web/app/log/parts.tsx"
+export { Markdown, mdBlocks, linkHrefs, LINK_REL, LINK_TARGET } from "./src/web/app/log/md.ts"
+export { ToastHost } from "./src/web/app/ui/toast.tsx"
+`,
+    resolveDir: new URL("../..", import.meta.url).pathname,
+    sourcefile: "parts-entry.ts",
+    loader: "ts",
+  },
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  outfile: viewBundle,
+  jsx: "automatic",
+  jsxImportSource: "preact",
+  external: [],
+})
+const uiMod = await import(viewBundle)
 
 test("http and sse share one cursor, reconnects catch up, and a stuck tail stops", () => {
   const row = (id: string): LogLine => ({ ts: "t", id, type: "text", add: id })
@@ -38,7 +59,11 @@ test("ended sessions freeze duration and announce the real outcome", () => {
   assert.equal(elapsedMs(start, end, false, Date.parse(end) + 60_000), 12_000)
   assert.equal(elapsedMs(start, end, true, Date.parse(start) + 3000), 3000)
   assert.equal(liveOutcome("builder", "failed", "T-21"), "builder stopped.")
-  assert.equal(liveOutcome("builder", "advanced", "T-21"), "builder finished. T-21 submitted for review.")
+  assert.equal(liveOutcome("builder", "advanced", "T-21"), "builder finished.")
+  assert.equal(liveOutcome("builder", "advanced", "T-21", "submit"), "builder finished. T-21 submitted for review.")
+  assert.equal(liveOutcome("builder", "advanced", "T-21", "verify"), "builder finished. T-21 verified.")
+  assert.equal(liveOutcome("builder", "advanced", "T-21", "answer"), "builder finished. T-21 answered.")
+  assert.equal(liveOutcome("builder", "idle", "T-21"), "builder stopped: idle.")
   assert.equal(liveOutcome("builder", "interrupted", "T-21"), "builder interrupted.")
   assert.equal(liveOutcome("builder", "neutral", "T-21"), "builder ended.")
 })
@@ -110,9 +135,14 @@ test("grouping keeps writes alone and collapses todos", () => {
 test("board calls become milestone lines unless they failed", () => {
   assert.equal(milestoneText("board_claim", { target: "T-21", input: "step: build" }), "Claimed T-21 · step build")
   assert.equal(milestoneText("board_submit", { target: "T-21" }), "Submitted T-21 for review")
-  assert.equal(milestoneText("board_hold", { target: "T-21" }), "Asked a question on T-21")
+  assert.equal(milestoneText("board_hold", { target: "T-21" }), "Held T-21")
+  assert.equal(milestoneText("board_hold", { target: "T-21", title: "waiting on CI" }), "Held T-21: waiting on CI")
+  assert.equal(milestoneText("board_note", { title: "Ship notes" }), "Noted: Ship notes")
+  assert.equal(milestoneText("board_block", { target: "T-21", meta: "question", title: "which host?" }), "Asked a question on T-21")
   assert.equal(milestoneText("board_block", { target: "T-21", input: "reason: flaky network" }), "Held T-21: flaky network")
   assert.equal(milestoneText("board_claim", { target: "T-21", status: "error" }), "")
+  assert.equal(milestoneText("board_claim", { status: "running", target: "T-21", title: "build" }), "")
+  assert.equal(milestoneText("board_claim", {}), "")
   const failed = applyLog([
     line({ ts: "t", id: "b1", type: "tool", tool: "board_submit", status: "running", target: "T-21" }),
     line({ ts: "t", id: "b1", type: "tool", tool: "board_submit", status: "error", target: "T-21", err: "rejected" }),
@@ -124,6 +154,7 @@ test("board calls become milestone lines unless they failed", () => {
 })
 
 test("markdown blocks and http links", () => {
+  const { mdBlocks, linkHrefs, LINK_REL, LINK_TARGET } = uiMod
   const blocks = mdBlocks("Hello\n\n# Title\n\n- one\n- two\n\n1. first\n\n```ts\nconst n = 1\n\nnext\n```\n")
   assert.deepEqual(blocks.map((block) => block.type), ["p", "h", "ul", "ol", "code"])
   const mixed = mdBlocks("- a\n- b\n1. c\n2. d\n- e")
@@ -131,7 +162,7 @@ test("markdown blocks and http links", () => {
   assert.deepEqual(mixed.map((block) => block.type === "ul" || block.type === "ol" ? block.items.length : 0), [2, 2, 1])
   assert.equal(LINK_TARGET, "_blank")
   assert.equal(LINK_REL, "noopener noreferrer")
-  const view = readFileSync(new URL("../../src/web/app/log/md.tsx", import.meta.url), "utf8")
+  const view = readFileSync(new URL("../../src/web/app/log/md.ts", import.meta.url), "utf8")
   assert.match(view, /h\("a", \{ key: id \+ at, href: match\[0\], target: LINK_TARGET, rel: LINK_REL \}, match\[0\]\)/)
   const code = blocks.find((block) => block.type === "code")
   assert.equal(code && code.type === "code" ? code.text : "", "const n = 1\n\nnext")
@@ -254,26 +285,9 @@ test("follow pauses when scrolled up and the tool face covers clip, secrets and 
   assert.equal(toolFace({ id: "s", u: "read", s: "stopped", g: "a.ts", ms: 40 }), "Read a.ts stopped")
 })
 
-const viewBundle = join(mkdtempSync(join(tmpdir(), "ob-log-")), "parts.mjs")
-await build({
-  stdin: {
-    contents: `export { h, render } from "preact"\nexport { LogBlocks } from "./src/web/app/log/parts.tsx"\nexport { ToastHost } from "./src/web/app/ui/toast.tsx"\n`,
-    resolveDir: new URL("../..", import.meta.url).pathname,
-    sourcefile: "parts-entry.ts",
-    loader: "ts",
-  },
-  bundle: true,
-  format: "esm",
-  platform: "browser",
-  outfile: viewBundle,
-  jsx: "automatic",
-  jsxImportSource: "preact",
-  external: [],
-})
-
 test("rendered tool rows show the child-session link and the full group summary", async () => {
   const root = installDom()
-  const ui = await import(viewBundle)
+  const ui = uiMod
   ;(globalThis as { location: { hash: string } }).location.hash = "#/needs?card=T-1"
   ui.render(ui.LogBlocks([
       { k: "tool", id: "a", u: "read", s: "completed", g: "src/fetch.ts", ms: 100 },
@@ -298,7 +312,7 @@ test("rendered tool rows show the child-session link and the full group summary"
 
 test("thinking preview, copy toasts, tool row name and End focus", async () => {
   const root = installDom()
-  const ui = await import(viewBundle)
+  const ui = uiMod
   const clip = "line one\nline two " + "x".repeat(200)
   ui.render(ui.LogBlocks([
       { k: "think", id: "run", x: "still thinking", ms: 1000, end: false, c: false },
@@ -358,6 +372,11 @@ test("thinking preview, copy toasts, tool row name and End focus", async () => {
   assert.equal(acc(diffPre).includes("removed: ---"), false)
   assert.equal(await toastOf("Input"), "Input copied.")
   assert.equal(await toastOf("ts"), "Code copied.")
+  ui.render(ui.Markdown("see https://example.com/a and javascript:alert(1)"), root)
+  const link = walk(root).find((node) => node.nodeName === "A")
+  assert.equal(link?.getAttribute("href"), "https://example.com/a")
+  assert.equal(link?.getAttribute("rel"), "noopener noreferrer")
+  assert.equal(walk(root).some((node) => (node.getAttribute("href") ?? "").startsWith("javascript:")), false)
   ui.render(ui.LogBlocks([{ k: "think", id: "th", x: clip, ms: 12000, end: true, c: true }], false, true, new Set(["th"]), () => {}), root)
   assert.match(root.textContent ?? "", /Thinking clipped at 8 KB\./)
   ui.render(null, root)
