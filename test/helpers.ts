@@ -262,7 +262,7 @@ export async function openChromeSession(url: string, release: () => Promise<void
     const ready = (async () => {
         await send("Runtime.enable")
         await send("Page.enable")
-        for (const [method, params] of setup) await send(method, params)
+        for (const [method, params] of [["Network.enable"], ["Network.setCacheDisabled", { cacheDisabled: true }], ...setup] as [string, object?][]) await send(method, params)
       })()
       ready.catch(() => undefined)
       await Promise.race([ready, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("debugger setup timed out")), 10_000) })])

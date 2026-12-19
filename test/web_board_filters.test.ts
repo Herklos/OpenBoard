@@ -96,23 +96,35 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     const cleared = Date.now() + 8_000
     while (Date.now() < cleared && String(await page.read("location.hash")).includes("epic=")) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("epic="), false)
+    const unfilteredUntil = Date.now() + 8_000
+    let unfiltered = { count: "", board: "" }
+    while (Date.now() < unfilteredUntil) {
+      unfiltered = await page.read(`({ count: (document.querySelector("[data-board-count]")?.textContent || "").trim(), board: document.querySelector("[data-board]")?.innerText || "" })`) as typeof unfiltered
+      if (/^\d+ cards$/.test(unfiltered.count) && unfiltered.board.includes("Ship the ledger") && unfiltered.board.includes("Loose card")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.match(unfiltered.count, /^\d+ cards$/)
+    const total = Number(/^(\d+)/.exec(unfiltered.count)?.[1])
     assert.match(await openMenu("agent"), /builder/)
     await page.read(`document.querySelector("[data-menu='agent'] [data-option='builder']")?.click()`)
     await page.read(`document.querySelector("[data-menu='agent'] [data-apply]")?.click()`)
     const agent = Date.now() + 8_000
-    let filtered = { hash: "", count: "" }
+    let filtered = { hash: "", count: "", board: "" }
     while (Date.now() < agent) {
       filtered = await page.read(`({
         hash: location.hash,
         count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
+        board: document.querySelector("[data-board]")?.innerText || "",
       })`) as typeof filtered
       const m = /^(\d+) of (\d+) cards$/.exec(filtered.count)
-      if (filtered.hash.includes("agent=builder") && m && Number(m[1]) < Number(m[2])) break
+      if (filtered.hash.includes("agent=builder") && m && Number(m[1]) < total && Number(m[2]) === total && filtered.board.includes("Ship the ledger") && filtered.board.includes("Loose card")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.match(filtered.hash, /agent=builder/)
     const filteredMatch = /^(\d+) of (\d+) cards$/.exec(filtered.count)
-    assert.ok(filteredMatch && Number(filteredMatch[1]) < Number(filteredMatch[2]), filtered.count)
+    assert.ok(filteredMatch && Number(filteredMatch[1]) < total && Number(filteredMatch[2]) === total, filtered.count)
+    assert.match(filtered.board, /Ship the ledger/)
+    assert.match(filtered.board, /Loose card/)
     await page.read(`document.querySelector("[data-clear-filters]")?.click()`)
     const gone = Date.now() + 8_000
     while (Date.now() < gone && String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
