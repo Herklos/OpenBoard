@@ -20,7 +20,7 @@ export function owns(this: Runner, id: string): boolean {
     seen.add(cur)
     if (this.retained.has(cur)) return true
     const session = this.active.get(cur)
-    if (session) return !session.stopping
+    if (session) return cur !== id || !session.stopping
     const parent = this.children.get(cur)
     if (!parent) return false
     cur = parent
@@ -66,7 +66,7 @@ export function cardOf(this: Runner, id: string): string | undefined {
   while (cur && !seen.has(cur)) {
     seen.add(cur)
     const session = this.active.get(cur)
-    if (session && !session.stopping) return session.card
+    if (session && (cur !== id || !session.stopping)) return session.card
     const held = this.retained.get(cur)
     if (held) return held
     if (cur !== id && !this.children.has(cur) && !this.retained.has(cur)) return

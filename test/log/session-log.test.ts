@@ -184,5 +184,6 @@ test("delegated children are recorded and unread children are not linked", () =>
   assert.equal(runner.owns("child_1"), true)
   assert.equal(runner.owns("other"), false)
   runner.active.get("parent")!.stopping = true
-  assert.equal(runner.owns("child_1"), false)
+  assert.equal(runner.owns("child_1"), true)
+  assert.equal(runner.owns("parent"), false)
 })

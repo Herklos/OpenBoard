@@ -510,7 +510,8 @@ export default {
               try { if (JSON.parse(r.text).none !== true) runner.noteClaim(sessionID) } catch {}
             if (runner) try {
               const none = r.ok && def.name === "board_claim" && JSON.parse(r.text).none === true
-              runner.toolCalled(sessionID, def.name, r.ok, none, { target: toolTarget(input, [fileRoot(sessionID), root]), ms: Date.now() - activityStarted })
+              const call = typeof c.callID === "string" && c.callID ? c.callID : typeof c.id === "string" && c.id ? c.id : ""
+              runner.toolCalled(sessionID, def.name, r.ok, none, { target: toolTarget(input, [fileRoot(sessionID), root]), ms: Date.now() - activityStarted, ...(call ? { call } : {}) })
             } catch {}
             if (r.ok && def.name === "board_decide") toolBoard.note("decided", { id: (input as any).id, via: "owner_agent", session: String(c.sessionID) })
             await flush()

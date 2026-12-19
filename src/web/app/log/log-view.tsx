@@ -214,7 +214,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     ),
     el(DIV, DR + "foot",
       running && !follow ? press("jump", () => { z.c = shown.length; setFollow(true); pin(box.current); setTimeout(() => box.current?.focus()) }, "", jumpText(z.c, shown.length)) : null,
-      press(SEC, () => { void copyText(toMarkdown(head ?? {}, shown, lines, meta), "Log copied.") }, "", "Copy log"),
+      ready ? press(SEC, () => { void copyText(toMarkdown(head ?? {}, shown, lines, meta), "Log copied.") }, "", "Copy log") : null,
       cliCmd ? press(GHOST, () => { void copyText(cliCmd, "Command copied.") }, "", "Copy CLI") : null,
     ),
   ] })
