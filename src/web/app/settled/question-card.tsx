@@ -32,10 +32,13 @@ export function QuestionForm({ item }: { item: NeedRow }) {
     }
     setError("")
     void action.send({ action: "answer", id, ...(typeof ref === "number" ? { ref } : {}), text: answer }, () => {
-      const node = document.querySelector<HTMLElement>(`article.need.q[data-id="${id}"]`)
-      const next = document.querySelector<HTMLElement>(`[data-needs-page] article:not([data-id="${id}"])`)
+      const page = document.querySelector("[data-needs-page]")
+      const node = page?.querySelector<HTMLElement>(`[data-row][data-id="${id}"]`) ?? null
+      const rest = () => [...(page?.querySelectorAll<HTMLElement>("[data-row][tabindex]") ?? [])].filter((row) => row.getAttribute("data-id") !== id)
+      const title = document.querySelector<HTMLElement>("[data-needs-title]")
       if (node) focusAfterLeave(node)
-      else (next ?? document.querySelector<HTMLElement>("[data-needs-page] article, [data-needs-title]"))?.focus()
+      const active = document.activeElement
+      if (!(active instanceof HTMLElement) || active === document.body || !active.hasAttribute("tabindex") || active.getAttribute("data-id") === id) (rest()[0] ?? title)?.focus()
       toast("Answer sent.")
       tell(`Answer sent to ${asker}.`)
       setDraft("")

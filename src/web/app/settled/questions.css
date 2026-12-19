@@ -43,7 +43,8 @@
 .radio-set{display:grid;gap:8px;margin:0;padding:0;border:0;max-width:640px}
 .opt{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;padding:12px 14px;border:1px solid var(--ink-3);border-radius:10px;background:var(--surface-1)}
 .opt:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
-.opt input{width:16px;height:16px;margin:2px 0 0}
+.opt input[type="radio"]{width:16px;height:16px;margin:2px 0 0}
+[data-timeout-minutes]{width:5.5rem;min-height:36px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-1);color:var(--ink);font:inherit}
 .opt b{display:flex;align-items:center;gap:8px;font:600 var(--t-body) var(--font-sans)}
 .opt span span{display:block;margin-top:2px;color:var(--ink-2);font:400 var(--t-row) var(--font-sans)}
 .threads del{color:var(--ink-3)}

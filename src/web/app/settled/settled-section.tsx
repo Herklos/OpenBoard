@@ -35,6 +35,7 @@ export function SettledSection() {
   const week = view?.week
   const settled = week?.settled ?? 0
   const overruled = week?.overruled ?? 0
+  const rate = Math.round((week?.overruleRate ?? 0) * 100)
   const ack = (row: Row) => {
     const key = settledRowKey(row.seq, row.ref)
     setFineKey(key)
@@ -71,7 +72,7 @@ export function SettledSection() {
   return ec("section", "settled",
     ec("div", "s-head",
       el("h2", { id: "settled-h" }, "Settled without you", pending ? ec("span", "count", pending) : null),
-      settled >= 1 ? ec("p", "trust", `Last 7 days: ${settled} settled, ${overruled} overruled`) : null,
+      settled >= 1 ? ec("p", "trust", `Last 7 days: ${settled} settled · ${overruled} overruled (${rate}%)`) : null,
     ),
     el("ul", { class: "card s-list", "aria-labelledby": "settled-h" },
       rows.map((row) => {

@@ -240,7 +240,7 @@ export function Shell() {
         return
       }
       if (isOrchestratorShortcut(event)) { event.preventDefault(); noteDrawerOpener(document.activeElement); panel.value = "orchestrator"; return }
-      if (typing || panel.value || openId.value) { armed = false; return }
+      if (typing || panel.value || openId.value || target?.tagName === "BUTTON" || target?.tagName === "A") { armed = false; return }
       const goKey = event.key.toLowerCase()
       if (armed) {
         armed = false

@@ -97,7 +97,7 @@ function EmbeddedQuestion({ item }: { item: NeedRow }) {
   return el("div", { class: "q-embed", onClick: (event: Event) => event.stopPropagation() },
     ec("p", "q-text", question.text || ""),
     reason ? ec("p", "q-why", reason) : null,
-    el(QuestionForm, { item }),
+    el(QuestionForm, { key: questionFormKey(item), item }),
   )
 }
 

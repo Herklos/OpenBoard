@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
 import { A, approvedSpecAndTask, readyTask, tmpBoard } from "../helpers.ts"
@@ -41,15 +41,17 @@ test("a watch above the row reports applied after the row is gone, and a vanishe
   const cancelled = stepWatches([{ id: "b", seen: true }], [], [])
   assert.deepEqual(cancelled.events, [{ id: "b", outcome: "cancelled" }])
   const late = stepWatches([{ id: "late", seen: false }], [], [], ["late"])
-  assert.deepEqual(late.events, [{ id: "late", outcome: "applied" }])
+  assert.deepEqual(late.events, [])
   const dropped = stepWatches([{ id: "drop", seen: true }], [], [], ["drop"])
-  assert.deepEqual(dropped.events, [{ id: "drop", outcome: "applied" }])
+  assert.deepEqual(dropped.events, [{ id: "drop", outcome: "cancelled" }])
+  const closedElsewhere = stepWatches([{ id: "gone", seen: true, polls: 0 }], [], [])
+  assert.deepEqual(closedElsewhere.events, [{ id: "gone", outcome: "cancelled" }])
   let waiting = stepWatches([{ id: "miss", seen: false }], [], [])
   assert.equal(waiting.events.length, 0)
   waiting = stepWatches(waiting.watches, [], [])
   assert.equal(waiting.events.length, 0)
-  const gaveUp = stepWatches(waiting.watches, [], [])
-  assert.deepEqual(gaveUp.events, [{ id: "miss", outcome: "cancelled" }])
+  const gaveUp = stepWatches(waiting.watches, [], [], ["miss"])
+  assert.deepEqual(gaveUp.events, [{ id: "miss", outcome: "unconfirmed" }])
   assert.equal(inboxDisposition(undefined, false, true), "cancelled")
   assert.equal(fineErrorFor("4:2", "4:2", "Couldn't save. Try again."), "Couldn't save. Try again.")
   assert.equal(fineErrorFor("4:9", "4:2", "Couldn't save. Try again."), "")
@@ -58,6 +60,9 @@ test("a watch above the row reports applied after the row is gone, and a vanishe
 test("question form key changes when the snapshot replaces the question", () => {
   assert.notEqual(questionFormKey("T-1", 4), questionFormKey("T-1", 9))
   assert.equal(questionFormKey("T-1", undefined), "T-1:")
+  const needs = readFileSync(new URL("../../src/web/app/needs.tsx", import.meta.url), "utf8")
+  assert.match(needs, /el\(QuestionForm, \{ key: questionFormKey\(item\), item \}\)/)
+  assert.notEqual(questionFormKey({ id: "T-1", question: { ref: 4 } }), questionFormKey({ id: "T-1", question: { ref: 9 } }))
 })
 
 test("legacy settled rows with one seq keep separate ref identities", () => {
@@ -94,16 +99,15 @@ test("open questions keep the route recorded when they were filed", () => {
   assert.equal(foldQuestions(t.board.events, failedId)[0]?.audience, "planner")
   routing(t.dir, "owner")
   escalateFailedQuestions(t.board, [{ id: failedId, ref: failedRef }], t.dir)
-  assert.equal(foldQuestions(t.board.events, failedId)[0]?.escalated?.rule, "planner_failed")
+  assert.equal(foldQuestions(t.board.events, failedId)[0]?.escalated, undefined)
   const askedAt = Date.parse(plannerThread.at)
   const before = syncRoutingQuestions(t.board, t.dir, new Date(askedAt + 1000))
-  assert.equal(before.enabled, true)
-  assert.equal(before.pending.some((item) => item.id === plannerId), true)
-  assert.equal(needsQuestionState(t.board, t.dir, t.board.get(plannerId)).question, undefined)
-  const timed = syncRoutingQuestions(t.board, t.dir, new Date(askedAt + 31 * 60_000))
-  assert.equal(timed.pending.some((item) => item.id === plannerId), false)
-  assert.equal(foldQuestions(t.board.events, plannerId)[0]?.escalated?.rule, "timeout")
+  assert.deepEqual(before, { enabled: false, pending: [] })
   assert.equal(needsQuestionState(t.board, t.dir, t.board.get(plannerId)).question?.text, "Which cache?")
+  const timed = syncRoutingQuestions(t.board, t.dir, new Date(askedAt + 31 * 60_000))
+  assert.equal(timed.enabled, false)
+  assert.equal(foldQuestions(t.board.events, plannerId)[0]?.state, "open")
+  assert.equal(needsQuestionState(t.board, t.dir, t.board.get(failedId)).question?.text, "Which pool?")
 
   routing(t.dir, "owner")
   const ownerId = readyTask(t, "Owner route")
@@ -119,7 +123,7 @@ test("open questions keep the route recorded when they were filed", () => {
     events: [{ seq: 1, ts: "2026-06-01T00:00:00.000Z", type: "block", data: { id: "T-9", kind: "question", cause: "Old?", role: "builder", topic: "technical" } }],
     get: () => ({ id: "T-9", kind: "task", fields: {}, cites: [], links: [] }),
   }, t.dir, { id: "T-9", kind: "task", fields: {}, cites: [], links: [] })
-  assert.equal(legacy.question?.text, "Old?")
+  assert.equal(legacy.question, undefined)
   routing(t.dir, "owner")
   const legacyOwner = needsQuestionState({
     events: [{ seq: 1, ts: "2026-06-01T00:00:00.000Z", type: "block", data: { id: "T-9", kind: "question", cause: "Old?", role: "builder", topic: "technical" } }],
@@ -209,7 +213,7 @@ test("checked send-back returns the card to Ready", () => {
   assert.equal(row.canSendBack, true)
   t.board.overrule({ id: task.id, ref, seq: row.seq, text: "No.", sendBack: true })
   assert.equal(t.board.get(task.id).run.phase, "queued")
-  assert.match(overruleNotice(true, true, task.id, "builder"), /sent back to Ready/)
+  assert.equal(overruleNotice(true, true, task.id, "builder"), `Overruled. ${task.id} sent back to Ready.`)
   const staleId = readyTask(t, "Finished")
   t.board.claim("builder", A, staleId)
   t.board.block(A.session, staleId, "question", "Already done?", "technical")
@@ -220,8 +224,9 @@ test("checked send-back returns the card to Ready", () => {
   const staleRow = settledView(t.board, boardDir).rows.find((item) => item.id === staleId)!
   const stale = t.board.overrule({ id: staleId, ref: staleRef, seq: staleRow.seq, text: "No.", sendBack: true })
   assert.equal(stale.sentBack, false)
-  assert.match(overruleNotice(true, stale.sentBack, staleId, "builder"), /could not be sent back/)
-  assert.match(overruleNotice(true, false, staleId, "builder"), /Saved|could not be sent back/)
-  assert.match(overruleNotice(false, false, staleId, "builder"), /notified/)
+  assert.equal(overruleNotice(true, stale.sentBack, staleId, "builder"), `Overruled. Saved, but ${staleId} could not be sent back.`)
+  assert.equal(overruleNotice(true, false, staleId, "builder"), `Overruled. Saved, but ${staleId} could not be sent back.`)
+  assert.equal(overruleNotice(true, undefined, staleId, "builder"), `Overruled. Saved, but ${staleId} could not be sent back.`)
+  assert.equal(overruleNotice(false, false, staleId, "builder"), "Overruled. builder notified.")
   t.board.close()
 })

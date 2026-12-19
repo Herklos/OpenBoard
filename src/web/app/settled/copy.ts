@@ -11,7 +11,12 @@ export function clock(value?: unknown): string {
   return Number.isNaN(date.getTime()) ? "" : `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-export function questionFormKey(id: string, ref: unknown): string {
+export function questionFormKey(id: string | { id?: unknown; question?: unknown }, ref?: unknown): string {
+  if (typeof id === "object") {
+    const question = id.question
+    const next = question && typeof question === "object" ? (question as { ref?: unknown }).ref : undefined
+    return questionFormKey(String(id.id ?? ""), next)
+  }
   return `${id}:${typeof ref === "number" ? ref : ""}`
 }
 
@@ -55,7 +60,8 @@ export function bulkApprovable(item: { seen?: unknown }): boolean {
 
 export function overruleNotice(sendBack: boolean, sentBack: boolean | undefined, id: string, asker: string): string {
   if (!sendBack) return `Overruled. ${asker} notified.`
-  return sentBack === false ? `Overruled. ${id} could not be sent back.` : `Overruled. ${id} sent back to Ready.`
+  if (sentBack === true) return `Overruled. ${id} sent back to Ready.`
+  return `Overruled. Saved, but ${id} could not be sent back.`
 }
 
 export function postDisposition(status: number, requestId: string | undefined, thrown = false): "queued" | "failed" {
@@ -74,18 +80,17 @@ export type WatchSnap = { id: string; seen: boolean; polls?: number }
 
 const WATCH_BOUND = 3
 
-export function stepWatches(watches: readonly WatchSnap[], items: readonly { requestId?: string; state?: string }[], refusedIds: readonly string[], settledIds: readonly string[] = []): { watches: WatchSnap[]; events: { id: string; outcome: "applied" | "refused" | "cancelled" }[] } {
-  const events: { id: string; outcome: "applied" | "refused" | "cancelled" }[] = []
+export function stepWatches(watches: readonly WatchSnap[], items: readonly { requestId?: string; state?: string }[], refusedIds: readonly string[], _settledIds: readonly string[] = []): { watches: WatchSnap[]; events: { id: string; outcome: "applied" | "refused" | "cancelled" | "unconfirmed" }[] } {
+  const events: { id: string; outcome: "applied" | "refused" | "cancelled" | "unconfirmed" }[] = []
   const next: WatchSnap[] = []
   for (const watch of watches) {
     const hit = items.find((row) => row.requestId === watch.id)
-    const refused = refusedIds.includes(watch.id)
-    if (refused) { events.push({ id: watch.id, outcome: "refused" }); continue }
+    if (refusedIds.includes(watch.id)) { events.push({ id: watch.id, outcome: "refused" }); continue }
     if (hit?.state === "done" || hit?.state === "applied") { events.push({ id: watch.id, outcome: "applied" }); continue }
     if (hit) { next.push({ id: watch.id, seen: true, polls: 0 }); continue }
-    if (settledIds.includes(watch.id)) { events.push({ id: watch.id, outcome: "applied" }); continue }
     const polls = (watch.polls ?? 0) + 1
-    if (watch.seen || polls >= WATCH_BOUND) { events.push({ id: watch.id, outcome: "cancelled" }); continue }
+    if (watch.seen) { events.push({ id: watch.id, outcome: "cancelled" }); continue }
+    if (polls >= WATCH_BOUND) { events.push({ id: watch.id, outcome: "unconfirmed" }); continue }
     next.push({ id: watch.id, seen: false, polls })
   }
   return { watches: next, events }

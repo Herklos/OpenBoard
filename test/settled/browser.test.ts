@@ -6,7 +6,7 @@ import { loadConfig } from "../../src/config.ts"
 import { drainInbox } from "../../src/inbox.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
-import { readSettledAcks } from "../../src/routing/settled.ts"
+import { readSettledAcks, settledView } from "../../src/routing/settled.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
 import { A, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSession } from "../helpers.ts"
@@ -146,16 +146,20 @@ test("planner-first questions, settled review, drawer, and settings", { skip: sk
     await page.read(`(() => { const area = document.querySelector(".need.q textarea"); area.value = "Not this week."; area.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
     await page.read(`document.querySelector("article.need.q").focus(); true`)
     assert.equal(await page.read(`document.activeElement === document.querySelector("article.need.q")`), true)
-    await page.read(`document.querySelector(".need.q .q-acts .btn-accent").click(); true`)
+    await page.read(`document.querySelector(".need.q .q-acts .btn-accent").focus(); true`)
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 })
     assert.equal(await page.until(`(document.querySelector(".toast")?.textContent || "").includes("queued")`), true)
     assert.match(String(await page.read(`document.querySelector(".need.q .btn-accent")?.textContent || ""`)), /Queued/)
     await land()
     assert.equal(await page.until(`!(document.querySelector(".need.q")?.innerText || "").includes("Ship this week")`), true)
     assert.equal(foldQuestions(board.events, other.id).find((item) => item.question.startsWith("Ship this week?"))?.answer, "Not this week.")
-    assert.equal(await page.read(`document.activeElement && document.activeElement !== document.body`), true)
+    assert.equal(await page.read(`document.activeElement !== document.body && document.activeElement?.hasAttribute("tabindex")`), true)
     const settled = String(await page.read(`document.querySelector(".settled")?.innerText || ""`))
     assert.match(settled, /Settled without you/)
-    assert.match(settled, /Last 7 days:/)
+    const week = settledView(board, boardDir).week
+    const pct = Math.round((week.overruleRate ?? 0) * 100)
+    assert.match(settled, new RegExp(`Last 7 days: ${week.settled} settled · ${week.overruled} overruled \\(${pct}%\\)`))
     const order = await page.read(`(() => {
       const page = document.querySelector("[data-needs-page]")
       const settled = document.querySelector(".settled")
@@ -213,8 +217,18 @@ test("planner-first questions, settled review, drawer, and settings", { skip: sk
     const qi = place.indexOf("Questions")
     assert.ok(qi > place.indexOf("Appearance") && qi < place.indexOf("Runner"))
     assert.equal(await page.read(`document.querySelector("[data-questions-settings] input[value='planner_first']")?.checked === true`), true)
-    assert.equal(await page.read(`document.querySelector("[data-timeout-minutes]")?.value`), "30")
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    assert.equal(await page.until(`document.querySelector("[data-timeout-minutes]")`), true)
+    assert.match(String(await page.read(`document.querySelector("[data-timeout-minutes]")?.closest("label")?.innerText || ""`)), /minutes/)
+    const timeoutWidth = Number(await page.read(`document.querySelector("[data-timeout-minutes]").getBoundingClientRect().width`))
+    assert.ok(timeoutWidth >= 60, String(timeoutWidth))
+    assert.equal(await page.read(overflow), true)
+    await page.read(`document.querySelector("[data-timeout-minutes]").focus(); true`)
+    assert.equal(await page.read(`document.activeElement === document.querySelector("[data-timeout-minutes]")`), true)
     await page.read(`(() => { const input = document.querySelector("[data-timeout-minutes]"); input.value = "15"; input.dispatchEvent(new Event("input", { bubbles: true })); input.dispatchEvent(new Event("blur", { bubbles: true })); return true })()`)
+    const timeoutAxe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id + " " + item.impact + " " + item.help))`) as string[]
+    assert.deepEqual(timeoutAxe, [], JSON.stringify(timeoutAxe))
+    assert.equal(await page.read(`document.querySelector("[data-timeout-minutes]")?.value`), "15")
     assert.equal(await page.until(`(document.querySelector(".toast")?.textContent || "").includes("15 minutes")`), true)
     assert.match(readFileSync(join(boardDir, "config.yaml"), "utf8"), /timeout_minutes: 15/)
     await page.read(`document.querySelector("[data-questions-settings] input[value='owner']").click(); true`)

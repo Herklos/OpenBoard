@@ -30,7 +30,7 @@ export function syncRoutingQuestions(board: Board, boardDir: string, now: Date):
       pending.push({ id: record.id, title: record.title, ref: q.ref, question: q.question, askedBy: q.askedBy, at: q.at, ...(q.topic ? { topic: q.topic } : {}) })
     }
   }
-  return { enabled: cfg.questions === "planner_first" || pending.length > 0, pending }
+  return { enabled: cfg.questions === "planner_first", pending }
 }
 
 export function buildQuestionPrompt(boardDir: string, pending: readonly Pick<PendingQuestion, "id" | "title" | "ref" | "question" | "askedBy" | "topic">[]): string {
