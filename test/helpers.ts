@@ -219,7 +219,7 @@ export const stylesReadySource = `(async () => {
 
 type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
 
-const startupErrorTrap = `(() => { const errors = window.__obStartupErrors = []; addEventListener("error", (e) => { if (e instanceof ErrorEvent) errors.push(e.message || "error"); else if (e.target && e.target.tagName === "SCRIPT") errors.push("script:" + (e.target.getAttribute?.("src") || e.target.src || "")) }, true); addEventListener("unhandledrejection", (e) => { errors.push(String(e.reason)) }) })()`
+const startupErrorTrap = `(() => { const errors = window.__obStartupErrors = []; addEventListener("error", (e) => { if (e instanceof ErrorEvent) errors.push(e.message || "error"); else if (e.target && e.target.tagName === "SCRIPT") errors.push("script:" + (e.target.getAttribute?.("src") || e.target.src || "")) }, true); addEventListener("unhandledrejection", (e) => { errors.push(String(e.reason)) }); if (typeof window.fetch === "function") { const orig = window.fetch; window.fetch = function(input, init) { const url = typeof input === "string" ? input : input?.url || ""; if (/\\/api\\//.test(url)) window.__obApiStarted = true; return orig.call(this, input, init) } } })()`
 
 
 export async function openChromeSession(url: string, release: () => Promise<void>, setup: [string, object?][] = []) {
@@ -424,12 +424,13 @@ export async function waitForMounted(
   while (Date.now() < until) {
     const readyDoc = Boolean(await page.read(`!window.__obReloading && (!${JSON.stringify(Boolean(search))} || location.search === ${JSON.stringify(search ?? "")})`))
     if (readyDoc) {
+      if (await page.read(`(window.__obStartupErrors || []).some((e) => !String(e).startsWith("script:"))`)) return false
       if (await page.read(`document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? -1) === 0`)) {
         if (!emptySince) emptySince = Date.now()
         if (Date.now() - emptySince >= 1_500) {
           const step = await page.read(`(() => {
             if ((window.__obStartupErrors || []).some((e) => !String(e).startsWith("script:"))) return "error"
-            const booted = (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
+            const booted = Boolean(window.__obApiStarted) || (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
             if (booted || ${reloads} >= 2 || document.readyState !== "complete" || (document.querySelector("#app")?.childElementCount ?? -1) !== 0) return "wait"
             window.__obReloading = true
             location.reload()
