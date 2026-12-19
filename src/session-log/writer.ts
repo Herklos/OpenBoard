@@ -52,7 +52,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     const capRow = rowOf({ ts: line.ts, id: "cap", type: "cap" })
     const reserve = buf.capped ? 0 : Buffer.byteLength(capRow)
     if (!buf.capped && size + pending() + Buffer.byteLength(rowOf(line)) + reserve > FILE_CAP) {
-      if (size + pending() + Buffer.byteLength(capRow) <= FILE_CAP) buf.lines.push(capRow)
+      buf.lines.push(capRow)
       buf.capped = true
       cappedIds.add(id)
     }

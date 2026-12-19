@@ -354,6 +354,20 @@ test("rendered tool rows show the child-session link and the full group summary"
   ui.render(null, root)
 })
 
+test("an expanded tool keeps the error under the row and not again in the panel", () => {
+  const root = installDom()
+  const ui = uiMod
+  ui.render(ui.LogBlocks([
+    { k: "tool", id: "sh", u: "bash", s: "error", g: "npm test", err: "boom-secret", cmd: "npm test", output: "nope" },
+  ], false, true, new Set(["sh"]), () => {}), root)
+  const blocks = walk(root).filter((node) => node.nodeType === 1 && node.getAttribute("class") === "bh" && (node.textContent ?? "").startsWith("Error"))
+  assert.equal(blocks.length, 0)
+  const errors = walk(root).filter((node) => node.nodeType === 1 && node.getAttribute("class") === "er")
+  assert.equal(errors.length, 1)
+  assert.equal(errors[0]!.textContent, "boom-secret")
+  ui.render(null, root)
+})
+
 test("thinking preview, copy toasts, tool row name and End focus", async () => {
   const root = installDom()
   const ui = uiMod

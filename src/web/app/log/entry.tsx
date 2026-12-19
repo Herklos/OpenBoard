@@ -5,8 +5,9 @@ import { Drawer, logBones } from "../ui/drawer.tsx"
 type P = { session: string; card: string; onClose: () => void }
 
 export function armCss(): Promise<void> {
-  const node = (document.getElementById("lc") ?? document.head.appendChild(Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" }))) as HTMLLinkElement
-  if (node.sheet) return Promise.resolve()
+  let node = document.getElementById("lc") as HTMLLinkElement | null
+  if (node?.sheet) return Promise.resolve()
+  node ??= document.head.appendChild(Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" })) as HTMLLinkElement
   return new Promise((ok, fail) => {
     node.onload = () => ok()
     node.onerror = () => { node.remove(); fail(new Error("css")) }

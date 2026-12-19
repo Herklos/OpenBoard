@@ -6,6 +6,10 @@ import { join } from "node:path"
 import { appendActivity } from "../../src/activity.ts"
 import { fileGen, noteSessionId, pruneTranscripts, readTranscript, sessionPath } from "../../src/session-log/read.ts"
 import { clipBytes, redactSecrets } from "../../src/session-log/redact.ts"
+import { FILE_CAP } from "../../src/session-log/types.ts"
+import { Runner } from "../../src/runner/class.ts"
+import type { ActiveSession } from "../../src/runner/types.ts"
+import { tmpBoard } from "../helpers.ts"
 import { mergeFetched } from "../../src/web/app/log/log-merge.ts"
 import { attachTranscript } from "../../src/session-log/writer.ts"
 import { watchSessionLogs } from "../../src/session-log/route.ts"
@@ -253,4 +257,116 @@ test("fallback cursor, mixed budget, capped terminal tools, live empty, and stab
   const prior = [{ ts: "t", id: "call-1", type: "tool" as const, tool: "read", status: "running" as const }]
   const kept = mergeFetched(40, prior, 10, { next: 20, lines: [{ ts: "t", id: "call-1", type: "tool", tool: "read", status: "completed" }] }, false)
   assert.equal(kept.lines.some((line) => line.type === "tool" && line.status === "completed"), true)
+})
+
+test("flag assignments stay redacted on always-on bash target and cmd", () => {
+  const dir = board()
+  const w = writer(dir, [])
+  const command = `login --password=hunter22secretVALUE --token="abc def" --api-key=sk-live-secret`
+  w.onEvent({
+    type: "message.part.updated",
+    data: { sessionID: "ses_ok", part: { id: "t", callID: "c", type: "tool", tool: "bash", state: { status: "completed", input: { command } } } },
+  })
+  w.flush()
+  const raw = readFileSync(sessionPath(dir, "ses_ok"), "utf8")
+  assert.equal(raw.includes("hunter22secretVALUE"), false)
+  assert.equal(raw.includes("abc def"), false)
+  assert.equal(raw.includes("sk-live-secret"), false)
+  const line = JSON.parse(raw.trim()) as { target?: string; cmd?: string }
+  assert.match(line.target ?? "", /--password=\[redacted\]/)
+  assert.match(line.target ?? "", /--token=\[redacted\]/)
+  assert.match(line.cmd ?? "", /--api-key=\[redacted\]/)
+  assert.equal((line.cmd ?? "").includes("hunter22secretVALUE"), false)
+  const page = readTranscript(dir, "ses_ok", 0, undefined, { show: ["output"], readOnly: false, roots: [] })
+  const shown = page?.lines.find((row) => row.type === "tool")
+  const again = shown && shown.type === "tool" ? `${shown.target ?? ""}\n${shown.cmd ?? ""}` : ""
+  assert.equal(again.includes("hunter22secretVALUE"), false)
+  assert.equal(again.includes("abc def"), false)
+  w.close()
+})
+
+test("a finished parent keeps a live child until the child ends", async () => {
+  const t = tmpBoard()
+  const now = new Date("2026-06-01T00:00:00.000Z")
+  const runner = new Runner({
+    board: t.board, boardDir: t.dir, now: () => now, sandbox: "on", env: {},
+    familyOfAgent: async () => "openai",
+    client: { create: async () => "nope", prompt: async () => {}, wait: async () => {}, interrupt: async () => {} },
+  })
+  const session = { role: "builder", lastActivity: 0, startedAt: now.getTime(), steps: 1, noneInARow: 0, progress: true, stepLimit: 30 } as ActiveSession
+  runner.active.set("parent", session)
+  runner.noteChild("parent", "child")
+  const log = attachTranscript(join(t.dir, "b"), {
+    owns: (id) => runner.tracking(id), show: () => ["text"], now: () => now, roots: () => [],
+  })
+  await runner.finish("parent", session, "step_limit")
+  assert.equal(runner.active.has("parent"), false)
+  assert.equal(runner.owns("child"), true)
+  assert.equal(runner.tracking("child"), true)
+  log.onEvent({ type: "message.part.updated", data: { sessionID: "child", part: { id: "p", type: "text", text: "still-here", time: { end: 1 } } } })
+  log.flush()
+  assert.match(readFileSync(sessionPath(join(t.dir, "b"), "child"), "utf8"), /still-here/)
+  runner.childDone("child")
+  assert.equal(runner.children.has("child"), false)
+  assert.equal(runner.retained.has("child"), false)
+  assert.equal(runner.tracking("child"), false)
+  log.close()
+})
+
+test("child activity refreshes the parent idle clock", () => {
+  const t = tmpBoard()
+  let now = 1_000_000
+  const runner = new Runner({
+    board: t.board, boardDir: t.dir, now: () => new Date(now), sandbox: "on", env: {},
+    familyOfAgent: async () => "openai",
+    client: { create: async () => "nope", prompt: async () => {}, wait: async () => {}, interrupt: async () => {} },
+  })
+  const session = { role: "builder", lastActivity: now, startedAt: now, steps: 0, noneInARow: 0, progress: false, stepLimit: 30 } as ActiveSession
+  runner.active.set("parent", session)
+  runner.noteChild("parent", "child")
+  now += 90_000
+  runner.noteActivity("child")
+  assert.equal(session.lastActivity, now)
+  assert.ok(now - session.lastActivity < 120_000)
+})
+
+test("v2 tool names are dropped when the session ends", () => {
+  const dir = board()
+  const w = writer(dir, [])
+  w.onEvent({ type: "session.tool.input.started", data: { sessionID: "ses_ok", id: "call-1", name: "bash" } })
+  w.onEvent({ type: "session.deleted", data: { sessionID: "ses_ok" } })
+  w.onEvent({ type: "session.tool.success", data: { sessionID: "ses_ok", id: "call-1", content: [{ type: "text", text: "ok" }] } })
+  w.flush()
+  const raw = readFileSync(sessionPath(dir, "ses_ok"), "utf8")
+  assert.equal(raw.includes('"tool":"bash"'), false)
+  assert.match(raw, /"tool":"tool"/)
+  w.close()
+})
+
+test("v2 reasoning records duration when the text gate is off", async () => {
+  const dir = board()
+  const w = writer(dir, [])
+  w.onEvent({ type: "session.reasoning.started", data: { sessionID: "ses_ok", assistantMessageID: "m", ordinal: 1 } })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  w.onEvent({ type: "session.reasoning.ended", data: { sessionID: "ses_ok", assistantMessageID: "m", ordinal: 1, text: "hidden-thought" } })
+  w.flush()
+  const raw = readFileSync(sessionPath(dir, "ses_ok"), "utf8")
+  assert.equal(raw.includes("hidden-thought"), false)
+  const line = raw.split("\n").map((row) => row ? JSON.parse(row) as { type?: string; ms?: number; end?: boolean } : undefined).find((row) => row?.type === "reasoning" && row.end)
+  assert.ok(line && typeof line.ms === "number" && line.ms > 0)
+  w.close()
+})
+
+test("the cap record is stored when the file is one byte under 2 MB", () => {
+  const dir = board()
+  const file = sessionPath(dir, "ses_ok")
+  mkdirSync(join(dir, "state", "sessions"), { recursive: true })
+  writeFileSync(file, Buffer.alloc(FILE_CAP - 1, 0x0a))
+  const w = writer(dir, [])
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "t", callID: "c", type: "tool", tool: "read", state: { status: "completed", input: { filePath: "overflow-line.ts" } } } } })
+  w.flush()
+  const raw = readFileSync(file, "utf8")
+  assert.match(raw, /"type":"cap"/)
+  assert.equal(raw.includes("overflow-line.ts"), false)
+  w.close()
 })

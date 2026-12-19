@@ -4,7 +4,7 @@ import { eventSentence } from "../event-label.ts"
 import type { TodayFacts } from "../live.ts"
 import { homePill, humanDuration } from "./model.ts"
 
-export type LiveEvent = { seq?: number; t: string; verb: string; target?: string; session?: string; reason?: string }
+export type LiveEvent = { seq?: number; t: string; verb: string; target?: string; session?: string; reason?: string; kind?: string }
 export type LiveAgent = {
   role: string
   state?: string

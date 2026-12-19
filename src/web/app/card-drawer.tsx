@@ -1,7 +1,7 @@
 import type { ComponentChildren, ComponentType } from "preact"
 import { useEffect, useState } from "preact/hooks"
 import { liveEvents, loadCardEvents, loadRecord, needs, openId, openSession, panel, routeKey, writeMode } from "./data.ts"
-import { clearSession, formatHash, hashParams, hashPath, logHref, openLog, sessionInHash } from "./route.ts"
+import { clearSession, formatHash, hashParams, hashPath, sessionInHash, logLink } from "./route.ts"
 import { ActionRow } from "./actions.tsx"
 import { Activity, AlertCircle, AlertTriangle, Check, ChevronRight, Copy, FileText, GitBranch, Pencil, Play, Search, Square, Terminal, X } from "lucide-preact"
 import { activityIconName, childIconName, type ChildIconName } from "./activity-icon.ts"
@@ -22,14 +22,15 @@ import { DrawerQuestions } from "./settled/drawer-questions.tsx"
 
 type LogProps = { session: string; card: string; onClose: () => void }
 
-function useLogEntry(): ComponentType<LogProps> | null {
-  const [View, setView] = useState<ComponentType<LogProps> | null>(null)
+function useLogEntry(s: string): ComponentType<LogProps> | null {
+  const [V, setV] = useState<ComponentType<LogProps> | null>(null)
   useEffect(() => {
+    if (!s) return
     let on = true
-    void import("./log/entry.tsx").then((mod) => { if (on) setView(() => mod.LogEntry) })
+    void import("./log/entry.tsx").then((m) => { if (on) setV(() => m.LogEntry) })
     return () => { on = false }
-  }, [])
-  return View
+  }, [s])
+  return V
 }
 
 function parkedInfo(record: Record<string, unknown>, id: string): ParkedInfo | null {
@@ -115,7 +116,7 @@ function TimelineBlock({ group, expanded, onToggle }: { group: TimelineGroup; ex
         <EventIcon event={{ seq: 0, t: "", verb: group.outcome || group.label }} />
         <span>{bits.join(" · ")}</span>
       </button>
-      {group.key.startsWith("session:") ? <a class="linkish cluster" href={logHref(group.key.slice(8))} onClick={(event) => { event.preventDefault(); openLog(group.key.slice(8), undefined, event.currentTarget) }}>View log</a> : null}
+      {group.key.startsWith("session:") ? <a class="linkish cluster" {...logLink(group.key.slice(8))}>View log</a> : null}
       {expanded ? <ul>{group.events.map((event) => {
         const label = eventLabel(event)
         return <li key={`${event.seq}-${event.target ?? ""}`} class="timeline-child"><ChildIcon event={event} /><span class="label" title={label}>{label}</span><time dateTime={event.t}>{childTime(groupOrigin(group), event.t)}</time></li>
@@ -155,7 +156,7 @@ function cardHash(id: string): void { editHash(id, true) }
 function dropCard(id: string): void { editHash(id, false) }
 
 export function CardDrawer({ id, onClose }: { id: string; onClose: () => void }) {
-  const LogEntry = useLogEntry()
+  const LogEntry = useLogEntry(openSession.value)
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [events, setEvents] = useState<TimelineEvent[]>([])
   const [older, setOlder] = useState(false)
@@ -268,7 +269,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       panel.value = "new"
     }
   }
-  if (openSession.value) return LogEntry ? <LogEntry session={openSession.value} card={id} onClose={close} /> : <Drawer title="Session log" onClose={close}>{logBones()}</Drawer>
+  if (openSession.value) return LogEntry ? <LogEntry session={openSession.value} card={id} onClose={close} /> : <Drawer title="Session log" view="log" onClose={close}><link id="lc" rel="stylesheet" href="/log.css" />{logBones()}</Drawer>
   return (
     <Drawer title={ready ? title : id} labelledBy={ready ? "card-title" : undefined} focusSelector={ready ? "#card-title" : undefined} onClose={close}>
       <div class="drawer-head">

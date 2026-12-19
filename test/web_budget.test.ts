@@ -39,14 +39,20 @@ test("built browser assets fit the byte budget", async () => {
   }
   const fromApp = reach("app.js", staticOf)
   const logName = logChunk[0].replace(/^\//, "")
+  const logRoots = Object.entries(pageAssets)
+    .filter(([path, asset]) => path.endsWith(".js") && !fromApp.has(path.replace(/^\//, "")) && (asset.body.includes("openboard-log-view") || asset.body.includes("/log.css")))
+    .map(([path]) => path.replace(/^\//, ""))
+  assert.ok(logRoots.includes(logName), "log view chunk is a log root")
   assert.equal(fromApp.has(logName), false, "/app.js statically imports the log chunk")
+  for (const name of logRoots) assert.equal(fromApp.has(name), false, `/app.js statically imports ${name}`)
   for (const name of fromApp) {
     const body = name === "app.js" ? appJs : pageAssets[`/${name}`]?.body ?? ""
     for (const marker of ["openboard-log-view", "Web search", "Log copied.", "Thought for", "Updating todos"]) {
       assert.equal(body.includes(marker), false, `${name} contains ${marker}`)
     }
   }
-  const fromLog = reach(logName, linked)
+  const fromLog = new Set<string>()
+  for (const root of logRoots) for (const name of reach(root, linked)) fromLog.add(name)
   const logMark = /openboard-log-view|Web search|Log copied\.|Thought for|Updating todos/
   let logBytes = 0
   for (const name of fromLog) {
@@ -58,8 +64,8 @@ test("built browser assets fit the byte budget", async () => {
   let startup = 0
   for (const name of fromApp) startup += Buffer.byteLength(name === "app.js" ? appJs : pageAssets[`/${name}`]?.body ?? "")
   assert.ok(startup <= 270_877, `startup js is ${startup} B (limit 270877 B)`)
-  assert.ok(logBytes <= 18_100, `log chunk is ${logBytes} B (limit 18100 B)`)
-  assert.ok(sum <= 417_200, `js chunks sum to ${sum} B (limit 417200 B)`)
+  assert.ok(logBytes <= 19_110, `log chunk is ${logBytes} B (limit 19110 B)`)
+  assert.ok(sum <= 417_122, `js chunks sum to ${sum} B (limit 417122 B)`)
 })
 
 function call(port: number, path: string): Promise<{ status: number; type: string }> {

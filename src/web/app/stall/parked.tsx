@@ -1,6 +1,6 @@
 import { CirclePause } from "lucide-preact"
 import { needs } from "../data.ts"
-import { logHref, openLog } from "../route.ts"
+import { logLink } from "../route.ts"
 import { decidePayload, type Seen } from "../model.ts"
 import { toast } from "../ui/toast.tsx"
 import { say } from "../ui/use-action.tsx"
@@ -105,7 +105,7 @@ export function ParkCallout({ id, parked, role, limit, record }: { id: string; p
             const stamp = parked.attemptTimes?.[index] ?? parked.last
             const at = stamp ? formatReset(stamp) : ""
             return (
-              <li key={session}>{at || "—"} · {session} · {parked.errorCode || "error"} · <a class="btn btn-ghost" href={logHref(session, id)} onClick={(event) => { event.preventDefault(); openLog(session, id, event.currentTarget) }}>View log</a></li>
+              <li key={session}>{at || "—"} · {session} · {parked.errorCode || "error"} · <a class="btn btn-ghost" {...logLink(session, id)}>View log</a></li>
             )
           })}
         </ol>

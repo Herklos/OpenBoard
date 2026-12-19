@@ -213,32 +213,23 @@ export function sessionInHash(hash: string): { session: string; card: string } {
   return { session: hit ? decodeHashPart(hit[1]!) : params.get("session") || "", card: params.get("card") || params.get("record") || "" }
 }
 
-function hashFor(session: string, card?: string): string {
-  const [params, path] = bits(location.hash)
-  params.set("session", session)
-  if (card) params.set("card", card)
-  return formatHash(path, params)
-}
-
-export const logHref = (session: string, card?: string): string => { try { return hashFor(session, card) } catch { return "#/" } }
-
-export function openLog(session: string, card?: string, opener?: EventTarget | null): void {
+const hashFor = (s: string, c?: string) => { const [p, path] = bits(location.hash); p.set("session", s); if (c) p.set("card", c); return formatHash(path, p) }
+export const logHref = (s: string, c?: string): string => { try { return hashFor(s, c) } catch { return "#/" } }
+export function openLog(s: string, c?: string, o?: EventTarget | null): void {
   try {
-    if (opener instanceof HTMLElement) noteDrawerOpener(opener)
-    openSession.value = session
-    if (card) openId.value = card
-    const next = hashFor(session, card)
-    if (location.hash !== next) history.pushState({ obCard: card || "" }, "", next)
-  } catch { /* unit tests have no location */ }
+    if (o instanceof HTMLElement) noteDrawerOpener(o)
+    openSession.value = s; if (c) openId.value = c
+    const h = hashFor(s, c)
+    if (location.hash !== h) history.pushState({ obCard: c || "" }, "", h)
+  } catch { /* no location */ }
 }
-
 export function clearSession(): void {
   openSession.value = ""
   try {
-    const [params, path] = bits(location.hash)
-    if (!params.has("session")) return
-    params.delete("session")
-    history.replaceState(history.state, "", formatHash(path, params))
-  } catch { /* unit tests have no location */ }
+    const [p, path] = bits(location.hash)
+    if (p.has("session")) { p.delete("session"); history.replaceState(history.state, "", formatHash(path, p)) }
+  } catch { /* no location */ }
 }
 
+
+export const logLink = (s: string, c?: string, after?: () => void) => ({ href: logHref(s, c), onClick: (e: Event) => { e.preventDefault(); openLog(s, c, e.currentTarget); after?.() } })

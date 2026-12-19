@@ -143,6 +143,7 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
       }
     }
     try { this.deps.onSessionEnd?.(id) } catch { /* transcript flush */ }
+    this.keepChildren(id)
     this.active.delete(id)
     this.reserved.delete(id)
     if (record) {

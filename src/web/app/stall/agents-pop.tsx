@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { go, home, liveAgents, needs, openId, postAction, shellStatus, writeMode } from "../data.ts"
-import { logHref, openLog } from "../route.ts"
+import { logLink } from "../route.ts"
 import { formatElapsed } from "../present.ts"
 import { agentsPopover, type AgentPill, type SessionRow } from "../states.ts"
 import { IdChip } from "../ui/id-chip.tsx"
@@ -147,7 +147,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
                 </span>
                 <span class="ap-name">{row.title}</span>
               </button>
-              {row.session ? <a class="linkish" href={logHref(row.session, row.card)} onClick={(event) => { event.preventDefault(); openLog(row.session!, row.card, event.currentTarget); onClose() }}>View log</a> : null}
+              {row.session ? <a class="linkish" {...logLink(row.session, row.card, onClose)}>View log</a> : null}
             </li>
           })}
         </ul>

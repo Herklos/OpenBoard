@@ -17,6 +17,17 @@ export type V2Host = {
 }
 
 const names = new Map<string, Map<string, string>>()
+const reasoningAt = new Map<string, number>()
+
+const forget = (id: string) => {
+  if (!id) return
+  names.delete(id)
+  const prefix = `${id}\0`
+  for (const key of reasoningAt.keys()) if (key.startsWith(prefix)) reasoningAt.delete(key)
+}
+
+const ended = (type: string, data: Data): boolean => type === "session.idle" || type === "session.error" || type === "session.deleted" || type === "session.execution.ended"
+  || (type === "session.status" && (data.status === "idle" || data.state === "idle"))
 
 const bag = (ev: { data?: unknown }): Data | undefined => ev.data && typeof ev.data === "object" ? ev.data as Data : undefined
 
@@ -54,6 +65,7 @@ export function handleV2(ev: { type?: string; data?: unknown }, host: V2Host): b
   const data = bag(ev)
   if (!data) return true
   const id = sid(data)
+  if (ended(type, data)) { forget(id); return true }
   if (type === "session.created") {
     const parent = data.parentID
     if (typeof parent === "string" && id) host.adopt(parent, id)
@@ -67,6 +79,7 @@ export function handleV2(ev: { type?: string; data?: unknown }, host: V2Host): b
     const outcome = type.endsWith("succeeded") ? "done" : type.endsWith("failed") ? "failed" : "interrupted"
     host.life(id, { ended: host.now(), outcome })
     host.finishSession(id)
+    forget(id)
     return true
   }
   if (type === "session.step.started") {
@@ -86,6 +99,7 @@ export function handleV2(ev: { type?: string; data?: unknown }, host: V2Host): b
   }
   if (type === "session.text.started" || type === "session.reasoning.started") {
     if (message) host.role(id, message)
+    if (type === "session.reasoning.started") reasoningAt.set(`${id}\0${partId("reasoning", message, data.ordinal)}`, Date.now())
     return true
   }
   const kind = type.startsWith("session.reasoning.") ? "reasoning" : type.startsWith("session.text.") ? "text" : ""
@@ -96,7 +110,10 @@ export function handleV2(ev: { type?: string; data?: unknown }, host: V2Host): b
       host.arm(id)
     }
     if (type.endsWith(".ended")) {
-      host.part(id, { id: pid, type: kind, messageID: message, role: "assistant", text: typeof data.text === "string" ? data.text : "", time: { end: 1 } })
+      const stamp = kind === "reasoning" ? reasoningAt.get(`${id}\0${pid}`) : undefined
+      if (kind === "reasoning") reasoningAt.delete(`${id}\0${pid}`)
+      const end = Date.now()
+      host.part(id, { id: pid, type: kind, messageID: message, role: "assistant", text: typeof data.text === "string" ? data.text : "", time: stamp === undefined ? { end: 1 } : { start: stamp, end: end > stamp ? end : stamp + 1 } })
       host.arm(id)
     }
     return true

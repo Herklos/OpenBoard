@@ -375,6 +375,10 @@ export default {
           const text = activityText(ev)
           if (text) live.noteText(id, text.body, text.final)
           try { transcript?.onEvent(ev) } catch { /* one session cannot stop the subscription */ }
+          const kind = ev?.type
+          const status = (ev?.data as { status?: unknown; state?: unknown } | undefined)
+          const idle = kind === "session.status" && (status?.status === "idle" || status?.state === "idle")
+          if ((idle || kind === "session.idle" || kind === "session.error" || kind === "session.deleted" || kind === "session.execution.ended" || kind === "session.execution.succeeded" || kind === "session.execution.failed" || kind === "session.execution.interrupted") && (live.children.has(id) || live.retained.has(id))) live.childDone(id)
         }
       })().catch(() => {})
       }

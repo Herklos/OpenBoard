@@ -34,7 +34,6 @@ function rowView(row: ToolRow, open: boolean, toggle: (id: string, tail?: boolea
     todos ?? blk("Input", row.input),
     blk("Diff", row.diff),
     blk("Output", row.output),
-    blk("Error", row.err),
     note ? el("p", "sln", note) : null,
   ])
   const childId = row.child && CHILD.test(row.child) ? row.child : ""

@@ -18,6 +18,7 @@ export function owns(this: Runner, id: string): boolean {
   let cur = id
   while (cur && !seen.has(cur)) {
     seen.add(cur)
+    if (this.retained.has(cur)) return true
     const session = this.active.get(cur)
     if (session) return !session.stopping
     const parent = this.children.get(cur)
@@ -31,7 +32,7 @@ export function tracking(this: Runner, id: string): boolean {
   let cur = id
   while (cur && !seen.has(cur)) {
     seen.add(cur)
-    if (this.active.has(cur)) return true
+    if (this.active.has(cur) || this.retained.has(cur)) return true
     const parent = this.children.get(cur)
     if (!parent) return false
     cur = parent
@@ -41,8 +42,19 @@ export function tracking(this: Runner, id: string): boolean {
 const CHILD_ID = /^[A-Za-z0-9_.:-]{1,200}$/
 export function noteChild(this: Runner, parent: string, child: string): void {
   if (!child || child === parent || !CHILD_ID.test(child) || !this.tracking(parent)) return
-  if (!this.active.has(parent) && !this.children.has(parent)) return
+  if (!this.active.has(parent) && !this.children.has(parent) && !this.retained.has(parent)) return
   this.children.set(child, parent)
+}
+export function keepChildren(this: Runner, id: string): void {
+  for (const [child, parent] of this.children) if (parent === id) this.retained.add(child)
+}
+export function childDone(this: Runner, id: string): void {
+  const drop = [id]
+  for (let i = 0; i < drop.length; i++) {
+    const cur = drop[i]!
+    for (const [child, parent] of this.children) if (parent === cur && !drop.includes(child)) drop.push(child)
+  }
+  for (const key of drop) { this.children.delete(key); this.retained.delete(key) }
 }
 export function cardOf(this: Runner, id: string): string | undefined {
   const session = this.active.get(id)
@@ -106,9 +118,19 @@ export function noteText(this: Runner, id: string, text: string, final = false):
   this.act({ session: id, role: session.role, type: "text", text: body })
 }
 export function noteActivity(this: Runner, id: string): void {
-  const session = this.active.get(id)
-  if (!session || session.stopping) return
-  session.lastActivity = this.deps.now().getTime()
+  const now = this.deps.now().getTime()
+  const own = this.active.get(id)
+  if (own && !own.stopping) own.lastActivity = now
+  const seen = new Set<string>()
+  let cur = id
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    const parent = this.children.get(cur)
+    if (!parent) return
+    const session = this.active.get(parent)
+    if (session && !session.stopping) { session.lastActivity = now; return }
+    cur = parent
+  }
 }
 export function noteDenial(this: Runner, id: string, pending: { action: string; resource: string }, via: "plugin" | "client" = "plugin"): void {
   const session = this.active.get(id)
