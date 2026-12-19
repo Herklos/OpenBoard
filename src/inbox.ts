@@ -543,14 +543,16 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
       return result
     }
     if (item.action === "runner_resume") {
-      if (item.args.model !== undefined && typeof item.args.role === "string") assertResumeModel(board, item.args.role, item.args.model)
+      const role = item.args.role
+      if ((item.args.model !== undefined || item.args.until !== undefined) && (typeof role !== "string" || !role))
+        throw invalid("schema_invalid", "A role is required when switching model.", "Pass the role.")
+      if (item.args.model !== undefined) assertResumeModel(board, role as string, item.args.model)
       const stopPath = join(hooks.boardDir, "runner.stop")
       let cleared = false
       if (existsSync(stopPath)) {
         rmSync(stopPath)
         cleared = true
       }
-      const role = item.args.role
       const named = typeof role === "string" && !!role
       const tally = board.runner.breaker
       const breakerBusy = !!tally && (!!tally.tripped || tally.starts > 0 || tally.exhausted > 0)

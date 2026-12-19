@@ -1,3 +1,4 @@
+import { dirname } from "node:path"
 import { readAgentModels } from "../agent-models.ts"
 import { extractCause, lastAssistantText, makeCause, sessionFinished, unknownCause, type Cause } from "../cause.ts"
 import { familyOf, limitsFor, triggerMatches, type RunnerConfig } from "../config.ts"
@@ -28,7 +29,8 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
   const providers = this.providersFor(role)
   const pinned = activeOverride(board.runner.overrides?.[role], now().getTime())
   const live = fallback ? undefined : await this.deps.modelOf?.(role).catch(() => undefined)
-  const disk = fallback || !this.deps.project ? undefined : readAgentModels(this.deps.project, [role])[role]
+  const root = this.deps.project ?? dirname(dirname(dirname(board.logPath)))
+  const disk = fallback ? undefined : readAgentModels(root, [role])[role]
   const configured = disk ?? live
   const primary = pinned?.model ?? configured
   if (!fallback && (providers.length || pinned)) {
@@ -63,7 +65,7 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
       continue
     }
     if (previous && roleDef?.independent_of && (!model || !verifierTarget?.run.last
-      || verifierTarget.run.last.family === familyOf(model, board.config.families))) continue
+      || verifierTarget.run.last.family === familyOf(!pinned && disk && model === disk ? disk : model ?? "", board.config.families))) continue
     if (previous) override = candidate
     else if (pinned && model === pinned.model && candidate) override = candidate
     if (previous && override) {

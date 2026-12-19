@@ -44,15 +44,24 @@ function askedUntil(until: unknown): string | undefined {
 }
 
 export function resumeRole(board: Board, role: string, model: unknown, via: string, until?: unknown): void {
-  let configured: string | undefined
   const held = Object.hasOwn(board.runner.suspended, role)
   if (model !== undefined) {
     assertResumeModel(board, role, model)
-    configured = readAgentModels(projectRoot(board), [role])[role]
+    const configured = readAgentModels(projectRoot(board), [role])[role]
     const asked = askedUntil(until)
+    const now = boardNow(board)
+    const suspendedUntil = board.runner.suspended[role]?.until
+    if (typeof asked === "string" && asked !== "" && Date.parse(asked) <= now)
+      throw new BoardError("schema_invalid", "That deadline is already past.", "Pass a future until, or omit it.")
+    if (held && typeof asked === "string" && suspendedUntil && asked !== suspendedUntil)
+      throw new BoardError("schema_invalid", "That deadline does not match the current suspension.", "Retry with the current deadline.")
+    const liveUntil = board.runner.overrides?.[role]?.until
+    const live = !!liveUntil && Date.parse(liveUntil) > now
+    if (model !== configured && !held && !(asked && asked !== "") && !live)
+      throw new BoardError("schema_invalid", "A temporary switch needs a deadline.", "Pass until, or suspend the role first.")
     const deadline = model === configured
-      ? new Date(boardNow(board)).toISOString()
-      : held ? board.runner.suspended[role]?.until || asked || "" : asked || board.runner.overrides?.[role]?.until || ""
+      ? new Date(now).toISOString()
+      : held ? suspendedUntil || asked || "" : asked || liveUntil || ""
     board.note("runner_model_override", { role, model, until: deadline, ...CLEAR })
   }
   if (held || model === undefined) board.runnerResume(role, via)

@@ -269,6 +269,8 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
   if (action === "runner_resume") {
     const role = plain("role")
     if (role === null) return { error: "invalid" }
+    if ((raw.model !== undefined || raw.until !== undefined) && !role)
+      return { error: "schema_invalid", message: "A role is required when switching model." }
     const args: Record<string, unknown> = {}
     if (role) args.role = role
     if (raw.model !== undefined) {

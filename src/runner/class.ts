@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { readAgentModels } from "../agent-models.ts"
 import { makeCause, type Cause } from "../cause.ts"
 import { familyOf, loadRunnerConfig, type RunnerConfig } from "../config.ts"
 import { usageStopReport } from "../stats.ts"
@@ -290,11 +291,17 @@ for (const bag of [start, watch, halt]) {
   }
 }
 
+function agentRoot(runner: Runner): string {
+  return runner.deps.project ?? dirname(dirname(dirname(runner.deps.board.logPath)))
+}
+
 async function schedulingFamily(runner: Runner, role: string): Promise<string | undefined> {
   const { board, now } = runner.deps
   const row = board.runner.overrides?.[role]
   if (row?.model && !(row.until && Date.parse(row.until) <= now().getTime()))
     return familyOf(row.model, board.config.families)
+  const disk = readAgentModels(agentRoot(runner), [role])[role]
+  if (disk) return familyOf(disk, board.config.families)
   return runner.deps.familyOfAgent(role).catch(() => undefined)
 }
 

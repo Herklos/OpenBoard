@@ -55,21 +55,25 @@ export function suspensionFacts(events: readonly Ev[], role: string, causeKind?:
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i]!.type === "runner_resumed" && events[i]!.data.role === role) { start = i + 1; break }
   }
-  const tried: TriedFallback[] = []
+  const tried = new Map<string, TriedFallback>()
   let lastModel: string | undefined
   for (let i = start; i < events.length; i++) {
     const event = events[i]!
     if (event.data.role !== role) continue
+    const outcome = event.data.outcome
+    const succeeded = event.type === "runner_stopped" && typeof outcome === "string" && outcome !== "failed" && event.data.retrying !== true
+    if (succeeded) { tried.clear(); if (typeof event.data.model === "string") lastModel = event.data.model; continue }
     if (event.type === "runner_stopped" && typeof event.data.model === "string") lastModel = event.data.model
     if (event.type === "runner_fallback" && typeof event.data.model === "string")
-      tried.push({ model: event.data.model, at: event.ts, kind: causeKindOf(event.data) || (typeof event.data.message === "string" ? event.data.message : "") })
+      tried.set(event.data.model, { model: event.data.model, at: event.ts, kind: causeKindOf(event.data) || (typeof event.data.message === "string" ? event.data.message : "") })
   }
+  const unique = [...tried.values()]
   const provider = lastModel?.split("/")[0]
   return {
     ...(causeKind ? { causeKind } : {}),
     ...(lastModel ? { lastModel } : {}),
     ...(provider ? { provider } : {}),
-    ...(tried.length ? { triedFallbacks: tried } : {}),
+    ...(unique.length ? { triedFallbacks: unique } : {}),
     fallbackCount: configured,
   }
 }
