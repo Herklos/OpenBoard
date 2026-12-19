@@ -12,8 +12,10 @@ export type TranscriptAttach = {
   roots?: (id: string) => Array<string | undefined>
 }
 
+type PartKind = "text" | "reasoning" | "unknown"
+
 type OpenPart = {
-  kind: "text" | "reasoning"
+  kind: PartKind
   raw: string
   out: string
   bytes: number
@@ -90,16 +92,27 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     buf.timer = setTimeout(() => { buf.timer = undefined; flushSession(id, false) }, FLUSH_MS)
     buf.timer.unref?.()
   }
-  const partOf = (id: string, partId: string, kind: "text" | "reasoning"): OpenPart => {
+  const partOf = (id: string, partId: string, kind: PartKind): OpenPart => {
     const buf = session(id)
     const hit = buf.parts.get(partId)
-    if (hit) return hit
-    const created: OpenPart = { kind, raw: "", out: "", bytes: 0, clipped: false, deltas: false, ended: false, gate: kind === "text" ? gate().text : gate().reasoning, started: false }
+    if (hit) {
+      if (hit.kind === "unknown" && kind !== "unknown") {
+        hit.kind = kind
+        hit.gate = kind === "text" ? gate().text : gate().reasoning
+      }
+      return hit
+    }
+    const created: OpenPart = { kind, raw: "", out: "", bytes: 0, clipped: false, deltas: false, ended: false, gate: kind === "text" ? gate().text : kind === "reasoning" ? gate().reasoning : false, started: false }
     buf.parts.set(partId, created)
     return created
   }
   const release = (id: string, partId: string, part: OpenPart) => {
     const buf = session(id)
+    if (part.kind === "unknown") {
+      if (part.ended) buf.parts.delete(partId)
+      return
+    }
+    if (!part.gate) part.raw = ""
     const cap = part.kind === "text" ? TEXT_CAP : REASONING_CAP
     const hold = part.ended || part.clipped ? "" : part.raw.slice(Math.max(0, part.raw.length - HOLD_BACK))
     const redFull = part.gate && part.raw ? logBlock(part.raw, 1 << 20, [], roots(id)).text : ""
@@ -114,7 +127,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       return
     }
     let add = stable.startsWith(part.out) ? stable.slice(part.out.length) : ""
-    const line: { ts: string; id: string; type: "text" | "reasoning"; add?: string; start?: true; end?: true; ms?: number; clipped?: true } = { ts: now().toISOString(), id: partId, type: part.kind }
+    const line: { ts: string; id: string; type: "text" | "reasoning"; add?: string; start?: true; end?: true; ms?: number; clipped?: true } = { ts: now().toISOString(), id: partId, type: part.kind === "reasoning" ? "reasoning" : "text" }
     if (part.kind === "reasoning" && !part.started) { part.started = true; line.start = true }
     if (add && part.gate && !buf.capped) {
       const room = cap - part.bytes
@@ -198,6 +211,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     }
     if (typeof metaBag.sessionId === "string") line.child = metaBag.sessionId
     const hide = tool === "read" && found ? isSensitiveReadPath(found.value) : false
+    if (done && hide) line.secret = true
     if (done && allow && !hide) {
       const rest = Object.entries(input).filter(([key]) => key !== found?.key)
       if (rest.length) {
@@ -223,11 +237,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       const partId = String(part.id ?? "")
       if (!partId) return
       const open = partOf(id, partId, type)
-      if (open.gate && !open.clipped && !open.deltas && typeof part.text === "string" && (part.text.startsWith(open.raw) || part.text.length >= open.raw.length)) {
-        const cap = type === "text" ? TEXT_CAP : REASONING_CAP
-        open.raw = Buffer.byteLength(part.text) > cap ? clipBytes(part.text, cap) : part.text
-        if (Buffer.byteLength(part.text) > cap) open.clipped = true
-      }
+      if (open.gate && !open.clipped && !open.deltas && typeof part.text === "string" && (part.text.startsWith(open.raw) || part.text.length >= open.raw.length)) open.raw = part.text
       const time = part.time && typeof part.time === "object" ? part.time as { start?: unknown; end?: unknown; completed?: unknown } : undefined
       if (type === "reasoning" && typeof time?.start === "number" && typeof time.end === "number") open.ms = time.end - time.start
       if (time?.end !== undefined || time?.completed !== undefined) open.ended = true
@@ -259,14 +269,10 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       const partId = String(data.partID ?? data.partId ?? "")
       if (!partId || typeof data.delta !== "string") return
       const hinted = data.part && typeof data.part === "object" ? (data.part as { type?: unknown }).type : undefined
-      const kind = hinted === "reasoning" || field === "reasoning" ? "reasoning" : "text"
+      const kind: PartKind = hinted === "reasoning" || field === "reasoning" ? "reasoning" : field === "text" || hinted === "text" ? "text" : "unknown"
       const open = partOf(id, partId, kind)
       open.deltas = true
-      if (open.gate && !open.clipped) {
-        const cap = kind === "text" ? TEXT_CAP : REASONING_CAP
-        open.raw += data.delta
-        if (Buffer.byteLength(open.raw) > cap) { open.raw = clipBytes(open.raw, cap); open.clipped = true }
-      }
+      if (!open.clipped && (open.kind === "unknown" || open.gate)) open.raw += data.delta
       arm(id)
       return
     }
@@ -278,7 +284,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     }
     if (event.type === "message.updated" && (typeof info?.finish === "string" || typeof info?.time?.completed === "number")) {
       const buf = session(id)
-      for (const part of buf.parts.values()) if (part.kind === "text" || part.kind === "reasoning") part.ended = true
+      for (const part of buf.parts.values()) part.ended = true
       flushSession(id, false)
       const live = sessions.get(id)
       const running = [...(live?.tools.values() ?? [])].some((tool) => tool.status === "running")

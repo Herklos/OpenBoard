@@ -408,7 +408,7 @@ async function stream(): Promise<void> {
       let refreshNeeded = false
       for (const part of parts) {
         const kind = /^event: (\S+)/m.exec(part)?.[1]
-        if (kind === "log") { takeLog(part); continue } else if (kind === "reset") restarted.value = true
+        if (kind === "log" || kind === "hello") { takeLog(part); continue } else if (kind === "reset") restarted.value = true
         if (kind === "changed" || kind === "reset" || kind === "inbox" || kind === "activity" || /event: (changed|reset|inbox|activity)/.test(part)) refreshNeeded = true
         const raw = kind === "event" ? /^data: (.*)$/m.exec(part)?.[1] : undefined
         const data = part.startsWith("event: event") ? part.split("\n").find((line) => line.startsWith("data:"))?.slice(5).trim() : undefined

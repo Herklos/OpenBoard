@@ -23,6 +23,15 @@ export function mergePage(cursor: number, prior: LogLine[], page: { next: number
   return { cursor: page.next, lines: replace ? page.lines : prior.concat(page.lines), stop: false }
 }
 
+export function mergeFetched(at: number, lines: LogLine[], from: number, page: { next: number; lines: LogLine[] }, replace: boolean): { cursor: number; lines: LogLine[]; stop: boolean; retry: boolean } {
+  if (at > from && (page.next <= at || !replace)) return { cursor: at, lines, stop: page.next <= at, retry: page.next > at }
+  return { ...mergePage(replace ? 0 : at, replace ? [] : lines, page, replace), retry: false }
+}
+
+export function helloCatchUp(cursor: number): { cursor: number; refetch: boolean } {
+  return { cursor, refetch: true }
+}
+
 export function mergeSse(cursor: number, prior: LogLine[], event: { from: number; next: number; lines: LogLine[] }): { cursor: number; lines: LogLine[]; refetch: boolean } {
   if (event.from !== cursor) return { cursor, lines: prior, refetch: true }
   if (event.next < cursor) return { cursor, lines: prior, refetch: false }
@@ -60,7 +69,7 @@ export function elapsedMs(startedAt: string | undefined, endedAt: string | undef
   return Math.max(0, (Number.isFinite(end) ? end : now) - start)
 }
 
-const COPY = ["target", "title", "meta", "err", "input", "output", "diff", "clipped", "child", "add", "del", "exit", "ms"] as const
+const COPY = ["target", "title", "meta", "err", "input", "output", "diff", "clipped", "child", "add", "del", "exit", "ms", "secret"] as const
 
 export function applyLog(lines: LogLine[], ended: boolean): LogPart[] {
   const bag = new Map<string, LogPart>()
@@ -140,7 +149,7 @@ export function exportMarkdown(head: TranscriptHead, parts: LogPart[]): string {
     const row = part.kind === "text" ? part.text
       : part.kind === "think" ? `_Thought for ${formatMs(part.ms)}_`
       : part.kind === "milestone" ? part.text
-      : part.kind === "cap" ? "Log capped at 2 MB."
+      : part.kind === "cap" ? "Capped."
       : part.kind === "tool" ? `- ${toolVerb(part.tool, false) || part.tool} \`${part.target}\`${part.status === "error" ? ` · failed: ${part.err ?? part.meta ?? "failed"}` : ""}`
       : ""
     if (row) lines.push(row)
@@ -150,5 +159,5 @@ export function exportMarkdown(head: TranscriptHead, parts: LogPart[]): string {
 
 export function gateNote(gates: { text: boolean; reasoning: boolean; output: boolean }): string {
   const off = [[gates.text, "agent messages", "text"], [gates.reasoning, "thinking", "reasoning"], [gates.output, "tool output", "output"]].filter((row) => !row[0])
-  return off.length ? `Not recorded: ${off.map((row) => row[1]).join(", ")}. Add ${off.map((row) => row[2]).join(" or ")} to observability.show in .board/config.yaml.` : ""
+  return off.length ? `Not recorded: ${off.map((row) => row[1]).join(", ")} (${off.map((row) => row[2]).join(", ")}).` : ""
 }

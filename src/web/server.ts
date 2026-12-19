@@ -1160,7 +1160,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try { actWatch = watch(activityDir, () => publishActivity()); actWatch.unref() } catch { /* the poll reads the directory once it exists */ }
   }
   armActivity()
-  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", event) } catch { clients.delete(res) } } }, { readOnly: () => !write, roots: [root] })
+  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", event) } catch { clients.delete(res) } } }, { readOnly: () => !write, roots: [root], show: () => config.observability.show })
   const stamp = (): string => {
     let names: string[] = []
     try { names = readdirSync(logDir) } catch { names = [] }
@@ -1248,10 +1248,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (beat) clearInterval(beat)
       if (debounce) clearTimeout(debounce)
       if (inboxDebounce) clearTimeout(inboxDebounce)
-      watcher?.close()
-      actWatch?.close()
-      logWatch.close()
-      inboxWatcher?.close()
+      watcher?.close(); actWatch?.close(); logWatch.close(); inboxWatcher?.close()
       for (const res of clients) res.end()
       const closed = new Promise<void>((resolveClose) => server.close(() => resolveClose())); server.closeAllConnections?.()
       await closed

@@ -2,11 +2,12 @@ import { h } from "preact"
 import { useEffect, useRef, useState } from "preact/hooks"
 import { getJson, offline, revision } from "../data.ts"
 import { Drawer } from "../ui/drawer.tsx"
-import { logEvents } from "./bus.ts"
+import { logEvents, logHello } from "./bus.ts"
 import { copyText } from "./copy.ts"
-import { applyLog, deletedNote, exportMarkdown, freshToolFails, gateNote, liveOutcome, mergePage, mergeSse } from "./log-state.ts"
+import { applyLog, deletedNote, elapsedMs, exportMarkdown, freshToolFails, gateNote, liveOutcome, mergeFetched, mergeSse } from "./log-state.ts"
 import { backLog } from "./open.ts"
 import { LogBlocks } from "./parts.tsx"
+import { formatMs } from "./tools.ts"
 
 import type { LogLine, TranscriptHead } from "../../../session-log/types.ts"
 
@@ -17,7 +18,7 @@ const btn = "button"
 const div = "div"
 const span = "span"
 const press = (cls: string, onClick: () => void, label: string, ...kids: (string | number)[]) => h(btn, { type: btn, class: cls, "aria-label": label || undefined, onClick }, ...kids)
-const pulse = (text: string) => h("p", { class: "working" }, h("i", { "aria-hidden": "true" }), text)
+const sh = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`
 
 export function LogView(props: { session: string; card: string; onClose: () => void }) {
   const [phase, setPhase] = useState<"loading" | "error" | "missing" | "ready">("loading")
@@ -27,27 +28,29 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const [live, setLive] = useState("")
   const [keep, setKeep] = useState(14)
   const [follow, setFollow] = useState(true)
+  const [now, setNow] = useState(() => Date.now())
   const box = useRef<HTMLDivElement>(null)
   const nextRef = useRef(0)
   const linesRef = useRef<LogLine[]>([])
   const seen = useRef("")
   const knownFails = useRef<Set<string> | null>(null)
   const boot = useRef(true)
+  const lastTop = useRef(0)
+  const helloSeen = useRef(logHello.value)
   useEffect(() => {
     if (document.getElementById("lc")) return
     document.head.append(Object.assign(document.createElement("link"), { id: "lc", rel: "stylesheet", href: "/log.css" }))
   }, [])
   const take = async (after: number, replace: boolean) => {
     let from = after
-    let cursor = replace ? 0 : nextRef.current
-    let prior = replace ? [] : linesRef.current
     for (let hop = 0; hop < 32; hop++) {
       const body = await getJson(`/api/session/${encodeURIComponent(props.session)}/log?after=${from}`) as Page
       setPage(body)
-      const merged = mergePage(cursor, prior, body, hop === 0 && replace)
-      prior = linesRef.current = merged.lines
-      cursor = nextRef.current = merged.cursor
-      setLines(prior)
+      const merged = mergeFetched(nextRef.current, linesRef.current, from, body, hop === 0 && replace)
+      if (merged.retry) { from = merged.cursor; continue }
+      linesRef.current = merged.lines
+      nextRef.current = merged.cursor
+      setLines(merged.lines)
       setPhase("ready")
       if (merged.stop || !body.more || body.next === from) break
       from = body.next
@@ -79,6 +82,11 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     setLines(merged.lines)
   }, [logEvents.value])
   useEffect(() => {
+    if (phase !== "ready" || logHello.value === helloSeen.current) return
+    helloSeen.current = logHello.value
+    void take(nextRef.current, false).catch(() => {})
+  }, [logHello.value, phase])
+  useEffect(() => {
     if (boot.current) { boot.current = false; return }
     if (phase !== "ready") return
     void take(nextRef.current, false).catch(() => {})
@@ -88,11 +96,24 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const ended = Boolean(state && state !== "running")
   const parts = applyLog(lines, ended)
   const running = state === "running" && !offline.value
+  useEffect(() => {
+    if (!running) return
+    const id = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [running])
   const onScroll = () => {
     const node = box.current
-    if (node) setFollow(node.scrollHeight - node.scrollTop - node.clientHeight <= 32)
+    if (!node) return
+    const top = node.scrollTop
+    if (top < lastTop.current) setFollow(false)
+    else if (top > lastTop.current && node.scrollHeight - top - node.clientHeight <= 32) setFollow(true)
+    lastTop.current = top
   }
-  useEffect(() => { const node = box.current; if (follow && node) node.scrollTop = node.scrollHeight }, [parts.length, lines.length, follow])
+  useEffect(() => {
+    const node = box.current
+    if (!follow || !node) return
+    node.scrollTop = node.scrollHeight
+  }, [lines.length, follow])
   useEffect(() => {
     if (phase !== "ready") return
     const hit = freshToolFails(knownFails.current, parts)
@@ -101,7 +122,8 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     else if (head && state !== "running") setLive(liveOutcome(head.role || "agent", state, head.card || props.card))
   }, [parts, phase, state])
   const title = head ? `${head.role || "agent"} on ${head.card || props.card || "a card"}` : "Session log"
-  const meta = head ? [head.model, head.steps ? `${head.steps} steps` : ""].filter(Boolean).join(" · ") : ""
+  const dur = elapsedMs(head?.startedAt, head?.endedAt, running, now)
+  const meta = head ? [head.model, dur !== undefined ? formatMs(dur) : "", head.steps ? `${head.steps} steps` : ""].filter(Boolean).join(" · ") : ""
   const gates = page ? gateNote(page.gates) : ""
   const pill = state === "running" ? "Running" : state === "failed" ? "Failed" : state === "advanced" || state === "done" ? "Advanced" : "Ended"
   const ready = phase === "ready"
@@ -118,20 +140,20 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     h("p", { class: "vh", role: "status", "aria-live": "polite" }, live),
     h(div, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log", onScroll },
       phase === "loading" ? h(div, { class: "skeleton", role: "status", "aria-label": "Loading log" }, h(span, null), h(span, null), h(span, null)) : null,
-      phase === "error" ? h("p", { class: "callout callout-danger" }, "Couldn't load this log. ", press("btn btn-secondary", () => { setPhase("loading"); void take(0, true).catch(() => setPhase("error")) }, "", "Retry")) : null,
+      phase === "error" ? h("p", { class: "callout callout-danger" }, "Load failed. ", press("btn btn-secondary", () => { setPhase("loading"); void take(0, true).catch(() => setPhase("error")) }, "", "Retry")) : null,
       phase === "missing" ? h(div, { class: "callout" }, h("strong", null, "This log was deleted."), h(span, null, deletedNote(keep))) : null,
       ready ? [
         gates ? note(gates) : null,
-        page?.readOnly ? note("Hidden on read-only links.") : null,
+        page?.readOnly ? note("Read-only.") : null,
         page?.legacy ? note("Recorded before full logs.") : null,
         h(LogBlocks, { parts, legacy: Boolean(page?.legacy), output: Boolean(page?.gates.output), open, onToggle: (id: string) => setOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else next.add(id); return next }) }),
         running && parts.length ? note("Working…") : null,
       ] : null,
     ),
     h(div, { class: "drawer-foot" },
-      follow || !ready ? null : press("jump", () => setFollow(true), "", "Jump to latest"),
+      running && !follow ? press("jump", () => { setFollow(true); setTimeout(() => box.current?.focus()) }, "", "Jump to latest") : null,
       press("btn btn-secondary", () => { void copyText(exportMarkdown(head ?? {}, parts), "Log copied.") }, "", "Copy log"),
-      press("btn btn-ghost quiet", () => { void copyText(`opencode session export ${props.session}`, "Command copied.") }, "", "Copy CLI"),
+      page ? press("btn btn-ghost quiet", () => { void copyText(`opencode session export ${sh(props.session)}`, "Command copied.") }, "", "Copy CLI") : null,
     ),
   ] })
 }

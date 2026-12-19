@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSy
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { appendActivity, pruneActivity } from "../../src/activity.ts"
+import { TEXT_CAP } from "../../src/session-log/types.ts"
 import { attachTranscript } from "../../src/session-log/writer.ts"
 import { readTranscript } from "../../src/session-log/read.ts"
 import { applyLog } from "../../src/web/app/log/log-state.ts"
@@ -75,6 +76,73 @@ test("PEM blocks, env values and assignment lines are redacted", () => {
     if (prev === undefined) delete process.env.MY_API_TOKEN
     else process.env.MY_API_TOKEN = prev
   }
+})
+
+test("untyped deltas stay buffered until the part type is known", () => {
+  const dir = board()
+  const hidden = writer(dir, ["text"])
+  hidden.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", delta: "hidden-reason-9" } })
+  hidden.flush()
+  assert.equal(hidden.peek().parts, 1)
+  let raw = ""
+  try { raw = readRaw(dir) } catch { raw = "" }
+  assert.equal(raw.includes("hidden-reason-9"), false)
+  hidden.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "reasoning", time: { start: 1, end: 5 } } } })
+  hidden.flush()
+  raw = readRaw(dir)
+  assert.equal(raw.includes("hidden-reason-9"), false)
+  assert.match(raw, /"type":"reasoning"/)
+  assert.doesNotMatch(raw, /"type":"text"/)
+  hidden.close()
+  const shown = writer(dir, ["reasoning"])
+  shown.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "q", delta: "see-me-think" } })
+  shown.flush()
+  shown.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "q", type: "reasoning", time: { start: 1, end: 4 } } } })
+  shown.flush()
+  const body = readRaw(dir)
+  assert.match(body, /"type":"reasoning"/)
+  assert.match(body, /see-me-think/)
+  assert.doesNotMatch(body, /"type":"text"/)
+  shown.close()
+})
+
+test("a credential that crosses the text cap is redacted before clipping", () => {
+  const dir = board()
+  const w = writer(dir)
+  const secret = "sk-" + "abcdEFGH1234"
+  let prefix = ""
+  while (Buffer.byteLength(prefix) + 4 < TEXT_CAP) prefix += "ok "
+  prefix += "z".repeat(TEXT_CAP - 4 - Buffer.byteLength(prefix))
+  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field: "text", delta: prefix + secret } })
+  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", time: { end: 1 } } } })
+  w.flush()
+  const raw = readRaw(dir)
+  assert.doesNotMatch(raw, /sk-/)
+  assert.doesNotMatch(raw, /abcdEFGH1234/)
+  w.close()
+})
+
+test("a long sensitive read path stays withheld after the target is clipped", () => {
+  const dir = board()
+  const w = writer(dir)
+  const target = `${"d.d/".repeat(80)}secret.pem`
+  assert.ok(target.length > 300)
+  w.onEvent({
+    type: "message.part.updated",
+    data: {
+      sessionID: "ses_ok",
+      part: { id: "r", type: "tool", tool: "read", state: { status: "completed", input: { filePath: target }, output: "SUPERSECRETFILE" } },
+    },
+  })
+  w.flush()
+  const line = JSON.parse(readRaw(dir).trim())
+  assert.equal(line.secret, true)
+  assert.equal(line.output, undefined)
+  assert.equal(line.target.endsWith(".pem"), false)
+  assert.ok(line.target.length <= 300)
+  const part = applyLog([line], false).find((row) => row.kind === "tool")
+  assert.equal(part && part.kind === "tool" ? part.secret : false, true)
+  w.close()
 })
 
 test("sensitive reads keep no output", () => {

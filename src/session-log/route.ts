@@ -1,7 +1,7 @@
 import { closeSync, mkdirSync, openSync, readdirSync, readSync, statSync, watch, type FSWatcher } from "node:fs"
 import { join } from "node:path"
 import type { ServerResponse } from "node:http"
-import { parseLogLines, readTranscript, sessionAlias, type ReadOpts } from "./read.ts"
+import { gatesOf, maskReadOnly, parseLogLines, readTranscript, sessionAlias, type ReadOpts } from "./read.ts"
 import type { LogLine, LogSseEvent } from "./types.ts"
 
 const PATH = /^\/api\/session\/([^/]+)\/log$/
@@ -11,24 +11,12 @@ function gone(error: unknown): boolean {
   return code === "ENOENT" || code === "EACCES" || code === "EPERM"
 }
 
-export function stripReadOnlyLine(line: LogLine): LogLine {
-  if (line.type === "reasoning") {
-    const next = { ...line }
-    delete next.add
-    return next
-  }
-  if (line.type === "tool") {
-    const next = { ...line }
-    delete next.input
-    delete next.output
-    delete next.diff
-    return next
-  }
-  return line
+export function stripReadOnlyLine(line: LogLine, show: readonly string[] = []): LogLine {
+  return maskReadOnly(line, gatesOf(show))
 }
 
-export function stripReadOnlyEvent(event: LogSseEvent): LogSseEvent {
-  return { ...event, lines: event.lines.map(stripReadOnlyLine) }
+export function stripReadOnlyEvent(event: LogSseEvent, show: readonly string[] = []): LogSseEvent {
+  return { ...event, lines: event.lines.map((line) => stripReadOnlyLine(line, show)) }
 }
 
 type Send = (res: ServerResponse, status: number, body: string, type: string) => void
@@ -57,12 +45,12 @@ export function trySessionLog(method: string, path: string, search: URLSearchPar
     ctx.send(ctx.res, 404, JSON.stringify({ error: "not_found", keepDays }), "application/json; charset=utf-8")
     return true
   }
-  if (ctx.readOnly) page.lines = page.lines.map(stripReadOnlyLine)
+  if (ctx.readOnly) page.lines = page.lines.map((line) => stripReadOnlyLine(line, ctx.show))
   ctx.json(ctx.res, 200, page)
   return true
 }
 
-export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) => void, opts: { readOnly: () => boolean; roots: Array<string | undefined> }): { close(): void } {
+export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) => void, opts: { readOnly: () => boolean; roots: Array<string | undefined>; show?: () => readonly string[] }): { close(): void } {
   const dir = join(boardDir, "state", "sessions")
   try { mkdirSync(dir, { recursive: true }) } catch { /* ignore */ }
   const offsets = new Map<string, number>()
@@ -92,7 +80,7 @@ export function watchSessionLogs(boardDir: string, emit: (event: LogSseEvent) =>
       if (!lines.length) return
       const key = name.slice(0, -".ndjson".length)
       const event: LogSseEvent = { session: sessionAlias(boardDir, key), from: start, next, lines }
-      emit(opts.readOnly() ? stripReadOnlyEvent(event) : event)
+      emit(opts.readOnly() ? stripReadOnlyEvent(event, opts.show?.() ?? []) : event)
     } catch (error) {
       if (gone(error)) { offsets.delete(path); return }
       throw error

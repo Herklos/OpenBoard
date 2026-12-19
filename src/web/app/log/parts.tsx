@@ -1,4 +1,5 @@
 import { h, type ComponentChildren } from "preact"
+import { copyText } from "./copy.ts"
 import type { LogPart, ThinkPart } from "./log-state.ts"
 import { Markdown } from "./md.tsx"
 import { formatMs, pack, toolFace, toolHeld, toolTail, type ToolRow } from "./tools.ts"
@@ -8,7 +9,7 @@ const d = "div"
 const yes = (v: boolean) => v ? "true" : "false"
 const ah = { "aria-hidden": "true" }
 const mark = (name: string, spin?: boolean) => spin ? h("span", { class: "spin", ...ah }) : h("span", { class: name === "chev" ? "chev" : "tc-ic", ...ah }, name === "chev" ? "›" : name === "alert" ? "!" : "•")
-const blk = (label: string, text?: string) => text ? h(d, { class: "kd" }, h(d, { class: "bh" }, label), h("pre", { tabIndex: 0, "aria-label": label }, text)) : null
+const blk = (label: string, text?: string) => text ? h(d, { class: "blk" }, h(d, { class: "bh" }, label, h(b, { type: b, class: "copy", onClick: () => { void copyText(text, "Copied.") } }, "Copy")), h("pre", null, text)) : null
 const tone = (status: string) => status === "error" || status === "running" ? status : "done"
 
 function rowView(row: ToolRow, open: boolean, toggle: (id: string) => void, output: boolean, legacy: boolean) {
@@ -26,7 +27,7 @@ function rowView(row: ToolRow, open: boolean, toggle: (id: string) => void, outp
 function thinkView(part: ThinkPart, open: boolean, toggle: (id: string) => void) {
   const label = `${part.end ? "Thought for" : "Thinking…"} ${formatMs(part.ms)}`
   if (!part.end || !part.text) return h("p", { class: "tr", key: part.id }, label)
-  return h(d, { key: part.id }, h(b, { class: "tr", "aria-expanded": yes(open), onClick: () => toggle(part.id) }, h("span", { class: "tl" }, label)), open ? h(d, { class: "tb" }, part.text, part.clipped ? "\nThinking clipped at 8 KB." : "") : null)
+  return h(d, { key: part.id }, h(b, { class: "tr", "aria-expanded": yes(open), onClick: () => toggle(part.id) }, h("span", { class: "tl" }, label)), open ? h(d, { class: "tb" }, part.text) : null)
 }
 
 export function LogBlocks(props: { parts: LogPart[]; legacy: boolean; output: boolean; open: ReadonlySet<string>; onToggle: (id: string) => void }) {
@@ -45,7 +46,7 @@ export function LogBlocks(props: { parts: LogPart[]; legacy: boolean; output: bo
   for (const part of props.parts) {
     if (part.kind === "tool") { tools.push(part); continue }
     flush()
-    out.push(part.kind === "text" ? h(Markdown, { key: part.id, text: part.text, caret: !part.end }) : part.kind === "think" ? thinkView(part, open.has(part.id), onToggle) : h("p", { class: part.kind === "milestone" ? "ms" : "sln", key: part.id }, part.kind === "milestone" ? part.text : "Log capped at 2 MB."))
+    out.push(part.kind === "text" ? h(Markdown, { key: part.id, text: part.text, caret: !part.end }) : part.kind === "think" ? thinkView(part, open.has(part.id), onToggle) : h("p", { class: part.kind === "milestone" ? "ms" : "sln", key: part.id }, part.kind === "milestone" ? part.text : "Capped."))
   }
   flush()
   return h(d, { class: "slg" }, out)

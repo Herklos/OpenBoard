@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { mdBlocks, linkHrefs } from "../../src/web/app/log/md.ts"
-import { applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, liveOutcome, logFollow, logGap, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
+import { logHello, takeLog } from "../../src/web/app/log/bus.ts"
+import { applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, helloCatchUp, liveOutcome, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
 import { isSensitiveReadPath } from "../../src/session-log/redact.ts"
 import { accessName, formatMs, groupItems, milestoneText, splitTarget, toolFace, toolHeld, toolTail, toolVerb } from "../../src/web/app/log/tools.ts"
 import type { LogLine } from "../../src/session-log/types.ts"
@@ -153,17 +154,39 @@ test("new tool failures are announced once and retention copy uses keep_days", (
   assert.match(deletedNote(Number.NaN), /14 days/)
 })
 
+test("an append during a fetch wins and a hello catch-up ignores a steady revision", () => {
+  const row = (id: string): LogLine => ({ ts: "t", id, type: "text", add: id })
+  const live = [row("a"), row("b"), row("c")]
+  const raced = mergeFetched(30, live, 10, { next: 20, lines: [row("b")] }, false)
+  assert.equal(raced.stop, true)
+  assert.equal(raced.retry, false)
+  assert.equal(raced.cursor, 30)
+  assert.deepEqual(raced.lines, live)
+  const hello = helloCatchUp(30)
+  assert.equal(hello.refetch, true)
+  assert.equal(hello.cursor, 30)
+  const before = logHello.value
+  takeLog("event: hello\ndata: {\"seq\":4}\n")
+  assert.equal(logHello.value, before + 1)
+  takeLog("event: log\ndata: {\"session\":\"s\",\"from\":1,\"next\":2,\"lines\":[]}\n")
+  assert.equal(logHello.value, before + 1)
+})
+
 test("follow pauses when scrolled up and the tool face covers clip, secrets and stopped", () => {
   assert.equal(logFollow(10, 400, 100), false)
   assert.equal(logFollow(280, 400, 100), true)
   assert.equal(logFollow(368, 400, 100), true)
   for (const target of [".env", "secrets/api.yaml", "id_ed25519", "a.pem", "credentials.json"]) {
     assert.equal(isSensitiveReadPath(target), true)
-    assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target }), true)
+    assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target, secret: true }), true)
   }
+  const long = `${"d.d/".repeat(80)}secret.pem`
+  assert.ok(long.length > 300)
+  assert.equal(long.slice(0, 300).endsWith(".pem"), false)
+  assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target: long.slice(0, 300), secret: true }), true)
   assert.equal(toolHeld({ id: "r", tool: "read", status: "completed", target: "src/a.ts" }), false)
   assert.equal(toolTail({ id: "b", tool: "bash", status: "completed", target: "npm test", output: "ok", clipped: "212 lines" }), "Showing first 3 KB and last 1 KB · 212 lines hidden")
-  assert.equal(toolTail({ id: "e", tool: "read", status: "completed", target: ".env" }), "Output not kept for this file.")
+  assert.equal(toolTail({ id: "e", tool: "read", status: "completed", target: ".env", secret: true }), "Output not kept for this file.")
   assert.equal(toolFace({ id: "s", tool: "read", status: "stopped", target: "a.ts", ms: 40 }), "Read a.ts stopped")
 })
 

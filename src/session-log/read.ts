@@ -41,9 +41,32 @@ export function sessionAlias(boardDir: string, key: string): string {
 
 export type ReadOpts = { show: readonly string[]; readOnly: boolean; roots: Array<string | undefined> }
 
-const gatesOf = (show: readonly string[]): LogGates => ({
+export const gatesOf = (show: readonly string[]): LogGates => ({
   text: show.includes("text"), reasoning: show.includes("reasoning"), output: show.includes("output"),
 })
+
+export function maskReadOnly(line: LogLine, gates: LogGates): LogLine {
+  if (line.type === "text") {
+    if (gates.text) return line
+    const next = { ...line }
+    delete next.add
+    return next
+  }
+  if (line.type === "reasoning") {
+    if (gates.reasoning) return line
+    const next = { ...line }
+    delete next.add
+    return next
+  }
+  if (line.type === "tool" && !gates.output) {
+    const next = { ...line }
+    delete next.input
+    delete next.output
+    delete next.diff
+    return next
+  }
+  return line
+}
 
 function headOf(lines: ActivityLine[]): TranscriptHead {
   const start = lines.find((line) => line.type === "start")
@@ -155,9 +178,10 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
   const slice = readSlice(path, after, maxBytes)
   if (!slice && !daily.length) return null
   const gates = gatesOf(opts.show)
+  const shown = (rows: LogLine[]) => opts.readOnly ? rows.map((line) => maskReadOnly(line, gates)) : rows
   if (!slice) {
     return {
-      id, head: headOf(daily), gates, readOnly: opts.readOnly, lines: synthesize(daily, gates, opts.roots),
+      id, head: headOf(daily), gates, readOnly: opts.readOnly, lines: shown(synthesize(daily, gates, opts.roots)),
       next: 0, legacy: true, capped: false, size: 0, more: false,
     }
   }
@@ -168,7 +192,7 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
     lines.unshift(...synthesize(older, gates, opts.roots))
   }
   return {
-    id, head: headOf(daily), gates, readOnly: opts.readOnly, lines, next: slice.next,
+    id, head: headOf(daily), gates, readOnly: opts.readOnly, lines: shown(lines), next: slice.next,
     legacy: false, capped: slice.capped, size: slice.size, more: slice.more,
   }
 }

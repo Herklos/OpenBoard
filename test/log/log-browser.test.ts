@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
@@ -36,7 +36,7 @@ function seed(dir: string, show: boolean): void {
     { ts, id: "c2", type: "tool", tool: "read", status: "completed", target: "src/b.ts", meta: "2 lines", output: "more", ms: 20 },
     { ts, id: "p2", type: "text", add: `${"pad\n".repeat(30)}tail`, end: true },
     { ts, id: "c3", type: "tool", tool: "bash", status: "completed", target: "npm test", output: "ok", clipped: "212 lines" },
-    { ts, id: "c4", type: "tool", tool: "read", status: "completed", target: ".env" },
+    { ts, id: "c4", type: "tool", tool: "read", status: "completed", target: ".env", secret: true },
     { ts, id: "c5", type: "tool", tool: "read", status: "running", target: "src/c.ts" },
   ].map((row) => JSON.stringify(row)).join("\n") + "\n"
   writeFileSync(join(root, "state/sessions/ses_7f3a.ndjson"), lines)
@@ -85,9 +85,20 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   await read(`[...document.querySelectorAll("button.tc-row")].find((node) => (node.textContent || "").includes(".env"))?.click()`)
   assert.equal(await read(`document.body.innerText.includes("Output not kept for this file.")`), true)
   await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); node.style.maxHeight = "120px"; node.scrollTop = 0; node.dispatchEvent(new Event("scroll", { bubbles: true })); return node.scrollHeight > node.clientHeight + 32 })()`)
-  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("button.jump")`))), true)
+  assert.equal(await read(`document.querySelector("button.jump")`), null)
+  const liveRoot = join(project.dir, ".board")
+  const liveTs = new Date().toISOString()
+  appendFileSync(join(liveRoot, `state/activity/${liveTs.slice(0, 10)}.ndjson`), JSON.stringify({ ts: liveTs, session: "ses_live", role: "builder", type: "start", model: "gpt-5.5", card: "T-9" }) + "\n")
+  writeFileSync(join(liveRoot, "state/sessions/ses_live.ndjson"), JSON.stringify({ ts: liveTs, id: "p", type: "text", add: `${"- row\n".repeat(40)}marker-a`, end: true }) + "\n")
+  await read(`location.hash = "#/activity&session=ses_live"`)
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("marker-a")), true)
+  const paused = await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); node.style.maxHeight = "120px"; node.scrollTop = node.scrollHeight; node.dispatchEvent(new Event("scroll", { bubbles: true })); node.scrollTop = Math.max(0, node.scrollHeight - node.clientHeight - 8); node.dispatchEvent(new Event("scroll", { bubbles: true })); return node.scrollTop })()`) as number
+  appendFileSync(join(liveRoot, "state/sessions/ses_live.ndjson"), JSON.stringify({ ts: new Date().toISOString(), id: "q", type: "text", add: "marker-b", end: true }) + "\n")
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("marker-b")), true)
+  const held = await read(`document.querySelector("[aria-label='Session log']").scrollTop`) as number
+  assert.ok(Math.abs(held - paused) < 4)
   await read(`document.querySelector("button.jump").click()`)
-  assert.equal(await waitFor(async () => !(await read(`document.querySelector("button.jump")`))), true)
+  assert.equal(await waitFor(async () => (await read(`document.activeElement === document.querySelector("[aria-label='Session log']")`)) === true), true)
   assert.equal(await waitFor(async () => Boolean(await read(`(() => { const node = document.querySelector("[aria-label='Session log']"); return node.scrollHeight - node.scrollTop - node.clientHeight <= 32 })()`))), true)
   for (const theme of ["dark", "light"] as const) {
     await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
