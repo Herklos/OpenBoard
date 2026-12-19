@@ -154,12 +154,18 @@ export function buildOneTapPayload(id: string, action: { verb: string; label: st
   if (action.verb === "choose" && action.option && action.hash) {
     return { action: "choose", id, option: action.option, hash: action.hash, ...(action.note ? { note: action.note } : {}) }
   }
-  if ((action.verb === "approve" || action.verb === "reject" || action.verb === "requeue") && action.seen) {
-    const note = action.note ?? (action.verb === "reject" ? action.label : undefined)
-    return { action: action.verb, id, seen: action.seen, ...(note ? { note } : {}) }
-  }
-  if (action.verb === "cancel" && action.seen) return { action: "cancel", id, seen: action.seen, note: action.note || action.label }
-  return { action: action.verb, id }
+  const payload: Record<string, unknown> = { action: action.verb, id }
+  if (action.seen) payload.seen = action.seen
+  if (action.verb === "reject" || action.verb === "cancel") payload.note = action.note || action.label
+  else if (action.note) payload.note = action.note
+  return payload
+}
+
+export function attentionLabel(tone: BoardCardAttention["tone"]): string {
+  if (tone === "needs") return "Needs me"
+  if (tone === "blocked") return "Blocked"
+  if (tone === "fail") return "Failed"
+  return "Warning"
 }
 
 export function filterRoadmapRows(rows: RoadmapRow[], showReleased: boolean, releaseId: string): { visible: RoadmapRow[]; shown: RoadmapRow[]; picked: string; releasedCount: number } {

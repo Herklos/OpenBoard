@@ -3,7 +3,7 @@ import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
 import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatUsage, mergeTimelineEvents, resolveCardActions } from "./card-model"
-import { stageLabel } from "./model"
+import { buildOneTapPayload, stageLabel } from "./model"
 import { useCardDetail } from "./use-board-data"
 
 const TONE: Record<string, ButtonVariant> = { primary: "accent", danger: "danger", secondary: "secondary" }
@@ -65,7 +65,8 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
                     busy={detail.busy === action.verb}
                     disabled={detail.busy !== null && detail.busy !== action.verb}
                     onPress={() => {
-                      void detail.runAction({ action: action.verb, id: String(record.id ?? cardId), ...(action.seen ? { seen: action.seen } : {}) })
+                      if (!cardId) return
+                      void detail.runAction(buildOneTapPayload(cardId, action))
                     }}
                   >
                     {action.label}

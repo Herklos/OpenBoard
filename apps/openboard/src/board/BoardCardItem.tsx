@@ -3,7 +3,7 @@ import type { BoardCard, BoardCardAttention } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import type { PillTone } from "../components/ui"
 import { useTheme } from "../theme"
-import { cardTapMode, formatCardCost, formatCardFooter, formatCardReason, formatProgress, buildOneTapPayload } from "./model"
+import { attentionLabel, cardTapMode, formatCardCost, formatCardFooter, formatCardReason, formatProgress, buildOneTapPayload } from "./model"
 
 const ATTENTION: Record<BoardCardAttention["tone"], PillTone> = {
   needs: "info",
@@ -40,7 +40,7 @@ export function BoardCardItem({ card, onSelect, onAct }: {
         {card.attention ? (
           <View style={{ gap: theme.space[2], padding: theme.space[2], borderRadius: theme.radius.chip, backgroundColor: theme.colors.surface2 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2], flexWrap: "wrap" }}>
-              <Pill tone={ATTENTION[card.attention.tone]}>{card.attention.tone}</Pill>
+              <Pill tone={ATTENTION[card.attention.tone]}>{attentionLabel(card.attention.tone)}</Pill>
               <Text style={{ ...meta, color: theme.colors.ink, flexShrink: 1 }}>{formatCardReason(card.id, card.attention.text)}</Text>
             </View>
             {act ? (

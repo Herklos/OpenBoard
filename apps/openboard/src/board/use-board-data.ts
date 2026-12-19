@@ -126,12 +126,16 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const [busy, setBusy] = useState<string | null>(null)
   const [tick, setTick] = useState(0)
   const olderCtrlRef = useRef<AbortController | null>(null)
+  const olderAfterRef = useRef(0)
+  const olderMinRef = useRef<number | null>(null)
   const activeCardRef = useRef(cardId)
   activeCardRef.current = cardId
 
   useEffect(() => {
     olderCtrlRef.current?.abort()
     olderCtrlRef.current = null
+    olderAfterRef.current = 0
+    olderMinRef.current = null
     if (!cardId) {
       setStatus("idle")
       setRecord(null)
@@ -176,19 +180,24 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
 
   const loadOlder = useCallback(() => {
     if (!cardId || !truncated) return
-    const minSeq = events.reduce((low, event) => Math.min(low, event.seq), Infinity)
-    if (!Number.isFinite(minSeq)) return
+    if (olderMinRef.current === null) {
+      const minSeq = events.reduce((low, event) => Math.min(low, event.seq), Infinity)
+      if (!Number.isFinite(minSeq)) return
+      olderMinRef.current = minSeq
+    }
+    const minSeq = olderMinRef.current
     olderCtrlRef.current?.abort()
     const ctrl = new AbortController()
     olderCtrlRef.current = ctrl
-    void fetchOlderCardEvents((after) => client.getCardEvents(cardId, { after, signal: ctrl.signal }), minSeq).then((older) => {
+    void fetchOlderCardEvents((after) => client.getCardEvents(cardId, { after, signal: ctrl.signal }), minSeq, 20, olderAfterRef.current).then((result) => {
       if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
       setEvents((prev) => {
         const bySeq = new Map(prev.map((event) => [event.seq, event]))
-        for (const event of older) bySeq.set(event.seq, event)
+        for (const event of result.events) bySeq.set(event.seq, event)
         return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
       })
-      setTruncated(false)
+      setTruncated(result.hasMore)
+      olderAfterRef.current = result.nextAfter ?? 0
     }).catch((reason: unknown) => {
       if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
       if (ignored(reason)) return

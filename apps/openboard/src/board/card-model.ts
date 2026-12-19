@@ -73,18 +73,23 @@ export async function fetchOlderCardEvents(
   getPage: (after: number) => Promise<CardEventPage>,
   minSeq: number,
   maxPages = 20,
-): Promise<CardEvent[]> {
-  const older: CardEvent[] = []
-  let after = 0
+  startAfter = 0,
+): Promise<{ events: CardEvent[]; hasMore: boolean; nextAfter?: number }> {
+  const events: CardEvent[] = []
+  let after = startAfter
   for (let page = 0; page < maxPages; page++) {
     const nextPage = await getPage(after)
     for (const event of nextPage.events) {
-      if (event.seq < minSeq) older.push(event)
+      if (event.seq < minSeq) events.push(event)
     }
-    if (nextPage.next === undefined || !nextPage.events.some((event) => event.seq < minSeq)) break
-    after = nextPage.next
+    if (nextPage.next !== undefined && nextPage.events.some((event) => event.seq < minSeq)) {
+      if (page + 1 >= maxPages) return { events, hasMore: true, nextAfter: nextPage.next }
+      after = nextPage.next
+      continue
+    }
+    return { events, hasMore: false }
   }
-  return older
+  return { events, hasMore: false }
 }
 
 export function mergeTimelineEvents(events: CardEvent[], history: Record<string, unknown>[]): { seq: number; at: string; label: string }[] {

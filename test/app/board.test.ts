@@ -3,6 +3,7 @@ import { test } from "node:test"
 import { createApiClient, type FetchLike } from "../../packages/api/src/index.ts"
 import {
   buildFilterChips,
+  attentionLabel,
   buildOneTapPayload,
   cardTapMode,
   extractCardJump,
@@ -126,6 +127,23 @@ test("card formatting helpers and one-tap payloads", () => {
     buildOneTapPayload("TASK-9", { verb: "choose", label: "Option A", option: "a", hash: "h1" }),
     { action: "choose", id: "TASK-9", option: "a", hash: "h1" },
   )
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "reject", label: "Reject" }),
+    { action: "reject", id: "TASK-9", note: "Reject" },
+  )
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "cancel", label: "Cancel", note: "Stopped" }),
+    { action: "cancel", id: "TASK-9", note: "Stopped" },
+  )
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "reject", label: "Reject", seen, note: "" }),
+    { action: "reject", id: "TASK-9", seen, note: "Reject" },
+  )
+
+  assert.equal(attentionLabel("needs"), "Needs me")
+  assert.equal(attentionLabel("blocked"), "Blocked")
+  assert.equal(attentionLabel("fail"), "Failed")
+  assert.equal(attentionLabel("warn"), "Warning")
 })
 
 test("roadmap filtering and stage counts", () => {
@@ -157,7 +175,8 @@ test("fetchOlderCardEvents walks after 0 then page.next, stops when seq reaches 
     return { events: [{ seq: 12, verb: "later" }], next: 12 }
   }, 5)
   assert.deepEqual(calls, [0, 2])
-  assert.deepEqual(older.map((event) => event.seq), [1, 2])
+  assert.equal(older.hasMore, false)
+  assert.deepEqual(older.events.map((event) => event.seq), [1, 2])
 
   let pages = 0
   const capped = await fetchOlderCardEvents(async (after) => {
@@ -165,7 +184,17 @@ test("fetchOlderCardEvents walks after 0 then page.next, stops when seq reaches 
     return { events: [{ seq: after, verb: "old" }], next: after + 1 }
   }, 100, 3)
   assert.equal(pages, 3)
-  assert.deepEqual(capped.map((event) => event.seq), [0, 1, 2])
+  assert.equal(capped.hasMore, true)
+  assert.equal(capped.nextAfter, 3)
+  assert.deepEqual(capped.events.map((event) => event.seq), [0, 1, 2])
+
+  const resumed = await fetchOlderCardEvents(async (after) => {
+    if (after === 3) return { events: [{ seq: 3, verb: "old" }, { seq: 100, verb: "window" }], next: 100 }
+    return { events: [{ seq: 101, verb: "later" }] }
+  }, 100, 3, capped.nextAfter)
+  assert.equal(resumed.hasMore, false)
+  assert.equal(resumed.nextAfter, undefined)
+  assert.deepEqual(resumed.events.map((event) => event.seq), [3])
 })
 
 test("actionErrorMessage is null only for 202 and otherwise prefers sentence, then outcome", () => {
