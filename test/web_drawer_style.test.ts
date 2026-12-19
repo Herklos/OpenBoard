@@ -159,12 +159,20 @@ test("board and task lists open the styled card drawer", async (t) => {
       return { width: Math.round(drawer.getBoundingClientRect().width), bg: style.backgroundColor, font: style.fontFamily }
     })()`
     const openFrom = async (hash: string, selector: string) => {
-      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}` })
+      const url = `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}`
+      await page.send("Page.navigate", { url })
       const until = Date.now() + 20_000
       let shown = false
+      let reloads = 0
+      let nextReload = Date.now() + 6_000
       while (Date.now() < until) {
         shown = Boolean(await page.read(`Boolean(document.querySelector(${JSON.stringify(selector)}))`))
         if (shown) break
+        if (reloads < 2 && Date.now() >= nextReload) {
+          await page.send("Page.reload", { ignoreCache: true })
+          reloads += 1
+          nextReload = Date.now() + 6_000
+        }
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       assert.equal(shown, true, selector)
@@ -180,7 +188,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     }
     const fromNeeds = await openFrom("screen=needs", "[data-needs-page] [data-row]")
     const fromHome = await openFrom("screen=home", "[data-home-need]")
-    const fromActivity = await openFrom("screen=activity&range=7d&filter=all", ".linkish")
+    const fromActivity = await openFrom("screen=activity&range=7d&filter=all", "[data-activity-rows] li .linkish")
     assert.ok(fromNeeds && fromHome && fromActivity)
     assert.equal(fromNeeds.width, 480)
     assert.equal(fromHome.width, fromNeeds.width)

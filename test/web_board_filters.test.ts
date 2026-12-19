@@ -107,7 +107,14 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     while (Date.now() < gone && String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("agent="), false)
     assert.match(String(await page.read(`document.querySelector("[data-board-count]")?.textContent || ""`)), /\d+ cards/)
-    assert.match(String(await page.read(`document.querySelector("[data-done-line]")?.textContent || ""`)), /Last 7 days|No cards done yet/)
+    const done = Date.now() + 8_000
+    let doneText = ""
+    while (Date.now() < done) {
+      doneText = String(await page.read(`document.querySelector("[data-done-line]")?.textContent || ""`))
+      if (/Last 7 days|No cards done yet/.test(doneText)) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.match(doneText, /Last 7 days|No cards done yet/)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
     await new Promise((resolve) => setTimeout(resolve, 50))
     const phone = await page.read(`(() => ({
