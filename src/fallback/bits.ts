@@ -24,10 +24,11 @@ export function pausedProviders(events: readonly Ev[], nowMs: number, suspended?
       rows.set(key, { provider, until: event.data.until, cause: causeKindOf(event.data) })
   }
   for (const held of Object.values(suspended ?? {})) {
-    const provider = held.cause?.kind === "auth" ? held.cause.provider : undefined
+    const kind = held.cause?.kind
+    const provider = kind === "auth" || kind === "quota" ? held.cause?.provider : undefined
     if (!provider || rows.has(provider.toLowerCase())) continue
     if (held.until && Date.parse(held.until) <= nowMs) continue
-    rows.set(provider.toLowerCase(), { provider, until: held.until, cause: "auth" })
+    rows.set(provider.toLowerCase(), { provider, until: held.until, cause: kind === "quota" ? "quota" : "auth" })
   }
   return [...rows.values()].filter((row): row is ProviderPause => !!row && !(row.until && Date.parse(row.until) <= nowMs))
 }

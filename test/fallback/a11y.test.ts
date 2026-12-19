@@ -212,6 +212,7 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     }), { status: 200, headers: { "content-type": "application/json" } })
   }
   if (path === "/api/models") return new Response(JSON.stringify({ models: ["openai/gpt-5-codex", "google/gemini-2.5-pro"], roles: {} }), { status: 200, headers: { "content-type": "application/json" } })
+  if (path === "/api/inbox") return new Response(JSON.stringify({ items: [{ requestId: "req-1", state: "applied" }] }), { status: 200, headers: { "content-type": "application/json" } })
   return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
 }) as typeof fetch
 
@@ -285,25 +286,33 @@ test("Make default with failed resume rolls settings back", async () => {
   ui.render(null, root)
 })
 
-test("a connected 202 for runner_resume is applied, and a later refusal rolls back", async () => {
-  let actionStatus = 202
+test("a connected 202 for runner_resume waits for the inbox, and a rejection rolls Make default back", async () => {
+  let inboxState: "done" | "refused" = "done"
   const previous = globalThis.fetch
+  const settings = {
+    version: "1", path: ".board/config.yaml", versions: {},
+    values: { providers: ["openai/gpt-5-codex", "google/gemini-2.5-pro"] },
+    models: { builder: { model: "anthropic/claude-sonnet-4-5" } },
+  }
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const path = String(input)
     const method = init?.method ?? "GET"
     calls.push({ method, path, ...(typeof init?.body === "string" ? { body: init.body } : {}) })
     if (path === "/api/action") {
-      const refused = actionStatus === 409
-      return new Response(JSON.stringify(refused ? { error: "independence", message: "builder must use a different family" } : { queued: "x" }), { status: actionStatus, headers: { "content-type": "application/json" } })
+      return new Response(JSON.stringify({ queued: "x", requestId: "req-1" }), { status: 202, headers: { "content-type": "application/json" } })
     }
-    if (path === "/api/settings" && method === "GET") {
+    if (path === "/api/inbox") {
+      const refused = inboxState === "refused"
       return new Response(JSON.stringify({
-        version: "1", path: ".board/config.yaml", versions: {},
-        values: { providers: ["openai/gpt-5-codex", "google/gemini-2.5-pro"] },
-        models: { builder: { model: "anthropic/claude-sonnet-4-5" } },
+        items: [{
+          requestId: "req-1", action: "runner_resume", state: inboxState,
+          ...(refused ? { error: { code: "independence", message: "builder must use a different family" } } : {}),
+        }],
       }), { status: 200, headers: { "content-type": "application/json" } })
     }
-    if (path === "/api/models") return new Response(JSON.stringify({ models: ["openai/gpt-5-codex", "google/gemini-2.5-pro"], roles: {} }), { status: 200, headers: { "content-type": "application/json" } })
+    if (path === "/api/settings" && method === "GET") return new Response(JSON.stringify(settings), { status: 200, headers: { "content-type": "application/json" } })
+    if (path === "/api/settings" && method === "PUT") return new Response(JSON.stringify(settings), { status: 200, headers: { "content-type": "application/json" } })
+    if (path === "/api/models") return new Response(JSON.stringify({ models: ["openai/gpt-5-codex", "google/gemini-2.5-pro"], roles: { builder: { model: "anthropic/claude-sonnet-4-5" } } }), { status: 200, headers: { "content-type": "application/json" } })
     return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
   }) as typeof fetch
   const done: { text: string; queued?: boolean }[] = []
@@ -320,18 +329,69 @@ test("a connected 202 for runner_resume is applied, and a later refusal rolls ba
   save.dispatch("change")
   await flush()
   byAttr(root, "data-switch-submit")[0]!.click()
-  await flush()
-  await flush()
+  await new Promise((resolve) => setTimeout(resolve, 250))
   assert.equal(done[0]?.queued, undefined)
   assert.match(done[0]?.text ?? "", /now uses/)
   assert.doesNotMatch(root.textContent, /Saved offline/)
-  actionStatus = 409
+  inboxState = "refused"
   calls.length = 0
+  byAttr(root, "data-switch-submit")[0]!.click()
+  await new Promise((resolve) => setTimeout(resolve, 400))
+  assert.match(root.textContent, /different family/)
+  const puts = calls.filter((call) => call.method === "PUT")
+  assert.equal(puts.length >= 2, true)
+  const rolled = changesOf(puts.at(-1)?.body)
+  assert.equal(rolled.find((change) => change.key === "models.builder")?.value, "anthropic/claude-sonnet-4-5")
+  globalThis.fetch = previous
+  ui.render(null, root)
+})
+
+test("Make default puts the configured model ahead of a live override", async () => {
+  const previous = globalThis.fetch
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const path = String(input)
+    const method = init?.method ?? "GET"
+    calls.push({ method, path, ...(typeof init?.body === "string" ? { body: init.body } : {}) })
+    if (path === "/api/action") return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
+    if (path === "/api/settings" && method === "GET") {
+      return new Response(JSON.stringify({
+        version: "1", path: ".board/config.yaml", versions: {},
+        values: { providers: ["openai/gpt-5-codex", "google/gemini-2.5-pro"] },
+        models: { builder: { model: "anthropic/claude-sonnet-4-5" } },
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    if (path === "/api/settings" && method === "PUT") return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+    if (path === "/api/models") {
+      return new Response(JSON.stringify({
+        models: ["openai/gpt-5-codex", "google/gemini-2.5-pro", "anthropic/claude-sonnet-4-5"],
+        roles: { builder: { model: "anthropic/claude-sonnet-4-5" } },
+        overrides: [{ role: "builder", model: "google/gemini-2.5-pro", until: "2099-01-01T00:00:00.000Z" }],
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+  }) as typeof fetch
+  const root = (globalThis as { document: DocumentNode }).document.createElement("div")
+  ;(globalThis as { document: DocumentNode }).document.body.appendChild(root)
+  calls.length = 0
+  ui.render(ui.h(ui.SwitchPopover, {
+    request: { role: "builder", until: "2099-01-01T00:00:00.000Z", cause: "quota", model: "google/gemini-2.5-pro" },
+    onClose: () => {},
+    onDone: () => {},
+  }), root)
+  await flush()
+  byAttr(root, "value", "save")[0]!.dispatch("change")
+  await flush()
+  const option = [...root.childNodes]
+  walk(root, (node) => {
+    if (node.getAttribute?.("role") === "option" && node.textContent.includes("gpt-5-codex") && node.getAttribute("aria-disabled") !== "true") node.click()
+  })
+  void option
   byAttr(root, "data-switch-submit")[0]!.click()
   await flush()
   await flush()
-  assert.match(root.textContent, /different family/)
-  assert.equal(calls.filter((call) => call.method === "PUT").length >= 2, true)
+  const put = calls.find((call) => call.method === "PUT")
+  const chain = changesOf(put?.body).find((change) => change.key === "roles.builder.providers")?.value
+  assert.equal(Array.isArray(chain) && chain[0], "anthropic/claude-sonnet-4-5")
   globalThis.fetch = previous
   ui.render(null, root)
 })

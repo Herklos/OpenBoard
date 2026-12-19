@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { CLASS_LIMITS, loadConfig, type RunnerConfig } from "../../src/config.ts"
@@ -352,7 +352,6 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     role: "builder", failures: 1, until, level: 1, reason: "quota",
     cause: { kind: "quota", message: "quota", provider: "anthropic" },
   })
-  board.note("runner_provider_paused", { provider: "anthropic", until, cause: { kind: "quota" } })
   board.close()
   const bin = join(project.dir, "models-bin")
   writeFileSync(bin, `#!/bin/sh\nprintf '%s\\n' ${CATALOG.join(" ")}\n`, { mode: 0o755 })
@@ -382,6 +381,10 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.doesNotMatch(banner, /has no fallback models/)
     await page.read(`document.querySelector("#stall .stall-acts .btn-accent").click(); true`)
     assert.equal(await page.until(`document.querySelector("[data-switch-model] [aria-disabled='true']")`), true)
+    await axe("desktop dark")
+    await page.read(`localStorage.setItem("openboard-scheme", "light"); document.documentElement.dataset.theme = "light"; true`)
+    await axe("desktop light")
+    await page.read(`localStorage.setItem("openboard-scheme", "dark"); document.documentElement.dataset.theme = "dark"`)
     const pop = await page.read(`(() => {
       const dialog = document.querySelector("[data-switch-model]")
       const options = [...dialog.querySelectorAll("[role=option]")]
@@ -418,12 +421,13 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
       return label
     })()`) as string
     assert.equal(popLabel, "Resume builder on openai/gpt-5-codex")
-    assert.equal(await page.until(`document.querySelector("#stall")?.innerText?.includes("Resumed on")`), true)
-    assert.equal(await page.read(`document.querySelector("#stall")?.innerText?.includes("Saved offline")`), false)
+    assert.equal(await page.read(`document.querySelector("#stall")?.innerText?.includes("Resumed on")`), false)
     lock.release()
     const { drainInbox } = await import("../../src/inbox.ts")
     const applied = Board.open(project.log, loadConfig(join(project.dir, ".board")), () => now)
-    await drainInbox(applied, join(project.dir, ".board"))
+    for (let i = 0; i < 120 && !(existsSync(join(project.dir, ".board/inbox")) && readdirSync(join(project.dir, ".board/inbox")).some((name) => name.endsWith(".json"))); i++) await new Promise((resolve) => setTimeout(resolve, 50)); await drainInbox(applied, join(project.dir, ".board"))
+    assert.equal(await page.until(`document.querySelector("#stall")?.innerText?.includes("Resumed on")`), true)
+    assert.equal(await page.read(`document.querySelector("#stall")?.innerText?.includes("Saved offline")`), false)
     const override = applied.events.find((event) => event.type === "runner_model_override")
     assert.equal(override?.data.role, "builder")
     assert.equal(override?.data.model, "openai/gpt-5-codex")
@@ -434,9 +438,6 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     })
     applied.close()
     lock = acquireLock(join(project.dir, ".board", "log"))
-    await axe("desktop dark")
-    await page.read(`localStorage.setItem("openboard-scheme", "light"); document.documentElement.dataset.theme = "light"; true`)
-    await axe("desktop light")
 
     assert.equal(await page.until('document.querySelector("#switch-model")'), true)
     await page.read('document.querySelector("#switch-model").click(); true')

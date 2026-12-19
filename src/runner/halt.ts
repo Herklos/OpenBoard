@@ -72,16 +72,17 @@ export async function pauseProvider(this: Runner, role: string, cause: Cause, fa
   const { board, providerOf } = this.deps
   const provider = cause.provider
   if (!provider) {
-    if (fallback) return
+    if (fallback || cause.kind === "quota") return
     const held = board.runner.suspended[role]
     if (!(held?.cause?.kind === "auth")) await this.suspend(role, cause)
     return
   }
-  if (fallback || Object.keys(board.config.roles).some((other) => this.providersFor(other).length)) {
+  if (fallback || cause.kind === "quota" || Object.keys(board.config.roles).some((other) => this.providersFor(other).length)) {
     const credentials = await this.deps.credentialFingerprint?.(provider).catch(() => undefined)
     const until = new Date(this.deps.now().getTime() + SUSPEND_MS.at(-1)!).toISOString()
     board.note("runner_provider_paused", { provider, cause, until, credentials })
   }
+  if (cause.kind !== "auth") return
   const peers: string[] = []
   for (const other of Object.keys(board.config.roles)) {
     if (other === "owner" || board.config.roles[other]?.mode === "interactive" || this.providersFor(other).length) continue
@@ -171,7 +172,7 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
     ...(usage.tokens ? { tokens: usage.tokens } : {}),
     ...(usage.cost !== undefined ? { cost: usage.cost } : {}),
   })
-  if (fromSession?.kind === "auth") {
+  if (fromSession?.kind === "auth" || fromSession?.kind === "quota") {
     const named = fromSession.provider
     const started = session.provider
     if (named && started && named.toLowerCase() === started.toLowerCase()) fromSession.provider = started
@@ -214,8 +215,8 @@ export async function finish(this: Runner, id: string | null, session: ActiveSes
   }
   const cfg = this.config()
   this.armBreaker(cfg)
-  if (cause?.kind === "auth") await this.pauseProvider(role, cause)
-  else if (!parked && !Object.hasOwn(board.runner.suspended, role)) {
+  if (cause?.kind === "auth" || cause?.kind === "quota") await this.pauseProvider(role, cause)
+  if (cause?.kind !== "auth" && !parked && !Object.hasOwn(board.runner.suspended, role)) {
     if (outcome === "failed" || modelStop) {
       const failures = board.runner.failures[role] ?? 0
       if (cause?.kind === "model_unavailable" || (outcome === "failed" && (probe || failures >= 3))) await this.suspend(role, cause)

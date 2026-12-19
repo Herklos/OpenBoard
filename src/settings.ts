@@ -295,17 +295,18 @@ function editConfig(text: string, change: SettingsChange): string {
   const parts = change.key.split(".")
   const found = nodeAt(doc, parts)
   if (change.reset || change.value === null) {
-    const pair = found.pair
-    const key = pair?.key as Node | undefined
-    const value = pair?.value as Node | undefined
-    if (!key?.range || !value?.range) return text
-    let start = key.range[0]
-    while (start > 0 && text[start - 1] !== "\n") start--
-    let end = value.range[2]
-    if (text[end - 1] !== "\n" && text[end] === "\n") end++
-    let out = text.slice(0, start) + text.slice(end)
-    const empty = /^([ \t]*)\S+:\n(?!\1 )/gm
-    for (let i = 0; i < 4; i++) out = out.replace(empty, "")
+    let out = text
+    for (let n = parts.length; n > 0; n--) {
+      const pair = nodeAt(parseDocument(out), parts.slice(0, n)).pair
+      const value = pair?.value as Node | null | undefined
+      const vacant = value == null || (isMap(value) && value.items.length === 0) || (isScalar(value) && value.value == null)
+      if (n < parts.length && !vacant) break
+      const key = pair?.key as Node | undefined
+      if (!key?.range || (n === parts.length && !(value as Node | undefined)?.range)) return n === parts.length ? text : out
+      let start = key.range[0]; while (start > 0 && out[start - 1] !== "\n") start--
+      let end = (value as Node | undefined)?.range?.[2] ?? key.range[2]; if (out[end - 1] !== "\n" && out[end] === "\n") end++
+      out = out.slice(0, start) + out.slice(end)
+    }
     return out
   }
   const valueNode = found.pair?.value as Node | undefined

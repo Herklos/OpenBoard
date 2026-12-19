@@ -130,11 +130,11 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
       return
     }
     if (!snap) { setBusy(false); return }
-    const previous = current
-    const base = own ?? snap.providers
-    const nextChain = chainWithPrevious(previous, base, picked)
     const snapNow = snap
     const prevModel = role?.model ?? ""
+    const previous = prevModel || current
+    const base = own ?? snap.providers
+    const nextChain = chainWithPrevious(previous, base, picked)
     const prevProviders = role?.providers ?? null
     void (async () => {
       let saved: FallbackSnapshot
@@ -177,6 +177,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
     cycle(event)
   }
   const activeId = picked ? `${listId}-${picked.replace(/[^a-z0-9]+/gi, "-")}` : ""
+  useEffect(() => { document.getElementById?.(activeId)?.scrollIntoView?.({ block: "nearest" }) }, [activeId])
   const now = switchNowLine(request.cause)
   const untilLabel = untilClock(request.until)
   const option = (model: string, disabled: boolean, reason: string | undefined, index: number, warn = false) => {
@@ -218,7 +219,7 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
       >
         <span class="sw-handle" aria-hidden="true" />
         <div class="sw-head">
-          <h3 id={titleId}>Resume {request.role} on another model</h3>
+          <h3 id={titleId}>Switch {request.role}</h3>
           <p class="sw-now" id={nowId}>Now <code>{current || "unknown"}</code> · {now}</p>
         </div>
         <div class="sw-filter">
@@ -239,36 +240,35 @@ export function SwitchPopover({ request, onClose, onDone }: Props) {
             onInput={(event) => { setFilter((event.currentTarget as HTMLInputElement).value); setAll(false) }}
           />
         </div>
-        <div class="sw-list">
+        <div class="sw-list" tabindex={0}>
           <div role="listbox" id={listId} aria-label="Models">
             {listed.custom ? <div role="group" aria-label="Typed model">{option(listed.custom.model, listed.custom.disabled === true, listed.custom.reason, 0, listed.custom.disabled !== true)}</div> : null}
             {fallbackRows.length ? (
-              <div role="group" aria-label={`${request.role}'s fallbacks · ${own ? "own chain" : "default chain"}`}>
-                <div class="sw-group">{request.role}'s fallbacks <span>· {own ? "own chain" : "default chain"}</span></div>
+              <div role="group" aria-label="Fallbacks">
+                <div class="sw-group">Fallbacks</div>
                 {fallbackRows.map((row) => option(row.model, row.disabled, row.reason, ++fallbackIndex))}
               </div>
             ) : !filter.trim() && !fallbacks.length ? <div class="sw-group">No fallbacks for {request.role} <a class="sw-setup" href={`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`} onClick={(event) => { event.preventDefault(); onClose(); go(`#/settings?focus=fallbacks&role=${encodeURIComponent(request.role)}`) }}>Set up ›</a></div> : null}
             {shownOthers.length || currentRow ? (
-              <div role="group" aria-label="Other models · from opencode">
-                <div class="sw-group">Other models <span>· from opencode</span></div>
+              <div role="group" aria-label="Other models">
+                <div class="sw-group">Other models</div>
                 {shownOthers.map((row) => option(row.model, row.disabled, row.reason, 0))}
                 {currentRow ? option(currentRow.model, true, currentRow.reason, 0) : null}
               </div>
             ) : null}
-            {!listed.custom && !rows.length ? <div class="sw-none">No model matches “{filter}”. Type <code>provider/model</code>.</div> : null}
+            {!listed.custom && !rows.length ? <div class="sw-none">No match.</div> : null}
           </div>
           {hidden > 0 ? <button type="button" class="linkish sw-more" onClick={() => setAll(true)}>Show all {others.length} other models</button> : null}
         </div>
         <fieldset class="sw-scope">
           <legend class="vh">How long</legend>
-          <label><input type="radio" name={`${listId}-scope`} value="until" checked={scope === "until"} onChange={() => setScope("until")} /><span>{untilLabel ? `Until ${untilLabel}` : "Until I change it"}</span><small>Then back to {shortModel(current) || "the current model"}.</small></label>
-          <label><input type="radio" name={`${listId}-scope`} value="save" checked={scope === "save"} onChange={() => setScope("save")} /><span>Make default</span><small>Sets {request.role}'s model. {shortModel(current) || "The current model"} becomes its first fallback.</small></label>
+          <label><input type="radio" name={`${listId}-scope`} value="until" checked={scope === "until"} onChange={() => setScope("until")} /><span>{untilLabel ? `Until ${untilLabel}` : "Until I change it"}</span></label>
+          <label><input type="radio" name={`${listId}-scope`} value="save" checked={scope === "save"} onChange={() => setScope("save")} /><span>Make default</span></label>
         </fieldset>
         {err ? <p class="sw-err" role="alert">{err} {stale || !snap ? <button type="button" class="linkish" onClick={() => { setErr(""); setStale(false); void loadFallback().then(setSnap).catch(() => setErr(switchLoadAlert(true))) }}>Reload</button> : <button type="button" class="linkish" onClick={submit}>Try again</button>}</p> : null}
         <div class="sw-foot">
-          <span class="sw-keys"><kbd>↑↓</kbd> pick <kbd>↵</kbd> resume</span>
           <button type="button" class="btn btn-ghost" onClick={onClose}>Cancel</button>
-          <button type="button" class="btn btn-accent" data-switch-submit disabled={!picked || busy} onClick={submit}>{busy ? "Resuming…" : picked ? <>Resume <span className="sr-only">{request.role} </span>on <span className="sr-only">{providerOf(picked)}/</span>{shortModel(picked)}</> : "Pick a model"}</button>
+          <button type="button" class="btn btn-accent" data-switch-submit disabled={!picked || busy} onClick={submit}>{busy ? "Resuming…" : picked ? `Resume ${request.role} on ${picked}` : "Pick a model"}</button>
         </div>
       </div>
     </>

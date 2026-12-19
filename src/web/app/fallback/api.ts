@@ -1,5 +1,6 @@
-import { getJson, postAction, token } from "../data.ts"
+import { getJson, token } from "../data.ts"
 import { deliverStall } from "../stall/act.ts"
+import { stallHeld } from "../stall/hold.ts"
 
 export type FallbackRole = {
   name: string
@@ -46,11 +47,9 @@ function list(value: unknown): string[] | null {
 }
 
 export async function loadFallback(): Promise<FallbackSnapshot> {
-  const headers = new Headers()
-  if (token) headers.set("Authorization", `Bearer ${token}`)
   const [settings, models] = await Promise.all([
-    getJson("/api/settings", { headers }) as Promise<SettingsBody>,
-    getJson("/api/models", { headers }).catch(() => ({})) as Promise<ModelsBody>,
+    getJson("/api/settings") as Promise<SettingsBody>,
+    getJson("/api/models").catch(() => ({})) as Promise<ModelsBody>,
   ])
   const values = settings.values ?? {}
   const providers = list(values.providers) ?? []
@@ -104,9 +103,27 @@ export async function saveFallback(snapshot: FallbackSnapshot, changes: { key: s
   return loadFallback()
 }
 
+type PollItem = { requestId?: string; state?: string; message?: string; code?: string; error?: { message?: string; code?: string } | string }
+
 export async function resumeRole(role: string, model?: string): Promise<{ ok: boolean; reason: string; code?: string; queued?: boolean }> {
   const result = await deliverStall({ action: "runner_resume", role, ...(model ? { model } : {}) })
   if (result.queued) return { ok: true, queued: true, reason: "" }
-  const ok = result.status === 200 || result.status === 202
-  return { ok, reason: ok ? "" : result.outcome, ...(result.code ? { code: result.code } : {}) }
+  if (result.status === 200) return { ok: true, reason: "" }
+  const id = result.requestId
+  if (result.status !== 202 || !id) return { ok: false, reason: result.outcome, ...(result.code ? { code: result.code } : {}) }
+  stallHeld.value = true
+  for (let i = 0; i < 150; i++) {
+    await new Promise((done) => setTimeout(done, 80))
+    let item: PollItem | undefined
+    try { item = ((await getJson("/api/inbox") as { items?: PollItem[] }).items ?? []).find((row) => row.requestId === id) } catch { continue }
+    if (!item || item.state === "queued") continue
+    if (item.state === "done" || item.state === "applied") return { ok: true, reason: "" }
+    if (item.state !== "refused") continue
+    stallHeld.value = false
+    const error = item.error
+    const code = item.code || (typeof error === "object" ? error?.code : undefined)
+    return { ok: false, reason: item.message || (typeof error === "string" ? error : error?.message) || "rejected", ...(code ? { code } : {}) }
+  }
+  stallHeld.value = false
+  return { ok: false, reason: "timed out waiting for the board writer" }
 }

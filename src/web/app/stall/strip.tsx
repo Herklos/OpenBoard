@@ -4,7 +4,7 @@ import { SwitchPopover, type SwitchRequest } from "../fallback/switch-popover.ts
 import { bannerButtonPlan, resumeButtonFaces, switchCauses } from "../fallback/model.ts"
 import { runStallAction } from "./act.ts"
 import { rankBlockers, stallActive, stallFallbackNote, stallStrip } from "./copy.ts"
-import { limitRaise } from "./hold.ts"
+import { limitRaise, stallHeld } from "./hold.ts"
 import { asBlockers, type StallBlocker } from "./types.ts"
 
 function onInspect(id: string) {
@@ -82,7 +82,7 @@ export function StallStrip() {
   }, [])
   useEffect(() => {
     if (phase !== "resolved") return
-    const id = window.setTimeout(() => setPhase("idle"), running > 0 ? 1500 : 4000)
+    const id = window.setTimeout(() => { stallHeld.value = false; setPhase("idle") }, running > 0 ? 1500 : 4000)
     return () => window.clearTimeout(id)
   }, [phase, running])
   if (offline.value || statusKind.value === "stopped") return null

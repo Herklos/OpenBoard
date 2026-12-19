@@ -10,9 +10,8 @@ function projectRoot(board: Board): string {
 }
 
 function boardNow(board: Board): number {
-  const ts = board.events.at(-1)?.ts
-  const parsed = ts ? Date.parse(ts) : NaN
-  return Number.isNaN(parsed) ? Date.now() : parsed
+  const ms = board.nowMs()
+  return Number.isFinite(ms) ? ms : Date.now()
 }
 
 function effectiveModel(board: Board, role: string): string | undefined {

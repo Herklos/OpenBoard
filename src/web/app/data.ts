@@ -170,7 +170,7 @@ export function dismissRejected(requestId: string): Promise<void> {
   return rejectedGesture(requestId, "DELETE", "")
 }
 
-export async function postAction(payload: Record<string, unknown>, opts?: { refresh?: boolean }): Promise<{ status: number; outcome: string; queued: string; warning?: string; code?: string; sentence?: string; next?: string }> {
+export async function postAction(payload: Record<string, unknown>, opts?: { refresh?: boolean }): Promise<{ status: number; outcome: string; queued: string; warning?: string; code?: string; sentence?: string; next?: string; requestId?: string }> {
   const headers = new Headers({ "Content-Type": "application/json" })
   if (token) headers.set("Authorization", `Bearer ${token}`)
   const res = await fetch("/api/action", { method: "POST", headers, body: JSON.stringify(payload) })

@@ -33,9 +33,10 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
     const rest = [...new Set(providers)].filter((item) => !lead.includes(item))
     fallback = { models: lead.length ? [...lead, ...rest] : [undefined, ...rest], tried: [], counted: false, preferId, skill, probe }
   }
+  const targetId = fallback?.card ?? preferId ?? intend
   const verifierTarget = fallback && roleDef?.independent_of
-    ? board.eligible(role).find((record) => record.run.last && (fallback.card || preferId
-      ? record.id === (fallback.card ?? preferId)
+    ? board.eligible(role).find((record) => record.run.last && (targetId
+      ? record.id === targetId
       : ![...this.reserved.values()].includes(record.id) && triggerMatches(record, this.config().triggers)))
     : undefined
   const startedAt = now().getTime()
@@ -115,7 +116,8 @@ export async function startBody(this: Runner, role: string, skill?: string, prob
   }
   try {
     id = await client.create(role, `OpenBoard runner: ${role}`, directory, override)
-    if (session.card) this.reserved.set(id, session.card)
+    const hold = session.card || verifierTarget?.id || intend
+    if (hold) this.reserved.set(id, hold)
     this.active.set(id, session)
     this.noteStart(session, id, probe)
     this.act({ session: id, role, type: "start", ...(model ? { model } : {}) })
@@ -177,7 +179,10 @@ export async function retryStart(this: Runner, session: ActiveSession, cause: Ca
     fallback.card ??= this.deps.board.heldBy(id)
   if (!fallback.counted) this.noteStart(session, null, fallback.probe)
   await this.finish(id ?? null, session, "ended", cause, undefined, false, facts, true)
-  if (cause.kind === "auth") await this.pauseProvider(role, cause, true)
+  if (cause.kind === "auth" || cause.kind === "quota") {
+    if (!cause.provider && session.provider) cause.provider = session.provider
+    await this.pauseProvider(role, cause, true)
+  }
   if (this.gate().runner === "on" && this.deps.board.writable)
     return this.startBody(role, fallback.skill, fallback.probe, fallback.preferId, fallback, cause)
   return false
