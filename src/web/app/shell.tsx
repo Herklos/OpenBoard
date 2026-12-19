@@ -17,6 +17,7 @@ import { Screen } from "./screen.tsx"
 import { Composer } from "./composer/composer.tsx"
 import { readOnlyReason } from "../text.ts"
 import { CardDrawer, openFromHash } from "./card-drawer.tsx"
+import { openSession } from "./route.ts"
 import { isOrchestratorShortcut } from "./orchestrator-model.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
@@ -386,7 +387,7 @@ export function Shell() {
       {hint && fine ? <p class="list-hint">{helpHint}</p> : null}
       {panel.value === "orchestrator" ? <Orchestrator onClose={() => { panel.value = "" }} /> : null}
       {panel.value === "new" ? <Composer onClose={() => { panel.value = "" }} /> : null}
-      {openId.value ? <CardDrawer id={openId.value} onClose={() => { openId.value = "" }} /> : null}
+      {openId.value || openSession.value ? <CardDrawer id={openId.value} onClose={() => { openId.value = "" }} /> : null}
       <ToastHost />
       <LiveRegion />
     </>

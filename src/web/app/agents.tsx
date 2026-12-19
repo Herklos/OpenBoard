@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks"
 import { activityEvents, agents, getJson, go, home, liveAgents, openId, runner, shellStatus, token } from "./data.ts"
 import { fallbackCountsForRows, fallbackCountsFromSources, fallbackLinkText, overrideUntil, untilClock } from "./fallback/model.ts"
+import { openLog } from "./log/open.ts"
 import { activityLines } from "../event-label.ts"
 import { eventOffset, formatElapsed, isActive, leaseView, type LiveAgent } from "./present.ts"
 import { Card } from "./ui/card.tsx"
@@ -98,7 +99,7 @@ export function AgentsScreen() {
                 <span class={lease.warn ? "lease warn" : "lease"}>{lease.left === "no lease" ? <span>no lease</span> : <><span class="meter"><i style={`width:${Math.round(lease.ratio * 100)}%`} /></span><span>{lease.left}</span></>}</span>
               </header>
               <p data-why>{agent.why}</p>
-              {last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
+              {agent.session ? <button type="button" class="linkish" onClick={(event) => { event.preventDefault(); event.stopPropagation(); openLog(agent.session!, agent.card?.id) }}>View log</button> : last ? <p class="quiet">Last event {last.verb}{last.target ? ` ${last.target}` : ""}</p> : null}
               <ul class="events">
                 {(agent.recentEvents ?? []).slice(-4).map((event) => (
                   <li key={event.seq ?? event.t}>

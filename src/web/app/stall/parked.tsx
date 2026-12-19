@@ -1,5 +1,6 @@
 import { CirclePause } from "lucide-preact"
-import { needs, go } from "../data.ts"
+import { needs } from "../data.ts"
+import { openLog } from "../log/open.ts"
 import { decidePayload, type Seen } from "../model.ts"
 import { toast } from "../ui/toast.tsx"
 import { say } from "../ui/use-action.tsx"
@@ -104,7 +105,7 @@ export function ParkCallout({ id, parked, role, limit, record }: { id: string; p
             const stamp = parked.attemptTimes?.[index] ?? parked.last
             const at = stamp ? formatReset(stamp) : ""
             return (
-              <li key={session}>{at || "—"} · {session} · {parked.errorCode || "error"} · <button type="button" class="btn btn-ghost" onClick={() => go("#/activity")}>View log</button></li>
+              <li key={session}>{at || "—"} · {session} · {parked.errorCode || "error"} · <button type="button" class="btn btn-ghost" onClick={() => openLog(session, id)}>View log</button></li>
             )
           })}
         </ol>

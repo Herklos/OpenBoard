@@ -121,7 +121,7 @@ function holdCard(runner: Runner, id: string, session: ActiveSession): string | 
   }
 }
 
-export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number }): void {
+export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number; call?: string }): void {
   try {
     const session = this.active.get(id)
     if (!session || session.stopping) return
@@ -144,6 +144,7 @@ export function toolCalled(this: Runner, id: string, tool: string, ok: boolean, 
       session: id, role: session.role, type: "tool", tool, ok,
       ...(target ? { target } : {}),
       ...(typeof extra?.ms === "number" ? { ms: extra.ms } : {}),
+      ...(extra?.call ? { call: extra.call } : {}),
     })
     const reason = session.noneInARow >= 2 ? "claim_none"
       : session.steps >= session.stepLimit ? "step_limit" : undefined

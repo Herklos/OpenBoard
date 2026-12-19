@@ -14,6 +14,9 @@ import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { IdChip } from "./ui/id-chip.tsx"
 import { applyAttachmentTimeline, sessionOrdinals } from "./attachments/lines.ts"
+import { LogEntry } from "./log/entry.tsx"
+import { clearSession, openLog, sessionInHash } from "./log/open.ts"
+import { openSession } from "./route.ts"
 import { AttachSection, type SavedAttachment } from "./attachments/section.tsx"
 import { ParkCallout, type ParkedInfo } from "./stall/parked.tsx"
 import { useRecordReload } from "./attachments/reload.ts"
@@ -94,6 +97,7 @@ function TimelineBlock({ group, expanded, onToggle }: { group: TimelineGroup; ex
         <EventIcon event={{ seq: 0, t: "", verb: group.outcome || group.label }} />
         <span>{bits.join(" · ")}</span>
       </button>
+      {group.key.startsWith("session:") ? <button type="button" class="linkish timeline-log" onClick={() => openLog(group.key.slice(8))}>View log</button> : null}
       {expanded ? <ul>{group.events.map((event) => {
         const label = eventLabel(event)
         return <li key={`${event.seq}-${event.target ?? ""}`} class="timeline-child"><ChildIcon event={event} /><span class="label" title={label}>{label}</span><time dateTime={event.t}>{childTime(groupOrigin(group), event.t)}</time></li>
@@ -117,37 +121,23 @@ function cardPath(): string {
   return hashPath(location.hash) || (routeKey.value === "home" ? "/" : "")
 }
 
-function cardHash(id: string): void {
+function editHash(id: string, push: boolean): void {
   try {
-    if (typeof location === "undefined" || typeof history === "undefined") return
+    if (!id || typeof location === "undefined" || typeof history === "undefined") return
     const params = hashParams(location.hash)
-    if (params.get("card") === id || params.get("record") === id) return
-    params.delete("record")
-    params.delete("screen")
-    params.delete("domain")
-    params.delete("dscreen")
-    params.set("card", id)
-    const path = cardPath() || "/"
-    history.pushState({ obCard: id }, "", `${location.pathname}${location.search}${formatHash(path, params)}`)
+    const same = params.get("card") === id || params.get("record") === id
+    if (push ? same : !same) return
+    if (!push && (history.state as { obCard?: string } | null)?.obCard === id) { history.back(); return }
+    for (const name of ["card", "record", "screen", "domain", "dscreen"]) params.delete(name)
+    if (push) params.set("card", id)
+    const url = `${location.pathname}${location.search}${formatHash(cardPath() || "/", params)}`
+    if (push) history.pushState({ obCard: id }, "", url)
+    else history.replaceState(null, "", url)
   } catch { /* unit tests have no document URL */ }
 }
 
-function dropCard(id: string): void {
-  try {
-    if (typeof location === "undefined" || typeof history === "undefined") return
-    const params = hashParams(location.hash)
-    if (params.get("card") !== id && params.get("record") !== id) return
-    const state = history.state as { obCard?: string } | null
-    if (state?.obCard === id) { history.back(); return }
-    params.delete("card")
-    params.delete("record")
-    params.delete("screen")
-    params.delete("domain")
-    params.delete("dscreen")
-    const path = cardPath() || "/"
-    history.replaceState(null, "", `${location.pathname}${location.search}${formatHash(path, params)}`)
-  } catch { /* unit tests have no document URL */ }
-}
+function cardHash(id: string): void { editHash(id, true) }
+function dropCard(id: string): void { editHash(id, false) }
 
 export function CardDrawer({ id, onClose }: { id: string; onClose: () => void }) {
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
@@ -165,8 +155,9 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
     if (phase !== "ready") return
     document.getElementById?.("card-title")?.focus()
   }, [phase])
-  const close = () => { dropCard(id); onClose() }
+  const close = () => { clearSession(); dropCard(id); onClose() }
   useEffect(() => {
+    if (!id) return
     let stop = false
     setPhase("loading")
     setRecord(null)
@@ -233,7 +224,9 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
   const copy = (path: string) => { void navigator.clipboard?.writeText(path) }
   const title = String(row.title ?? "").trim() || id
   const face = drawerFace({ ...row, id })
-  const gate = useDecision(id, phase === "ready" ? face.badge : "")
+  const ready = phase === "ready"
+  const parked = parkedInfo(row, id)
+  const gate = useDecision(id, ready ? face.badge : "")
   const who = claimLine(row)
   const dwell = stateDwell(row)
   const metaLine = [who, dwell].filter(Boolean).join(" · ")
@@ -260,54 +253,55 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
       panel.value = "new"
     }
   }
+  if (openSession.value) return <LogEntry session={openSession.value} card={id} onClose={close} />
   return (
-    <Drawer title={phase === "ready" ? title : id} labelledBy={phase === "ready" ? "card-title" : undefined} focusSelector={phase === "ready" ? "#card-title" : undefined} onClose={close}>
+    <Drawer title={ready ? title : id} labelledBy={ready ? "card-title" : undefined} focusSelector={ready ? "#card-title" : undefined} onClose={close}>
       <div class="drawer-head">
         <div class="drawer-idrow">
           {id ? <IdChip id={id} /> : null}
-          {phase === "ready" && kindLine ? <p class="meta">{kindLine}</p> : null}
-          {phase === "ready" && decision && row.domainTag ? <span class="pill pill-info">{String(row.domainTag)}</span> : null}
+          {ready && kindLine ? <p class="meta">{kindLine}</p> : null}
+          {ready && decision && row.domainTag ? <span class="pill pill-info">{String(row.domainTag)}</span> : null}
           <Button label="Close (Esc)" icon={X} iconOnly onClick={close} />
         </div>
-        {phase === "ready" ? <h2 id="card-title" class="drawer-title" tabIndex={-1}>{title}</h2> : null}
-        {phase === "ready" ? (
+        {ready ? <h2 id="card-title" class="drawer-title" tabIndex={-1}>{title}</h2> : null}
+        {ready ? (
           <div class="drawer-state">
             <span class={`pill pill-${gate.pill?.tone ?? face.tone}`}>{gate.pill?.text ?? face.badge}</span>
             {face.stepTotal > 0 ? <span class="meta">Step {face.stepN} of {face.stepTotal}</span> : null}
           </div>
         ) : null}
-        {phase === "ready" && face.stepTotal > 0 ? (
+        {ready && face.stepTotal > 0 ? (
           <div class="stepper" role="img" aria-label={`Step ${face.stepN} of ${face.stepTotal}: ${face.stage}`}>
             <div class="stepper-bar">{[0, 1, 2, 3].map((index) => <i key={index} class={index < Math.min(4, face.stepN) ? "on" : ""} />)}</div>
             <div class="stepper-labels">{["Draft", "Ready", "Running", "Review", "Done"].map((label) => <span key={label} class={label === face.stage ? "now" : ""}>{label}</span>)}</div>
           </div>
         ) : null}
-        {phase === "ready" && metaLine ? <p class="meta">{metaLine}</p> : null}
+        {ready && metaLine ? <p class="meta">{metaLine}</p> : null}
       </div>
       <p class="vh" role="status" aria-live="polite">{gate.live}</p>
       <div class="drawer-body">
-        {phase === "ready" && parkedInfo(row, id) ? <ParkCallout id={id} parked={parkedInfo(row, id)!} role={String(row.owner_role ?? row.role ?? "")} limit={dailyLimit()} record={row} /> : null}
+        {ready && parked ? <ParkCallout id={id} parked={parked} role={String(row.owner_role ?? row.role ?? "")} limit={dailyLimit()} record={row} /> : null}
         {phase === "loading" && skeleton ? <div class="skeleton" aria-hidden="true"><span /><span /><span /></div> : null}
         {phase === "error" ? <p class="callout">Could not load {id} <Button label="Retry" onClick={() => setAttempt((value) => value + 1)} /></p> : null}
         {phase === "missing" ? <p class="callout">{id} no longer exists <Button label="Close" onClick={close} /></p> : null}
-        {phase === "ready" && gate.callout ? <DecisionCalloutView callout={gate.callout} /> : null}
-        {phase === "ready" && !gate.callout && face.callout === "blocked" && !parkedInfo(row, id) ? (
+        {ready && gate.callout ? <DecisionCalloutView callout={gate.callout} /> : null}
+        {ready && !gate.callout && face.callout === "blocked" && !parked ? (
           <p class="callout callout-danger" role="alert">
             <span class="callout-title"><AlertTriangle size={16} aria-hidden="true" /><strong>Blocked: {blocked.title}</strong></span>
             {blocked.detail ? <span>{blocked.detail}</span> : null}
             {unblocks.length ? <span class="actions">{unblocks.map((action) => <Button key={action.id} label={action.label} variant={action.id === unblockPrimary ? "accent" : "ghost"} onClick={() => runUnblock(action.id)} />)}</span> : null}
           </p>
         ) : null}
-        {phase === "ready" && !gate.callout && face.callout === "running" ? (
+        {ready && !gate.callout && face.callout === "running" ? (
           <p class="callout callout-accent">
             <span class="callout-title"><Play size={16} aria-hidden="true" /><strong>{running.work}</strong></span>
             {running.extra ? <span>{running.extra}</span> : null}
             {running.leaseLeft ? <span class={leaseBar.warn ? "lease warn" : "lease"} aria-hidden="true"><i style={`width:${Math.round(leaseBar.ratio * 100)}%`} /></span> : null}
           </p>
         ) : null}
-        {phase === "ready" && !gate.callout && face.callout === "review" ? <p class="callout callout-warn"><span class="callout-title"><AlertCircle size={16} aria-hidden="true" /><strong>{review.title}</strong></span><span>{review.sentence}</span></p> : null}
-        {phase === "ready" && !gate.callout && face.callout === "done" ? <p class="callout callout-ok"><span class="callout-title"><Check size={16} aria-hidden="true" /><strong>{done.title}</strong></span>{done.line ? <span>{done.line}</span> : null}</p> : null}
-        {phase === "ready" && !gate.callout && face.callout === "wait" && row.waitingReason && typeof row.waitingReason === "object" && typeof (row.waitingReason as { text?: unknown }).text === "string"
+        {ready && !gate.callout && face.callout === "review" ? <p class="callout callout-warn"><span class="callout-title"><AlertCircle size={16} aria-hidden="true" /><strong>{review.title}</strong></span><span>{review.sentence}</span></p> : null}
+        {ready && !gate.callout && face.callout === "done" ? <p class="callout callout-ok"><span class="callout-title"><Check size={16} aria-hidden="true" /><strong>{done.title}</strong></span>{done.line ? <span>{done.line}</span> : null}</p> : null}
+        {ready && !gate.callout && face.callout === "wait" && row.waitingReason && typeof row.waitingReason === "object" && typeof (row.waitingReason as { text?: unknown }).text === "string"
           ? <p class="callout">{(row.waitingReason as { text: string }).text}</p> : null}
         {chip ? (
           chip.copy
@@ -315,7 +309,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             : <span class={`pill pill-${chip.tone}`}>{chip.text}</span>
         ) : null}
         {summary ? <section class="drawer-section"><h3>Summary</h3><p><Inline text={summary} /></p></section> : null}
-        {phase === "ready" ? <AttachSection id={id} readOnly={!writeMode.value} noRemove={row.status === "done" || row.status === "cancelled" || row.phase === "done" || row.phase === "cancelled"} ordinals={sessionOrdinals(events)} saved={list(row.attachments) as SavedAttachment[]} /> : null}
+        {ready ? <AttachSection id={id} readOnly={!writeMode.value} noRemove={row.status === "done" || row.status === "cancelled" || row.phase === "done" || row.phase === "cancelled"} ordinals={sessionOrdinals(events)} saved={list(row.attachments) as SavedAttachment[]} /> : null}
         {sentLabel ? (
           <p class="callout callout-danger">
             <span class="callout-title"><strong>{sentLabel}</strong>{typeof sent?.rule === "string" && sent.rule ? <span>rule {sent.rule}</span> : null}</span>
@@ -345,7 +339,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
             <ul class="threads">{questions.map((item) => <li key={String(item.at ?? item.question)}><p><b>{String(item.askedBy ?? "")}</b> · {item.state === "answered" ? "answered" : "open"}</p><p>{String(item.question ?? "")}</p>{typeof item.answer === "string" ? <p><b>{String(item.answeredBy ?? "")}</b> {item.answer}</p> : null}</li>)}</ul>
           </section>
         ) : null}
-        {phase === "ready" ? <LinkedSection relations={row.relations as Record<string, unknown> | undefined} rollup={row.rollup as { done?: number; total?: number } | undefined} selfDone={face.badge === "Done"} onOpen={(next) => { openId.value = next }} /> : null}
+        {ready ? <LinkedSection relations={row.relations as Record<string, unknown> | undefined} rollup={row.rollup as { done?: number; total?: number } | undefined} selfDone={face.badge === "Done"} onOpen={(next) => { openId.value = next }} /> : null}
         {usageText ? (
           <section class="drawer-section">
             <h3>Usage</h3>
@@ -370,8 +364,8 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
         ) : null}
       </div>
       <div class="drawer-foot">
-        {phase === "ready" && gate.hold ? <DecisionHoldView hold={gate.hold} /> : phase === "ready" ? <ActionRow item={withGroup(record, id)} place="drawer" retry={gate.retry ?? undefined} onDecide={gate.mark} /> : null}
-        {phase === "ready" ? <Button label="Copy CLI" icon={Copy} class="quiet" onClick={() => { const command = copyCommand(withGroup(record ?? { id }, id)); if (command) void navigator.clipboard?.writeText(command) }} /> : null}
+        {ready && gate.hold ? <DecisionHoldView hold={gate.hold} /> : ready ? <ActionRow item={withGroup(record, id)} place="drawer" retry={gate.retry ?? undefined} onDecide={gate.mark} /> : null}
+        {ready ? <Button label="Copy CLI" icon={Copy} class="quiet" onClick={() => { const command = copyCommand(withGroup(record ?? { id }, id)); if (command) void navigator.clipboard?.writeText(command) }} /> : null}
       </div>
     </Drawer>
   )
@@ -379,7 +373,7 @@ export function CardDrawer({ id, onClose }: { id: string; onClose: () => void })
 
 export function openFromHash(): void {
   if (typeof location === "undefined") return
-  const params = hashParams(location.hash)
-  const next = params.get("card") || params.get("record") || ""
-  if (openId.value !== next) openId.value = next
+  const picked = sessionInHash(location.hash)
+  if (openId.value !== picked.card) openId.value = picked.card
+  if (openSession.value !== picked.session) openSession.value = picked.session
 }

@@ -5,6 +5,7 @@ import type { TodayFacts } from "../live.ts"
 import type { SetupPayload } from "./model.ts"
 import { agentSearchMeta } from "./model.ts"
 import { pushLiveEvent, type LiveAgent, type LiveEvent } from "./present.ts"
+import { takeLog } from "./log/bus.ts"
 import { canonicalHash, resolveRoute, takeHashToken } from "./route.ts"
 import { refusedRows, type RefusedFile } from "./rejected/model.ts"
 import { showSkeleton, statusPill, type StatusInput, SKELETON_AFTER_MS } from "./states.ts"
@@ -139,8 +140,8 @@ export async function getJson(path: string, init?: RequestInit): Promise<unknown
   const headers = new Headers(init?.headers)
   if (token) headers.set("Authorization", `Bearer ${token}`)
   const res = await fetch(path, { ...init, headers })
-  if (!res.ok) throw new Error(String(res.status))
   const text = await res.text()
+  if (!res.ok) { const error = new Error(String(res.status)) as Error & { keepDays?: number }; if (text && res.status === 404) try { const days = (JSON.parse(text) as { keepDays?: number }).keepDays; if (typeof days === "number") error.keepDays = days } catch { /* status is enough */ } throw error }
   return text ? JSON.parse(text) as unknown : {}
 }
 
@@ -407,7 +408,7 @@ async function stream(): Promise<void> {
       let refreshNeeded = false
       for (const part of parts) {
         const kind = /^event: (\S+)/m.exec(part)?.[1]
-        if (kind === "reset") restarted.value = true
+        if (kind === "log") { takeLog(part); continue } else if (kind === "reset") restarted.value = true
         if (kind === "changed" || kind === "reset" || kind === "inbox" || kind === "activity" || /event: (changed|reset|inbox|activity)/.test(part)) refreshNeeded = true
         const raw = kind === "event" ? /^data: (.*)$/m.exec(part)?.[1] : undefined
         const data = part.startsWith("event: event") ? part.split("\n").find((line) => line.startsWith("data:"))?.slice(5).trim() : undefined

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks"
 import { go, home, liveAgents, needs, openId, postAction, shellStatus, writeMode } from "../data.ts"
+import { openLog } from "../log/open.ts"
 import { formatElapsed } from "../present.ts"
 import { agentsPopover, type AgentPill, type SessionRow } from "../states.ts"
 import { IdChip } from "../ui/id-chip.tsx"
@@ -45,6 +46,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
     title: agent.card?.title ?? "",
     elapsed: "",
     startedAt: agent.startedAt,
+    session: agent.session,
   }))
   const facts = home.value.todayFacts
   const runnerPaused = pill.kind === "paused" || blockers.some((row) => row.reason === "paused")
@@ -145,6 +147,7 @@ export function AgentsPop({ pill, onClose }: { pill: AgentPill; onClose: () => v
                 </span>
                 <span class="ap-name">{row.title}</span>
               </button>
+              {row.session ? <button type="button" class="linkish" onClick={() => { openLog(row.session!, row.card); onClose() }}>View log</button> : null}
             </li>
           })}
         </ul>

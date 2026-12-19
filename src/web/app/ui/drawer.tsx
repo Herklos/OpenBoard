@@ -19,7 +19,7 @@ export function noteDrawerOpener(node: EventTarget | null): void {
   if (node instanceof HTMLElement) returnFocus = node
 }
 
-export function Drawer(props: { title: string; labelledBy?: string; focusSelector?: string; onClose: () => void; children: ComponentChildren }) {
+export function Drawer(props: { title: string; labelledBy?: string; focusSelector?: string; view?: string; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDivElement>(null)
   const onClose = useRef(props.onClose)
   const focusSelector = useRef(props.focusSelector)
@@ -61,7 +61,7 @@ export function Drawer(props: { title: string; labelledBy?: string; focusSelecto
   }, [props.title, props.focusSelector])
   return (
     <div class="drawer-back" onMouseDown={(event) => { if (event.target === event.currentTarget) props.onClose() }}>
-      <div class="drawer" role="dialog" aria-modal="true" aria-label={props.labelledBy ? undefined : props.title} aria-labelledby={props.labelledBy} tabIndex={-1} ref={ref} onMouseDown={(event) => {
+      <div class="drawer" data-view={props.view} role="dialog" aria-modal="true" aria-label={props.labelledBy ? undefined : props.title} aria-labelledby={props.labelledBy} tabIndex={-1} ref={ref} onMouseDown={(event) => {
         const node = event.target instanceof Element ? event.target.closest("button, summary") : null
         if (node && event.currentTarget.contains(node)) event.preventDefault()
       }}>

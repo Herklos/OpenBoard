@@ -44,7 +44,7 @@ export interface Runner {
   noteActivity(id: string): void
   noteDenial(id: string, pending: { action: string; resource: string }, via?: "plugin" | "client"): void
   permissionPending(id: string, pending: { tool: string; action: string; resource: string }): void
-  toolCalled(id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number }): void
+  toolCalled(id: string, tool: string, ok: boolean, none?: boolean, extra?: { target?: string; ms?: number; call?: string }): void
   sweep(): Promise<void>
   leaseDropped(id: string, session: ActiveSession): boolean
   stop(id: string, session: ActiveSession, reason: string, cause?: Cause, why?: string, probe?: boolean): Promise<void>

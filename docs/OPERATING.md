@@ -99,7 +99,7 @@ By default, `up` follows new journal entries and the activity log and prints one
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `terminal` | `normal` | `quiet` prints needs-you, failures and status changes. `normal` prints session, tool, flow and config lines. `verbose` also prints every journal event, each tool call on its own line with its target, and the full error text. |
-| `show` | `sessions`, `tools`, `flow`, `config` | Event groups on stdout. Add `text` to record model text and print it. |
+| `show` | `sessions`, `tools`, `flow`, `config` | Event groups on stdout. Add `text` to record model text and print it. Add `reasoning` or `output` to record thinking and tool input, output and diffs. The terminal ignores `reasoning` and `output`. |
 | `keep_days` | `14` | How long activity files under `.board/state/activity/` are kept. |
 | `log_file` | empty | When set, every line `up` prints is also appended as NDJSON at this path. |
 

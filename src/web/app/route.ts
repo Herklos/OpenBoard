@@ -1,3 +1,7 @@
+import { signal } from "@preact/signals"
+
+export const openSession = signal("")
+
 export type RouteScreen = { id: string; title: string; builtin?: string; kind?: string }
 export type RouteRow = { name: string; scope?: string; defaultNew?: string; screens: RouteScreen[] }
 export type RouteCurrent = { key: string; domain: string }
@@ -98,8 +102,10 @@ export function canonicalHash(hash: string, key: string): string {
   const path = KEY_PATH[key]
   if (!path) return hash.startsWith("#") || hash === "" ? (hash.startsWith("#") ? hash : `#${hash}`) : `#${hash}`
   const params = hashParams(hash)
+  const embedded = /^\/log\/([^/]+)$/.exec(hashPath(hash))
+  if (embedded && !params.get("session")) params.set("session", decodeURIComponent(embedded[1]!))
   const next = new URLSearchParams()
-  for (const name of ["card", "record", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released", "focus", "role"]) {
+  for (const name of ["card", "record", "session", "since", "range", "filter", "q", "scope", "epic", "agent", "type", "blocked", "done", "release", "released", "focus", "role"]) {
     const value = params.get(name)
     if (value) next.set(name, value)
   }
@@ -171,9 +177,14 @@ export function resolveRoute(hash: string, rows: RouteRow[], current: RouteCurre
   const screen = params.get("screen")
   const domainParam = params.get("domain")
   const dscreen = params.get("dscreen")
-  const overlay = Boolean(params.get("card") || params.get("record"))
+  const overlay = Boolean(params.get("card") || params.get("record") || path.startsWith("/log/"))
   const boardRow = rows.find((item) => item.scope !== "global" && item.screens.some((itemScreen) => itemScreen.id === "board" || itemScreen.builtin === "board"))
   const domain = domainParam || (path === "/board" ? boardRow?.name : undefined)
+  if (path === "/log" || path.startsWith("/log/")) {
+    const stay = current ? known(current.key, rows, current.domain) : null
+    if (stay) return stay
+    return routeOf(PATHS["/"]!, rows)
+  }
   if (path) {
     const spec = PATHS[path]
     if (spec) return routeOf(spec, rows, domain)

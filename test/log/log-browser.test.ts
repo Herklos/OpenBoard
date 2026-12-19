@@ -1,0 +1,108 @@
+import assert from "node:assert/strict"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { test } from "node:test"
+import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
+import { loadConfig } from "../../src/config.ts"
+import { Board } from "../../src/store.ts"
+import { attachChromePage, findChrome, openChromeSession, stylesReadySource, tmpProject, waitFor } from "../helpers.ts"
+
+const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+
+function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
+  if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
+  if (!chrome) return "no Chrome"
+  return false
+}
+
+function seed(dir: string, show: boolean): void {
+  const root = join(dir, ".board")
+  mkdirSync(join(root, "state/activity"), { recursive: true })
+  mkdirSync(join(root, "state/sessions"), { recursive: true })
+  const ts = new Date().toISOString()
+  const day = ts.slice(0, 10)
+  const activity = [
+    { ts, session: "ses_7f3a", role: "builder", type: "start", model: "gpt-5.5", card: "T-21" },
+    { ts, session: "ses_7f3a", role: "builder", type: "tool", tool: "read", target: "src/a.ts", ok: true, ms: 40, card: "T-21" },
+    { ts, session: "ses_legacy", role: "builder", type: "start", model: "gpt-5.5", card: "T-17" },
+    { ts, session: "ses_legacy", role: "builder", type: "tool", tool: "read", target: "old.ts", ok: true, ms: 10, card: "T-17" },
+  ].map((row) => JSON.stringify(row)).join("\n") + "\n"
+  writeFileSync(join(root, `state/activity/${day}.ndjson`), activity)
+  const lines = [
+    { ts, id: "p1", type: "text", add: "Hello log\n\n# Title\n\n- item\n\n```\ncode\n```", end: true },
+    { ts, id: "r1", type: "reasoning", add: "I thought hard", end: true, ms: 12000 },
+    { ts, id: "c1", type: "tool", tool: "read", status: "completed", target: "src/a.ts", meta: "3 lines", output: "file body", ms: 40 },
+    { ts, id: "c2", type: "tool", tool: "read", status: "completed", target: "src/b.ts", meta: "2 lines", output: "more", ms: 20 },
+  ].map((row) => JSON.stringify(row)).join("\n") + "\n"
+  writeFileSync(join(root, "state/sessions/ses_7f3a.ndjson"), lines)
+  if (show) writeFileSync(join(root, "config.yaml"), `${readFileSync(join(root, "config.yaml"), "utf8")}\nobservability:\n  terminal: quiet\n  show: [text, reasoning, output]\n  keep_days: 9\n`, "utf8")
+  const board = Board.open(join(dir, ".board/log/events.ndjson"), loadConfig(join(dir, ".board")))
+  board.note("runner_started", { role: "builder", session: "ses_7f3a", model: "gpt-5.5", agent: "builder" })
+  board.close()
+}
+
+test("the session log drawer opens, covers the states and stays axe-clean", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 180_000 }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  seed(project.dir, true)
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  t.after(() => web.close())
+  const chrome = await attachChromePage(browser, "log")
+  const session = await openChromeSession(chrome.webSocketDebuggerUrl, chrome.close, [["Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }]])
+  t.after(async () => { session.ws.close(); await chrome.close() })
+  const read = session.read
+  const send = session.send
+  const axe = async () => {
+    await read(axeSource)
+    await read(stylesReadySource)
+    return await read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+  }
+  await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=activity` })
+  assert.equal(await waitFor(async () => Boolean(await read(`document.body.innerText.includes("View log")`))), true)
+  await read(`[...document.querySelectorAll("button")].find((node) => (node.textContent || "").includes("View log"))?.click()`)
+  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("[aria-label='Session log']")`))), true)
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("Hello log")), true)
+  assert.equal(await read(`document.querySelector(".slg .md .h")?.textContent`), "Title")
+  assert.equal(await read(`document.querySelector(".slg .md li")?.textContent`), "item")
+  assert.equal(await read(`document.querySelector(".slg pre code")?.textContent`), "code")
+  assert.equal(await read(`document.querySelector(".slg button.tr")?.getAttribute("aria-expanded")`), "false")
+  await read(`document.querySelector(".slg button.tr")?.click()`)
+  assert.equal(await read(`document.querySelector(".slg button.tr")?.getAttribute("aria-expanded")`), "true")
+  assert.equal(await read(`document.body.innerText.includes("I thought hard")`), true)
+  assert.equal(await read(`document.body.innerText.includes("Read 2 files")`), true)
+  for (const theme of ["dark", "light"] as const) {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+    assert.deepEqual(await axe(), [], theme)
+  }
+  await read(`location.hash = "#/activity&session=ses_missing"`)
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("This log was deleted.")), true)
+  assert.equal(await read(`document.body.innerText.includes("Logs are kept for 9 days")`), true)
+  await read(`location.hash = "#/activity&session=ses_legacy"`)
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("Recorded before full logs")), true)
+  await read(`location.hash = "#/&session=ses_7f3a"`)
+  assert.equal(await waitFor(async () => String(await read(`document.querySelector(".drawer-title")?.textContent || ""`)).includes("builder")), true)
+  await read(`location.hash = "#/agents&session=ses_7f3a"`)
+  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("[aria-label='Session log']")`))), true)
+  await read(`document.querySelector("[aria-label='Close']")?.click()`)
+  await read(`location.hash = "#/activity"`)
+  assert.equal(await waitFor(async () => !(await read(`document.querySelector("[aria-label='Session log']")`))), true)
+  await read(`location.hash = "#/log/ses_7f3a"`)
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("Hello log")), true)
+  await read(`history.back()`)
+  assert.equal(await waitFor(async () => !(await read(`document.querySelector("[aria-label='Session log']")`))), true)
+  await read(`document.querySelector("[data-status]")?.click()`)
+  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("[data-agents-pop] button.linkish")`))), true)
+  await read(`document.querySelector("[data-agents-pop] button.linkish")?.click()`)
+  assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("Hello log")), true)
+  await read(`history.back()`)
+  assert.equal(await waitFor(async () => !(await read(`document.querySelector("[aria-label='Session log']")`))), true)
+  await read(`location.hash = "#/activity&session=ses_7f3a"`)
+  assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector(".slg")`))), true)
+  await read(`document.querySelector(".slg").insertAdjacentHTML("beforeend", "<ol class='md'><li>one</li><li>two</li><li>three</li><li>four</li></ol>")`)
+  const hidden = await read(`(() => { const items = [...document.querySelectorAll(".slg .md li")]; return items.length >= 4 && items.every((node) => getComputedStyle(node).display !== "none" && node.getBoundingClientRect().height > 0) })()`)
+  assert.equal(hidden, true)
+})

@@ -34,6 +34,7 @@ import { setupView } from "../setup.ts"
 import { boardTab } from "../action/board-tab.ts"
 import { decisionsView, pulseFromBoard, signalsView, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
+import { trySessionLog, watchSessionLogs } from "../session-log/route.ts"
 import { cardEvents } from "../observe.ts"
 import { mergeFeed, sessionView, visibleActivity, withJournalSentences } from "./feed.ts"
 import { renderToday, renderWorking, todayFacts, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
@@ -71,7 +72,6 @@ export type WebHandle = {
   url: string
   close: () => Promise<void>
 }
-
 export type WebOptions = {
   root: string
   host?: string
@@ -994,6 +994,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           } : {}),
         }), "application/json; charset=utf-8")
       }
+      if (trySessionLog(method, decoded, search, { boardDir, readOnly: !write, show: config.observability.show, roots: [root], keepDays: config.observability.keep_days, res, json, send })) return
       const sessionPath = /^\/api\/session\/([^/]{1,200})$/.exec(decoded)
       if (sessionPath) {
         try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }
@@ -1159,6 +1160,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try { actWatch = watch(activityDir, () => publishActivity()); actWatch.unref() } catch { /* the poll reads the directory once it exists */ }
   }
   armActivity()
+  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", event) } catch { clients.delete(res) } } }, { readOnly: () => !write, roots: [root] })
   const stamp = (): string => {
     let names: string[] = []
     try { names = readdirSync(logDir) } catch { names = [] }
@@ -1248,6 +1250,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (inboxDebounce) clearTimeout(inboxDebounce)
       watcher?.close()
       actWatch?.close()
+      logWatch.close()
       inboxWatcher?.close()
       for (const res of clients) res.end()
       const closed = new Promise<void>((resolveClose) => server.close(() => resolveClose())); server.closeAllConnections?.()

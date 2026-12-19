@@ -1,0 +1,157 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { mdBlocks, linkHrefs } from "../../src/web/app/log/md.ts"
+import { applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, liveOutcome, logGap, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
+import { accessName, formatMs, groupItems, milestoneText, splitTarget, toolVerb } from "../../src/web/app/log/tools.ts"
+import type { LogLine } from "../../src/session-log/types.ts"
+
+const line = (row: LogLine): LogLine => row
+
+test("http and sse share one cursor, reconnects catch up, and a stuck tail stops", () => {
+  const row = (id: string): LogLine => ({ ts: "t", id, type: "text", add: id })
+  const sse = mergeSse(10, [row("a")], { from: 10, next: 20, lines: [row("b")] })
+  assert.equal(sse.refetch, false)
+  assert.equal(sse.cursor, 20)
+  const stale = mergePage(20, sse.lines, { next: 15, lines: [row("b")] }, false)
+  assert.equal(stale.stop, true)
+  assert.equal(stale.cursor, 20)
+  assert.equal(stale.lines.length, 2)
+  const gap = mergeSse(20, sse.lines, { from: 30, next: 40, lines: [row("c")] })
+  assert.equal(gap.refetch, true)
+  assert.equal(gap.cursor, 20)
+  assert.equal(catchUp(20, 4, 4), 20)
+  assert.equal(catchUp(20, 5, 4), 20)
+  const stuck = mergePage(20, sse.lines, { next: 20, lines: [] }, false)
+  assert.equal(stuck.stop, true)
+  assert.equal(logGap(20, { from: 20, next: 21 }), false)
+})
+
+test("ended sessions freeze duration and announce the real outcome", () => {
+  const start = "2026-06-01T00:00:00.000Z"
+  const end = "2026-06-01T00:00:12.000Z"
+  assert.equal(elapsedMs(start, end, false, Date.parse(end) + 60_000), 12_000)
+  assert.equal(elapsedMs(start, end, true, Date.parse(start) + 3000), 3000)
+  assert.equal(liveOutcome("builder", "failed", "T-21"), "builder stopped.")
+  assert.equal(liveOutcome("builder", "advanced", "T-21"), "builder finished. T-21 submitted for review.")
+  assert.equal(liveOutcome("builder", "interrupted", "T-21"), "builder interrupted.")
+  assert.equal(liveOutcome("builder", "neutral", "T-21"), "builder ended.")
+})
+
+test("activity and transcript tool rows collapse on callID", () => {
+  const parts = applyLog([
+    line({ ts: "t", id: "call-9", type: "tool", tool: "read", status: "completed", target: "src/a.ts" }),
+    line({ ts: "t", id: "call-9", type: "tool", tool: "read", status: "completed", target: "src/a.ts", output: "body" }),
+  ], false)
+  assert.equal(parts.filter((part) => part.kind === "tool").length, 1)
+})
+
+test("tool verbs, path split and durations", () => {
+  assert.equal(toolVerb("read", false), "Read")
+  assert.equal(toolVerb("read", true), "Reading")
+  assert.equal(toolVerb("bash", true), "Running")
+  assert.equal(toolVerb("glob", false), "Find")
+  assert.equal(toolVerb("list", false), "List")
+  assert.equal(toolVerb("websearch", false), "Web search")
+  assert.equal(toolVerb("todoread", false), "")
+  assert.deepEqual(splitTarget("src/net/fetch.ts"), { dir: "src/net/", base: "fetch.ts" })
+  assert.deepEqual(splitTarget("package.json"), { dir: "", base: "package.json" })
+  assert.equal(formatMs(100), "0.1s")
+  assert.equal(formatMs(4200), "4.2s")
+  assert.equal(formatMs(12000), "12s")
+})
+
+test("accessible names keep the visible words", () => {
+  assert.equal(accessName({
+    tool: "read", status: "completed", target: "src/net/fetch.ts", meta: "7 lines", ms: 100,
+  }), "Read src/net/fetch.ts, 7 lines, 0.1s, done")
+  assert.equal(accessName({
+    tool: "bash", status: "error", target: "npm test -- fetch", meta: "exit 1", ms: 4200,
+  }), "Bash npm test -- fetch, exit 1, 4.2s, failed")
+  const grouped = groupItems([
+    item("read", "a/fetch.ts"),
+    item("read", "a/fetch.test.ts"),
+    item("read", "a/errors.ts"),
+    item("read", "a/retry.ts"),
+  ])
+  assert.equal(grouped.length, 1)
+  assert.equal(grouped[0]?.kind, "group")
+  if (grouped[0]?.kind === "group") assert.equal(grouped[0].name, "Read 4 files: fetch.ts, fetch.test.ts +2, 0.4s")
+})
+
+test("grouping keeps writes alone and collapses todos", () => {
+  const rows = groupItems([
+    item("read", "a.ts"),
+    item("bash", "npm test"),
+    item("read", "b.ts"),
+    item("grep", "pat"),
+    item("glob", "*.ts"),
+    item("edit", "a.ts"),
+    item("edit", "a.ts"),
+    item("todowrite", "1 of 2"),
+    item("todowrite", "2 of 2"),
+    item("todoread", "list"),
+  ])
+  assert.deepEqual(rows.map((row) => row.kind === "group" ? row.family : row.tool), ["read", "bash", "read", "search", "edit", "edit", "todowrite"])
+  const legacy = groupItems([
+    item("edit", "a.ts", 10),
+    item("edit", "a.ts", 20),
+    item("edit", "a.ts", 30),
+  ], true)
+  assert.equal(legacy.length, 1)
+  if (legacy[0]?.kind === "group") assert.match(legacy[0].verb, /3 edits/)
+})
+
+test("board calls become milestone lines unless they failed", () => {
+  assert.equal(milestoneText("board_claim", { target: "T-21", input: "step: build" }), "Claimed T-21 · step build")
+  assert.equal(milestoneText("board_submit", { target: "T-21" }), "Submitted T-21 for review")
+  assert.equal(milestoneText("board_hold", { target: "T-21" }), "Asked a question on T-21")
+  assert.equal(milestoneText("board_block", { target: "T-21", input: "reason: flaky network" }), "Held T-21: flaky network")
+  assert.equal(milestoneText("board_claim", { target: "T-21", status: "error" }), "")
+})
+
+test("markdown blocks and http links", () => {
+  const blocks = mdBlocks("Hello\n\n# Title\n\n- one\n- two\n\n```ts\nconst n = 1\n```\n")
+  assert.deepEqual(blocks.map((block) => block.type), ["p", "h", "ul", "code"])
+  assert.equal(linkHrefs("see https://example.com/a and javascript:alert(1)").join(","), "https://example.com/a")
+})
+
+test("log state merges lines, spots gaps and exports markdown", () => {
+  const lines: LogLine[] = [
+    line({ ts: "t", id: "p1", type: "text", add: "Hello " }),
+    line({ ts: "t", id: "p1", type: "text", add: "there", end: true }),
+    line({ ts: "t", id: "r1", type: "reasoning", start: true }),
+    line({ ts: "t", id: "r1", type: "reasoning", add: "think", end: true, ms: 12000 }),
+    line({ ts: "t", id: "c1", type: "tool", tool: "bash", status: "running", target: "npm test" }),
+    line({ ts: "t", id: "c1", type: "tool", tool: "bash", status: "error", target: "npm test", err: "exit", exit: 1, ms: 4200 }),
+    line({ ts: "t", id: "s1", type: "step", n: 1 }),
+  ]
+  const open = applyLog(lines, false)
+  assert.equal(open.find((part) => part.kind === "text")?.text, "Hello there")
+  assert.equal(open.find((part) => part.kind === "tool")?.status, "error")
+  const stopped = applyLog([line({ ts: "t", id: "c2", type: "tool", tool: "read", status: "running", target: "a.ts" })], true)
+  assert.equal(stopped[0]?.status, "stopped")
+  assert.equal(logGap(10, { from: 10, next: 12 }), false)
+  assert.equal(logGap(10, { from: 8, next: 12 }), true)
+  const md = exportMarkdown({ role: "builder", card: "T-21", model: "gpt-5.5" }, open)
+  assert.match(md, /# builder on T-21/)
+  assert.match(md, /Hello there/)
+  assert.match(md, /_Thought for 12s_/)
+  assert.match(md, /Bash `npm test` · failed: exit/)
+  assert.doesNotMatch(md, /think/)
+})
+
+test("new tool failures are announced once and retention copy uses keep_days", () => {
+  const bash = { kind: "tool" as const, id: "b", tool: "bash", status: "error" as const, target: "npm test" }
+  const first = freshToolFails(null, [bash])
+  assert.equal(first.text, "")
+  const again = freshToolFails(new Set(first.ids), [bash])
+  assert.equal(again.text, "")
+  const next = freshToolFails(new Set(first.ids), [bash, { ...bash, id: "c", target: "npm run lint" }])
+  assert.equal(next.text, "Bash failed: npm run lint.")
+  assert.equal(deletedNote(9), "Logs are kept for 9 days (observability.keep_days). The card's timeline still lists this session's tool calls.")
+  assert.match(deletedNote(Number.NaN), /14 days/)
+})
+
+function item(tool: string, target: string, ms = 100) {
+  return { id: `${tool}-${target}-${ms}`, tool, status: "completed" as const, target, ms, meta: "" }
+}

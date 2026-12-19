@@ -230,12 +230,6 @@ export function hourAxis(count: number, now = new Date()): string[] {
   return count > 1 ? ["", "Now"] : ["Now"]
 }
 
-export function toolFold(tools: { total: number; byName: Record<string, number> }): string {
-  const parts = Object.entries(tools.byName).sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))
-  const names = parts.map(([name, count]) => `${name} ${count}`).join(" · ")
-  return names ? `${countPhrase(tools.total, "tool call")} · ${names}` : countPhrase(tools.total, "tool call")
-}
-
 function prettyDay(iso: string): string {
   const at = new Date(iso)
   if (!Number.isFinite(at.getTime())) return ""
