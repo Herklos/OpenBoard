@@ -245,8 +245,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
         const url = typeof input === "string" ? input : input?.url || ""
         if (String(url).includes("/api/context") && !window.__contextReleased) {
           window.__contextHeld += 1
-          const run = (left) => real(input, init).catch((err) => left > 0 ? new Promise((r) => setTimeout(r, 100)).then(() => run(left - 1)) : Promise.reject(err))
-          return new Promise((resolve, reject) => { queue.push(() => run(2).then(resolve, reject)) })
+          return new Promise((resolve, reject) => { queue.push(() => real(input, init).then(resolve, reject)) })
         }
         return real(input, init)
       }

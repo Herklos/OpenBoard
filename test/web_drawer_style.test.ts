@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome, waitForMounted } from "./helpers.ts"
+import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome, stylesReadySource, waitForMounted } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -160,6 +160,7 @@ test("board and task lists open the styled card drawer", async (t) => {
       const search = `?v=${navSeq}`
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&${hash}` })
       assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { search, timeout: 20_000, interval: 50 }), true, selector)
+      await page.read(stylesReadySource)
       await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
       const drawerAt = Date.now()
       let box: { width?: number; bg?: string; font?: string } | null = null

@@ -73,12 +73,16 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
       return text
     }
     assert.match(await openMenu("epic"), /No epic/)
-    await page.read(`document.querySelector("[data-menu='epic'] [data-option='${epic.id}']")?.click()`)
+    const optionReady = Date.now() + 8_000
+    while (Date.now() < optionReady && !await page.read(`Boolean(document.querySelector("[data-menu='epic'] [data-option='${epic.id}']"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-menu='epic'] [data-option='${epic.id}']"))`), true)
+    await page.read(`document.querySelector("[data-menu='epic'] [data-option='${epic.id}']").click()`)
     await page.read(`document.querySelector("[data-menu='epic']").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`)
     await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(String(await page.read("location.hash")).includes("epic="), false)
     await openMenu("epic")
-    await page.read(`document.querySelector("[data-menu='epic'] [data-option='${epic.id}']")?.click()`)
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-menu='epic'] [data-option='${epic.id}']"))`), true)
+    await page.read(`document.querySelector("[data-menu='epic'] [data-option='${epic.id}']").click()`)
     await page.read(`document.querySelector("[data-menu='epic'] [data-apply]")?.click()`)
     const hashed = Date.now() + 8_000
     while (Date.now() < hashed && !String(await page.read("location.hash")).includes("epic=")) await new Promise((resolve) => setTimeout(resolve, 50))

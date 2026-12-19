@@ -219,6 +219,8 @@ export const stylesReadySource = `(async () => {
 
 type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
 
+const startupErrorTrap = `(() => { const errors = window.__obStartupErrors = []; addEventListener("error", (e) => { if (e instanceof ErrorEvent) errors.push(e.message || "error"); else if (e.target && e.target.tagName === "SCRIPT") errors.push("script:" + (e.target.getAttribute?.("src") || e.target.src || "")) }, true); addEventListener("unhandledrejection", (e) => { errors.push(String(e.reason)) }) })()`
+
 
 export async function openChromeSession(url: string, release: () => Promise<void>, setup: [string, object?][] = []) {
   const ws = await openChromeSocket(url, release)
@@ -263,7 +265,7 @@ export async function openChromeSession(url: string, release: () => Promise<void
     const ready = (async () => {
         await send("Runtime.enable")
         await send("Page.enable")
-        for (const [method, params] of [["Network.enable"], ["Network.setCacheDisabled", { cacheDisabled: true }], ...setup] as [string, object?][]) await send(method, params)
+        for (const [method, params] of [["Network.enable"], ["Network.setCacheDisabled", { cacheDisabled: true }], ["Page.addScriptToEvaluateOnNewDocument", { source: startupErrorTrap }], ...setup] as [string, object?][]) await send(method, params)
       })()
       ready.catch(() => undefined)
       await Promise.race([ready, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("debugger setup timed out")), 10_000) })])
@@ -417,11 +419,30 @@ export async function waitForMounted(
 ): Promise<boolean> {
   const { search, timeout = 20_000, interval = 60 } = options
   const until = Date.now() + timeout
+  let reloads = 0
+  let emptySince = 0
   while (Date.now() < until) {
-    const readyDoc = Boolean(await page.read(`!${JSON.stringify(Boolean(search))} || location.search === ${JSON.stringify(search ?? "")}`))
+    const readyDoc = Boolean(await page.read(`!window.__obReloading && (!${JSON.stringify(Boolean(search))} || location.search === ${JSON.stringify(search ?? "")})`))
     if (readyDoc) {
-      if (await page.read(check)) return true
-      await page.read(`(() => { if (window.__obRetried) return false; const b = document.querySelector("[data-view-error] button, [data-offline] button"); if (!b) return false; window.__obRetried = true; b.click(); return true })()`)
+      if (await page.read(`document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? -1) === 0`)) {
+        if (!emptySince) emptySince = Date.now()
+        if (Date.now() - emptySince >= 1_500) {
+          const step = await page.read(`(() => {
+            if ((window.__obStartupErrors || []).length) return "error"
+            const booted = (performance.getEntriesByType?.("resource") || []).some((e) => /\\/api\\//.test(e.name))
+            if (booted || ${reloads} >= 2 || document.readyState !== "complete" || (document.querySelector("#app")?.childElementCount ?? -1) !== 0) return "wait"
+            window.__obReloading = true
+            location.reload()
+            return "reload"
+          })()`)
+          if (step === "error") return false
+          if (step === "reload") { reloads += 1; emptySince = 0 }
+        }
+      } else {
+        emptySince = 0
+        if (await page.read(check)) return true
+        await page.read(`(() => { if (window.__obRetried) return false; const b = document.querySelector("[data-view-error] button, [data-offline] button"); if (!b) return false; window.__obRetried = true; b.click(); return true })()`)
+      }
     }
     await new Promise((resolve) => setTimeout(resolve, interval))
   }
