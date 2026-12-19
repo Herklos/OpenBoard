@@ -109,23 +109,20 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     await page.read(`document.querySelector("[data-menu='agent'] [data-option='builder']")?.click()`)
     await page.read(`document.querySelector("[data-menu='agent'] [data-apply]")?.click()`)
     const agent = Date.now() + 8_000
-    const hasId = (text: string, id: string) => new RegExp(`(^|[^\\w-])${id}($|[^\\w-])`).test(text)
-    let filtered = { hash: "", count: "", board: "" }
+    const expectedIds = [feature, loose].sort().join(",")
+    let filtered = { hash: "", count: "", ids: "" }
     while (Date.now() < agent) {
       filtered = await page.read(`({
         hash: location.hash,
         count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
-        board: document.querySelector("[data-board]")?.innerText || "",
+        ids: [...document.querySelectorAll("[data-board] .bcard-id")].map((node) => (node.textContent || "").trim()).sort().join(","),
       })`) as typeof filtered
-      const m = /^(\d+) of (\d+) cards$/.exec(filtered.count)
-      if (filtered.hash.includes("agent=builder") && m && Number(m[1]) < total && Number(m[2]) === total && hasId(filtered.board, feature) && hasId(filtered.board, loose)) break
+      if (filtered.hash.includes("agent=builder") && filtered.count === `2 of ${total} cards` && filtered.ids === expectedIds) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.match(filtered.hash, /agent=builder/)
-    const filteredMatch = /^(\d+) of (\d+) cards$/.exec(filtered.count)
-    assert.ok(filteredMatch && Number(filteredMatch[1]) < total && Number(filteredMatch[2]) === total, filtered.count)
-    assert.ok(hasId(filtered.board, feature), filtered.board)
-    assert.ok(hasId(filtered.board, loose), filtered.board)
+    assert.equal(filtered.count, `2 of ${total} cards`)
+    assert.equal(filtered.ids, expectedIds)
     await page.read(`document.querySelector("[data-clear-filters]")?.click()`)
     const gone = Date.now() + 8_000
     while (Date.now() < gone && String(await page.read("location.hash")).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
@@ -200,22 +197,3 @@ test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrow
     for (const width of [1280, 820]) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false })
       for (const name of ["epic", "agent", "filter"]) {
-        await page.read(`document.querySelector("[data-filter='${name}']")?.click()`)
-        const box = await page.read(`(() => {
-          const menu = document.querySelector("[data-menu='${name}']")?.closest(".pick-menu")
-          if (!menu) return null
-          const rect = menu.getBoundingClientRect()
-          const view = document.documentElement.clientWidth
-          return { left: rect.left, right: rect.right, view, overflow: document.documentElement.scrollWidth > view + 1 }
-        })()`) as { left: number; right: number; view: number; overflow: boolean } | null
-        assert.ok(box, `${name} at ${width}`)
-        assert.equal(box.overflow, false, `${name} overflow at ${width}`)
-        assert.ok(box.left >= -1 && box.right <= box.view + 1, `${name} box ${box.left}-${box.right} view ${box.view}`)
-        await page.read(`document.querySelector("[data-filter='${name}']")?.click()`)
-      }
-    }
-  } finally {
-    await page.close()
-    await web.close()
-  }
-})

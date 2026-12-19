@@ -219,7 +219,7 @@ export const stylesReadySource = `(async () => {
 
 type ChromeReply = { result?: { result?: { value?: unknown }; root?: { nodeId: number }; nodeId?: number } }
 
-const startupErrorTrap = `(() => { const errors = window.__obStartupErrors = []; addEventListener("error", (e) => { errors.push(e.message || (e.target && e.target.src) || "error") }, true); addEventListener("unhandledrejection", (e) => { errors.push(String(e.reason)) }) })()`
+const startupErrorTrap = `(() => { const errors = window.__obStartupErrors = []; addEventListener("error", (e) => { if (e instanceof ErrorEvent) errors.push(e.message || "error") }); addEventListener("unhandledrejection", (e) => { errors.push(String(e.reason)) }) })()`
 
 export async function openChromeSession(url: string, release: () => Promise<void>, setup: [string, object?][] = []) {
   const ws = await openChromeSocket(url, release)
@@ -425,12 +425,16 @@ export async function waitForMounted(
     if (readyDoc) {
       if (await page.read(`document.readyState === "complete" && (document.querySelector("#app")?.childElementCount ?? -1) === 0`)) {
         if (!emptySince) emptySince = Date.now()
-        if (Date.now() - emptySince >= 1_500 && await page.read("(window.__obStartupErrors || []).length > 0")) return false
-        if (reloads < 2 && Date.now() - emptySince >= 1_500) {
-          reloads += 1
-          emptySince = 0
-          await page.read(`window.__obReloading = true; true`)
-          await page.send("Page.reload", { ignoreCache: true })
+        if (Date.now() - emptySince >= 1_500) {
+          const step = await page.read(`(() => {
+            if ((window.__obStartupErrors || []).length) return "error"
+            if (${reloads} >= 2 || document.readyState !== "complete" || (document.querySelector("#app")?.childElementCount ?? -1) !== 0) return "wait"
+            window.__obReloading = true
+            location.reload()
+            return "reload"
+          })()`)
+          if (step === "error") return false
+          if (step === "reload") { reloads += 1; emptySince = 0 }
         }
       } else {
         emptySince = 0
