@@ -14,6 +14,7 @@ import {
   formatProgress,
   parseBoardQuery,
   roadmapStageCounts,
+  serializeBoardParams,
   stageLabel,
 } from "../../apps/openboard/src/board/model.ts"
 import {
@@ -83,6 +84,23 @@ test("board query parsing, stage labels, filter chips, and card jump", () => {
   assert.equal(extractCardJump("TASK-42"), "TASK-42")
   assert.equal(extractCardJump("#SPEC-7"), "SPEC-7")
   assert.equal(extractCardJump("hello world"), null)
+
+  const full = parseBoardQuery({ scope: "bugs", q: "auth", epic: "E-1,none", agent: "builder", type: "Bug", blocked: "1", done: "all" })
+  const params = serializeBoardParams(full, "roadmap", "T-1")
+  assert.deepEqual(params, {
+    scope: "bugs",
+    q: "auth",
+    epic: "E-1,none",
+    agent: "builder",
+    type: "Bug",
+    blocked: "1",
+    done: "all",
+    view: "roadmap",
+    card: "T-1",
+  })
+  assert.deepEqual(parseBoardQuery(params), full)
+  assert.deepEqual(serializeBoardParams(parseBoardQuery({}), "board", null), {})
+  assert.deepEqual(serializeBoardParams({ ...full, scope: "all", q: "", epic: "", agent: "", type: "", blocked: false, done: "7d" }, "board", ""), {})
 })
 
 test("card formatting helpers and one-tap payloads", () => {

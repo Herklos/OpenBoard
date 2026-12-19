@@ -12,10 +12,11 @@ const ATTENTION: Record<BoardCardAttention["tone"], PillTone> = {
   warn: "warn",
 }
 
-export function BoardCardItem({ card, onSelect, onAct }: {
+export function BoardCardItem({ card, onSelect, onAct, busy = false }: {
   card: BoardCard
   onSelect: (id: string) => void
   onAct?: (payload: Record<string, unknown>) => void
+  busy?: boolean
 }) {
   const { theme } = useTheme()
   const cost = formatCardCost(card.cost)
@@ -54,7 +55,7 @@ export function BoardCardItem({ card, onSelect, onAct }: {
         </View>
       </Pressable>
       {act ? (
-        <Button size="sm" variant="accent" onPress={() => onAct?.(buildOneTapPayload(card.id, action))}>
+        <Button size="sm" variant="accent" disabled={busy} onPress={() => onAct?.(buildOneTapPayload(card.id, action))}>
           {action.label}
         </Button>
       ) : null}

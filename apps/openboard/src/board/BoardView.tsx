@@ -1,13 +1,32 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native"
-import type { BoardColumn, BoardQuery } from "@openboard/api"
+import type { BoardColumn, BoardEpicOption, BoardQuery } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import { useInstances } from "../instances/context"
 import { useTheme, useViewport } from "../theme"
 import { BoardCardItem } from "./BoardCardItem"
 import { actionErrorMessage } from "./card-model"
-import { buildFilterChips, buildOneTapPayload, DONE_PERIODS, extractCardJump, SCOPES, stageLabel } from "./model"
+import { FilterPickerDialog } from "./FilterPickerDialog"
+import { buildFilterChips, DONE_PERIODS, extractCardJump, SCOPES, stageLabel } from "./model"
 import { useBoardData } from "./use-board-data"
+
+type Picker = "epic" | "agent" | "type"
+
+function selectedOf(value: string): string[] {
+  return value.split(",").map((item) => item.trim()).filter(Boolean)
+}
+
+function filterLabel(name: string, value: string): string {
+  const count = selectedOf(value).length
+  return count ? `${name} (${count})` : name
+}
+
+function epicOptions(epics: BoardEpicOption[], noEpic: number): { id: string; label: string; meta?: string }[] {
+  return [
+    ...epics.map((epic) => ({ id: epic.id, label: `${epic.id} ${epic.title}`, meta: epic.draft ? undefined : `${epic.done}/${epic.total}` })),
+    { id: "none", label: "No epic", meta: `${noEpic}` },
+  ]
+}
 
 function dropChip(query: Required<BoardQuery>, kind: string, value: string): Required<BoardQuery> {
   const cut = (current: string) => current.split(",").map((item) => item.trim()).filter((item) => item && item !== value).join(",")
@@ -30,6 +49,9 @@ export function BoardView({ query, onQuery, onSelect }: {
   const [off, setOff] = useState(false)
   const [stage, setStage] = useState("needs_you")
   const [actionError, setActionError] = useState<string | null>(null)
+  const [busyCard, setBusyCard] = useState<string | null>(null)
+  const [picker, setPicker] = useState<Picker | null>(null)
+  const busyRef = useRef<string | null>(null)
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -61,20 +83,36 @@ export function BoardView({ query, onQuery, onSelect }: {
     onQuery({ ...query, done })
   }
 
-  const act = async (id: string, action: NonNullable<NonNullable<BoardColumn["cards"][number]["attention"]>["action"]>) => {
-    const payload = buildOneTapPayload(id, action)
+  const act = async (cardId: string, payload: Record<string, unknown>) => {
+    if (busyRef.current) return
+    busyRef.current = cardId
+    setBusyCard(cardId)
     setActionError(null)
     try {
       const result = await client.postAction(payload)
       const failed = actionErrorMessage(result)
-      if (failed) {
-        setActionError(failed)
-        return
-      }
-      refresh()
+      if (failed) setActionError(failed)
+      else refresh()
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Action failed")
+    } finally {
+      busyRef.current = null
+      setBusyCard(null)
     }
+  }
+
+  const options = data?.options
+  const pickerOptions = !options || !picker
+    ? []
+    : picker === "epic"
+      ? epicOptions(options.epics, options.noEpic)
+      : (picker === "agent" ? options.agents : options.types).map((id) => ({ id, label: id }))
+  const pickerSelected = picker === "epic" ? selectedOf(query.epic) : picker === "agent" ? selectedOf(query.agent) : picker === "type" ? selectedOf(query.type) : []
+  const applyPicker = (next: string[]) => {
+    const value = next.join(",")
+    if (picker === "epic") onQuery({ ...query, epic: value })
+    else if (picker === "agent") onQuery({ ...query, agent: value })
+    else if (picker === "type") onQuery({ ...query, type: value })
   }
 
   return (
@@ -114,6 +152,21 @@ export function BoardView({ query, onQuery, onSelect }: {
             </Pressable>
           )
         })}
+        {options ? (
+          <Pressable accessibilityRole="button" onPress={() => setPicker("epic")}>
+            <Pill tone={query.epic ? "accent" : "neutral"}>{filterLabel("Epic", query.epic)}</Pill>
+          </Pressable>
+        ) : null}
+        {options && options.agents.length ? (
+          <Pressable accessibilityRole="button" onPress={() => setPicker("agent")}>
+            <Pill tone={query.agent ? "accent" : "neutral"}>{filterLabel("Agent", query.agent)}</Pill>
+          </Pressable>
+        ) : null}
+        {options && options.types.length ? (
+          <Pressable accessibilityRole="button" onPress={() => setPicker("type")}>
+            <Pill tone={query.type ? "accent" : "neutral"}>{filterLabel("Type", query.type)}</Pill>
+          </Pressable>
+        ) : null}
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: query.blocked }} onPress={() => onQuery({ ...query, blocked: !query.blocked })}>
           <Pill tone={query.blocked ? "warn" : "neutral"}>Blocked only</Pill>
         </Pressable>
@@ -160,7 +213,7 @@ export function BoardView({ query, onQuery, onSelect }: {
               <Text style={{ ...ink, fontWeight: "700" }}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
               <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[3] }}>
                 {column.cards.length ? column.cards.map((card) => (
-                  <BoardCardItem key={card.id} card={card} onSelect={onSelect} onAct={() => { const action = card.attention?.action; if (action) act(card.id, action) }} />
+                  <BoardCardItem key={card.id} card={card} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
                 )) : <Text style={meta}>Nothing here</Text>}
               </ScrollView>
             </View>
@@ -178,11 +231,19 @@ export function BoardView({ query, onQuery, onSelect }: {
           </ScrollView>
           <ScrollView contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[6] }}>
             {active.cards.length ? active.cards.map((card) => (
-              <BoardCardItem key={card.id} card={card} onSelect={onSelect} onAct={() => { const action = card.attention?.action; if (action) act(card.id, action) }} />
+              <BoardCardItem key={card.id} card={card} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
             )) : <Text style={meta}>Nothing here</Text>}
           </ScrollView>
         </View>
       ) : null}
+      <FilterPickerDialog
+        open={picker !== null}
+        title={picker === "agent" ? "Agent" : picker === "type" ? "Type" : "Epic"}
+        options={pickerOptions}
+        selected={pickerSelected}
+        onApply={applyPicker}
+        onClose={() => setPicker(null)}
+      />
     </View>
   )
 }

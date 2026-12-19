@@ -54,6 +54,20 @@ export function parseBoardQuery(input?: Record<string, string | string[] | undef
   }
 }
 
+export function serializeBoardParams(query: Required<BoardQuery>, view: "board" | "roadmap", cardId: string | null): Record<string, string> {
+  const params: Record<string, string> = {}
+  if (query.scope !== "all") params.scope = query.scope
+  if (query.q) params.q = query.q
+  if (query.epic) params.epic = query.epic
+  if (query.agent) params.agent = query.agent
+  if (query.type) params.type = query.type
+  if (query.blocked) params.blocked = "1"
+  if (query.done !== "7d") params.done = query.done
+  if (view === "roadmap") params.view = "roadmap"
+  if (cardId) params.card = cardId
+  return params
+}
+
 function parts(value: string): string[] {
   return value.split(",").map((item) => item.trim()).filter(Boolean)
 }

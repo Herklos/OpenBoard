@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { Pressable, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { BoardView, CardDetailSheet, RoadmapView } from "../board"
-import { parseBoardQuery } from "../board/model"
+import { parseBoardQuery, serializeBoardParams } from "../board/model"
 import { useTheme } from "../theme"
 
 function one(value: string | string[] | undefined): string {
@@ -13,7 +13,7 @@ export default function BoardScreen() {
   const params = useLocalSearchParams()
   const router = useRouter()
   const { theme } = useTheme()
-  const [query, setQuery] = useState(() => parseBoardQuery({
+  const paramQuery = parseBoardQuery({
     scope: one(params.scope),
     q: one(params.q),
     epic: one(params.epic),
@@ -21,32 +21,39 @@ export default function BoardScreen() {
     type: one(params.type),
     blocked: one(params.blocked),
     done: one(params.done),
-  }))
+  })
   const paramView = one(params.view) === "roadmap" ? "roadmap" : "board"
   const paramCard = one(params.card) || null
+  const paramKey = JSON.stringify(serializeBoardParams(paramQuery, paramView, paramCard))
+  const [query, setQuery] = useState(paramQuery)
   const [view, setView] = useState<"board" | "roadmap">(paramView)
   const [cardId, setCardId] = useState<string | null>(paramCard)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans, fontSize: theme.typography.body.fontSize }
 
   useEffect(() => {
-    setView(paramView)
-    setCardId(paramCard)
-  }, [paramView, paramCard])
+    const parsed = JSON.parse(paramKey) as Record<string, string>
+    setQuery(parseBoardQuery(parsed))
+    setView(parsed.view === "roadmap" ? "roadmap" : "board")
+    setCardId(parsed.card || null)
+  }, [paramKey])
 
-  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null) => {
-    const next: Record<string, string> = {}
-    for (const [key, value] of Object.entries(params)) {
-      if (key === "view" || key === "card") continue
-      if (typeof value === "string" && value) next[key] = value
-    }
-    if (nextView === "roadmap") next.view = "roadmap"
-    if (nextCard) next.card = nextCard
-    router.replace({ pathname: "/board", params: next })
+  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query) => {
+    router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard) })
+  }
+
+  const updateQuery = (nextQuery: typeof query) => {
+    setQuery(nextQuery)
+    syncRoute(view, cardId, nextQuery)
   }
 
   const selectCard = (id: string | null) => {
     setCardId(id)
-    syncRoute(view, id)
+    syncRoute(view, id, query)
+  }
+
+  const switchView = (id: "board" | "roadmap") => {
+    setView(id)
+    syncRoute(id, cardId, query)
   }
 
   return (
@@ -55,13 +62,13 @@ export default function BoardScreen() {
         {(["board", "roadmap"] as const).map((id) => {
           const on = view === id
           return (
-            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => { setView(id); syncRoute(id, cardId) }} style={{ paddingBottom: theme.space[2], borderBottomWidth: 2, borderBottomColor: on ? theme.colors.accent : "transparent" }}>
+            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => switchView(id)} style={{ paddingBottom: theme.space[2], borderBottomWidth: 2, borderBottomColor: on ? theme.colors.accent : "transparent" }}>
               <Text style={{ ...ink, fontWeight: on ? "700" : "500", color: on ? theme.colors.ink : theme.colors.ink2 }}>{id === "board" ? "Board" : "Roadmap"}</Text>
             </Pressable>
           )
         })}
       </View>
-      {view === "board" ? <BoardView query={query} onQuery={setQuery} onSelect={selectCard} /> : <RoadmapView />}
+      {view === "board" ? <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} /> : <RoadmapView />}
       <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} />
     </View>
   )
