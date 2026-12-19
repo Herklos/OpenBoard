@@ -787,6 +787,48 @@ export function cardIdQuery(q: string): string | null {
   return full ? full[0] : null
 }
 
+type Tok = { input?: number; output?: number }
+export function deletedNote(days: number): string {
+  const n = Number.isInteger(days) && days >= 0 ? days : 14
+  return `Logs are kept for ${n} days (observability.keep_days). The card's timeline still lists this session's tool calls.`
+}
+export function liveOutcome(role: string, state: string | undefined, card: string): string {
+  return state === "failed" ? `${role} stopped.` : state === "advanced" || state === "done" ? `${role} finished. ${card} submitted for review.` : state === "interrupted" ? `${role} interrupted.` : `${role} ended.`
+}
+export function elapsedMs(startedAt?: string, endedAt?: string, running?: boolean, now = 0): number | undefined {
+  const start = startedAt ? Date.parse(startedAt) : NaN
+  if (!Number.isFinite(start)) return
+  const end = !running && endedAt ? Date.parse(endedAt) : now
+  return Math.max(0, (Number.isFinite(end) ? end : now) - start)
+}
+export function gateNote(gates: { text: boolean; reasoning: boolean; output: boolean }): string {
+  const off = [[gates.text, "agent messages", "text"], [gates.reasoning, "thinking", "reasoning"], [gates.output, "tool output", "output"]].filter((row) => !row[0])
+  return off.length ? `Not recorded: ${off.map((row) => row[1]).join(", ")} (${off.map((row) => row[2]).join(", ")}).` : ""
+}
+export function usageLabel(head: { tokens?: Tok; cost?: number }, lines: { type?: string; tokens?: Tok; cost?: number }[] = []): string {
+  const bag = head.tokens
+  let n = bag ? (bag.input ?? 0) + (bag.output ?? 0) : 0
+  let cost = head.cost ?? 0, sawN = !!bag, sawC = typeof head.cost === "number"
+  if (!bag || !sawC) for (const line of lines) if (line.type === "step") {
+    if (!bag && line.tokens) { sawN = true; n += (line.tokens.input ?? 0) + (line.tokens.output ?? 0) }
+    if (typeof head.cost !== "number" && typeof line.cost === "number") { sawC = true; cost += line.cost }
+  }
+  return usageLine({ ...(sawN ? { tokens: n } : {}), ...(sawC ? { cost_usd: cost } : {}) }, 0)
+}
+const field = (input: string | undefined, key: string) => input ? (new RegExp(`(?:^|\\n)\\s*${key}\\s*[:=]\\s*(.+)`, "i").exec(input)?.[1]?.trim() ?? "") : ""
+export function milestoneText(tool: string, fields: { target?: string; title?: string; input?: string; status?: string }): string {
+  if (!tool.startsWith("board_") || fields.status === "error") return ""
+  const card = /\b([A-Z]+-\d+)\b/.exec(`${fields.target ?? ""}\n${fields.title ?? ""}\n${fields.input ?? ""}`)?.[1] ?? fields.target ?? ""
+  const name = tool.slice(6)
+  const extra = field(fields.input, name === "claim" ? "step" : "reason") || fields.title || ""
+  if (name === "claim") return `Claimed ${card}${extra ? ` · step ${extra}` : ""}`
+  if (name === "submit") return `Submitted ${card} for review`
+  if (name === "hold" || name === "note") return `Asked a question on ${card}`
+  if (name === "block") return `Held ${card}: ${extra}`.trim()
+  const label = fields.title || name.replaceAll("_", " ")
+  return card ? `${label} ${card}` : label
+}
+
 export function matchCardId(cards: { id: string }[], token: string): string | null {
   if (/^\d+$/.test(token)) {
     const hits = cards.filter((card) => card.id === token || card.id.endsWith(`-${token}`))

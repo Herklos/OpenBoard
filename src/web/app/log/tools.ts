@@ -63,9 +63,6 @@ export function toolVerb(tool: string, running: boolean): string {
 export function toolFamily(tool: string): "read" | "search" | "fetch" | null {
   return FAM[tool] ?? null
 }
-export function iconKey(tool: string): string {
-  return tool.startsWith("board_") ? "board" : "activity"
-}
 export function splitTarget(target: string): { dir: string; base: string } {
   const cut = target.lastIndexOf("/")
   return cut < 0 ? { dir: "", base: target } : { dir: target.slice(0, cut + 1), base: target.slice(cut + 1) }
@@ -85,20 +82,7 @@ export function formatMs(ms: number): string {
   const sec = n < 1e4 ? Math.max(1, Math.round(n / 100)) / 10 : Math.round(n / 1e3)
   return n < 6e4 ? sec + "s" : Math.floor(sec / 60) + "m " + String(sec % 60).padStart(2, "0") + "s"
 }
-function pick(input: string | undefined, key: string): string {
-  return input ? (new RegExp(`(?:^|\\n)\\s*${key}\\s*[:=]\\s*(.+)`, "i").exec(input)?.[1]?.trim() ?? "") : ""
-}
-export function milestoneText(tool: string, fields: { target?: string; title?: string; input?: string; status?: string }): string {
-  if (!tool.startsWith("board_") || fields.status === ERR) return ""
-  const card = /\b([A-Z]+-\d+)\b/.exec(`${fields.target ?? ""}\n${fields.title ?? ""}\n${fields.input ?? ""}`)?.[1] ?? fields.target ?? ""
-  const name = tool.slice(6)
-  if (name === "claim") { const step = pick(fields.input, "step") || fields.title || ""; return `Claimed ${card}${step ? ` · step ${step}` : ""}` }
-  if (name === "submit") return `Submitted ${card} for review`
-  if (name === "hold" || name === "note") return `Asked a question on ${card}`
-  if (name === "block") return `Held ${card}: ${pick(fields.input, "reason") || fields.title || ""}`.trim()
-  const label = fields.title || name.replaceAll("_", " ")
-  return card ? `${label} ${card}` : label
-}
+export { milestoneText } from "../model.ts"
 export function accessName(row: { tool: string; status: string; target: string; meta?: string; ms?: number; exit?: number }): string {
   const meta = row.meta || (row.status === ERR && row.exit !== undefined ? `exit ${row.exit}` : "")
   const state = row.status === ERR ? FAIL : row.status === STOP ? STOP : row.status === RUN ? RUN : DONE
@@ -111,24 +95,20 @@ function verbOf(family: string, items: ToolRow[]): string {
   const n = items.length
   return running ? `${toolVerb(running.tool, true)} ${items.indexOf(running) + 1} of ${n} ${word}` : family === "read" ? `Read ${n} ${word}` : `${n} ${word}`
 }
-function leaf(target: string): string {
-  const cut = target.lastIndexOf("/")
-  return cut < 0 ? target : target.slice(cut + 1)
+const leg = (row: { tool: string; target: string }) => `${row.tool}\n${row.target}`
+function named(family: string, verb: string, items: ToolRow[]): string {
+  if (family === "legacy") return `${verb}: ${items[0]?.target ?? ""}`
+  let names = "", bad = 0, ms = 0
+  for (let i = 0; i < items.length; i++) {
+    const row = items[i]!
+    if (i < 2) names += (i ? ", " : "") + (family === "read" ? row.target.slice(row.target.lastIndexOf("/") + 1) : row.target)
+    if (row.status === ERR) bad++
+    ms += row.ms ?? 0
+  }
+  const more = items.length > 2 ? ` +${items.length - 2}` : ""
+  return `${verb}: ${names}${more}${bad ? `, ${bad} failed` : ""}${ms ? `, ${formatMs(ms)}` : ""}`
 }
 export function groupItems(rows: ToolRow[], legacy = false): Grouped[] {
-  return pack(rows, legacy).map((item) => {
-    if (item.kind !== "group") return item
-    if (item.family === "legacy") return { ...item, name: `${item.verb}: ${item.items[0]?.target ?? ""}` }
-    const names = item.items.slice(0, 2).map((row) => item.family === "read" ? leaf(row.target) : row.target).join(", ")
-    const extra = item.items.length > 2 ? ` +${item.items.length - 2}` : ""
-    const failed = item.items.filter((row) => row.status === ERR).length
-    const ms = item.items.reduce((sum, row) => sum + (row.ms ?? 0), 0)
-    const name = [`${item.verb}: ${names}${extra}`, failed ? `${failed} failed` : "", ms ? formatMs(ms) : ""].filter(Boolean).join(", ")
-    return { ...item, name }
-  })
-}
-const leg = (row: { tool: string; target: string }) => `${row.tool}\n${row.target}`
-export function pack(rows: ToolRow[], legacy = false): Grouped[] {
   const out: Grouped[] = []
   const sig = (row: ToolRow) => toolFamily(row.tool) || (legacy ? leg(row) : "")
   for (const row of rows) {
@@ -139,8 +119,10 @@ export function pack(rows: ToolRow[], legacy = false): Grouped[] {
     const prevKey = !prev ? "" : prev.kind === GRP ? prev.family === "legacy" ? leg(prev.items[0]!) : prev.family : sig(prev)
     if (!key || key !== prevKey || !prev) { out.push({ ...row, kind: TOOL }); continue }
     const items = prev.kind === TOOL ? [prev, row] : [...prev.items, row]
-    const family = toolFamily(row.tool)
-    out[out.length - 1] = { kind: GRP, id: `g-${items[0]!.id}`, family: family || "legacy", verb: family ? verbOf(family, items) : `${items.length} ${toolVerb(row.tool, false).toLowerCase()}s`, items }
+    const fam = toolFamily(row.tool)
+    const family = fam || "legacy"
+    const verb = fam ? verbOf(fam, items) : `${items.length} ${toolVerb(row.tool, false).toLowerCase()}s`
+    out[out.length - 1] = { kind: GRP, id: `g-${items[0]!.id}`, family, verb, name: named(family, verb, items), items }
   }
   return out
 }

@@ -155,7 +155,6 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     ),
     h("p", { class: "vh", role: "status", "aria-live": "polite" }, live),
     h(DIV, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log", onScroll, onKeyDown },
-      phase === LOAD ? h(DIV, { class: "skeleton", role: "status", "aria-label": "Loading log" }, h(SP, null), h(SP, null), h(SP, null)) : null,
       phase === ERR ? h("p", { class: "callout callout-danger" }, "Load failed. ", press("btn btn-secondary", () => { heldSse.current = []; go(LOAD); void take(0, true).catch(fail) }, "", "Retry")) : null,
       phase === MISS ? el(DIV, "callout", h("strong", null, "This log was deleted."), h(SP, null, deletedNote(keep))) : null,
       ready ? [
@@ -163,7 +162,6 @@ export function LogView(props: { session: string; card: string; onClose: () => v
         page?.readOnly ? note("Read-only.") : null,
         page?.legacy ? note("Recorded before full logs.") : null,
         h(LogBlocks, { parts, legacy: Boolean(page?.legacy), output: Boolean(page?.gates.output), open, onToggle: (id: string) => setOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else { next.add(id); setFollow(false) }; return next }) }),
-        running && parts.length ? note("Working…") : null,
       ] : null,
     ),
     el(DIV, "drawer-foot",

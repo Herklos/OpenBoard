@@ -4,6 +4,42 @@ import { OUTPUT_HEAD, OUTPUT_TAIL } from "./types.ts"
 
 const SECRET_NAME = /(KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH)/i
 
+function overlap(raw: string, secret: string): number {
+  const max = Math.min(raw.length, secret.length - 1, 8192)
+  for (let len = max; len > 0; len--) {
+    let same = true
+    for (let i = 0; i < len; i++) if (raw.charCodeAt(raw.length - len + i) !== secret.charCodeAt(i)) { same = false; break }
+    if (same) return len
+  }
+  return 0
+}
+
+export function openHold(raw: string): string {
+  if (!raw) return ""
+  let at = raw.length
+  const pem = raw.lastIndexOf("-----BEGIN ")
+  if (pem >= 0 && !/-----END [A-Z0-9 ]+-----/.test(raw.slice(pem))) at = pem
+  const lineAt = raw.lastIndexOf("\n") + 1
+  const name = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(raw.slice(lineAt))
+  if (name && SECRET_NAME.test(name[1] ?? "")) at = Math.min(at, lineAt)
+  const line = raw.slice(lineAt)
+  const named = line.split("=")[0] ?? ""
+  if (named && SECRET_NAME.test(named.split(/[^A-Za-z0-9_]+/).pop() ?? "") && line.includes("=")) at = Math.min(at, lineAt)
+  for (const re of [/Bearer\s+\S*$/i, /Basic\s+[A-Za-z0-9+/=]*$/i, /\b(?:sk-|gh[pousr]_|xox[abprs]-|AKIA|eyJ)\S*$/i, /(?:refresh_token|access_token|id_token|client_secret|Authorization)\b["']?\s*[:=]\s*(?:"[^"]*|'[^']*|\S*)$/i, /#t=\S*$/]) {
+    const hit = re.exec(raw)
+    if (hit?.index !== undefined) at = Math.min(at, hit.index)
+  }
+  if (at === raw.length && !/\s$/.test(raw)) {
+    const cut = Math.max(raw.lastIndexOf(" "), raw.lastIndexOf("\n"), raw.lastIndexOf("\t"))
+    at = cut < 0 ? 0 : cut + 1
+  }
+  for (const secret of secretValues()) {
+    const n = overlap(raw, secret)
+    if (n > 0) at = Math.min(at, raw.length - n)
+  }
+  return at >= raw.length ? "" : raw.slice(at)
+}
+
 export function secretValues(): string[] {
   const values: string[] = []
   for (const [name, value] of Object.entries(process.env)) {
@@ -35,7 +71,7 @@ export function redactSecrets(value: string, extra: readonly string[] = []): str
     .replace(/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, "[redacted]")
     .replace(/\bAKIA[0-9A-Z]{16}\b/g, "[redacted]")
     .replace(/\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, "[redacted]")
-    .replace(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/gm, (line, name: string, raw: string) => SECRET_NAME.test(name) && raw ? `${name}=[redacted]` : line)
+    .replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=(\S*)/gm, (all, lead: string, name: string, raw: string) => SECRET_NAME.test(name) && raw ? `${lead}${name}=[redacted]` : all)
   text = text.replace(/(?<![\w+/])[\da-f]{40}(?![\w+/=])/gi, (id) => id.slice(0, 7))
   return text
     .replace(/\b[a-fA-F0-9]{32,}\b/g, "[redacted]")

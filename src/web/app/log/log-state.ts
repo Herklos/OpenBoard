@@ -1,6 +1,8 @@
 import type { LogLine, TranscriptHead } from "../../../session-log/types.ts"
-import { usageLine } from "../model.ts"
-import { CAP, DONE, ERR, FAIL, formatMs, MILE, milestoneText, RUN, STOP, TEXT, THINK, TOOL, toolVerb, type ToolRow, type ToolStatus } from "./tools.ts"
+import { deletedNote, elapsedMs, gateNote, liveOutcome, milestoneText, usageLabel } from "../model.ts"
+import { CAP, ERR, FAIL, formatMs, MILE, RUN, STOP, TEXT, THINK, TOOL, toolVerb, type ToolRow, type ToolStatus } from "./tools.ts"
+
+export { deletedNote, elapsedMs, gateNote, liveOutcome, usageLabel }
 
 export type TextPart = { kind: "text"; id: string; text: string; end: boolean; clipped: boolean }
 export type ThinkPart = { kind: "think"; id: string; text: string; ms: number; end: boolean; clipped: boolean }
@@ -56,31 +58,11 @@ export function catchUp(cursor: number, _seq: number, _seen: number): number {
   return cursor
 }
 
-export function deletedNote(days: number): string {
-  const n = Number.isInteger(days) && days >= 0 ? days : 14
-  return `Logs are kept for ${n} days (observability.keep_days). The card's timeline still lists this session's tool calls.`
-}
-
 export function freshToolFails(seen: ReadonlySet<string> | null, parts: LogPart[]): { ids: string[]; text: string } {
   const rows = parts.filter((part): part is ToolPart => part.kind === TOOL && part.status === ERR)
   if (seen === null) return { ids: rows.map((part) => part.id), text: "" }
   const news = rows.filter((part) => !seen.has(part.id))
   return { ids: rows.map((part) => part.id), text: news.map((part) => `${toolVerb(part.tool, false) || part.tool} failed: ${part.target}.`).join(" ") }
-}
-
-export function liveOutcome(role: string, state: string | undefined, card: string): string {
-  if (state === FAIL) return `${role} stopped.`
-  if (state === "advanced" || state === DONE) return `${role} finished. ${card} submitted for review.`
-  if (state === "interrupted") return `${role} interrupted.`
-  return `${role} ended.`
-}
-
-export function elapsedMs(startedAt: string | undefined, endedAt: string | undefined, running: boolean, now: number): number | undefined {
-  if (!startedAt) return
-  const start = Date.parse(startedAt)
-  if (!Number.isFinite(start)) return
-  const end = !running && endedAt ? Date.parse(endedAt) : now
-  return Math.max(0, (Number.isFinite(end) ? end : now) - start)
 }
 
 const COPY = "target,title,meta,err,input,cmd,output,diff,clipped,child,add,del,exit,ms,secret".split(",")
@@ -152,20 +134,6 @@ function mergeThink(parts: LogPart[]): LogPart[] {
   return out
 }
 
-export function usageLabel(head: TranscriptHead, lines: LogLine[] = []): string {
-  const bag = head.tokens
-  let n = bag ? (bag.input ?? 0) + (bag.output ?? 0) : 0
-  let cost = head.cost ?? 0
-  let sawN = !!bag
-  let sawC = typeof head.cost === "number"
-  if (!bag || typeof head.cost !== "number") for (const line of lines) if (line.type === "step") {
-    const tok = line.tokens
-    if (!bag && tok) { sawN = true; n += (tok.input ?? 0) + (tok.output ?? 0) }
-    if (typeof head.cost !== "number" && typeof line.cost === "number") { sawC = true; cost += line.cost }
-  }
-  return usageLine({ ...(sawN ? { tokens: n } : {}), ...(sawC ? { cost_usd: cost } : {}) }, 0)
-}
-
 export function headerMeta(head: TranscriptHead, dur: string, lines: LogLine[]): string {
   return [head.model, dur, head.steps ? `${head.steps} steps` : "", usageLabel(head, lines)].filter(Boolean).join(" · ")
 }
@@ -186,7 +154,4 @@ export function exportMarkdown(head: TranscriptHead, parts: LogPart[], lines: Lo
   return `${out.join("\n\n")}\n`
 }
 
-export function gateNote(gates: { text: boolean; reasoning: boolean; output: boolean }): string {
-  const off = [[gates.text, "agent messages", TEXT], [gates.reasoning, "thinking", "reasoning"], [gates.output, "tool output", "output"]].filter((row) => !row[0])
-  return off.length ? `Not recorded: ${off.map((row) => row[1]).join(", ")} (${off.map((row) => row[2]).join(", ")}).` : ""
-}
+

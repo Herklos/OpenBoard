@@ -2,7 +2,7 @@ import { h, type ComponentChildren } from "preact"
 import { block, el } from "./copy.ts"
 import type { LogPart, ThinkPart } from "./log-state.ts"
 import { Markdown } from "./md.tsx"
-import { AX, BTN, CHEV, DIV, DONE, ERR, formatMs, GRP, MILE, pack, RUN, SP, TEXT, THINK, TOOL, toolFace, toolHeld, toolTail, type ToolRow } from "./tools.ts"
+import { AX, BTN, CHEV, DIV, DONE, ERR, formatMs, groupItems, GRP, MILE, RUN, SP, TEXT, THINK, TOOL, toolFace, toolHeld, toolTail, type ToolRow } from "./tools.ts"
 
 const yes = (v: boolean) => v ? "true" : "false"
 const ah = { "aria-hidden": "true" }
@@ -20,7 +20,8 @@ function rowView(row: ToolRow, open: boolean, toggle: (id: string) => void, outp
     : el(DIV, "tc-row", icOf(row.status), toolFace(row))
   const tail = toolTail(row)
   const panel = extra ? h(DIV, { id: pid, class: "pn", hidden: !open }, row.tool === "bash" ? blk("Command", row.cmd || row.target) : null, blk("Input", row.input), blk("Diff", row.diff), blk("Output", row.output), tail ? el("p", "sln", tail) : null) : null
-  return h(DIV, { class: "tc", key: row.id, "data-st": tone(row.status) }, head, row.err ? el("p", "er", row.err) : null, panel)
+  const child = row.child ? h("a", { class: "linkish", href: `#/?session=${encodeURIComponent(row.child)}` }, "View log") : null
+  return h(DIV, { class: "tc", key: row.id, "data-st": tone(row.status) }, head, child, row.err ? el("p", "er", row.err) : null, panel)
 }
 
 function thinkView(part: ThinkPart, open: boolean, toggle: (id: string) => void) {
@@ -35,7 +36,7 @@ export function LogBlocks(props: { parts: LogPart[]; legacy: boolean; output: bo
   const tools: ToolRow[] = []
   const { legacy, output, open, onToggle } = props
   const flush = () => {
-    for (const item of pack(tools.splice(0), legacy)) {
+    for (const item of groupItems(tools.splice(0), legacy)) {
       if (item.kind !== GRP) { out.push(rowView(item, open.has(item.id), onToggle, output, legacy)); continue }
       const run = item.items.some((row) => row.status === RUN)
       const bad = item.items.some((row) => row.status === ERR)
@@ -43,7 +44,8 @@ export function LogBlocks(props: { parts: LogPart[]; legacy: boolean; output: bo
       const err = item.items.find((row) => row.err)?.err ?? "1 failed"
       const st = bad ? ERR : run ? RUN : DONE
       const gid = `p-${item.id}`
-      out.push(h(DIV, { class: "g", key: item.id, "data-st": st }, h(BTN, { class: "tc-row", [AX]: yes(shown), "aria-controls": gid, onClick: () => onToggle(item.id) }, icOf(st), item.verb, mark(CHEV)), bad && !shown ? el("p", "er", err) : null, h(DIV, { id: gid, hidden: !shown }, shown ? item.items.map((row) => rowView(row, open.has(row.id), onToggle, output, legacy)) : null)))
+      const rest = item.name ? item.name.slice(item.verb.length) : ""
+      out.push(h(DIV, { class: "g", key: item.id, "data-st": st }, h(BTN, { class: "tc-row", [AX]: yes(shown), "aria-controls": gid, onClick: () => onToggle(item.id) }, icOf(st), item.verb, mark(CHEV)), rest ? el(SP, "sln", rest) : null, bad && !shown ? el("p", "er", err) : null, h(DIV, { id: gid, hidden: !shown }, shown ? item.items.map((row) => rowView(row, open.has(row.id), onToggle, output, legacy)) : null)))
     }
   }
   for (const part of props.parts) {

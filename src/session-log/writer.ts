@@ -1,19 +1,12 @@
-import { appendFileSync, mkdirSync, statSync } from "node:fs"
-import { DIFF_CAP, ERR_CAP, FILE_CAP, FLUSH_MS, HOLD_BACK, INPUT_CAP, OUTPUT_CAP, REASONING_CAP, TARGET_CAP, TEXT_CAP, type LogLine } from "./types.ts"
-import { clipBytes, isSensitiveReadPath, logBlock } from "./redact.ts"
+import { appendFileSync, mkdirSync, readFileSync, statSync } from "node:fs"
+import { DIFF_CAP, ERR_CAP, FILE_CAP, FLUSH_MS, INPUT_CAP, OUTPUT_CAP, REASONING_CAP, TARGET_CAP, TEXT_CAP, type LogLine } from "./types.ts"
+import { clipBytes, isSensitiveReadPath, logBlock, openHold } from "./redact.ts"
 import { noteSessionId, sessionPath } from "./read.ts"
 
 const TARGET_KEYS = ["filePath", "file", "path", "command", "pattern", "url", "query", "description", "id", "card", "record"]
-const PEM_BEGIN = "-----BEGIN "
 
-function heldTail(raw: string, ended: boolean, clipped: boolean, cap: number): string {
-  if (ended || clipped || !raw) return ""
-  let at = Math.max(0, raw.length - HOLD_BACK)
-  const begin = raw.lastIndexOf(PEM_BEGIN)
-  if (begin >= 0 && begin < at && !/-----END [A-Z0-9 ]+-----/.test(raw.slice(begin))) {
-    if (Buffer.byteLength(raw.slice(begin)) <= cap) at = begin
-  }
-  return raw.slice(at)
+function heldTail(raw: string, ended: boolean, clipped: boolean): string {
+  return ended || clipped ? "" : openHold(raw)
 }
 
 export type TranscriptAttach = {
@@ -44,9 +37,11 @@ type OpenPart = {
 type ToolMem = { status: string; output: boolean }
 type SessionBuf = { parts: Map<string, OpenPart>; tools: Map<string, ToolMem>; step: number; capped: boolean; timer?: ReturnType<typeof setTimeout>; lines: string[] }
 
-export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { onEvent(ev: unknown): void; flush(): void; close(): void; peek(): { sessions: number; parts: number; tools: number; raw: number } } {
+export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { onEvent(ev: unknown): void; flush(): void; close(): void; peek(): { sessions: number; parts: number; tools: number; raw: number; writes: number } } {
   const sessions = new Map<string, SessionBuf>()
+  const cappedIds = new Set<string>()
   const steps = new Map<string, number>()
+  let writes = 0
   const now = () => (hooks.now ?? (() => new Date()))()
   const roots = (id: string) => hooks.roots?.(id) ?? []
   const gate = () => {
@@ -56,9 +51,15 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
   const session = (id: string): SessionBuf => {
     const hit = sessions.get(id)
     if (hit) return hit
-    const created: SessionBuf = { parts: new Map(), tools: new Map(), step: steps.get(id) ?? 0, capped: false, lines: [] }
+    const created: SessionBuf = { parts: new Map(), tools: new Map(), step: steps.get(id) ?? 0, capped: cappedIds.has(id), lines: [] }
     noteSessionId(boardDir, id)
-    try { if (statSync(sessionPath(boardDir, id)).size >= FILE_CAP) created.capped = true } catch { /* new file */ }
+    if (!created.capped) {
+      try {
+        const path = sessionPath(boardDir, id)
+        if (statSync(path).size >= FILE_CAP || readFileSync(path).includes('"type":"cap"')) created.capped = true
+      } catch { /* new file */ }
+    }
+    if (created.capped) cappedIds.add(id)
     sessions.set(id, created)
     return created
   }
@@ -74,6 +75,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       const capRow = rowOf(cap)
       if (size + pending() + Buffer.byteLength(capRow) <= FILE_CAP) buf.lines.push(capRow)
       buf.capped = true
+      cappedIds.add(id)
     }
     let next = line
     if (buf.capped && line.type === "tool") {
@@ -98,8 +100,9 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     const path = sessionPath(boardDir, id)
     mkdirSync(path.slice(0, path.lastIndexOf("/")), { recursive: true })
     appendFileSync(path, buf.lines.join(""))
+    writes += 1
     buf.lines = []
-    try { if (statSync(path).size >= FILE_CAP) buf.capped = true } catch { /* ignore */ }
+    try { if (statSync(path).size >= FILE_CAP) { buf.capped = true; cappedIds.add(id) } } catch { /* ignore */ }
   }
   const arm = (id: string) => {
     const buf = session(id)
@@ -131,18 +134,9 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     }
     if (!part.gate) part.raw = ""
     const cap = part.kind === "text" ? TEXT_CAP : REASONING_CAP
-    const hold = heldTail(part.raw, part.ended, part.clipped, cap)
-    const redFull = part.gate && part.raw ? logBlock(part.raw, 1 << 20, [], roots(id)).text : ""
-    const redHold = hold ? logBlock(hold, 1 << 20, [], roots(id)).text : ""
-    let stable = redFull
-    if (hold && redFull.endsWith(redHold)) stable = redFull.slice(0, redFull.length - redHold.length)
-    else if (hold) {
-      if (part.kind === "reasoning" && !part.started) {
-        part.started = true
-        enqueue(id, { ts: now().toISOString(), id: partId, type: "reasoning", start: true })
-      }
-      return
-    }
+    const hold = heldTail(part.raw, part.ended, part.clipped)
+    const safeRaw = hold ? part.raw.slice(0, part.raw.length - hold.length) : part.raw
+    const stable = part.gate && safeRaw ? logBlock(safeRaw, 1 << 20, [], roots(id)).text : ""
     let add = stable.startsWith(part.out) ? stable.slice(part.out.length) : ""
     const line: { ts: string; id: string; type: "text" | "reasoning"; add?: string; start?: true; end?: true; ms?: number; clipped?: true } = { ts: now().toISOString(), id: partId, type: part.kind === "reasoning" ? "reasoning" : "text" }
     if (part.kind === "reasoning" && !part.started) { part.started = true; line.start = true }
@@ -322,13 +316,12 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
     if (event.type === "message.updated" && (typeof info?.finish === "string" || typeof info?.time?.completed === "number")) {
       const buf = session(id)
       for (const part of buf.parts.values()) part.ended = true
-      flushSession(id, false)
-      const live = sessions.get(id)
-      const running = [...(live?.tools.values() ?? [])].some((tool) => tool.status === "running")
-      if (live && !running && live.parts.size === 0) {
-        if (live.timer) clearTimeout(live.timer)
+      const running = [...buf.tools.values()].some((tool) => tool.status === "running")
+      if (!buf.lines.length && buf.parts.size === 0 && !running) {
+        if (buf.timer) clearTimeout(buf.timer)
+        if (buf.capped) cappedIds.add(id)
         sessions.delete(id)
-      }
+      } else arm(id)
     }
   }
   const peek = () => {
@@ -340,7 +333,7 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       tools += buf.tools.size
       for (const part of buf.parts.values()) raw += part.raw.length + part.out.length
     }
-    return { sessions: sessions.size, parts, tools, raw }
+    return { sessions: sessions.size, parts, tools, raw, writes }
   }
   return {
     onEvent,

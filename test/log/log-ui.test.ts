@@ -1,6 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { readFileSync } from "node:fs"
+import { mkdtempSync, readFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { build } from "esbuild"
 import { linkHrefs, LINK_REL, LINK_TARGET, mdBlocks } from "../../src/web/app/log/md.ts"
 import { logHello, takeLog } from "../../src/web/app/log/bus.ts"
 import { applyHeldSse, applyLog, catchUp, deletedNote, elapsedMs, exportMarkdown, freshToolFails, headerMeta, helloCatchUp, holdLoadingSse, liveOutcome, logFollow, logGap, mergeFetched, mergePage, mergeSse } from "../../src/web/app/log/log-state.ts"
@@ -239,6 +242,124 @@ test("follow pauses when scrolled up and the tool face covers clip, secrets and 
   assert.equal(toolTail({ id: "e", tool: "read", status: "completed", target: ".env", secret: true }), "Output not kept for this file.")
   assert.equal(toolFace({ id: "s", tool: "read", status: "stopped", target: "a.ts", ms: 40 }), "Read a.ts stopped")
 })
+
+const viewBundle = join(mkdtempSync(join(tmpdir(), "ob-log-")), "parts.mjs")
+await build({
+  stdin: {
+    contents: `export { h, render } from "preact"\nexport { LogBlocks } from "./src/web/app/log/parts.tsx"\n`,
+    resolveDir: new URL("../..", import.meta.url).pathname,
+    sourcefile: "parts-entry.ts",
+    loader: "ts",
+  },
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  outfile: viewBundle,
+  jsx: "automatic",
+  jsxImportSource: "preact",
+  external: [],
+})
+
+test("rendered tool rows show the child-session link and the full group summary", async () => {
+  const root = installDom()
+  const ui = await import(viewBundle)
+  ui.render(ui.h(ui.LogBlocks, {
+    legacy: false,
+    output: false,
+    open: new Set<string>(),
+    onToggle: () => {},
+    parts: [
+      { kind: "tool", id: "a", tool: "read", status: "completed", target: "src/fetch.ts", ms: 100 },
+      { kind: "tool", id: "b", tool: "read", status: "error", target: "src/fetch.test.ts", ms: 300, err: "nope" },
+      { kind: "tool", id: "c", tool: "task", status: "completed", target: "delegate work", child: "ses_child" },
+    ],
+  }), root)
+  const text = root.textContent ?? ""
+  assert.match(text, /Read 2 files/)
+  assert.match(text, /fetch\.ts, fetch\.test\.ts/)
+  assert.match(text, /1 failed/)
+  assert.match(text, /0\.4s/)
+  assert.match(text, /View log/)
+  const groupBtn = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "BUTTON" && (node.textContent ?? "").includes("Read 2 files"))
+  assert.ok(groupBtn)
+  assert.equal((groupBtn.textContent ?? "").includes(".env"), false)
+  assert.equal((groupBtn.textContent ?? "").includes("fetch.ts"), false)
+  const link = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "A" && node.textContent === "View log")
+  assert.ok(link)
+  assert.equal(link.getAttribute("href"), "#/?session=ses_child")
+  ui.render(null, root)
+})
+
+type El = {
+  nodeType: number
+  nodeName: string
+  data?: string
+  parentNode: El | null
+  childNodes: El[]
+  textContent: string
+  click: () => void
+  appendChild: (child: El) => El
+  insertBefore: (child: El, ref: El | null) => El
+  removeChild: (child: El) => El
+  setAttribute: (name: string, value: string) => void
+  getAttribute: (name: string) => string | null
+  removeAttribute: (name: string) => void
+  addEventListener: (name: string, fn: (event: { preventDefault: () => void }) => void) => void
+  removeEventListener: (name: string, fn: unknown) => void
+}
+
+function walk(node: El): El[] {
+  return [node, ...node.childNodes.flatMap(walk)]
+}
+
+function installDom(): El {
+  const listen = new WeakMap<El, Map<string, ((event: { preventDefault: () => void }) => void)[]>>()
+  const textOf = (node: El): string => node.nodeType === 3 ? node.data ?? "" : node.childNodes.map(textOf).join("")
+  function make(name: string, type = 1): El {
+    const node = {
+      nodeType: type, nodeName: type === 3 ? "#text" : name.toUpperCase(), parentNode: null as El | null, childNodes: [] as El[], attributes: new Map<string, string>(),
+      get textContent() { return textOf(node) },
+      set textContent(value: string) { node.childNodes = []; if (value) node.appendChild(text(value)) },
+      appendChild(child: El) { child.parentNode?.removeChild(child); node.childNodes.push(child); child.parentNode = node; return child },
+      insertBefore(child: El, ref: El | null) {
+        child.parentNode?.removeChild(child)
+        const index = ref ? node.childNodes.indexOf(ref) : -1
+        if (index < 0) node.childNodes.push(child)
+        else node.childNodes.splice(index, 0, child)
+        child.parentNode = node
+        return child
+      },
+      removeChild(child: El) { node.childNodes = node.childNodes.filter((item) => item !== child); child.parentNode = null; return child },
+      set href(value: string) { node.setAttribute("href", value) },
+      get href() { return node.getAttribute("href") },
+      setAttribute(name: string, value: string) { node.attributes.set(name, String(value)) },
+      getAttribute(name: string) { return node.attributes.get(name) ?? null },
+      removeAttribute(name: string) { node.attributes.delete(name) },
+      addEventListener(kind: string, fn: (event: { preventDefault: () => void }) => void) {
+        const bag = listen.get(node) ?? new Map()
+        bag.set(kind, [...(bag.get(kind) ?? []), fn])
+        listen.set(node, bag)
+      },
+      removeEventListener() {},
+      click() {},
+    } as El
+    return node
+  }
+  const text = (data: string) => { const node = make("#text", 3); node.data = data; return node }
+  const doc = make("#document", 9) as El & { body: El; createElement: (name: string) => El; createElementNS: (ns: string, name: string) => El; createTextNode: (data: string) => El }
+  doc.createElement = (name: string) => make(name)
+  doc.createElementNS = (_ns, name) => make(name)
+  doc.createTextNode = text
+  doc.body = make("body")
+  const g = globalThis as { document?: typeof doc; HTMLElement?: typeof Object; Element?: typeof Object; Node?: typeof Object; location?: { hash: string; pathname: string; search: string }; history?: { pushState: () => void; replaceState: () => void; state: unknown } }
+  g.document = doc
+  g.HTMLElement = class HTMLElement {}
+  g.Element = class Element {}
+  g.Node = class Node {}
+  g.location = { hash: "", pathname: "/", search: "" }
+  g.history = { pushState() {}, replaceState() {}, state: null }
+  return doc.body
+}
 
 function item(tool: string, target: string, ms = 100) {
   return { id: `${tool}-${target}-${ms}`, tool, status: "completed" as const, target, ms, meta: "" }

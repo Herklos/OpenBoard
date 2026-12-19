@@ -193,14 +193,22 @@ export function readTranscript(boardDir: string, id: string, after = 0, maxBytes
     }
   }
   const lines = parseLogLines(slice.text, opts.roots)
+  let capped = slice.capped
+  if (!capped) {
+    try { capped = readFileSync(path).includes('"type":"cap"') } catch { /* unreadable */ }
+  }
   if (after <= 0 && lines.length) {
     const first = lines[0]!.ts
     const older = daily.filter((line) => line.ts < first)
     lines.unshift(...synthesize(older, gates, opts.roots))
   }
+  if (after <= 0 && capped) {
+    const seen = new Set(lines.flatMap((line) => line.type === "tool" ? [line.id] : []))
+    for (const row of synthesize(daily, gates, opts.roots)) if (row.type === "tool" && !seen.has(row.id)) lines.push(row)
+  }
   return {
     id, head: headOf(daily), gates, readOnly: opts.readOnly, lines: shown(lines), next: slice.next,
-    legacy: false, capped: slice.capped, size: slice.size, more: slice.more,
+    legacy: false, capped, size: slice.size, more: slice.more,
   }
 }
 
