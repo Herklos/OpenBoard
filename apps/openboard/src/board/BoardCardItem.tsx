@@ -1,4 +1,4 @@
-import { Text, View } from "react-native"
+import { Pressable, Text, View } from "react-native"
 import type { BoardCard, BoardCardAttention } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import type { PillTone } from "../components/ui"
@@ -28,34 +28,36 @@ export function BoardCardItem({ card, onSelect, onAct }: {
   const meta = { color: theme.colors.ink3, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
 
   return (
-    <Card padding="compact" onPress={() => onSelect(card.id)} accessibilityLabel={card.title}>
-      <View style={{ gap: theme.space[2] }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
-          <Text style={{ ...meta, fontFamily: theme.fonts.mono, color: theme.colors.ink2 }}>{card.id}</Text>
-          <Pill>{card.type}</Pill>
-          {card.repeat ? <Pill tone="neutral">{card.repeat.cadence}</Pill> : null}
-        </View>
-        <Text style={{ ...ink, fontWeight: "600" }}>{card.title}</Text>
-        {context ? <Text style={meta}>{context}</Text> : null}
-        {card.attention ? (
-          <View style={{ gap: theme.space[2], padding: theme.space[2], borderRadius: theme.radius.chip, backgroundColor: theme.colors.surface2 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2], flexWrap: "wrap" }}>
-              <Pill tone={ATTENTION[card.attention.tone]}>{attentionLabel(card.attention.tone)}</Pill>
-              <Text style={{ ...meta, color: theme.colors.ink, flexShrink: 1 }}>{formatCardReason(card.id, card.attention.text)}</Text>
-            </View>
-            {act ? (
-              <Button size="sm" variant="accent" onPress={() => onAct?.(buildOneTapPayload(card.id, action))}>
-                {action.label}
-              </Button>
-            ) : null}
+    <Card padding="compact">
+      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${card.id} ${card.title}`} onPress={() => onSelect(card.id)}>
+        <View style={{ gap: theme.space[2] }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
+            <Text style={{ ...meta, fontFamily: theme.fonts.mono, color: theme.colors.ink2 }}>{card.id}</Text>
+            <Pill>{card.type}</Pill>
+            {card.repeat ? <Pill tone="neutral">{card.repeat.cadence}</Pill> : null}
           </View>
-        ) : null}
-        {progress ? <Text style={meta}>{progress}</Text> : null}
-        <View style={{ flexDirection: "row", justifyContent: "space-between", gap: theme.space[2] }}>
-          <Text style={{ ...meta, flex: 1 }}>{footer}</Text>
-          {cost.show ? <Text style={{ ...meta, color: cost.warn ? theme.colors.warn : theme.colors.ink2 }}>{cost.text}</Text> : null}
+          <Text style={{ ...ink, fontWeight: "600" }}>{card.title}</Text>
+          {context ? <Text style={meta}>{context}</Text> : null}
+          {card.attention ? (
+            <View style={{ gap: theme.space[2], padding: theme.space[2], borderRadius: theme.radius.chip, backgroundColor: theme.colors.surface2 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2], flexWrap: "wrap" }}>
+                <Pill tone={ATTENTION[card.attention.tone]}>{attentionLabel(card.attention.tone)}</Pill>
+                <Text style={{ ...meta, color: theme.colors.ink, flexShrink: 1 }}>{formatCardReason(card.id, card.attention.text)}</Text>
+              </View>
+            </View>
+          ) : null}
+          {progress ? <Text style={meta}>{progress}</Text> : null}
+          <View style={{ flexDirection: "row", justifyContent: "space-between", gap: theme.space[2] }}>
+            <Text style={{ ...meta, flex: 1 }}>{footer}</Text>
+            {cost.show ? <Text style={{ ...meta, color: cost.warn ? theme.colors.warn : theme.colors.ink2 }}>{cost.text}</Text> : null}
+          </View>
         </View>
-      </View>
+      </Pressable>
+      {act ? (
+        <Button size="sm" variant="accent" onPress={() => onAct?.(buildOneTapPayload(card.id, action))}>
+          {action.label}
+        </Button>
+      ) : null}
     </Card>
   )
 }

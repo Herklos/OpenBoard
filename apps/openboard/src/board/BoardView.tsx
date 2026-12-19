@@ -33,7 +33,9 @@ export function BoardView({ query, onQuery, onSelect }: {
 
   useEffect(() => {
     const handle = setTimeout(() => {
-      if (text !== query.q) onQuery({ ...query, q: text })
+      const trimmed = text.trim()
+      if (trimmed === query.q) return
+      onQuery({ ...query, q: trimmed })
     }, 250)
     return () => clearTimeout(handle)
   }, [text, query, onQuery])
@@ -83,9 +85,11 @@ export function BoardView({ query, onQuery, onSelect }: {
         placeholder="Filter by title, ID or tag"
         placeholderTextColor={theme.colors.ink3}
         onSubmitEditing={() => {
-          const jump = extractCardJump(text)
+          const trimmed = text.trim()
+          setText(trimmed)
+          const jump = extractCardJump(trimmed)
           if (jump) onSelect(jump)
-          onQuery({ ...query, q: text.trim() })
+          onQuery({ ...query, q: trimmed })
         }}
         style={{
           height: isPhone ? theme.layout.controlHTouch : theme.layout.controlH,

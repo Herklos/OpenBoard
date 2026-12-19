@@ -19,19 +19,30 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
   const [tick, setTick] = useState(0)
   const refresh = useCallback(() => setTick((value) => value + 1), [])
   const key = `${query.scope}|${query.q}|${query.epic}|${query.agent}|${query.type}|${query.blocked ? 1 : 0}|${query.done}`
+  const lastKeyRef = useRef(key)
 
   useEffect(() => {
     const ctrl = new AbortController()
     let live = true
+    let reqId = 0
+    let inFlight: AbortController | null = null
+    if (lastKeyRef.current !== key) {
+      lastKeyRef.current = key
+      setData(null)
+    }
     setLoading(true)
     const load = () => {
-      client.getBoard({ ...query, signal: ctrl.signal }).then((next) => {
-        if (!live) return
+      const id = ++reqId
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      client.getBoard({ ...query, signal: request.signal }).then((next) => {
+        if (!live || id !== reqId) return
         setData(next)
         setError(null)
         setLoading(false)
       }).catch((reason: unknown) => {
-        if (!live || ignored(reason)) return
+        if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
       })
@@ -51,6 +62,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
     return () => {
       live = false
       ctrl.abort()
+      inFlight?.abort()
     }
   }, [client, token, active.baseUrl, key, tick, query])
 
@@ -68,15 +80,21 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
   useEffect(() => {
     const ctrl = new AbortController()
     let live = true
+    let reqId = 0
+    let inFlight: AbortController | null = null
     setLoading(true)
     const load = () => {
-      client.getRoadmap({ signal: ctrl.signal }).then((next) => {
-        if (!live) return
+      const id = ++reqId
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      client.getRoadmap({ signal: request.signal }).then((next) => {
+        if (!live || id !== reqId) return
         setData(next)
         setError(null)
         setLoading(false)
       }).catch((reason: unknown) => {
-        if (!live || ignored(reason)) return
+        if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
       })
@@ -96,6 +114,7 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
     return () => {
       live = false
       ctrl.abort()
+      inFlight?.abort()
     }
   }, [client, token, active.baseUrl, tick])
 
