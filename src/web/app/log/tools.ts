@@ -93,23 +93,23 @@ export function accessName(row: { tool: string; status: string; target: string; 
   const state = row.status === ERR ? FAIL : row.status === STOP ? STOP : row.status === RUN ? RUN : DONE
   return [[toolVerb(row.tool, row.status === RUN), row.target].filter(Boolean).join(" "), meta, row.ms !== undefined && row.status !== STOP ? formatMs(row.ms) : "", state].filter(Boolean).join(", ")
 }
-const noun = (family: string) => family === "read" ? "files" : family === SRCH ? "searches" : "pages"
 const leg = (row: ToolRow) => row.u + "\n" + row.g
-function verbOf(family: string, items: ToolRow[]): string {
+function label(family: string, items: ToolRow[]): [string, string] {
   const run = items.find((row) => row.s === RUN)
-  const word = noun(family), n = items.length
-  return run ? `${toolVerb(run.u, true)} ${items.indexOf(run) + 1} of ${n} ${word}` : `${family === "read" ? "Read " + n : n} ${word}`
-}
-function named(family: string, verb: string, items: ToolRow[]): string {
-  if (family === "legacy") return `${verb}: ${items[0]?.g ?? ""}`
+  const n = items.length
+  const word = family === "read" ? "files" : family === SRCH ? "searches" : "pages"
+  const verb = family === "legacy" ? `${n} ${toolVerb(items[0]?.u ?? "", false).toLowerCase()}s`
+    : run ? `${toolVerb(run.u, true)} ${items.indexOf(run) + 1} of ${n} ${word}`
+    : `${family === "read" ? "Read " + n : n} ${word}`
+  if (family === "legacy") return [verb, `${verb}: ${items[0]?.g ?? ""}`]
   let names = "", bad = 0, ms = 0
-  for (let i = 0; i < items.length; i++) {
+  for (let i = 0; i < n; i++) {
     const row = items[i]!
     if (i < 2) names += (i ? ", " : "") + (family === "read" ? row.g.slice(row.g.lastIndexOf("/") + 1) : row.g)
     if (row.s === ERR) bad++
     ms += row.ms ?? 0
   }
-  return `${verb}: ${names}${items.length > 2 ? ` +${items.length - 2}` : ""}${bad ? `, ${bad} failed` : ""}${ms ? `, ${formatMs(ms)}` : ""}`
+  return [verb, `${verb}: ${names}${n > 2 ? ` +${n - 2}` : ""}${bad ? `, ${bad} failed` : ""}${ms ? `, ${formatMs(ms)}` : ""}`]
 }
 export function groupItems(rows: ToolRow[], legacy = false): Grouped[] {
   const out: Grouped[] = []
@@ -122,8 +122,8 @@ export function groupItems(rows: ToolRow[], legacy = false): Grouped[] {
     if (!prev || !key || key !== prevKey) { out.push({ ...row, k: TOOL }); prevKey = key; continue }
     const items = prev.k === TOOL ? [prev, row] : [...prev.items, row]
     const fam = toolFamily(row.u) || "legacy"
-    const verb = fam === "legacy" ? `${items.length} ${toolVerb(row.u, false).toLowerCase()}s` : verbOf(fam, items)
-    out[out.length - 1] = { k: GRP, id: `g-${items[0]!.id}`, family: fam, verb, name: named(fam, verb, items), items }
+    const [verb, name] = label(fam, items)
+    out[out.length - 1] = { k: GRP, id: `g-${items[0]!.id}`, family: fam, verb, name, items }
     prevKey = key
   }
   return out

@@ -12,7 +12,8 @@ export const LOG_CAP = "Log capped at 2 MB. Later tool calls are listed without 
 
 export function gateNote(gates: { text: boolean; reasoning: boolean; output: boolean }): string {
   const off = [[gates.text, "agent messages", "text"], [gates.reasoning, "thinking", "reasoning"], [gates.output, "tool output", "output"]].filter((row) => !row[0])
-  return off.length ? `Not recorded: ${off.map((row) => row[1]).join(", ")}. Add ${off.map((row) => row[2]).join(", ")} to observability.show in .board/config.yaml.` : ""
+  const add = off.map((row) => row[2]).join(", ").replace(/, ([^,]*)$/, " or $1")
+  return off.length ? `Not recorded: ${off.map((row) => row[1]).join(", ")}. Add ${add} to observability.show in .board/config.yaml.` : ""
 }
 
 export type TextPart = { k: "text"; id: string; x: string; end: boolean; c: boolean }

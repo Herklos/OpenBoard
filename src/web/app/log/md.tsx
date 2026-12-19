@@ -27,28 +27,28 @@ function rich(text: string, key: string): ComponentChildren[] {
 }
 
 const fence = (row: string) => row.startsWith("```")
-export function Markdown(props: { text: string; caret?: boolean }) {
-  const lines = props.text.split(/\r?\n/)
+export function Markdown(text: string, caret?: boolean, key?: string | number) {
+  const lines = text.split(/\r?\n/)
   const out: ComponentChildren[] = []
   let i = 0
   const row = () => lines[i] ?? ""
   const take = (ok: (line: string) => boolean) => { const buf: string[] = []; while (i < lines.length && ok(row())) buf.push(lines[i++] ?? ""); return buf }
   while (i < lines.length) {
-    const cur = row(), key = out.length
+    const cur = row(), at = out.length
     if (!cur.trim()) i++
     else if (fence(cur)) {
       const lang = cur.slice(3).trim()
       i++
-      const text = take((line) => !fence(line)).join("\n")
+      const body = take((line) => !fence(line)).join("\n")
       if (fence(row())) i++
-      out.push(block(lang || "Code", text, h("code", null, text), key))
+      out.push(block(lang || "Code", body, h("code", null, body), at))
     } else if (LIST.test(cur)) {
       const ordered = OL.test(cur)
       const items = take((line) => LIST.test(line) && OL.test(line) === ordered).map((line) => line.replace(LIST, ""))
-      out.push(h(ordered ? "ol" : "ul", { key }, items.map((item, n) => h("li", { key: n }, rich(item, key + "" + n)))))
-    } else if (HEAD.test(cur)) { out.push(h("p", { key, class: "h" }, rich(cur.replace(HEAD, ""), "" + key))); i++ }
-    else out.push(h("p", { key }, rich(take((line) => !!line.trim() && !fence(line) && !LIST.test(line) && !HEAD.test(line)).join(" "), "" + key)))
+      out.push(h(ordered ? "ol" : "ul", { key: at }, items.map((item, n) => h("li", { key: n }, rich(item, at + "" + n)))))
+    } else if (HEAD.test(cur)) { out.push(h("p", { key: at, class: "h" }, rich(cur.replace(HEAD, ""), "" + at))); i++ }
+    else out.push(h("p", { key: at }, rich(take((line) => !!line.trim() && !fence(line) && !LIST.test(line) && !HEAD.test(line)).join(" "), "" + at)))
   }
-  if (props.caret) out.push(el(SP, "caret"))
-  return el("div", "md", out)
+  if (caret) out.push(el(SP, "caret"))
+  return h("div", { key, class: "md" }, out)
 }

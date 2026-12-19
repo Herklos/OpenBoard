@@ -30,7 +30,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const [css, setCss] = useState(false)
   const [now, setNow] = useState(() => Date.now())
   const box = useRef<HTMLDivElement>(null)
-  const z = useRef({ n: 0, l: [] as LogLine[], f: null as Set<string> | null, b: true, t: 0, h: logHello.value, p: LOAD as string, d: [] as LogBusEvent[], s: false, v: 0, i: props.session }).current
+  const z = useRef({ n: 0, l: [] as LogLine[], f: null as Set<string> | null, b: true, t: 0, p: LOAD as string, d: [] as LogBusEvent[], s: false, v: 0, i: props.session }).current
   z.i = props.session
   const stale = () => z.s || z.i !== props.session
   const go = (next: typeof phase) => { z.p = next; setPhase(next) }
@@ -82,15 +82,10 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     return () => { z.s = true; unlisten() }
   }, [props.session])
   useEffect(() => {
-    if (phase !== READY || logHello.value === z.h) return
-    z.h = logHello.value
-    void take(z.n, false).catch(() => {})
-  }, [logHello.value, phase])
-  useEffect(() => {
     if (z.b) { z.b = false; return }
     if (phase !== READY) return
     void take(z.n, false).catch(() => {})
-  }, [revision.value])
+  }, [logHello.value, revision.value, phase])
   const head = page?.head
   const state = head?.state
   const ended = Boolean(state && state !== RUN)
@@ -123,7 +118,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
     z.v = lines.length
     const node = box.current
     if (follow) {
-      setUnread((n) => n ? 0 : n)
+      setUnread(0)
       if (node) node.scrollTop = node.scrollHeight
       return
     }
@@ -142,6 +137,7 @@ export function LogView(props: { session: string; card: string; onClose: () => v
   const gates = page ? gateNote(page.gates) : ""
   const pill = running ? "Running" : state === FAIL ? "Failed" : state === "advanced" || state === "done" ? "Advanced" : "Ended"
   const ready = phase === READY
+  const miss = phase === MISS
   return h(Drawer, { title, labelledBy: "log-title", focusSelector: "#log-title", view: "log", onClose: props.onClose, children: [
     h(DIV, { class: "drawer-head", "data-marker": MARK },
       el(DIV, "drawer-idrow",
@@ -150,18 +146,18 @@ export function LogView(props: { session: string; card: string; onClose: () => v
         press(GHOST + "btn-icon", props.onClose, "Close", "×"),
       ),
       h("h2", { id: "log-title", class: "drawer-title", tabIndex: -1 }, title),
-      ready && !offline.value ? el(DIV, "drawer-state", el(SP, `pill ${running ? "pill-accent" : state === FAIL ? "pill-danger" : "pill-neutral"}`, running ? h(SP, { class: "dot", "aria-hidden": "true" }) : null, pill), h(SP, null, meta)) : null,
+      (ready || miss) && !offline.value ? el(DIV, "drawer-state", el(SP, "pill pill-" + (running ? "accent" : state === FAIL ? "danger" : "neutral"), running ? h(SP, { class: "dot", "aria-hidden": "true" }) : null, pill), miss ? null : h(SP, null, meta)) : null,
     ),
     h("p", { class: "vh", role: "status", "aria-live": "polite" }, live),
     h(DIV, { class: "drawer-body", ref: box, tabIndex: 0, "aria-label": "Session log", onScroll, onKeyDown },
-      phase === ERR ? h("p", { class: "callout callout-danger" }, LOG_ERR, " ", press(SEC, () => { z.d = []; go(LOAD); void take(0, true).catch(fail) }, "", "Retry"))
+      phase === ERR ? el("p", "callout callout-danger", LOG_ERR, " ", press(SEC, () => { z.d = []; go(LOAD); void take(0, true).catch(fail) }, "", "Retry"))
       : phase === MISS ? el(DIV, "callout", h("strong", null, "This log was deleted."), h(SP, null, deletedNote(keep)))
       : !ready || !css ? logBones() : [
         gates ? note(gates) : null,
         page?.readOnly ? note(LOG_RO) : null,
         page?.legacy ? note(LOG_LEG) : null,
         page?.capped || parts.some((part) => part.k === "cap") ? note(LOG_CAP) : null,
-        h(LogBlocks, { parts, now: running ? now : 0, legacy: Boolean(page?.legacy), output: Boolean(page?.gates.output), open, onToggle: (id: string) => setOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else { next.add(id); setFollow(false) }; return next }) }),
+        LogBlocks(parts, Boolean(page?.legacy), Boolean(page?.gates.output), open, (id: string) => setOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else { next.add(id); setFollow(false) }; return next }), running ? now : 0),
         running && parts.length ? el("p", "working", "● Working…") : null,
         running && !parts.length ? h(DIV, null, head?.model ? note(`Started with ${head.model}`) : null, el("p", "working", "● Starting… The agent hasn't written anything yet.")) : null,
       ],

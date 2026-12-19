@@ -257,8 +257,10 @@ export function attachTranscript(boardDir: string, hooks: TranscriptAttach): { o
       if (!partId) return
       const open = partOf(id, partId, type)
       if (open.gate && !open.clipped && typeof part.text === "string") {
-        if (open.emitted === 0) open.raw = part.text
-        else if (open.emitted > 0 && part.text.length > open.raw.length && (part.text.startsWith(open.raw) || part.text.startsWith(open.out))) open.raw = part.text
+        const next = part.text
+        const extend = next.length > open.raw.length && (next.startsWith(open.raw) || next.startsWith(open.out))
+        if (!open.deltas && open.emitted === 0) open.raw = next
+        else if (extend) open.raw = next
       }
       const time = part.time && typeof part.time === "object" ? part.time as { start?: unknown; end?: unknown; completed?: unknown } : undefined
       if (type === "reasoning" && typeof time?.start === "number" && typeof time.end === "number") open.ms = time.end - time.start

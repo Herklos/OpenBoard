@@ -31,6 +31,23 @@ test("a final text snapshot keeps a suffix the deltas never sent", () => {
   w.close()
 })
 
+test("a short snapshot cannot drop held-back deltas", () => {
+  for (const field of ["text", "reasoning"] as const) {
+    const dir = board()
+    const w = writer(dir)
+    const type = field === "reasoning" ? "reasoning" : "text"
+    const part = { type }
+    w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field, delta: "alpha ", part } })
+    w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field, delta: "bravo ", part } })
+    w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type, text: "alpha " } } })
+    w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field, delta: "charlie", part } })
+    w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type, time: field === "reasoning" ? { start: 1, end: 2 } : { end: 1 } } } })
+    w.flush()
+    assert.match(readRaw(dir), /alpha bravo charlie/)
+    w.close()
+  }
+})
+
 test("board calls keep the record id when output recording is off", () => {
   const dir = board()
   const w = writer(dir, ["text"])

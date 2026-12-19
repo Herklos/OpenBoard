@@ -237,7 +237,9 @@ test("follow pauses when scrolled up and the tool face covers clip, secrets and 
   assert.equal(LOG_CUT, "Cut at 200 characters when recorded.")
   assert.equal(LOG_CAP, "Log capped at 2 MB. Later tool calls are listed without output.")
   assert.equal(gateNote({ text: true, reasoning: true, output: true }), "")
-  assert.equal(gateNote({ text: false, reasoning: false, output: true }), "Not recorded: agent messages, thinking. Add text, reasoning to observability.show in .board/config.yaml.")
+  assert.equal(gateNote({ text: false, reasoning: false, output: false }), "Not recorded: agent messages, thinking, tool output. Add text, reasoning or output to observability.show in .board/config.yaml.")
+  assert.equal(gateNote({ text: false, reasoning: false, output: true }), "Not recorded: agent messages, thinking. Add text or reasoning to observability.show in .board/config.yaml.")
+  assert.equal(gateNote({ text: true, reasoning: true, output: false }), "Not recorded: tool output. Add output to observability.show in .board/config.yaml.")
   for (const target of [".env", "secrets/api.yaml", "id_ed25519", "a.pem", "credentials.json"]) {
     assert.equal(isSensitiveReadPath(target), true)
     assert.equal(toolHeld({ id: "r", u: "read", s: "completed", g: target, secret: true }), true)
@@ -273,17 +275,11 @@ test("rendered tool rows show the child-session link and the full group summary"
   const root = installDom()
   const ui = await import(viewBundle)
   ;(globalThis as { location: { hash: string } }).location.hash = "#/needs?card=T-1"
-  ui.render(ui.h(ui.LogBlocks, {
-    legacy: false,
-    output: false,
-    open: new Set<string>(),
-    onToggle: () => {},
-    parts: [
+  ui.render(ui.LogBlocks([
       { k: "tool", id: "a", u: "read", s: "completed", g: "src/fetch.ts", ms: 100 },
       { k: "tool", id: "b", u: "read", s: "error", g: "src/fetch.test.ts", ms: 300, err: "nope" },
       { k: "tool", id: "c", u: "task", s: "completed", g: "delegate work", child: "ses_child" },
-    ],
-  }), root)
+    ], false, false, new Set<string>(), () => {}), root)
   const text = root.textContent ?? ""
   assert.match(text, /Read 2 files/)
   assert.match(text, /fetch\.ts, fetch\.test\.ts/)
@@ -293,7 +289,7 @@ test("rendered tool rows show the child-session link and the full group summary"
   const groupBtn = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "BUTTON" && (node.textContent ?? "").includes("Read 2 files"))
   assert.ok(groupBtn)
   assert.equal((groupBtn.textContent ?? "").includes(".env"), false)
-  assert.equal((groupBtn.textContent ?? "").includes("fetch.ts"), false)
+  assert.equal(acc(groupBtn), "Read 2 files: fetch.ts, fetch.test.ts, 1 failed, 0.4s")
   const link = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "A" && node.textContent === "View log")
   assert.ok(link)
   assert.equal(link.getAttribute("href"), "#/needs&card=T-1&session=ses_child")
@@ -304,19 +300,19 @@ test("thinking preview, copy toasts, tool row name and End focus", async () => {
   const root = installDom()
   const ui = await import(viewBundle)
   const clip = "line one\nline two " + "x".repeat(200)
-  ui.render(ui.h(ui.LogBlocks, {
-    legacy: false,
-    output: true,
-    open: new Set<string>(),
-    onToggle: () => {},
-    parts: [
+  ui.render(ui.LogBlocks([
+      { k: "think", id: "run", x: "still thinking", ms: 1000, end: false, c: false },
       { k: "think", id: "th", x: clip, ms: 12000, end: true, c: true },
       { k: "text", id: "md", x: "```ts\nconst n = 1\n```", end: true },
       { k: "tool", id: "rd", u: "read", s: "completed", g: "src/net/fetch.ts", meta: "7 lines", ms: 100, output: "body" },
-      { k: "tool", id: "sh", u: "bash", s: "error", g: "npm test -- fetch", meta: "exit 1", ms: 4200, cmd: "npm test -- fetch", output: "nope", diff: "--- a\n+++ b" },
+      { k: "tool", id: "sh", u: "bash", s: "error", g: "npm test -- fetch", meta: "exit 1", ms: 4200, cmd: "npm test -- fetch", output: "nope", diff: "--- a/f\n+++ b/f\n-old\n+new" },
       { k: "tool", id: "ed", u: "edit", s: "completed", g: "a.ts", ms: 100, input: "patch" },
-    ],
-  }), root)
+    ], false, true, new Set<string>(), () => {}), root)
+  const runningThink = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "P" && (node.textContent ?? "").includes("Thinking…"))
+  assert.ok(runningThink)
+  assert.equal(runningThink.getAttribute("aria-expanded"), null)
+  assert.equal(walk(root).some((node) => node.nodeName === "BUTTON" && (node.textContent ?? "").includes("Thinking")), false)
+  assert.equal((runningThink.textContent ?? "").includes("›"), false)
   const think = walk(root).find((node) => node.nodeType === 1 && node.nodeName === "BUTTON" && (node.textContent ?? "").includes("Thought for"))
   assert.ok(think)
   assert.match(think.textContent ?? "", /›/)
@@ -337,7 +333,8 @@ test("thinking preview, copy toasts, tool row name and End focus", async () => {
   assert.equal(walk(read).find((node) => node.getAttribute("class") === "dir")?.textContent, "src/net/")
   assert.equal(walk(read).find((node) => node.getAttribute("class") === "base")?.textContent, "fetch.ts")
   assert.match(walk(read).map((node) => node.getAttribute("class") === "vh" ? node.textContent : "").join(""), /, done/)
-  Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async () => {} } }, configurable: true })
+  let copied = ""
+  Object.defineProperty(globalThis, "navigator", { value: { clipboard: { writeText: async (text: string) => { copied = text } } }, configurable: true })
   const copies = walk(root).filter((node) => node.nodeType === 1 && node.nodeName === "BUTTON" && node.textContent === "Copy")
   const toastOf = async (label: string) => {
     const btn = copies.find((node) => (node.parentNode?.textContent ?? "").startsWith(label))
@@ -352,15 +349,16 @@ test("thinking preview, copy toasts, tool row name and End focus", async () => {
   assert.equal(await toastOf("Command"), "Command copied.")
   assert.equal(await toastOf("Output"), "Output copied.")
   assert.equal(await toastOf("Diff"), "Diff copied.")
+  assert.equal(copied, "--- a/f\n+++ b/f\n-old\n+new")
+  const diffPre = walk(root).find((node) => node.nodeName === "PRE" && (node.textContent ?? "").includes("+new"))
+  assert.ok(diffPre)
+  assert.match(acc(diffPre), /removed: -old/)
+  assert.match(acc(diffPre), /added: \+new/)
+  assert.equal(acc(diffPre).includes("added: +++"), false)
+  assert.equal(acc(diffPre).includes("removed: ---"), false)
   assert.equal(await toastOf("Input"), "Input copied.")
   assert.equal(await toastOf("ts"), "Code copied.")
-  ui.render(ui.h(ui.LogBlocks, {
-    legacy: false,
-    output: true,
-    open: new Set(["th"]),
-    onToggle: () => {},
-    parts: [{ k: "think", id: "th", x: clip, ms: 12000, end: true, c: true }],
-  }), root)
+  ui.render(ui.LogBlocks([{ k: "think", id: "th", x: clip, ms: 12000, end: true, c: true }], false, true, new Set(["th"]), () => {}), root)
   assert.match(root.textContent ?? "", /Thinking clipped at 8 KB\./)
   ui.render(null, root)
   const view = readFileSync(new URL("../../src/web/app/log/log-view.tsx", import.meta.url), "utf8")
