@@ -1,4 +1,3 @@
-import { useState } from "react"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import type { Theme } from "../theme"
 import { Button, Card, Pill } from "../components/ui"
@@ -15,27 +14,25 @@ const STAGE_COLOR: Record<string, (colors: Theme["colors"]) => string> = {
   draft: (colors) => colors.ink3,
 }
 
-export function RoadmapView() {
+export function RoadmapView({ release, released, onChange }: { release: string; released: boolean; onChange: (next: { release: string; released: boolean }) => void }) {
   const { theme } = useTheme()
   const { data, loading, error, refresh } = useRoadmapData()
-  const [showReleased, setShowReleased] = useState(false)
-  const [releaseId, setReleaseId] = useState("")
   const rows = data?.releases ?? []
-  const filtered = filterRoadmapRows(rows, showReleased, releaseId)
+  const filtered = filterRoadmapRows(rows, released, release)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const meta = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
 
   return (
     <View style={{ flex: 1, gap: theme.space[3] }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2], alignItems: "center" }}>
-        <Pressable accessibilityRole="switch" accessibilityState={{ checked: showReleased }} onPress={() => setShowReleased((value) => !value)}>
-          <Pill tone={showReleased ? "accent" : "neutral"}>{`Show released (${filtered.releasedCount})`}</Pill>
+        <Pressable accessibilityRole="switch" accessibilityState={{ checked: released }} onPress={() => onChange({ release, released: !released })}>
+          <Pill tone={released ? "accent" : "neutral"}>{`Show released (${filtered.releasedCount})`}</Pill>
         </Pressable>
-        <Pressable onPress={() => setReleaseId("")}>
+        <Pressable onPress={() => onChange({ release: "", released })}>
           <Pill tone={filtered.picked === "" ? "accent" : "neutral"}>All</Pill>
         </Pressable>
         {filtered.visible.map((row) => (
-          <Pressable key={row.id} onPress={() => setReleaseId(row.id)}>
+          <Pressable key={row.id} onPress={() => onChange({ release: row.id, released })}>
             <Pill tone={filtered.picked === row.id ? "accent" : "neutral"}>{`${row.title} · ${row.toGo} to go`}</Pill>
           </Pressable>
         ))}

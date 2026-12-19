@@ -24,11 +24,15 @@ export default function BoardScreen() {
   })
   const paramView = one(params.view) === "roadmap" ? "roadmap" : "board"
   const paramCard = one(params.card) || null
+  const paramRoadmap = { release: one(params.release), released: one(params.released) === "1" || one(params.released) === "true" }
   const paramFilterKey = JSON.stringify(serializeBoardParams(paramQuery, "board", null))
+  const roadmapKey = `${paramRoadmap.release}|${paramRoadmap.released ? 1 : 0}`
   const [query, setQuery] = useState(paramQuery)
   const [view, setView] = useState<"board" | "roadmap">(paramView)
   const [cardId, setCardId] = useState<string | null>(paramCard)
+  const [roadmap, setRoadmap] = useState(paramRoadmap)
   const prevParamFilterKeyRef = useRef(paramFilterKey)
+  const prevRoadmapKeyRef = useRef(roadmapKey)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans, fontSize: theme.typography.body.fontSize }
 
   useEffect(() => {
@@ -39,6 +43,13 @@ export default function BoardScreen() {
   }, [paramFilterKey])
 
   useEffect(() => {
+    if (prevRoadmapKeyRef.current !== roadmapKey) {
+      prevRoadmapKeyRef.current = roadmapKey
+      setRoadmap(paramRoadmap)
+    }
+  }, [roadmapKey])
+
+  useEffect(() => {
     setView(paramView)
   }, [paramView])
 
@@ -46,8 +57,8 @@ export default function BoardScreen() {
     setCardId(paramCard)
   }, [paramCard])
 
-  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query) => {
-    router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard) })
+  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query, nextRoadmap: typeof roadmap = roadmap) => {
+    router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard, nextRoadmap) })
   }
 
   const updateQuery = (nextQuery: typeof query) => {
@@ -77,7 +88,7 @@ export default function BoardScreen() {
           )
         })}
       </View>
-      {view === "board" ? <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} /> : <RoadmapView />}
+      {view === "board" ? <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} /> : <RoadmapView release={roadmap.release} released={roadmap.released} onChange={(next) => { setRoadmap(next); syncRoute(view, cardId, query, next) }} />}
       <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} />
     </View>
   )

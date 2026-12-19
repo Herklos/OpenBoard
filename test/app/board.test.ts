@@ -86,7 +86,7 @@ test("board query parsing, stage labels, filter chips, and card jump", () => {
   assert.equal(extractCardJump("hello world"), null)
 
   const full = parseBoardQuery({ scope: "bugs", q: "auth", epic: "E-1,none", agent: "builder", type: "Bug", blocked: "1", done: "all" })
-  const params = serializeBoardParams(full, "roadmap", "T-1")
+  const params = serializeBoardParams(full, "roadmap", "T-1", { release: "v0.13", released: true })
   assert.deepEqual(params, {
     scope: "bugs",
     q: "auth",
@@ -97,6 +97,8 @@ test("board query parsing, stage labels, filter chips, and card jump", () => {
     done: "all",
     view: "roadmap",
     card: "T-1",
+    release: "v0.13",
+    released: "1",
   })
   assert.deepEqual(parseBoardQuery(params), full)
   assert.deepEqual(serializeBoardParams(parseBoardQuery({}), "board", null), {})

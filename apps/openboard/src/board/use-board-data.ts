@@ -11,6 +11,19 @@ function ignored(error: unknown): boolean {
   return error instanceof ApiError && error.kind === "aborted"
 }
 
+function mergeBySeq(prev: CardEvent[], incoming: CardEvent[]): CardEvent[] {
+  const bySeq = new Map(prev.map((event) => [event.seq, event]))
+  for (const event of incoming) bySeq.set(event.seq, event)
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+}
+
+function liveCardEvent(value: unknown, cardId: string): CardEvent | null {
+  if (!value || typeof value !== "object") return null
+  const row = value as { card?: unknown; seq?: unknown }
+  if (row.card !== cardId || typeof row.seq !== "number") return null
+  return value as CardEvent
+}
+
 export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload | null; loading: boolean; error: string | null; refresh: () => void } {
   const { client, token, active } = useInstances()
   const [data, setData] = useState<BoardPayload | null>(null)
@@ -140,7 +153,7 @@ export type CardDetailModel = {
 }
 
 export function useCardDetail(cardId: string | null): CardDetailModel {
-  const { client } = useInstances()
+  const { client, token, active } = useInstances()
   const [status, setStatus] = useState<CardDetailModel["status"]>(cardId ? "loading" : "idle")
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [events, setEvents] = useState<CardEvent[]>([])
@@ -148,11 +161,11 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const [error, setError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [tick, setTick] = useState(0)
   const olderCtrlRef = useRef<AbortController | null>(null)
   const olderAfterRef = useRef(0)
   const olderMinRef = useRef<number | null>(null)
   const activeCardRef = useRef(cardId)
+  const loadRef = useRef<((initial?: boolean) => void) | null>(null)
   activeCardRef.current = cardId
 
   useEffect(() => {
@@ -161,6 +174,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderAfterRef.current = 0
     olderMinRef.current = null
     if (!cardId) {
+      loadRef.current = null
       setStatus("idle")
       setRecord(null)
       setEvents([])
@@ -170,37 +184,65 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     }
     const ctrl = new AbortController()
     let live = true
-    setStatus("loading")
-    setActionError(null)
-    Promise.all([
-      client.getRecord(cardId, { signal: ctrl.signal }),
-      client.getCardEvents(cardId, { signal: ctrl.signal }),
-    ]).then(([nextRecord, page]) => {
-      if (!live) return
-      setRecord(nextRecord)
-      setEvents(page.events)
-      setTruncated(page.truncated === true)
-      setError(null)
-      setStatus("ready")
-    }).catch((reason: unknown) => {
-      if (!live || ignored(reason)) return
-      if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
-        setStatus("missing")
-        setRecord(null)
-        setError(null)
-        return
+    let reqId = 0
+    let inFlight: AbortController | null = null
+    const load = (initial?: boolean) => {
+      const id = ++reqId
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      if (initial) {
+        setStatus("loading")
+        setActionError(null)
       }
-      setError(message(reason))
-      setStatus("error")
+      Promise.all([
+        client.getRecord(cardId, { signal: request.signal }),
+        client.getCardEvents(cardId, { signal: request.signal }),
+      ]).then(([nextRecord, page]) => {
+        if (!live || id !== reqId) return
+        setRecord(nextRecord)
+        setEvents((prev) => initial ? page.events : mergeBySeq(prev, page.events))
+        setTruncated(page.truncated === true)
+        setError(null)
+        setStatus("ready")
+      }).catch((reason: unknown) => {
+        if (!live || id !== reqId || ignored(reason)) return
+        if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
+          setStatus("missing")
+          setRecord(null)
+          setError(null)
+          return
+        }
+        setError(message(reason))
+        setStatus("error")
+      })
+    }
+    loadRef.current = load
+    load(true)
+    void subscribeLive({
+      baseUrl: active.baseUrl,
+      token,
+      signal: ctrl.signal,
+      onEvent: (event) => {
+        if (event.type === "event") {
+          const row = liveCardEvent(event.event, cardId)
+          if (row) setEvents((prev) => mergeBySeq(prev, [row]))
+          return
+        }
+        if (event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
+      },
+      onPoll: () => { load(false) },
     })
     return () => {
       live = false
+      loadRef.current = null
       ctrl.abort()
+      inFlight?.abort()
       olderCtrlRef.current?.abort()
     }
-  }, [client, cardId, tick])
+  }, [client, token, active.baseUrl, cardId])
 
-  const refresh = useCallback(() => setTick((value) => value + 1), [])
+  const refresh = useCallback(() => { loadRef.current?.(status !== "ready") }, [status])
 
   const loadOlder = useCallback(() => {
     if (!cardId || !truncated) return
@@ -215,11 +257,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderCtrlRef.current = ctrl
     void fetchOlderCardEvents((after) => client.getCardEvents(cardId, { after, signal: ctrl.signal }), minSeq, 20, olderAfterRef.current).then((result) => {
       if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
-      setEvents((prev) => {
-        const bySeq = new Map(prev.map((event) => [event.seq, event]))
-        for (const event of result.events) bySeq.set(event.seq, event)
-        return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
-      })
+      setEvents((prev) => mergeBySeq(prev, result.events))
       setTruncated(result.hasMore)
       olderAfterRef.current = result.nextAfter ?? 0
     }).catch((reason: unknown) => {
@@ -239,7 +277,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         setActionError(failed)
         return
       }
-      setTick((value) => value + 1)
+      loadRef.current?.(false)
     } catch (reason) {
       setActionError(message(reason))
     } finally {
