@@ -143,6 +143,38 @@ export function formatDayHeading(day: string, today: string): string {
   return day
 }
 
+export type FetchedSessionLog = { next: number; lines: SessionLogLine[]; reset?: boolean; gen?: string }
+
+function updateRunningTools(prior: SessionLogLine[], page: SessionLogLine[]): SessionLogLine[] {
+  const upd = new Map<string, SessionLogLine>()
+  for (const line of page) if (line.type === "tool") upd.set(line.id, line)
+  if (!upd.size) return prior
+  let hit = false
+  const rows = prior.map((line) => {
+    if (line.type !== "tool" || line.status !== "running") return line
+    const next = upd.get(line.id)
+    if (!next || next.type !== "tool") return line
+    hit = true
+    return { ...line, ...next }
+  })
+  return hit ? rows : prior
+}
+
+export function mergeFetchedSessionLog(
+  at: number,
+  prior: SessionLogLine[],
+  from: number,
+  page: FetchedSessionLog,
+  replace: boolean,
+  priorGen = "",
+): { cursor: number; lines: SessionLogLine[]; retryMore: boolean } {
+  const genChanged = Boolean(priorGen && page.gen && page.gen !== priorGen)
+  if (replace || page.reset || genChanged) return { cursor: page.next, lines: page.lines.slice(), retryMore: false }
+  const behind = at > from || page.next < at || (page.next === at && !page.lines.length)
+  if (behind) return { cursor: at, lines: updateRunningTools(prior, page.lines), retryMore: at > from && page.next > at }
+  return { cursor: Math.max(at, page.next), lines: mergeSessionLogLines(prior, page.lines, false), retryMore: false }
+}
+
 export function mergeSessionLogLines(prior: SessionLogLine[], incoming: SessionLogLine[], reset: boolean): SessionLogLine[] {
   if (reset) return incoming.slice()
   const out = prior.slice()

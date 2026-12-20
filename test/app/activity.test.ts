@@ -12,6 +12,7 @@ import {
   formatDayHeading,
   formatDurationMs,
   groupActivityByDay,
+  mergeFetchedSessionLog,
   mergeSessionLogLines,
   parseActivityQuery,
   parseSessionLogEntries,
@@ -203,4 +204,44 @@ test("session log merging and entry parsing handles streaming chunks, tools, ste
   const reset = mergeSessionLogLines(merged, [{ ts: "2026-12-20T04:01:00Z", id: "m2", type: "text", add: "Fresh" }], true)
   assert.equal(reset.length, 1)
   assert.equal(reset[0]?.id, "m2")
+})
+
+test("overlapping HTTP more keeps SSE text and reasoning and still updates running tools", () => {
+  const ts = "2026-12-20T04:00:00Z"
+  const prior: SessionLogLine[] = [
+    { ts, id: "m1", type: "text", add: "Hello" },
+    { ts, id: "r1", type: "reasoning", add: "Think" },
+    { ts, id: "t1", type: "tool", tool: "shell", status: "running", target: "npm test" },
+  ]
+  const sse = mergeSessionLogLines(prior, [{ ts, id: "m1", type: "text", add: " world" }], false)
+  const raced = mergeFetchedSessionLog(30, sse, 10, {
+    next: 40,
+    gen: "g1",
+    lines: [
+      { ts, id: "m1", type: "text", add: "Hello world" },
+      { ts, id: "r1", type: "reasoning", add: "Think" },
+      { ts, id: "t1", type: "tool", tool: "shell", status: "completed", target: "npm test", exit: 0 },
+      { ts, id: "m2", type: "text", add: "tail" },
+    ],
+  }, false, "g1")
+  assert.equal(raced.cursor, 30)
+  assert.equal(raced.retryMore, true)
+  assert.deepEqual(raced.lines.filter((line) => line.type === "text").map((line) => line.type === "text" ? line.add : ""), ["Hello", " world"])
+  assert.deepEqual(raced.lines.filter((line) => line.type === "reasoning").map((line) => line.type === "reasoning" ? line.add : ""), ["Think"])
+  const tool = raced.lines.find((line) => line.type === "tool")
+  assert.equal(tool?.type === "tool" ? tool.status : "", "completed")
+  assert.equal(tool?.type === "tool" ? tool.exit : -1, 0)
+
+  const caughtUp = mergeFetchedSessionLog(30, sse, 30, {
+    next: 40,
+    lines: [{ ts, id: "m2", type: "text", add: "tail" }],
+  }, false, "g1")
+  assert.equal(caughtUp.retryMore, false)
+  assert.equal(caughtUp.cursor, 40)
+  assert.equal(caughtUp.lines.filter((line) => line.type === "text").length, 3)
+
+  const stale = mergeFetchedSessionLog(30, sse, 10, { next: 30, lines: [] }, false, "g1")
+  assert.equal(stale.retryMore, false)
+  assert.equal(stale.cursor, 30)
+  assert.equal(stale.lines, sse)
 })

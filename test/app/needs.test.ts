@@ -174,7 +174,7 @@ test("stuck runner actions match pause, runner_resume, and loop requeue", () => 
   assert.equal(role[0]?.label, "Resume builder")
   assert.deepEqual(buildRunnerResumePayload({ id: "runner:builder" }), { action: "runner_resume", role: "builder" })
 
-  assert.deepEqual(resolveNeedActions({ id: "runner:daily_limit" }), [])
+  assert.deepEqual(resolveNeedActions({ id: "runner:daily_limit" }), [{ verb: "navigate", label: "Raise limit", route: "/settings", needsNote: false }])
   assert.equal(buildRunnerResumePayload({ id: "runner:daily_limit" }), null)
   assert.deepEqual(resolveNeedActions({ id: "provider:openai" }), [])
 

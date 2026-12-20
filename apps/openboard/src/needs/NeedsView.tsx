@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { useRouter } from "expo-router"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import type { NeedItem } from "@openboard/api"
 import { CardDetailSheet } from "../board/CardDetailSheet"
@@ -15,6 +16,7 @@ const SECTIONS: NeedSection[] = ["stuck", "approval", "blocked", "question"]
 export function NeedsView() {
   const { theme } = useTheme()
   const { isPhone } = useViewport()
+  const router = useRouter()
   const data = useNeedsData()
   const [filter, setFilter] = useState("all")
   const [picked, setPicked] = useState<string[]>([])
@@ -76,14 +78,17 @@ export function NeedsView() {
             <View key={section} style={{ gap: theme.space[2] }}>
               <Text style={{ ...ink, fontWeight: "700" }}>{sectionLabel(section)} {rows.length}</Text>
               {rows.map((item) => (
-                <NeedRow key={item.id} item={item} data={data} picked={picked.includes(item.id)} onPick={toggle} onOpen={setCardId} />
+                <NeedRow key={item.id} item={item} data={data} picked={picked.includes(item.id)} onPick={toggle} onOpen={setCardId} onNavigate={(route) => router.push(route)} />
               ))}
             </View>
           )
         }) : null}
         {suggestions && (suggestions.count ?? 0) > 0 ? (
           <Card padding="compact">
-            <Text style={{ ...ink, fontWeight: "700" }}>Context & rules</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space[2] }}>
+              <Text style={{ ...ink, fontWeight: "700" }}>Context & rules</Text>
+              <Button size="sm" variant="ghost" onPress={() => router.push("/board")}>Review</Button>
+            </View>
             <Text style={muted}>{(suggestions.count ?? 0) === 1 ? "1 suggestion" : `${suggestions.count} suggestions`}{refs.length ? ` · ${refs.slice(0, 5).join(" · ")}` : ""}</Text>
           </Card>
         ) : null}
@@ -103,12 +108,13 @@ export function NeedsView() {
   )
 }
 
-function NeedRow({ item, data, picked, onPick, onOpen }: {
+function NeedRow({ item, data, picked, onPick, onOpen, onNavigate }: {
   item: NeedItem
   data: ReturnType<typeof useNeedsData>
   picked: boolean
   onPick: (id: string) => void
   onOpen: (id: string) => void
+  onNavigate: (route: string) => void
 }) {
   const queued = data.queued.find((row) => row.targetId === item.id) ?? null
   return (
@@ -122,6 +128,7 @@ function NeedRow({ item, data, picked, onPick, onOpen }: {
       onOpen={onOpen}
       onAction={data.runAction}
       onCancel={(id) => { void data.cancelQueued(id) }}
+      onNavigate={onNavigate}
     />
   )
 }

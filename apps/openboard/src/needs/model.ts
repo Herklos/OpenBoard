@@ -5,12 +5,13 @@ export type NeedSection = "stuck" | "approval" | "blocked" | "question"
 export type ActionBody = Record<string, unknown>
 
 export type NeedAction = {
-  verb: "approve" | "reject" | "choose" | "requeue" | "resume" | "cancel"
+  verb: "approve" | "reject" | "choose" | "requeue" | "resume" | "cancel" | "navigate"
   label: string
   needsNote: boolean
   optionalNote?: boolean
   option?: string
   channel?: "pause"
+  route?: string
 }
 
 export type NeedFilter = { id: string; label: string; count: number }
@@ -106,6 +107,7 @@ export function buildRunnerResumePayload(item: NeedItem): ActionBody | null {
 }
 
 export function resolveNeedActions(item: NeedItem): NeedAction[] {
+  if (item.id === "runner:daily_limit") return [{ verb: "navigate", label: "Raise limit", route: "/settings", needsNote: false }]
   if (loopGuard(item)) {
     return [
       { verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true },

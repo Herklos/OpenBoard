@@ -7,7 +7,7 @@ import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoos
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
-export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen, onAction, onCancel }: {
+export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen, onAction, onCancel, onNavigate }: {
   item: NeedItem
   queued: InboxItem | null
   writeMode: boolean
@@ -17,6 +17,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   onOpen: (id: string) => void
   onAction: (key: string, body: ActionBody, channel?: "pause") => Promise<boolean>
   onCancel: (requestId: string) => void
+  onNavigate?: (route: string) => void
 }) {
   const { theme } = useTheme()
   const [note, setNote] = useState("")
@@ -26,6 +27,8 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   const [localError, setLocalError] = useState("")
   const section = classifyNeedSection(item)
   const actions = resolveNeedActions(item)
+  const writes = actions.filter((action) => action.verb !== "navigate")
+  const jumps = actions.filter((action) => action.verb === "navigate" && action.route)
   const meta = needMeta(item)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
@@ -37,9 +40,9 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   const grouped = Array.isArray(item.sameAs) && item.sameAs.length > 0
   const groupSize = grouped ? (item.sameAs?.length ?? 0) + 1 : 0
 
-  const send = async (key: string, payload: ActionBody | null, needsNote: boolean, channel?: "pause") => {
+  const send = async (key: string, payload: ActionBody | null, needsNote: boolean, channel?: "pause", empty = "Write a note.") => {
     if (needsNote && !payload) {
-      setLocalError("Write a note.")
+      setLocalError(empty)
       return
     }
     if (!payload) return
@@ -117,11 +120,19 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
             />
           ) : null}
           {writeMode ? (
-            <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(`answer:${item.id}`, buildAnswerPayload(item, answer), true) }}>Answer</Button>
+            <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(`answer:${item.id}`, buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button>
           ) : null}
         </View>
       ) : null}
-      {writeMode && actions.length ? (
+      {jumps.length ? (
+        <View style={{ marginTop: theme.space[3], flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
+          {jumps.map((action) => (
+            <Button key={`${action.verb}:${action.route}`} size="sm" variant="secondary" disabled={busy} onPress={() => { if (action.route) onNavigate?.(action.route) }}>{action.label}</Button>
+          ))}
+        </View>
+      ) : null}
+      {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans, marginTop: theme.space[2] }}>{localError}</Text> : null}
+      {writeMode && writes.length ? (
         <View style={{ marginTop: theme.space[3], gap: theme.space[2] }}>
           {noteFor ? (
             <TextInput
@@ -135,9 +146,8 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
           ) : null}
           {grouped ? <Text style={{ color: theme.colors.warn, fontFamily: theme.fonts.sans }}>Applies to {groupSize} cards</Text> : null}
           {confirmFor ? <Text style={ink}>Confirm this choice applies to {groupSize} cards, then press the action again.</Text> : null}
-          {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{localError}</Text> : null}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
-            {actions.map((action) => {
+            {writes.map((action) => {
               const option = options.find((row) => row.id === action.option)
               const key = `${action.verb}:${item.id}:${action.option ?? ""}`
               return (

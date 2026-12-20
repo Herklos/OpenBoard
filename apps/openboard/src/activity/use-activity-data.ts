@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, subscribeLive, type ActivityPayload, type ActivityRow, type SessionLogLine, type SessionLogPage } from "@openboard/api"
+import { ApiError, subscribeLive, type ActivityPayload, type ActivityRow, type BoardSessionLog, type SessionLogLine, type SessionLogPage } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { beginLoad, beginLoadMore, createActivityLoadState, finishLoadMore, mergeSessionLogLines, type ActivityQueryState } from "./model"
+import { beginLoad, beginLoadMore, createActivityLoadState, finishLoadMore, mergeFetchedSessionLog, mergeSessionLogLines, type ActivityQueryState } from "./model"
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "Request failed"
@@ -147,6 +147,8 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   const afterRef = useRef(0)
   const genRef = useRef<string | undefined>(undefined)
   const pageRef = useRef<SessionLogPage | null>(null)
+  const linesRef = useRef<SessionLogLine[]>([])
+  const pendingRef = useRef<BoardSessionLog[]>([])
   const fbRef = useRef<number | undefined>(undefined)
   const reqRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
@@ -154,6 +156,8 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   if (seenRef.current !== sessionId) {
     seenRef.current = sessionId
     pageRef.current = null
+    linesRef.current = []
+    pendingRef.current = []
     afterRef.current = 0
     genRef.current = undefined
     setPage(null)
@@ -170,7 +174,10 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
     abortRef.current?.abort()
     const request = new AbortController()
     abortRef.current = request
+    const from = mode === "more" ? afterRef.current : 0
     if (mode === "replace") {
+      pageRef.current = null
+      pendingRef.current = []
       afterRef.current = 0
       genRef.current = undefined
       fbRef.current = undefined
@@ -181,25 +188,47 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
     } else {
       setLoadingMore(true)
     }
+    const drain = () => {
+      const queued = pendingRef.current
+      pendingRef.current = []
+      if (queued.some((event) => event.gen && genRef.current && event.gen !== genRef.current)) {
+        pull(session, "replace")
+        return
+      }
+      let needMore = false
+      for (const event of queued) {
+        if (event.from === afterRef.current) {
+          linesRef.current = mergeSessionLogLines(linesRef.current, event.lines, false)
+          afterRef.current = event.next
+          continue
+        }
+        if (event.next > afterRef.current) needMore = true
+      }
+      setLines(linesRef.current)
+      if (needMore) pull(session, "more")
+    }
     client.getSessionLog(session, {
-      after: mode === "more" ? afterRef.current : undefined,
+      after: mode === "more" ? from : undefined,
       gen: genRef.current,
       fb: fbRef.current,
       signal: request.signal,
     }).then((next) => {
       if (id !== reqRef.current) return
-      const reset = next.reset === true
-      setLines((prev) => mergeSessionLogLines(mode === "replace" || reset ? [] : prev, next.lines, reset || mode === "replace"))
-      afterRef.current = next.next
+      const merged = mergeFetchedSessionLog(afterRef.current, linesRef.current, from, next, mode === "replace", genRef.current ?? "")
+      linesRef.current = merged.lines
+      afterRef.current = merged.cursor
       genRef.current = next.gen
       fbRef.current = next.fb
       pageRef.current = next
+      setLines(merged.lines)
       setPage(next)
       setMore(next.more === true)
       setError(null)
       setStatus("ready")
       setLoading(false)
       setLoadingMore(false)
+      if (mode === "replace") drain()
+      else if (merged.retryMore) pull(session, "more")
     }).catch((reason: unknown) => {
       if (id !== reqRef.current || ignored(reason)) return
       setLoading(false)
@@ -207,6 +236,8 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
         setStatus("missing")
         pageRef.current = null
+        linesRef.current = []
+        pendingRef.current = []
         setPage(null)
         setLines([])
         setMore(false)
@@ -247,9 +278,14 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
           refresh()
           return
         }
+        if (!pageRef.current) {
+          pendingRef.current.push(event)
+          return
+        }
         const genOk = !genRef.current || !event.gen || event.gen === genRef.current
-        if (genOk && event.from === afterRef.current && pageRef.current) {
-          setLines((prev) => mergeSessionLogLines(prev, event.lines, false))
+        if (genOk && event.from === afterRef.current) {
+          linesRef.current = mergeSessionLogLines(linesRef.current, event.lines, false)
+          setLines(linesRef.current)
           afterRef.current = event.next
           return
         }
