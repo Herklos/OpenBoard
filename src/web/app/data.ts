@@ -267,6 +267,7 @@ function failRefresh(error: unknown): void {
 
 export async function refresh(): Promise<void> {
   if (!token) { clearTimeout(retryTimer); retryMs = 0; bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; statusShort.value = "Offline"; statusKind.value = "offline"; shellStatus.value = offlineShell; skeletonOn.value = false; return }
+  clearTimeout(retryTimer)
   try {
     const [snap, inboxView, pulse, agentBody] = await Promise.all([
       getJson("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
