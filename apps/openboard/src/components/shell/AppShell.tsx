@@ -1,12 +1,46 @@
-import type { ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { Platform, Pressable, Text, View } from "react-native"
 import { useRouter, usePathname } from "expo-router"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { subscribeLive } from "@openboard/api"
 import { useInstances } from "../../instances/context"
 import { statusBadge } from "../../instances/store"
 import { useTheme, useViewport } from "../../theme"
 import { Pill } from "../ui"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
+
+function RestartStrip() {
+  const { theme } = useTheme()
+  const { token, active, client } = useInstances()
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    if (!token) return
+    const ctrl = new AbortController()
+    let live = true
+    void subscribeLive({
+      baseUrl: active.baseUrl,
+      token,
+      signal: ctrl.signal,
+      onEvent: (event) => {
+        if (event.type !== "reset" || !live) return
+        setOn(true)
+        void client.getHealth().finally(() => {
+          if (live) setTimeout(() => setOn(false), 50)
+        })
+      },
+    })
+    return () => {
+      live = false
+      ctrl.abort()
+    }
+  }, [active.baseUrl, client, token])
+  if (!on) return null
+  return (
+    <Text testID="restart" accessibilityRole="alert" style={{ color: theme.colors.ink, backgroundColor: theme.colors.infoSoft, fontFamily: theme.fonts.sans, padding: theme.space[3] }}>
+      Server restarted. openboard was restarted. Reloading data…
+    </Text>
+  )
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { theme } = useTheme()
@@ -38,7 +72,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const statusPill = <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
 
   const tabRow = (phoneBar: boolean) => (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: phoneBar ? 0 : theme.space[1], flexWrap: phoneBar ? "nowrap" : "wrap" }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", alignItems: "center", gap: phoneBar ? 0 : theme.space[1], flexWrap: phoneBar ? "nowrap" : "wrap" }}>
       {items.map((item) => {
         const selected = item.key === tab
         return (
@@ -46,6 +80,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             key={item.key}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
+            aria-selected={selected}
             accessibilityLabel={item.label}
             onPress={() => go(item.href)}
             style={{
@@ -103,7 +138,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </>
         )}
       </View>
-      <View style={{ flex: 1 }}>{children}</View>
+      <View style={{ flex: 1 }}><RestartStrip />{children}</View>
       {phone ? (
         <View
           style={{

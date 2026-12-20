@@ -38,9 +38,19 @@ export function ThemeProvider({
   const active = preference ?? stored
   const liveSystem = hydrated && (system === "light" || system === "dark") ? system : null
   const scheme = resolveScheme(active, liveSystem)
+  const theme = getTheme(scheme)
+  useEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return
+    const root = document.documentElement
+    root.dataset.theme = scheme
+    root.style.colorScheme = scheme
+    root.style.backgroundColor = theme.colors.bg
+    document.body.style.backgroundColor = theme.colors.bg
+    document.body.style.color = theme.colors.ink
+  }, [scheme, theme])
   const value = useMemo<ThemeContextValue>(
-    () => ({ theme: getTheme(scheme), scheme, preference: active, setPreference }),
-    [scheme, active, setPreference],
+    () => ({ theme, scheme, preference: active, setPreference }),
+    [theme, scheme, active, setPreference],
   )
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }

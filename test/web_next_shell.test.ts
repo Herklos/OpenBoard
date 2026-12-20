@@ -101,6 +101,85 @@ const PROBE = `(() => {
   }
 })()`
 
+test("the expo shell holds at 1440, 820 and 390", async (t) => {
+  const chrome = findChrome()
+  const reason = skipReason(chrome)
+  if (reason) { t.skip(reason); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  let browser: Awaited<ReturnType<typeof openChrome>> | undefined
+  try {
+    browser = await openChrome(chrome!)
+    const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    const readyAt = Date.now()
+    while (Date.now() - readyAt < STATE_CEILING_MS && !await browser.read(`document.querySelector("[data-testid='app-shell']") && !location.href.includes(${JSON.stringify(web.token)})`)) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(String(await browser.read(`location.href`)).includes(web.token), false)
+    for (const width of WIDTHS) {
+      await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 })
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      const probe = await browser.read(`(() => {
+        const tabs = [...document.querySelectorAll("[role='tab']")].map((el) => ({ text: (el.textContent || "").trim(), top: el.getBoundingClientRect().top }))
+        const bottom = tabs.some((tab) => tab.top > window.innerHeight - 140)
+        const nav = tabs.filter((tab) => bottom ? tab.top > window.innerHeight - 140 : tab.top < 72).map((tab) => tab.text)
+        return {
+          tabs: nav,
+          bottom,
+          overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+          product: Boolean([...document.querySelectorAll("[role='link'],[role='button']")].find((el) => (el.getAttribute("aria-label") || el.textContent || "").trim() === "Product")),
+          brand: Boolean([...document.querySelectorAll("[role='button']")].find((el) => (el.getAttribute("aria-label") || "").trim() === "OpenBoard")),
+        }
+      })()`) as { tabs: string[]; bottom: boolean; overflow: boolean; product: boolean; brand: boolean }
+      assert.equal(probe.overflow, false, String(width))
+      assert.equal(probe.brand, true, String(width))
+      assert.equal(probe.bottom, width < 600, String(width))
+      if (width < 600) assert.deepEqual(probe.tabs, ["Needs me", "Board", "Activity", "Settings"])
+      else {
+        assert.deepEqual(probe.tabs, ["Board", "Needs me", "Activity", "Agents", "Settings"])
+        assert.equal(probe.product, true)
+      }
+    }
+    await browser.read(`[...document.querySelectorAll("[role='tab']")].find((el) => (el.textContent || "").trim() === "Settings")?.click()`)
+    const settingsAt = Date.now()
+    while (Date.now() - settingsAt < STATE_CEILING_MS && !await browser.read(`[...document.querySelectorAll("[role='heading']")].some((el) => (el.textContent || "").trim() === "Settings")`)) {
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    await browser.read(`[...document.querySelectorAll("[aria-label='Theme'] [role='button']")].find((el) => (el.textContent || "").trim() === "Light")?.click()`)
+    assert.equal(await browser.read(`localStorage.getItem("openboard-scheme")`), "light")
+    assert.equal(await browser.read(`document.documentElement.dataset.theme`), "light")
+    await browser.read(`[...document.querySelectorAll("[aria-label='Density'] [role='button']")].find((el) => (el.textContent || "").trim() === "Compact")?.click()`)
+    assert.equal(await browser.read(`localStorage.getItem("openboard-density")`), "compact")
+    assert.equal(await browser.read(`document.documentElement.dataset.density`), "compact")
+    await browser.send("Page.reload", { ignoreCache: true })
+    const keptAt = Date.now()
+    let kept = ""
+    while (Date.now() - keptAt < STATE_CEILING_MS) {
+      kept = String(await browser.read(`[...document.querySelectorAll("[aria-label='Theme'] [role='button']")].find((el) => el.getAttribute("aria-pressed") === "true")?.textContent || ""`) ?? "")
+      if (kept.trim() === "Light") break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(kept.trim(), "Light")
+    await browser.read(axeSource)
+    for (const theme of ["dark", "light"]) {
+      await browser.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
+      await browser.send("Page.reload", { ignoreCache: true })
+      const themeAt = Date.now()
+      while (Date.now() - themeAt < STATE_CEILING_MS && String(await browser.read(`document.documentElement.dataset.theme`)) !== theme) {
+        await new Promise((resolve) => setTimeout(resolve, 40))
+      }
+      if (!await browser.read(`typeof axe === "function" || typeof axe === "object"`)) await browser.read(axeSource)
+      const axe = await browser.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id))`) as string[]
+      assert.deepEqual(axe, [], `${theme} ${axe?.join("; ")}`)
+    }
+  } finally {
+    await browser?.close()
+    await web.close()
+  }
+})
+
 test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
   const chrome = findChrome()
   const reason = skipReason(chrome)
@@ -114,7 +193,7 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
     const sizes: { w: number; h: number }[] = []
     for (const width of WIDTHS) {
       await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
-      await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}` })
+      await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
       const readyAt = Date.now()
       let ready = false
       while (Date.now() - readyAt < STATE_CEILING_MS) {

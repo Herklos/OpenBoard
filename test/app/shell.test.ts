@@ -15,17 +15,14 @@ test("getNavItems returns 5 desktop topbar tabs and 4 phone bottom tabs", () => 
   assert.equal(phoneNative[3]!.label, "Instances")
 })
 
-test("resolveActiveTab strips /x base path and matches active tab", () => {
+test("resolveActiveTab matches the active tab from root paths", () => {
   assert.equal(resolveActiveTab("/board"), "board")
-  assert.equal(resolveActiveTab("/x/board"), "board")
-  assert.equal(resolveActiveTab("/x/needs"), "needs")
+  assert.equal(resolveActiveTab("/needs"), "needs")
   assert.equal(resolveActiveTab("/activity"), "activity")
   assert.equal(resolveActiveTab("/agents"), "agents")
   assert.equal(resolveActiveTab("/settings"), "settings")
   assert.equal(resolveActiveTab("/"), "board")
-  assert.equal(resolveActiveTab("/x/"), "board")
   assert.equal(resolveActiveTab("/product/signals"), null)
-  assert.equal(resolveActiveTab("/x/product/context"), null)
+  assert.equal(resolveActiveTab("/product/context"), null)
   assert.equal(resolveActiveTab("/stats"), null)
-  assert.equal(resolveActiveTab("/x/stats"), null)
 })

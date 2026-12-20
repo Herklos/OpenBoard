@@ -27,8 +27,10 @@ export function NeedsView() {
   const visible = active === "all" || active === "settled" ? data.items : data.items.filter((item) => classifyNeedSection(item) === active)
   const showNeeds = active !== "settled"
   const showSettled = active === "all" || active === "settled"
-  const oldest = oldestAgeSeconds(data.items)
-  const count = data.items.length
+  const queuedIds = new Set(data.queued.map((row) => row.targetId).filter(Boolean))
+  const pending = data.items.filter((item) => !queuedIds.has(item.id))
+  const oldest = oldestAgeSeconds(pending)
+  const count = pending.length
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
   const selected = useMemo(() => data.items.filter((item) => picked.includes(item.id) && isBulkApprovable(item)), [data.items, picked])

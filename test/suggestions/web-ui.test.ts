@@ -58,7 +58,7 @@ test("suggestion rows approve, refuse, note and restore, and stay axe-clean", { 
   }
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
-  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
+  const url = `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`
   const text = async () => String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
   try {
     await page.send("Page.navigate", { url })
@@ -148,7 +148,7 @@ test("Approve all N approves every suggestion in a scan batch", { skip: skip(fin
     }
   })()
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context` })
     const ready = await waitFor(async () => String(await page.read(`document.body.innerText`) ?? "").includes("Approve all 2"), { timeout: 30_000, interval: 80 })
     assert.equal(ready, true, String(await page.read(`document.body.innerText`) ?? ""))
     await page.read(`(() => { const button = [...document.querySelectorAll("button")].find((item) => item.textContent === "Approve all 2"); button.click(); return true })()`)

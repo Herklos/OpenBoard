@@ -163,7 +163,7 @@ export function formatActivitySentence(row: ActivityRow): string {
   const name = row.who?.name || row.actor
   if (row.signal && row.card) return `${name} created ${row.card} from signal ${row.signal}`
   if (row.kind === "runner" && row.eventCount > 1) return `${row.summary} ×${row.eventCount}`
-  if (row.card) return `${name} ${activityVerb(row.verb)} ${row.card}`
+  if (row.card) return `${name} ${activityVerb(row.verb)} ${row.title ? `${row.card} ${row.title}` : row.card}`
   return row.summary.startsWith(name) ? row.summary : `${name} ${row.summary}`
 }
 

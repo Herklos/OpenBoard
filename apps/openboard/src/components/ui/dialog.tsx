@@ -1,5 +1,5 @@
-import type { ReactNode } from "react"
-import { Modal, Pressable, Text, View } from "react-native"
+import { useEffect, type ReactNode } from "react"
+import { Modal, Platform, Pressable, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useTheme, useViewport } from "../../theme"
 import { Button } from "./button"
@@ -20,6 +20,14 @@ export function Dialog({ open, onClose, title, testID, asSheet, children }: Dial
   const insets = useSafeAreaInsets()
   const sheetLayout = asSheet ?? isPhone
   const sheet = dialogStyle(theme, { isPhone: sheetLayout })
+  useEffect(() => {
+    if (!open || Platform.OS !== "web") return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [open, onClose])
   return (
     <Modal visible={open} transparent animationType={sheetLayout ? "slide" : "fade"} onRequestClose={onClose}>
       <View style={{ flex: 1, justifyContent: sheetLayout ? "flex-end" : "center" }}>

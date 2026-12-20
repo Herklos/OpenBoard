@@ -36,7 +36,7 @@ async function loadedContextText(page: Awaited<ReturnType<typeof openChrome>>) {
 
 async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, theme: "dark" | "light", nonce = "1", allowRetry = true) {
   const search = `?v=${nonce}`
-  await page.send("Page.navigate", { url: url.replace("/#", `/${search}#`) })
+  await page.send("Page.navigate", { url: url.replace("/legacy#", `/legacy${search}#`) })
   const check = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return document.querySelector("h1")?.textContent === "Product" && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && Boolean(document.querySelector("[data-context]")) && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
   assert.equal(await waitForMounted(page, check, { search, timeout: 20_000, interval: 80, allowRetry }), true, `context ${theme}`)
   await page.read(stylesReadySource)
@@ -55,7 +55,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     await page.read(axeSource)
     return await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
   }
-  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
+  const url = `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`
   try {
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
@@ -202,7 +202,7 @@ test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChr
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-        await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, theme)
+        await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, theme)
         const text = await loadedContextText(page)
         assert.match(text, /Read-only link: this page was opened with --read-only\./)
         assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']")`), null)
@@ -251,7 +251,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
       }
     })()` })
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark", "1", false)
+    await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "dark", "1", false)
     assert.equal(await waitFor(async () => Number(await page.read(`window.__contextHeld || 0`)) === 1 && Boolean(await page.read(`document.querySelector('[aria-label="Save"]')`)), { timeout: 20_000, interval: 50 }), true)
     const held = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
     assert.doesNotMatch(held, /No context yet/)
@@ -290,7 +290,7 @@ test("empty context generates, a ready draft saves the checked fields, and a sta
     await page.read(axeSource)
     return await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
   }
-  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
+  const url = `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`
   const boardDir = join(project.dir, ".board")
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
@@ -410,7 +410,7 @@ test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome
   try {
     for (const width of [1440, 820, 390] as const) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: 1100, deviceScaleFactor: 1, mobile: width < 480 })
-      await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "light", `gap-${width}`)
+      await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "light", `gap-${width}`)
       await loadedContextText(page)
       const box = await page.read(measure) as {
         padX: number; padY: number; content: number; maxWidth: string; headerGap: number; headingGap: number
@@ -461,7 +461,7 @@ test("context rules section renders and declines a rule", { skip: chromeBrowserS
   assert.equal(project.cli(["init"]).code, 0)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
-  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
+  const url = `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`
   try {
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 820, 390] as const) {
@@ -517,7 +517,7 @@ test("save keeps the context version in step with the server", { skip: chromeBro
     await page.read(`(() => { const node = document.querySelector(${JSON.stringify(id)}); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
   }
   try {
-    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark")
+    await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "dark")
     await loadedContextText(page)
     await page.read(`(() => {
       const orig = window.fetch.bind(window)

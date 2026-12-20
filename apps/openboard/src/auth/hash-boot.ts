@@ -46,22 +46,52 @@ export function takeHashToken(hash: string): { token: string; hash: string } {
 }
 
 const APP_PATHS = new Set(["/board", "/needs", "/activity", "/agents", "/settings"])
+const SCREEN_PATHS: Record<string, string> = {
+  home: "/board",
+  needs: "/needs",
+  activity: "/activity",
+  agents: "/agents",
+  settings: "/settings",
+  stats: "/stats",
+}
+
+const withQuery = (path: string, params: URLSearchParams) => {
+  const query = params.toString()
+  return query ? `${path}?${query}` : path
+}
 
 export function hashToAppPath(hash: string): string | null {
   const path = hashPath(hash)
-  if (!path) return null
   const params = hashParams(hash)
   params.delete("t")
   params.delete("token")
-  let next = "/board"
-  if (path === "/" || path.startsWith("/board")) next = "/board"
-  else if (path === "/product" || path === "/product/signals") next = "/product/signals"
-  else if (path === "/product/decisions") next = "/product/decisions"
-  else if (path === "/product/context") next = "/product/context"
-  else if (path === "/stats") next = "/stats"
-  else if (APP_PATHS.has(path)) next = path
-  const query = params.toString()
-  return query ? `${next}?${query}` : next
+  const record = params.get("record")
+  if (record && !params.has("card")) params.set("card", record)
+  params.delete("record")
+  if (path === "/board/roadmap") {
+    if (!params.has("view")) params.set("view", "roadmap")
+    return withQuery("/board", params)
+  }
+  if (path) {
+    let next = "/board"
+    if (path === "/" || path.startsWith("/board")) next = "/board"
+    else if (path === "/product" || path === "/product/signals") next = "/product/signals"
+    else if (path === "/product/decisions") next = "/product/decisions"
+    else if (path === "/product/context") next = "/product/context"
+    else if (path === "/stats") next = "/stats"
+    else if (APP_PATHS.has(path)) next = path
+    return withQuery(next, params)
+  }
+  const screen = params.get("screen")
+  const dscreen = params.get("dscreen")
+  params.delete("screen")
+  params.delete("dscreen")
+  if (screen && SCREEN_PATHS[screen]) return withQuery(SCREEN_PATHS[screen], params)
+  if (dscreen === "context") return withQuery("/product/context", params)
+  if (dscreen === "signals") return withQuery("/product/signals", params)
+  if (dscreen === "decisions") return withQuery("/product/decisions", params)
+  if (dscreen || params.has("card") || params.has("domain")) return withQuery("/board", params)
+  return null
 }
 
 const browserEnv = (): BootEnv | null => {
@@ -113,5 +143,19 @@ export function consumeRedirect(): string | null {
   if (!browserBoot?.redirectPath) return null
   const path = browserBoot.redirectPath
   browserBoot = { token: browserBoot.token, redirectPath: null }
+  return path
+}
+
+export function scrubLocationHash(): string | null {
+  const win = (globalThis as { window?: Window }).window
+  if (!win?.location) return null
+  const taken = takeHashToken(win.location.hash)
+  if (taken.token) {
+    try { win.sessionStorage.setItem(TOKEN_KEY, taken.token) } catch { /* private mode */ }
+  }
+  const path = hashToAppPath(taken.hash)
+  if (!taken.token && !path) return null
+  const next = (path ?? `${win.location.pathname}${win.location.search}`).split("#")[0] || "/"
+  try { win.history.replaceState(win.history.state, "", next) } catch { /* history can throw */ }
   return path
 }

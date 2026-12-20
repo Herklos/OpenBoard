@@ -95,7 +95,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
       return failures
     })()`
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
     await ready(page, `document.querySelector("h1")?.textContent?.includes("Home")`)
     await page.read(`sessionStorage.removeItem("openboard-list-hint"); true`)
     await page.read(key("?"))
@@ -250,7 +250,7 @@ test("narrow board keys stay in the visible column and switch it", { skip: chrom
       }
     })()`
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=engineering&dscreen=board` })
     await ready(page, `document.querySelectorAll(".bcard").length >= 3`)
     await ready(page, `document.querySelector(".bcol.is-on")?.getAttribute("data-stage") === "draft"`)
     await page.read(key("j"))

@@ -49,7 +49,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
       if (await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`)) break
@@ -181,7 +181,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
   let locked: Awaited<ReturnType<typeof openChrome>> | undefined
   try {
     locked = await openChrome(browser)
-    await locked.send("Page.navigate", { url: `${readOnly.url}&domain=engineering&dscreen=board` })
+    await locked.send("Page.navigate", { url: `${readOnly.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
       if (await locked.read(`document.querySelector("[data-marker='views']")`)) break
@@ -240,7 +240,7 @@ test("a saved default view filters the board unless the URL already has a query"
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
       if (await page.read(`document.querySelector("[data-marker='views']")`)) break
@@ -256,7 +256,7 @@ test("a saved default view filters the board unless the URL already has a query"
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
     assert.match(href, /scope=bugs/)
-    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board&scope=features` })
+    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board&scope=features` })
     const explicit = Date.now() + 8_000
     while (Date.now() < explicit) {
       href = String(await page.read("location.hash") ?? "")
@@ -310,7 +310,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
   const page = await openChrome(browser)
   try {
     const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
-    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
       if (await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`)) break

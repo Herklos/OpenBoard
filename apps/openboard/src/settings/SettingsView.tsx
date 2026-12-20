@@ -47,7 +47,7 @@ export function SettingsView() {
   const badge = statusBadge(active.status)
   const go = (href: "/agents" | "/product/signals" | "/product/decisions" | "/product/context" | "/stats") => router.push(href)
   const choice = (selected: boolean, label: string, onPress: () => void) => (
-    <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}><Pill tone={selected ? "accent" : "neutral"}>{label}</Pill></Pressable>
+    <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }} aria-pressed={selected} onPress={onPress}><Pill tone={selected ? "accent" : "neutral"}>{label}</Pill></Pressable>
   )
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>

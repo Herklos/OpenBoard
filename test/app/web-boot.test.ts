@@ -20,7 +20,17 @@ test("hashToAppPath maps legacy hash routes to Expo Router paths", () => {
   assert.equal(hashToAppPath("#/agents"), "/agents")
   assert.equal(hashToAppPath("#/settings"), "/settings")
   assert.equal(hashToAppPath("#/"), "/board")
-  assert.equal(hashToAppPath("#/board/roadmap"), "/board")
+  assert.equal(hashToAppPath("#/board/roadmap"), "/board?view=roadmap")
+  assert.equal(hashToAppPath("#/board/roadmap&card=T-1"), "/board?card=T-1&view=roadmap")
+  assert.equal(hashToAppPath("#t=secret&card=T-1"), "/board?card=T-1")
+  assert.equal(hashToAppPath("#t=secret&record=T-1"), "/board?card=T-1")
+  assert.equal(hashToAppPath("#t=secret&screen=needs"), "/needs")
+  assert.equal(hashToAppPath("#t=secret&screen=activity&range=7d&filter=all"), "/activity?range=7d&filter=all")
+  assert.equal(hashToAppPath("#t=secret&screen=agents"), "/agents")
+  assert.equal(hashToAppPath("#t=secret&screen=settings"), "/settings")
+  assert.equal(hashToAppPath("#t=secret&screen=home"), "/board")
+  assert.equal(hashToAppPath("#t=secret&domain=general&dscreen=context"), "/product/context?domain=general")
+  assert.equal(hashToAppPath("#t=secret&domain=engineering&dscreen=board&card=T-1"), "/board?domain=engineering&card=T-1")
   assert.equal(hashToAppPath("#/product"), "/product/signals")
   assert.equal(hashToAppPath("#/product/signals"), "/product/signals")
   assert.equal(hashToAppPath("#/product/decisions"), "/product/decisions")
@@ -39,7 +49,7 @@ test("bootWebSession saves hash token, strips it from URL, and resolves redirect
   const store = new Map<string, string>()
   const replaced: string[] = []
   const env = {
-    location: { pathname: "/x/", search: "", hash: "#/needs&t=my-token&filter=open" },
+    location: { pathname: "/", search: "", hash: "#/needs&t=my-token&filter=open" },
     history: { replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) } },
     storage: {
       getItem: (k: string) => store.get(k) ?? null,
@@ -50,14 +60,14 @@ test("bootWebSession saves hash token, strips it from URL, and resolves redirect
   assert.equal(boot.token, "my-token")
   assert.equal(store.get("openboard-token"), "my-token")
   assert.equal(boot.redirectPath, "/needs?filter=open")
-  assert.deepEqual(replaced, ["/x/"])
+  assert.deepEqual(replaced, ["/"])
 })
 
 test("bootWebSession falls back to stored token when hash has no token", () => {
   const store = new Map<string, string>([["openboard-token", "saved-tok"]])
   const replaced: string[] = []
   const env = {
-    location: { pathname: "/x/board", search: "", hash: "" },
+    location: { pathname: "/board", search: "", hash: "" },
     history: { replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) } },
     storage: {
       getItem: (k: string) => store.get(k) ?? null,
@@ -72,7 +82,7 @@ test("bootWebSession falls back to stored token when hash has no token", () => {
 
 test("bootWebSession keeps the in-memory token when storage and history throw", () => {
   const env = {
-    location: { pathname: "/x/", search: "?a=1", hash: "#/board&t=mem-token" },
+    location: { pathname: "/", search: "?a=1", hash: "#/board&t=mem-token" },
     history: { replaceState: () => { throw new Error("security") } },
     storage: {
       getItem: () => { throw new Error("denied") },
@@ -87,7 +97,7 @@ test("bootWebSession keeps the in-memory token when storage and history throw", 
 test("bootWebSession extracts and strips the hash token when sessionStorage throws", async () => {
   const replaced: string[] = []
   const win = {
-    location: { pathname: "/x/", search: "", hash: "#/needs&t=locked-token" },
+    location: { pathname: "/", search: "", hash: "#/needs&t=locked-token" },
     history: {
       replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) },
     },
@@ -103,7 +113,7 @@ test("bootWebSession extracts and strips the hash token when sessionStorage thro
     const boot = bootFresh()
     assert.equal(boot.token, "locked-token")
     assert.equal(boot.redirectPath, "/needs")
-    assert.deepEqual(replaced, ["/x/"])
+    assert.deepEqual(replaced, ["/"])
   } finally {
     if (previous === undefined) delete (globalThis as { window?: unknown }).window
     else (globalThis as { window?: unknown }).window = previous
@@ -116,13 +126,13 @@ test("browser boot is once and redirect survives until consumeRedirect", () => {
   let reads = 0
   const win = {
     location: {
-      pathname: "/x/",
+      pathname: "/",
       search: "",
       get hash() { return hash.value },
     },
     history: {
       replaceState: (_data: unknown, _title: string, url: string) => {
-        if (url === "/x/") hash.value = ""
+        if (url === "/") hash.value = ""
       },
     },
     sessionStorage: {

@@ -94,7 +94,7 @@ export function ActivityView() {
         </View>
         <View accessibilityLabel="Activity time range" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
           {ACTIVITY_RANGES.map((range) => (
-            <Pressable key={range.id} accessibilityRole="button" accessibilityLabel={range.label} accessibilityState={{ selected: query.range === range.id }} onPress={() => setQuery((prev) => ({ ...prev, range: range.id }))}>
+            <Pressable key={range.id} accessibilityRole="button" accessibilityState={{ selected: query.range === range.id }} aria-pressed={query.range === range.id} onPress={() => setQuery((prev) => ({ ...prev, range: range.id }))}>
               <Pill tone={query.range === range.id ? "accent" : "neutral"}>{range.label}</Pill>
             </Pressable>
           ))}
@@ -161,7 +161,7 @@ export function ActivityView() {
             })}
           </View>
         ))}
-        {data.cursor ? <Button variant="secondary" busy={data.loadingMore} onPress={data.loadMore}>Load more</Button> : null}
+        {data.cursor ? <Button variant="secondary" busy={data.loadingMore} testID="activity-more" onPress={data.loadMore}>Load more</Button> : null}
         {!data.loading && groups.length === 0 ? (
           <Card>
             <Text style={{ ...ink, fontWeight: "700" }}>Nothing in this range</Text>
@@ -185,5 +185,5 @@ function Stat({ label, value, onPress }: { label: string; value: string; onPress
     </Card>
   )
   if (!onPress) return body
-  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ flex: 1 }}>{body}</Pressable>
+  return <Pressable accessibilityRole="button" onPress={onPress} style={{ flex: 1 }}>{body}</Pressable>
 }

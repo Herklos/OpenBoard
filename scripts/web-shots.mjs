@@ -152,7 +152,7 @@ if (!match) {
   web.kill("SIGTERM")
   process.exit(1)
 }
-const page = `${match[0]}&debug=layout&scheme=light&screen=needs`
+const page = `${match[0].replace("/#", "/legacy#")}&debug=layout&scheme=light&screen=needs`
 function redactHref(href) {
   return href.replace(/([?#&])(t|token)=[^&#]*/g, "$1$2=<redacted>")
 }

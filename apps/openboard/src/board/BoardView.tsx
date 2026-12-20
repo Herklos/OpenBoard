@@ -170,15 +170,17 @@ export function BoardView({ query, onQuery, onSelect }: {
         }}
       />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2], alignItems: "center" }}>
+        <View accessibilityRole="radiogroup" accessibilityLabel="Scope" style={{ flexDirection: "row", gap: theme.space[2], alignItems: "center" }}>
         {SCOPES.map(([id, label]) => {
           const on = query.scope === id
           const count = data?.counts[id] ?? (id === "all" ? data?.total ?? 0 : 0)
           return (
-            <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected: on }} onPress={() => onQuery({ ...query, scope: id })}>
+            <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected: on, checked: on }} aria-checked={on} onPress={() => onQuery({ ...query, scope: id })}>
               <Pill tone={on ? "accent" : "neutral"}>{`${label} ${count}`}</Pill>
             </Pressable>
           )
         })}
+        </View>
         {options ? (
           <Pressable accessibilityRole="button" onPress={() => setPicker("epic")}>
             <Pill tone={query.epic ? "accent" : "neutral"}>{filterLabel("Epic", query.epic)}</Pill>
@@ -194,14 +196,14 @@ export function BoardView({ query, onQuery, onSelect }: {
             <Pill tone={query.type ? "accent" : "neutral"}>{filterLabel("Type", query.type)}</Pill>
           </Pressable>
         ) : null}
-        <Pressable accessibilityRole="switch" accessibilityState={{ checked: query.blocked }} onPress={() => onQuery({ ...query, blocked: !query.blocked })}>
+        <Pressable accessibilityRole="switch" accessibilityState={{ checked: query.blocked }} aria-checked={query.blocked} onPress={() => onQuery({ ...query, blocked: !query.blocked })}>
           <Pill tone={query.blocked ? "warn" : "neutral"}>Blocked only</Pill>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={cycleDone}>
           <Pill tone="neutral">{`Done ${query.done}`}</Pill>
         </Pressable>
         {data && data.offscreen.failed + data.offscreen.cancelled > 0 ? (
-          <Pressable accessibilityRole="switch" accessibilityState={{ checked: off }} onPress={() => setOff((value) => !value)}>
+          <Pressable accessibilityRole="switch" accessibilityState={{ checked: off }} aria-checked={off} onPress={() => setOff((value) => !value)}>
             <Pill tone={off ? "danger" : "neutral"}>{`Off-screen ${data.offscreen.failed + data.offscreen.cancelled}`}</Pill>
           </Pressable>
         ) : null}
@@ -209,7 +211,7 @@ export function BoardView({ query, onQuery, onSelect }: {
       {chips.length ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
           {chips.map((chip) => (
-            <Pressable key={chip.key} accessibilityLabel={`Clear ${chip.label}`} onPress={() => onQuery(dropChip(query, chip.kind, chip.value))}>
+            <Pressable key={chip.key} accessibilityRole="button" accessibilityLabel={`Clear ${chip.label}`} onPress={() => onQuery(dropChip(query, chip.kind, chip.value))}>
               <Pill>{`${chip.label} ×`}</Pill>
             </Pressable>
           ))}
@@ -252,11 +254,13 @@ export function BoardView({ query, onQuery, onSelect }: {
       {data && isPhone && active && !boardEmpty ? (
         <View style={{ gap: theme.space[2], flex: 1, height: "100%" }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }}>
+            <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: theme.space[2] }}>
             {columns.map((column) => (
-              <Pressable key={column.stage} accessibilityRole="tab" accessibilityState={{ selected: column.stage === active.stage }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} onPress={() => setPicked(column.stage)}>
+              <Pressable key={column.stage} accessibilityRole="tab" accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} accessibilityState={{ selected: column.stage === active.stage }} aria-selected={column.stage === active.stage} onPress={() => setPicked(column.stage)}>
                 <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Pill>
               </Pressable>
             ))}
+            </View>
           </ScrollView>
           <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[6] }}>
             {active.cards.length ? active.cards.map((card) => (

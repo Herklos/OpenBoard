@@ -58,7 +58,7 @@ test("settings attachments dialog and a HEIC preview", { skip: findChrome() ? fa
     }
   }
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/settings&t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#/settings&t=${web.token}` })
     assert.equal(await page.until(`document.body.innerText.includes("Local only")`), true)
     await axe("[data-settings]", "settings")
     await page.read(`document.getElementById("storage-mode").focus(); document.getElementById("storage-mode").click()`)
@@ -81,7 +81,7 @@ test("settings attachments dialog and a HEIC preview", { skip: findChrome() ? fa
     assert.equal(await page.until(`document.body.innerText.includes("Show how")`), true)
     await page.read(`document.getElementById("lfs-show").click()`)
     assert.equal(await page.until(`document.body.innerText.includes("Use Git LFS")`), true)
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&card=${encodeURIComponent(withTool)}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&card=${encodeURIComponent(withTool)}` })
     assert.equal(await page.until(`document.querySelector(".att-badge")?.textContent === "HEIC"`), true)
     await page.read(`document.querySelector(".att-th").click()`)
     assert.equal(await page.until(`document.body.innerText.includes("Preview of the original HEIC") && document.body.innerText.includes(" · ") && [...document.querySelectorAll("button")].some((node) => node.textContent === "Download original")`), true)
@@ -91,7 +91,7 @@ test("settings attachments dialog and a HEIC preview", { skip: findChrome() ? fa
     const empty = join(project.dir, "empty-path")
     mkdirSync(empty)
     process.env.PATH = empty
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&card=${encodeURIComponent(none)}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&card=${encodeURIComponent(none)}` })
     assert.equal(await page.until(`(() => { const tile = document.querySelector(".att-nopv .att-miss"); return !!tile?.querySelector("svg") && tile.querySelector("b")?.textContent === "HEIC photo" && !!tile.querySelector(".meta")?.textContent && tile.querySelector("b")?.nextElementSibling === tile.querySelector(".meta") })()`), true)
     await page.read(`document.querySelector(".att-nopv").click()`)
     assert.equal(await page.until(`document.body.innerText.includes("No preview for this photo")`), true)

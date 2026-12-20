@@ -25,6 +25,8 @@ function Rows({ options, selected, onApply, onClose }: {
               key={option.id}
               accessibilityRole="checkbox"
               accessibilityState={{ checked }}
+              accessibilityLabel={option.label}
+              aria-checked={checked}
               onPress={() => setDraft(checked ? draft.filter((id) => id !== option.id) : [...draft, option.id])}
               style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: theme.space[2], gap: theme.space[2] }}
             >
@@ -52,7 +54,7 @@ export function FilterPickerDialog({ open, title, options, selected, onApply, on
   onClose: () => void
 }) {
   return (
-    <Dialog open={open} title={title} onClose={onClose}>
+    <Dialog open={open} title={title} onClose={onClose} testID="filter-dialog">
       {open ? <Rows options={options} selected={selected} onApply={onApply} onClose={onClose} /> : null}
     </Dialog>
   )

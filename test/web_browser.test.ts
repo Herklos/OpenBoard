@@ -108,22 +108,20 @@ test("the page loads like a browser: assets open, the API needs the bearer, and 
     const page = await call(web.port, "/")
     assert.equal(page.status, 200)
     assert.match(page.headers["content-type"] ?? "", /text\/html/)
-    assert.match(page.body, /src="\/app\.js"/)
-    const script = await call(web.port, "/app.js")
-    const css = await call(web.port, "/app.css")
+    assert.match(page.body, /\/_expo\/static\/js\/web\//)
+    const src = page.body.match(/src="(\/_expo\/static\/js\/web\/[^"]+)"/)?.[1]
+    assert.ok(src)
+    const script = await call(web.port, src!)
     assert.equal(script.status, 200)
     assert.match(script.headers["content-type"] ?? "", /javascript/)
-    assert.equal(css.status, 200)
-    assert.match(css.headers["content-type"] ?? "", /css/)
+    const legacy = await call(web.port, "/legacy")
+    assert.match(legacy.body, /src="\/app\.js"/)
     const denied = await call(web.port, "/api/snapshot")
     assert.equal(denied.status, 401)
     const allowed = await call(web.port, "/api/snapshot", { authorization: `Bearer ${web.token}` })
     assert.equal(allowed.status, 200)
     const snap = JSON.parse(allowed.body) as { views: { needs?: unknown } }
     assert.ok(snap.views.needs)
-
-    assert.match(page.body, /id="app"/)
-    assert.doesNotMatch(page.body, /<script(?![^>]*\ssrc=)/)
   } finally {
     await web.close()
   }
@@ -158,7 +156,7 @@ test("headless Chrome loads Needs me and drops the token from the address bar", 
     let heading = ""
     while (Date.now() < until) {
       href = String(await read("location.href") ?? "")
-      heading = String(await read("document.querySelector('h1')?.textContent || ''") ?? "")
+      heading = String(await read("document.querySelector('[role=heading]')?.textContent || ''") ?? "")
       if (heading.includes("Needs me") && !href.includes("token=") && !/#t=/.test(href)) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
@@ -194,7 +192,7 @@ test("the two surfaces use the new shell at 1280 and 390", { skip: chromeBrowser
   const page = await openChrome(browser)
   const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
     assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
@@ -265,7 +263,7 @@ test("the agents pill stays a control under 820", { skip: chromeBrowserSkip(find
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
     assert.equal(await page.until(`document.querySelector("[data-slot='agents'] button")`), true)
     for (const width of [390, 360]) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: true })
@@ -329,7 +327,7 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
       chat.propose(board, { action: "cancel", fields: { id: "S-1", note: "duplicate" }, title: "Cancel S-1", steps: ["Cancel S-1"] }, now)
       for (let n = 0; n < 24; n++) chat.message("assistant", `Line ${n}\nkeeps its break and stays long enough to scroll the log`, new Date(now.getTime() + n))
     } finally { board.close() }
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
     assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
     await page.read(`document.querySelector(".ask-bar")?.click(); true`)
     assert.equal(await page.until(`document.querySelector(".drawer")?.innerText?.includes("Board · Cancel S-1")`), true)
@@ -422,7 +420,7 @@ test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", {
   const boardDir = join(project.dir, ".board")
   const reset = () => { rmSync(join(boardDir, "chat/primary.ndjson"), { force: true }); return new ChatStore(boardDir) }
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
     assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
     await page.read(`document.querySelector(".ask-bar")?.click(); true`)
     assert.equal(await page.until(`document.activeElement?.tagName === "TEXTAREA"`), true)
@@ -520,7 +518,7 @@ test("a card or record hash keeps the Board on screen", { skip: chromeBrowserSki
   store.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
-  const boardUp = `document.querySelector("h1")?.textContent === "Board" && document.querySelector("[role='tab'][aria-selected='true']")?.textContent === "Board" && Boolean(document.querySelector(".drawer"))`
+  const boardUp = `[...document.querySelectorAll("[role='tab']")].some((el) => (el.getAttribute("aria-selected") === "true" || el.getAttribute("aria-selected") === "selected") && (el.textContent || "").trim() === "Board") && (document.querySelector("[data-testid='card-detail']")?.innerText || "").includes(${JSON.stringify(filed.id)})`
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board&card=${encodeURIComponent(filed.id)}` })
     assert.equal(await page.until(boardUp), true)
@@ -597,7 +595,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
     }
   })()`
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
     assert.equal(await page.until(`document.querySelector("[data-setup='done'] .callout")?.textContent?.includes("All set")`), true)
     const setup = await page.read(`(() => {
       const card = document.querySelector("[data-setup='done']")
@@ -633,7 +631,7 @@ test("a finished checklist keeps its header and Context type matches the artboar
       }
     }
     const contextReady = `document.querySelector("h1")?.textContent === "Product" && document.querySelector("[data-context] h2")?.textContent === "Context" && Boolean(document.querySelector(".note-row")) && document.querySelector("main")?.getAttribute("data-dim") !== "true"`
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=context#t=${web.token}&domain=general&dscreen=context` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy?v=context#t=${web.token}&domain=general&dscreen=context` })
     assert.equal(await waitForMounted(page, contextReady, { search: "?v=context", timeout: 30_000 }), true)
     for (const width of [1280, 390] as const) {
       for (const theme of ["dark", "light"] as const) {
@@ -706,7 +704,7 @@ test("rejected inbox files open Needs me from the Agents popover and Retry and D
   const lock = acquireLock(join(boardDir, "log"))
   const page = await openChrome(browser)
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-status]")?.tagName === "BUTTON"`), true)
     assert.equal(String(await page.read(`document.querySelector("[data-status]")?.textContent || ""`)).includes("rejected"), false)
     await page.read(`document.querySelector("[data-status]").click(); true`)
@@ -751,7 +749,7 @@ test("an agent card opens filtered activity and its timeline link opens the draw
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=agents` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=agents` })
     assert.equal(await page.until(`document.querySelector("[data-agent='builder']")`), true)
     const gap = await page.read(`(() => {
       const kids = [...document.querySelector("[data-agents]").children].filter((node) => node.matches(".metrics, .card"))

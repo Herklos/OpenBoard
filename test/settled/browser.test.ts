@@ -90,7 +90,7 @@ test("planner-first questions, settled review, drawer, and settings", { skip: sk
   const overflow = `document.documentElement.scrollWidth <= window.innerWidth + 1`
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-needs-you]")`), true)
     const home = String(await page.read(`document.querySelector("[data-needs-you]")?.parentElement?.innerText || ""`))
     assert.match(home, /settled without you/)

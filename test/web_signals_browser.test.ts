@@ -69,7 +69,7 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
     await page.read(`location.hash = "#/product/signals"; true`)
     assert.equal(await page.until(`document.body.innerText.includes("Offline board") && (document.querySelector("[data-signal-detail]")?.innerText || "").includes("working")`), true)
@@ -146,7 +146,7 @@ test("j moves the signal detail and Enter opens the record", { skip: chromeBrows
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
     await page.read(`location.hash = "#/product/signals"; true`)
     assert.equal(await page.until(`document.querySelector("[data-signal-detail] h2")?.textContent === "Newer signal"`), true)
@@ -174,7 +174,7 @@ test("a read-only link disables signal triage", { skip: chromeBrowserSkip(findCh
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
     await page.read(`location.hash = "#/product/signals"; true`)
     assert.equal(await page.until(`document.querySelector('[aria-label="Create spec C"]')`), true)

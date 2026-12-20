@@ -48,16 +48,16 @@ const COLLECTOR = `
 `
 
 const ROUTES = [
-  { name: "board", expo: "/x/board", preact: "/#/board", shared: ["Dark mode contrast tokens"], expoOnly: ["Roadmap"] },
-  { name: "roadmap", expo: "/x/?view=roadmap", preact: "/#/board/roadmap", shared: ["v0.13 Unified App"], expoOnly: [] },
-  { name: "needs", expo: "/x/needs", preact: "/#/needs", shared: ["Dark mode contrast tokens", "Offline queue backoff", "Default timeout value?"], expoOnly: [] },
-  { name: "activity", expo: "/x/activity", preact: "/#/activity", shared: ["T-1", "S-1", "View log ·"], expoOnly: [] },
-  { name: "agents", expo: "/x/agents", preact: "/#/agents", shared: ["planner", "builder"], expoOnly: ["Agents"] },
-  { name: "settings", expo: "/x/settings", preact: "/#/settings", shared: ["Settings", "Appearance", "Runner"], expoOnly: ["Model & provider fallbacks", "20-session cap", "Agents"] },
-  { name: "product/signals", expo: "/x/product/signals", preact: "/#/product/signals", shared: ["Mobile users report slow initial load"], expoOnly: [] },
-  { name: "product/decisions", expo: "/x/product/decisions", preact: "/#/product/decisions", shared: ["Adopt Expo Router static export"], expoOnly: [] },
-  { name: "product/context", expo: "/x/product/context", preact: "/#/product/context", shared: ["OpenBoard is a local-first board", "Unified Expo web and mobile app", "OB1", "Change board state only through the board_* tools"], expoOnly: [] },
-  { name: "stats", expo: "/x/stats", preact: "/#/stats", shared: ["Stats", "Throughput", "Occupancy"], expoOnly: ["Cards finished", "0 requeued · 0 held"] },
+  { name: "board", expo: "/board", preact: "/legacy/#/board", shared: ["Dark mode contrast tokens"], expoOnly: ["Roadmap"] },
+  { name: "roadmap", expo: "/?view=roadmap", preact: "/legacy/#/board/roadmap", shared: ["v0.13 Unified App"], expoOnly: [] },
+  { name: "needs", expo: "/needs", preact: "/legacy/#/needs", shared: ["Dark mode contrast tokens", "Offline queue backoff", "Default timeout value?"], expoOnly: [] },
+  { name: "activity", expo: "/activity", preact: "/legacy/#/activity", shared: ["T-1", "S-1", "View log ·"], expoOnly: [] },
+  { name: "agents", expo: "/agents", preact: "/legacy/#/agents", shared: ["planner", "builder"], expoOnly: ["Agents"] },
+  { name: "settings", expo: "/settings", preact: "/legacy/#/settings", shared: ["Settings", "Appearance", "Runner"], expoOnly: ["Model & provider fallbacks", "20-session cap", "Agents"] },
+  { name: "product/signals", expo: "/product/signals", preact: "/legacy/#/product/signals", shared: ["Mobile users report slow initial load"], expoOnly: [] },
+  { name: "product/decisions", expo: "/product/decisions", preact: "/legacy/#/product/decisions", shared: ["Adopt Expo Router static export"], expoOnly: [] },
+  { name: "product/context", expo: "/product/context", preact: "/legacy/#/product/context", shared: ["OpenBoard is a local-first board", "Unified Expo web and mobile app", "OB1", "Change board state only through the board_* tools"], expoOnly: [] },
+  { name: "stats", expo: "/stats", preact: "/legacy/#/stats", shared: ["Stats", "Throughput", "Occupancy"], expoOnly: ["Cards finished", "0 requeued · 0 held"] },
 ] as const
 
 const VIEWPORTS = [
@@ -160,7 +160,7 @@ const EXPO_OVERFLOW = `(() => {
   };
 })()`
 
-test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+light, and interactive flows", { skip: chromeSkip(findChrome(), process.env), timeout: 240_000 }, async () => {
+test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+light, and interactive flows", { skip: chromeSkip(findChrome(), process.env), timeout: 240_000 }, async () => {
   built()
   const browser = findChrome()
   assert.ok(browser)
@@ -190,47 +190,47 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await chrome.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] })
 
-    await chrome.send("Page.navigate", { url: `${base}/x/activity` })
-    assert.equal(await chrome.until('(() => { const text = document.body?.innerText || ""; return text.includes("Expired") && text.includes("This link has expired") && !text.includes("Loading…"); })()'), true, "Direct Expo /x/activity without a stored token reaches a terminal expired state")
-    await assertNoErrors(chrome, "Expo tokenless /x/activity", cdpErrors)
+    await chrome.send("Page.navigate", { url: `${base}/activity` })
+    assert.equal(await chrome.until('(() => { const text = document.body?.innerText || ""; return text.includes("Expired") && text.includes("This link has expired") && !text.includes("Loading…"); })()'), true, "Direct Expo /activity without a stored token reaches a terminal expired state")
+    await assertNoErrors(chrome, "Expo tokenless /activity", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/#/board&t=${web.token}` })
+    await chrome.send("Page.navigate", { url: `${base}/legacy/#/board&t=${web.token}` })
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Preact root boots with token")
     await chrome.read('localStorage.setItem("openboard-scheme", "system")')
     await assertNoErrors(chrome, "Preact boot", cdpErrors)
 
     await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__boardDelayMs = 1500;" })
-    await chrome.send("Page.navigate", { url: `${base}/x/#t=${web.token}` })
+    await chrome.send("Page.navigate", { url: `${base}/#t=${web.token}` })
     assert.equal(await chrome.until('(() => { const text = document.body?.innerText || ""; if (text.includes("This link has expired")) return false; return text.includes("Loading board…") || text.includes("Loading…"); })()'), true, "Expo root with delayed Board stays loading without a false expired error")
-    assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Expo root /x/#t=<token> renders live Board cards")
+    assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Expo root /#t=<token> renders live Board cards")
     await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__boardDelayMs = 0;" })
     const href = String(await chrome.read("location.href"))
     assert.equal(href.includes(web.token), false, "token is dropped from URL")
-    await assertNoErrors(chrome, "Expo root /x/", cdpErrors)
+    await assertNoErrors(chrome, "Expo root /", cdpErrors)
 
     // Direct-load hydration regression checks for parameterized static routes
-    await chrome.send("Page.navigate", { url: `${base}/x/activity?q=builder` })
-    assert.equal(await chrome.until('(() => { const input = document.querySelector("input"); return Boolean(input && input.value === "builder" && document.body.innerText.includes("T-1") && !document.body.innerText.includes("S-2")); })()'), true, "Direct load /x/activity?q=builder hydrates cleanly and filters out non-builder rows")
-    await assertNoErrors(chrome, "Expo /x/activity?q=builder", cdpErrors)
+    await chrome.send("Page.navigate", { url: `${base}/activity?q=builder` })
+    assert.equal(await chrome.until('(() => { const input = document.querySelector("input"); return Boolean(input && input.value === "builder" && document.body.innerText.includes("T-1") && !document.body.innerText.includes("S-2")); })()'), true, "Direct load /activity?q=builder hydrates cleanly and filters out non-builder rows")
+    await assertNoErrors(chrome, "Expo /activity?q=builder", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/x/?view=roadmap` })
-    assert.equal(await chrome.until('document.body && document.body.innerText.includes("v0.13 Unified App")'), true, "Direct load /x/?view=roadmap hydrates cleanly")
-    await assertNoErrors(chrome, "Expo /x/?view=roadmap", cdpErrors)
+    await chrome.send("Page.navigate", { url: `${base}/?view=roadmap` })
+    assert.equal(await chrome.until('document.body && document.body.innerText.includes("v0.13 Unified App")'), true, "Direct load /?view=roadmap hydrates cleanly")
+    await assertNoErrors(chrome, "Expo /?view=roadmap", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/x/stats?since=30d` })
-    assert.equal(await chrome.until('(() => { const b = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b && b.getAttribute("aria-pressed") === "true"); })()'), true, "Direct load /x/stats?since=30d hydrates cleanly with 30 days pressed")
-    await assertNoErrors(chrome, "Expo /x/stats?since=30d", cdpErrors)
+    await chrome.send("Page.navigate", { url: `${base}/stats?since=30d` })
+    assert.equal(await chrome.until('(() => { const b = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b && b.getAttribute("aria-pressed") === "true"); })()'), true, "Direct load /stats?since=30d hydrates cleanly with 30 days pressed")
+    await assertNoErrors(chrome, "Expo /stats?since=30d", cdpErrors)
 
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 520, deviceScaleFactor: 1, mobile: false })
-    await chrome.send("Page.navigate", { url: `${base}/x/settings?focus=daily-limit` })
-    assert.equal(await chrome.until('(() => { const card = document.querySelector(\'[data-testid="settings-daily-limit"]\'); if (!card || !card.innerText.includes("20-session cap")) return false; if (getComputedStyle(card).borderTopWidth !== "2px") return false; const r = card.getBoundingClientRect(); return r.top >= 0 && r.top < 220 && r.bottom > 0; })()'), true, "Direct load /x/settings?focus=daily-limit scrolls to and highlights runner card after hydration")
-    await assertNoErrors(chrome, "Expo /x/settings?focus=daily-limit", cdpErrors)
+    await chrome.send("Page.navigate", { url: `${base}/settings?focus=daily-limit` })
+    assert.equal(await chrome.until('(() => { const card = document.querySelector(\'[data-testid="settings-daily-limit"]\'); if (!card || !card.innerText.includes("20-session cap")) return false; if (getComputedStyle(card).borderTopWidth !== "2px") return false; const r = card.getBoundingClientRect(); return r.top >= 0 && r.top < 220 && r.bottom > 0; })()'), true, "Direct load /settings?focus=daily-limit scrolls to and highlights runner card after hydration")
+    await assertNoErrors(chrome, "Expo /settings?focus=daily-limit", cdpErrors)
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
 
     await chrome.send("Page.navigate", { url: "about:blank" })
     await chrome.until('location.href === "about:blank"')
-    await chrome.send("Page.navigate", { url: `${base}/x/#/product/context&t=${web.token}` })
-    assert.equal(await chrome.until('location.pathname === "/x/product/context" && document.body.innerText.includes("OpenBoard is a local-first board")'), true, "hash-boot deep link #/product/context navigates to /x/product/context")
+    await chrome.send("Page.navigate", { url: `${base}/#/product/context&t=${web.token}` })
+    assert.equal(await chrome.until('location.pathname === "/product/context" && document.body.innerText.includes("OpenBoard is a local-first board")'), true, "hash-boot deep link #/product/context navigates to /product/context")
     await assertNoErrors(chrome, "Expo hash-boot deep link", cdpErrors)
 
     // Full 6-configuration matrix (1440/820/390 x dark/light) across all 10 routes + paired card detail open/close on Board
@@ -313,19 +313,19 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await chrome.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] })
 
-    await chrome.send("Page.navigate", { url: `${base}/x/board` })
+    await chrome.send("Page.navigate", { url: `${base}/board` })
     await chrome.until('Boolean(document.querySelector(\'[aria-label="Open S-2 Dark mode contrast tokens"]\'))')
     await clickCenter(chrome, '[...document.querySelectorAll("[role=tab]")].find((e) => e.innerText.trim() === "Roadmap")')
     assert.equal(await chrome.until('document.body.innerText.includes("v0.13 Unified App")'), true, "Expo Roadmap tab click displays seeded release")
     await assertNoErrors(chrome, "Expo 1440 dark roadmap tab", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/#/board` })
+    await chrome.send("Page.navigate", { url: `${base}/legacy/#/board` })
     await chrome.until('Boolean(document.querySelector(\'a[href="#/board/roadmap"]\'))')
     await clickCenter(chrome, 'document.querySelector(\'a[href="#/board/roadmap"]\')')
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("v0.13 Unified App")'), true, "Preact Roadmap tab click displays seeded release")
     await assertNoErrors(chrome, "Preact 1440 dark roadmap tab", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/x/activity` })
+    await chrome.send("Page.navigate", { url: `${base}/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
     await clickCenter(chrome, 'document.querySelector(\'input[aria-label="Filter by role, card or tag"]\')')
     await chrome.read(`(() => {
@@ -347,26 +347,26 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until('(() => { const q = new URLSearchParams(location.search); return q.get("q") === "builder" && q.get("session") === "s-build-1" && Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("parity-build-1 npm test -- retry-helper"); })()'), true, "Expo reload of open session URL restores search and transcript")
     await assertNoErrors(chrome, "Expo 1440 dark activity", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/#/activity` })
+    await chrome.send("Page.navigate", { url: `${base}/legacy/#/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
     await clickCenter(chrome, '[...document.querySelectorAll("a")].find((e) => e.innerText.includes("View log ·") && (e.getAttribute("href") || "").includes("session=s-build-1"))')
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("parity-build-1 npm test -- retry-helper") && Boolean(document.querySelector(\'[aria-label="Close"]\'))'), true, "Preact session log renders s-build-1 transcript")
     await clickCenter(chrome, 'document.querySelector(\'[aria-label="Close"]\')')
     await assertNoErrors(chrome, "Preact 1440 dark activity", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/x/agents` })
+    await chrome.send("Page.navigate", { url: `${base}/agents` })
     await chrome.until('Boolean(document.querySelector(\'[aria-label="Open builder activity"]\'))')
     await clickCenter(chrome, 'document.querySelector(\'[aria-label="Open builder activity"]\')')
-    assert.equal(await chrome.until('location.pathname === "/x/activity" && location.search.includes("q=builder") && document.querySelector("input")?.value === "builder"'), true, "Expo Agents role row navigates to filtered Activity")
+    assert.equal(await chrome.until('location.pathname === "/activity" && location.search.includes("q=builder") && document.querySelector("input")?.value === "builder"'), true, "Expo Agents role row navigates to filtered Activity")
     await assertNoErrors(chrome, "Expo 1440 dark agents->activity", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/#/agents` })
+    await chrome.send("Page.navigate", { url: `${base}/legacy/#/agents` })
     await chrome.until('document.body && document.body.innerText.includes("builder")')
     await clickCenter(chrome, '[...document.querySelectorAll("a, button, [role=button]")].find((e) => e.innerText.includes("builder"))')
     assert.equal(await chrome.until('location.hash.includes("activity") && location.hash.includes("builder")'), true, "Preact Agents role row navigates to filtered Activity")
     await assertNoErrors(chrome, "Preact 1440 dark agents->activity", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/x/stats` })
+    await chrome.send("Page.navigate", { url: `${base}/stats` })
     assert.equal(await chrome.until(`(() => { if (!(${expoFinishedCardsExpr(2)})) return false; const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()`), true, "Expo Stats starts on 7 days with Cards finished = 2")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')
     assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats switches to 30 days, updates URL, and shows Cards finished = 3")
@@ -376,7 +376,7 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until(`(() => { const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && !location.search.includes("since=30d") && (${expoFinishedCardsExpr(2)})); })()`), true, "Expo Stats Back restores 7 days with Cards finished = 2")
     await assertNoErrors(chrome, "Expo 1440 dark stats", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/#/stats` })
+    await chrome.send("Page.navigate", { url: `${base}/legacy/#/stats` })
     assert.equal(await chrome.until('(() => { const b7 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true" && document.querySelector(".kpis p strong")?.textContent?.trim() === "2"); })()'), true, "Preact Stats starts on 7 days with finished cards = 2")
     await clickCenter(chrome, '[...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days")')
     assert.equal(await chrome.until('(() => { const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.hash.includes("since=30d") && document.querySelector(".kpis p strong")?.textContent?.trim() === "3"); })()'), true, "Preact Stats switches to 30 days, updates hash, and shows finished cards = 3")
@@ -390,15 +390,15 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 820, height: 1024, deviceScaleFactor: 1, mobile: false })
     await chrome.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] })
 
-    await chrome.send("Page.navigate", { url: `${base}/x/product/signals` })
+    await chrome.send("Page.navigate", { url: `${base}/product/signals` })
     await chrome.until('document.body && document.body.innerText.includes("Mobile users report slow initial load")')
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim().startsWith("Decisions"))')
-    assert.equal(await chrome.until('location.pathname === "/x/product/decisions" && document.body.innerText.includes("Adopt Expo Router static export")'), true, "Expo 820 light switches Signals -> Decisions")
+    assert.equal(await chrome.until('location.pathname === "/product/decisions" && document.body.innerText.includes("Adopt Expo Router static export")'), true, "Expo 820 light switches Signals -> Decisions")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim().startsWith("Context"))')
-    assert.equal(await chrome.until('location.pathname === "/x/product/context" && document.body.innerText.includes("OB1")'), true, "Expo 820 light switches Decisions -> Context")
+    assert.equal(await chrome.until('location.pathname === "/product/context" && document.body.innerText.includes("OB1")'), true, "Expo 820 light switches Decisions -> Context")
     await assertNoErrors(chrome, "Expo 820 light product tabs", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/#/product/signals` })
+    await chrome.send("Page.navigate", { url: `${base}/legacy/#/product/signals` })
     await chrome.until('document.body && document.body.innerText.includes("Mobile users report slow initial load")')
     await clickCenter(chrome, '[...document.querySelectorAll("a, button")].find((e) => e.innerText.trim().startsWith("Decisions"))')
     assert.equal(await chrome.until('document.body.innerText.includes("Adopt Expo Router static export")'), true, "Preact 820 light switches Signals -> Decisions")
@@ -410,24 +410,24 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await chrome.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] })
 
-    await chrome.send("Page.navigate", { url: `${base}/x/settings` })
+    await chrome.send("Page.navigate", { url: `${base}/settings` })
     await chrome.until('document.body && document.body.innerText.includes("20-session cap")')
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "Light")')
     assert.equal(await chrome.until('getComputedStyle(document.querySelector(\'[data-testid="app-shell"]\')).backgroundColor === "rgb(246, 247, 249)"'), true, "Expo 390 Light theme toggle updates surface")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "Dark")')
     assert.equal(await chrome.until('getComputedStyle(document.querySelector(\'[data-testid="app-shell"]\')).backgroundColor === "rgb(13, 17, 23)"'), true, "Expo 390 Dark theme toggle updates surface")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=link]")].find((e) => e.innerText.trim() === "Agents")')
-    assert.equal(await chrome.until('location.pathname === "/x/agents" && document.body.innerText.includes("planner")'), true, "Expo 390 Settings Agents link reaches /x/agents")
+    assert.equal(await chrome.until('location.pathname === "/agents" && document.body.innerText.includes("planner")'), true, "Expo 390 Settings Agents link reaches /agents")
     await assertNoErrors(chrome, "Expo 390 settings/agents", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/x/activity` })
+    await chrome.send("Page.navigate", { url: `${base}/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
     await clickCenter(chrome, logButtonForCardExpr("T-1"))
     assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("parity-build-1 npm test -- retry-helper")'), true, "Expo 390 session log renders s-build-1 transcript")
     await clickCenter(chrome, 'document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\')')
     await assertNoErrors(chrome, "Expo 390 activity log", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/#/settings` })
+    await chrome.send("Page.navigate", { url: `${base}/legacy/#/settings` })
     await chrome.until('document.body && document.body.innerText.includes("Appearance")')
     await clickCenter(chrome, '[...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Light")')
     assert.equal(await chrome.until('document.documentElement.dataset.theme === "light" && getComputedStyle(document.body).backgroundColor === "rgb(246, 247, 249)"'), true, "Preact 390 Light theme toggle updates surface")
@@ -437,7 +437,7 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
 
     // Needs me dual-frontend approval targeting specific seeded cards + SSE wire-event verification
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
-    await chrome.send("Page.navigate", { url: `${base}/x/needs` })
+    await chrome.send("Page.navigate", { url: `${base}/needs` })
     await chrome.until('document.body && document.body.innerText.includes("Dark mode contrast tokens") && document.body.innerText.includes("Offline queue backoff") && window.__liveEvents.length > 0')
     await chrome.read('window.__sameDoc = "expo-needs-doc"')
     const expoSnapBeforeApprove = Number(await chrome.read("window.__snapshotGets"))
@@ -452,7 +452,7 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.read("window.__sameDoc"), "expo-needs-doc", "Expo live refresh stayed in the same document without reload")
     await assertNoErrors(chrome, "Expo needs approve", cdpErrors)
 
-    await chrome.send("Page.navigate", { url: `${base}/#/needs` })
+    await chrome.send("Page.navigate", { url: `${base}/legacy/#/needs` })
     await chrome.until('document.body && document.body.innerText.includes("Offline queue backoff") && !document.body.innerText.includes("Dark mode contrast tokens") && window.__liveEvents.length > 0')
     await chrome.read('window.__sameDoc = "preact-needs-doc"')
     const preactSnapBeforeApprove = Number(await chrome.read("window.__snapshotGets"))
