@@ -91,6 +91,7 @@ export function NeedsView() {
           <Card padding="compact">
             <Text style={{ ...ink, fontWeight: "700" }}>Context & rules</Text>
             <Text style={muted}>{(suggestions.count ?? 0) === 1 ? "1 suggestion" : `${suggestions.count} suggestions`}{refs.length ? ` · ${refs.slice(0, 5).join(" · ")}` : ""}</Text>
+            <Button size="sm" variant="secondary" onPress={() => router.push("/product/context")}>Review</Button>
           </Card>
         ) : null}
         {showSettled ? (

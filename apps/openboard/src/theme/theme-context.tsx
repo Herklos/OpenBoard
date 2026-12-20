@@ -1,5 +1,6 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react"
 import { useColorScheme } from "react-native"
+import { readStoredScheme, writeStoredScheme } from "./scheme-pref"
 import { getTheme, resolveScheme, type Scheme, type SchemePreference, type Theme } from "./tokens"
 
 export type ThemeContextValue = {
@@ -21,12 +22,16 @@ export function ThemeProvider({
   children: ReactNode
 }) {
   const system = useColorScheme()
-  const [stored, setPreference] = useState<SchemePreference>(initialPreference)
+  const [stored, setStored] = useState<SchemePreference>(() => (preference ? initialPreference : readStoredScheme() ?? initialPreference))
+  const setPreference = useCallback((next: SchemePreference) => {
+    setStored(next)
+    writeStoredScheme(next)
+  }, [])
   const active = preference ?? stored
   const scheme = resolveScheme(active, system === "light" || system === "dark" ? system : null)
   const value = useMemo<ThemeContextValue>(
     () => ({ theme: getTheme(scheme), scheme, preference: active, setPreference }),
-    [scheme, active],
+    [scheme, active, setPreference],
   )
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }

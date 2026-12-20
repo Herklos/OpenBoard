@@ -1,5 +1,5 @@
-import { Place } from "../components/shell"
+import { SettingsView } from "../settings/SettingsView"
 
 export default function Settings() {
-  return <Place title="Settings" copy="Appearance, access, and connected boards." />
+  return <SettingsView />
 }

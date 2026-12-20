@@ -1,4 +1,4 @@
-import type { ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, Health, Inbox, Pulse, Query, RoadmapPayload, SessionLogPage, SessionLogQuery, Snapshot } from "../contract/types.ts"
+import type { ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, Health, Inbox, ModelsPayload, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
 import type { Transport } from "./request.ts"
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -51,14 +51,32 @@ export function readEndpoints(transport: Transport) {
       })}`
       return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
     },
-    getSettings(init?: Query): Promise<unknown> {
+    getSettings(init?: Query): Promise<SettingsPayload> {
       return transport.request("GET", "/api/settings", init)
     },
-    getRules(init?: Query): Promise<unknown> {
+    getModels(init?: Query): Promise<ModelsPayload> {
+      return transport.request("GET", "/api/models", init)
+    },
+    getAttachmentStorage(init?: Query): Promise<StoragePayload> {
+      return transport.request("GET", "/api/attachments/storage", init)
+    },
+    getSignals(init?: Query & { status?: string }): Promise<SignalsPayload> {
+      const path = `/api/signals${query({ status: init?.status || undefined })}`
+      return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
+    },
+    getDecisions(init?: Query & { status?: string }): Promise<DecisionsPayload> {
+      const path = `/api/product/decisions${query({ status: init?.status || undefined })}`
+      return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
+    },
+    getRules(init?: Query): Promise<RulesPayload> {
       return transport.request("GET", "/api/rules", init)
     },
-    getContext(init?: Query): Promise<unknown> {
+    getContext(init?: Query): Promise<ContextPayload> {
       return transport.request("GET", "/api/context", init)
+    },
+    getStats(init?: Query & { since?: string }): Promise<StatsPayload> {
+      const path = `/api/view/stats${query({ since: init?.since || undefined })}`
+      return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
     },
     getViews(init?: Query): Promise<unknown> {
       return transport.request("GET", "/api/views", init)

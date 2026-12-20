@@ -94,7 +94,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Text>
               {statusPill}
             </View>
-            <View style={{ flex: 1, alignItems: "flex-end" }}>{tabRow(false)}</View>
+            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: theme.space[2] }}>
+              {tabRow(false)}
+              <Pressable accessibilityRole="link" accessibilityLabel="Product" onPress={() => router.push("/product/signals")} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2] }}>
+                <Text style={{ color: tab === null && pathname.includes("/product") ? theme.colors.accent : theme.colors.ink2, fontFamily: theme.fonts.sans, fontWeight: "600" }}>Product</Text>
+              </Pressable>
+            </View>
           </>
         )}
       </View>
