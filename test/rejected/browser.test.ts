@@ -6,7 +6,7 @@ import { loadConfig } from "../../src/config.ts"
 import { acquireLock } from "../../src/lock.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { Board } from "../../src/store.ts"
-import { A, B, PASS, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSession } from "../helpers.ts"
+import { A, B, PASS, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSession, waitForMounted } from "../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const axeSource = readFileSync(new URL("../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -141,6 +141,7 @@ test("the rejected card and header pill show details and act on the files", { sk
     await page.read(`document.querySelector("[aria-label='Open S-1']").click(); true`)
     assert.equal(await page.until(`document.querySelector(".drawer") && (document.querySelector(".drawer")?.innerText || "").includes("S-1")`), true)
     await page.read(`document.querySelector(".drawer [aria-label='Close (Esc)']")?.click(); true`)
+    assert.equal(await page.until(`!document.querySelector(".drawer") && !document.querySelector("main.screen[inert]")`), true)
     await page.read(`document.querySelector("[data-rejected-files] [aria-label='Retry']").click(); true`)
     assert.equal(await page.until(`!document.querySelector("[data-rejected-files]")`), true)
     const waiting = readdirSync(join(boardDir, "inbox")).filter((name) => name.endsWith(".json"))
@@ -149,7 +150,7 @@ test("the rejected card and header pill show details and act on the files", { sk
     await page.send("Emulation.setEmulatedMedia", { features: [{ name: "pointer", value: "coarse" }] })
     writeRejected("cccccccccccccccc", "approve")
     await page.read(`location.reload(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-rejected-files]")`), true)
+    assert.equal(await waitForMounted(page, `Boolean(document.querySelector("[data-rejected-files]"))`, { timeout: 30_000 }), true)
     await page.read(`document.querySelector("[data-status]").click(); true`)
     const narrow = await page.read(`(() => {
       const button = document.querySelector("[data-rejected-files] [aria-label='Retry']")
