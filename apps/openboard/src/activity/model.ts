@@ -72,7 +72,14 @@ export function serializeActivityParams(query: ActivityQueryState, session: stri
   return out
 }
 
-export function readActivityRoute(input?: Record<string, string | string[] | undefined>): { query: ActivityQueryState; session: string | null; card: string | null } {
+export type ActivityRouteState = { query: ActivityQueryState; session: string | null; card: string | null }
+
+export function reconcileActivityRoute(prev: ActivityRouteState, incoming: ActivityRouteState, draftText: string): { queryChanged: boolean; text: string } {
+  const queryChanged = prev.query.range !== incoming.query.range || prev.query.filter !== incoming.query.filter || prev.query.q !== incoming.query.q
+  return { queryChanged, text: queryChanged ? incoming.query.q : draftText }
+}
+
+export function readActivityRoute(input?: Record<string, string | string[] | undefined>): ActivityRouteState {
   const source = input ?? {}
   const session = first(source.session)
   const card = first(source.card)

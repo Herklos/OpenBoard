@@ -70,6 +70,17 @@ test("GET /x/ returns hashed HTML", async () => {
   hashedCsp(res.headers["content-security-policy"])
 })
 
+test("direct GET to /x/product/{signals,decisions,context} returns HTTP 200", async () => {
+  for (const path of ["/x/product/signals", "/x/product/decisions", "/x/product/context"]) {
+    const res = await call(port, path)
+    assert.equal(res.status, 200, `${path} should return 200`)
+    assert.match(String(res.headers["content-type"] ?? ""), /html/)
+    hashedCsp(res.headers["content-security-policy"])
+  }
+  const missing = await call(port, "/x/product/does-not-exist")
+  assert.equal(missing.status, 404)
+})
+
 test("HEAD /x/ returns an empty body and a positive length", async () => {
   const res = await call(port, "/x/", "HEAD")
   assert.equal(res.status, 200)

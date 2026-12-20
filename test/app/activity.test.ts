@@ -20,6 +20,7 @@ import {
   parseActivityQuery,
   parseSessionLogEntries,
   readActivityRoute,
+  reconcileActivityRoute,
   serializeActivityParams,
   sessionGateNotice,
 } from "../../apps/openboard/src/activity/model.ts"
@@ -286,4 +287,12 @@ test("activity and needs filter chips use the visible label as the accessible na
   assert.match(needs, /accessibilityLabel=\{`\$\{row\.label\} \$\{row\.count\}`\}/)
   assert.match(activity, /accessibilityState=\{\{ selected: query\.range === range\.id \}\}/)
   assert.match(needs, /accessibilityState=\{\{ selected: active === row\.id \}\}/)
+})
+
+test("reconcileActivityRoute preserves draft search when only drawer params change", () => {
+  const base = { query: { range: "24h" as const, filter: "all" as const, q: "" }, session: null, card: null }
+  const withSession = { ...base, session: "s-build-1" }
+  assert.deepEqual(reconcileActivityRoute(base, withSession, "retry"), { queryChanged: false, text: "retry" })
+  const withQuery = { query: { range: "7d" as const, filter: "all" as const, q: "timeout" }, session: "s-build-1", card: null }
+  assert.deepEqual(reconcileActivityRoute(withSession, withQuery, "retry"), { queryChanged: true, text: "timeout" })
 })

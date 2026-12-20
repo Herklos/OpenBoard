@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
-import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityRouteParams, formatActivitySentence, formatCostUsd, formatDayHeading, groupActivityByDay, readActivityRoute, type ActivityQueryState } from "./model"
+import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityRouteParams, formatActivitySentence, formatCostUsd, formatDayHeading, groupActivityByDay, readActivityRoute, reconcileActivityRoute, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
 import { useActivityData } from "./use-activity-data"
 
@@ -31,15 +31,21 @@ export function ActivityView() {
 
   const incomingRoute = readActivityRoute(params)
   const incomingKey = JSON.stringify(incomingRoute)
+  const prevIncomingRef = useRef(incomingRoute)
   const prevIncomingKeyRef = useRef(incomingKey)
 
   useEffect(() => {
     if (prevIncomingKeyRef.current === incomingKey) return
+    const prev = prevIncomingRef.current
+    prevIncomingRef.current = incomingRoute
     prevIncomingKeyRef.current = incomingKey
-    setQuery(incomingRoute.query)
-    setText(incomingRoute.query.q)
-    setSessionId(incomingRoute.session)
-    setCardId(incomingRoute.card)
+    const { queryChanged } = reconcileActivityRoute(prev, incomingRoute, "")
+    if (queryChanged) {
+      setQuery(incomingRoute.query)
+      setText(incomingRoute.query.q)
+    }
+    if (prev.session !== incomingRoute.session) setSessionId(incomingRoute.session)
+    if (prev.card !== incomingRoute.card) setCardId(incomingRoute.card)
   }, [incomingKey])
 
   useEffect(() => {

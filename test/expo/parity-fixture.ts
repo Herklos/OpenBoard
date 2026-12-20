@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { writeFileSync } from "node:fs"
+import { mkdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
@@ -41,6 +41,17 @@ export function seedParityProject() {
   board.file({ kind: "feedback", title: "Mobile users report slow initial load", fields: { source: "support", theme: "performance" } }, "owner")
   board.file({ kind: "decision", title: "Adopt Expo Router static export", fields: { status: "decided", rationale: "Single codebase for web and mobile" } }, "owner")
   board.file({ kind: "release", title: "v0.13 Unified App" }, "owner")
+
+  const sessionsDir = join(boardDir, "state", "sessions")
+  mkdirSync(sessionsDir, { recursive: true })
+  const ts = new Date().toISOString()
+  const transcript = [
+    JSON.stringify({ ts, id: "tool-1", type: "tool", tool: "bash", status: "completed", target: "npm test -- retry", exit: 0, ms: 420 }),
+    JSON.stringify({ ts, id: "step-1", type: "step", n: 1, tokens: { input: 120, output: 45 }, cost: 0.004 }),
+  ].join("\n") + "\n"
+  for (const id of ["s-plan-1", "s-rev-1", "s-split-1", "s-build-1", "s-rev-2", "s-plan-2", "s-rev-3", "s-build-2"]) {
+    writeFileSync(join(sessionsDir, `${id}.ndjson`), transcript, "utf8")
+  }
 
   writeFileSync(join(boardDir, "context.yaml"), [
     "version: 1",
