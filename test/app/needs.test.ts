@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ApiError, createApiClient, type FetchLike, type Inbox, type NeedItem, type SettledRow, type Snapshot } from "../../packages/api/src/index.ts"
+import { createActionGuard } from "../../apps/openboard/src/board/card-model.ts"
 import {
   activeNeedsCount,
   buildAnswerPayload,
@@ -350,4 +351,28 @@ test("needs formatting helpers and API write endpoints", async () => {
     "DELETE http://127.0.0.1:4100/api/inbox/rejected/req-2",
     "DELETE http://127.0.0.1:4100/api/inbox/req-1",
   ])
+})
+
+test("needs action guard ignores a second call while the first is in flight", async () => {
+  const guard = createActionGuard()
+  let release: () => void = () => {}
+  const hold = new Promise<void>((resolve) => { release = resolve })
+  const run = async (key: string) => {
+    const started = guard.start(key)
+    if (!started) return false
+    try {
+      await hold
+      return true
+    } finally {
+      guard.finish(started, key)
+    }
+  }
+  const first = run("approve:SPEC-1")
+  assert.equal(guard.locked(), true)
+  assert.equal(await run("approve:SPEC-2"), false)
+  assert.equal(guard.start("bulk"), null)
+  release()
+  assert.equal(await first, true)
+  assert.equal(guard.locked(), false)
+  assert.equal(await run("approve:SPEC-2"), true)
 })

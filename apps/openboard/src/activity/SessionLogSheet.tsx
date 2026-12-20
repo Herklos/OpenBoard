@@ -2,17 +2,8 @@ import { useState } from "react"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import { Button, Dialog, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
-import { formatCostUsd, formatDurationMs, parseSessionLogEntries, type SessionLogEntry } from "./model"
+import { formatCostUsd, formatDurationMs, LEGACY_SESSION_NOTICE, parseSessionLogEntries, sessionGateNotice, type SessionLogEntry } from "./model"
 import { useSessionLog } from "./use-activity-data"
-
-function gateCopy(gates: { text: boolean; reasoning: boolean; output: boolean }): string {
-  const hidden = [
-    gates.text ? "" : "agent messages",
-    gates.reasoning ? "" : "thinking",
-    gates.output ? "" : "tool output",
-  ].filter(Boolean)
-  return hidden.length ? `Hidden: ${hidden.join(", ")}.` : ""
-}
 
 export function SessionLogSheet({ sessionId, onClose }: { sessionId: string | null; onClose: () => void }) {
   const { theme } = useTheme()
@@ -29,13 +20,14 @@ export function SessionLogSheet({ sessionId, onClose }: { sessionId: string | nu
   const head = log.page?.head
   const entries = parseSessionLogEntries(log.lines)
   const meta = head ? [head.role, head.model, head.state, head.steps ? `${head.steps} steps` : "", typeof head.cost === "number" ? formatCostUsd(head.cost) : ""].filter(Boolean).join(" · ") : ""
-  const notice = log.page ? gateCopy(log.page.gates) : ""
+  const notice = log.page ? sessionGateNotice(log.page.gates) : ""
 
   return (
     <Dialog open={sessionId !== null} asSheet={detailMode === "sheet"} onClose={onClose} title={sessionId ? "Session log" : "Log"} testID="session-log">
       <ScrollView style={{ maxHeight: 480 }} contentContainerStyle={{ gap: theme.space[2] }}>
         {meta ? <Text style={muted}>{meta}</Text> : null}
         {log.page?.readOnly ? <Text style={muted}>Thinking and tool output are hidden on read-only links.</Text> : null}
+        {log.page?.legacy ? <Text style={muted}>{LEGACY_SESSION_NOTICE}</Text> : null}
         {notice ? <Text style={muted}>{notice}</Text> : null}
         {log.status === "loading" ? <Text style={muted}>Loading…</Text> : null}
         {log.status === "missing" ? <Text style={ink}>This log is no longer on the board.</Text> : null}

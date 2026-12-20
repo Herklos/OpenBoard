@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { createApiClient, decodeBoardEvent, type ActivityPayload, type ActivityRow, type FetchLike, type SessionLogLine, type SessionLogPage } from "../../packages/api/src/index.ts"
 import {
@@ -12,11 +13,15 @@ import {
   formatDayHeading,
   formatDurationMs,
   groupActivityByDay,
+  activityRouteParams,
+  LEGACY_SESSION_NOTICE,
   mergeFetchedSessionLog,
   mergeSessionLogLines,
   parseActivityQuery,
   parseSessionLogEntries,
+  readActivityRoute,
   serializeActivityParams,
+  sessionGateNotice,
 } from "../../apps/openboard/src/activity/model.ts"
 
 const mockJson = (payload: unknown, status = 200): Response =>
@@ -111,6 +116,14 @@ test("activity query parsing and serialization", () => {
     q: "auth",
     session: "s-1",
     card: "TASK-4",
+  })
+  const route = readActivityRoute({ range: "7d", filter: "problems", q: "auth", session: "ses_1", card: "SPEC-1" })
+  assert.deepEqual(route, { query: { range: "7d", filter: "problems", q: "auth" }, session: "ses_1", card: "SPEC-1" })
+  assert.deepEqual(activityRouteParams(route.query, route.session, route.card), {
+    range: "7d", filter: "problems", q: "auth", session: "ses_1", card: "SPEC-1",
+  })
+  assert.deepEqual(activityRouteParams({ range: "24h", filter: "all", q: "" }, null, null), {
+    range: "", filter: "", q: "", session: "", card: "",
   })
 })
 
@@ -244,4 +257,33 @@ test("overlapping HTTP more keeps SSE text and reasoning and still updates runni
   assert.equal(stale.retryMore, false)
   assert.equal(stale.cursor, 30)
   assert.equal(stale.lines, sse)
+})
+
+test("legacy session pages keep cursor at 0 and the sheet notices name the gate config", () => {
+  const ts = "2026-12-20T04:00:00Z"
+  const prior: SessionLogLine[] = [{ ts, id: "t1", type: "tool", tool: "read", status: "completed", target: "a.ts" }]
+  const incoming: SessionLogLine[] = [{ ts, id: "t2", type: "tool", tool: "shell", status: "completed", target: "npm test" }]
+  const page = { next: 40, legacy: true, lines: incoming }
+  const merged = mergeFetchedSessionLog(12, prior, 0, page, false)
+  assert.equal(merged.cursor, 0)
+  assert.equal(merged.retryMore, false)
+  assert.deepEqual(merged.lines.map((line) => line.id), ["t1", "t2"])
+  const replaced = mergeFetchedSessionLog(12, prior, 0, page, true)
+  assert.equal(replaced.cursor, 0)
+  assert.deepEqual(replaced.lines.map((line) => line.id), ["t2"])
+  assert.notEqual(replaced.lines, page.lines)
+  assert.equal(LEGACY_SESSION_NOTICE, "Older session — showing recorded tool calls only.")
+  assert.equal(sessionGateNotice({ text: true, reasoning: true, output: true }), "")
+  assert.match(sessionGateNotice({ text: false, reasoning: true, output: false }), /agent messages, tool output/)
+  assert.match(sessionGateNotice({ text: false, reasoning: true, output: false }), /observability\.show in \.board\/config\.yaml/)
+})
+
+test("activity and needs filter chips use the visible label as the accessible name", () => {
+  const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
+  const needs = readFileSync(new URL("../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
+  assert.match(activity, /accessibilityLabel=\{range\.label\}/)
+  assert.match(activity, /accessibilityLabel=\{label\}/)
+  assert.match(needs, /accessibilityLabel=\{`\$\{row\.label\} \$\{row\.count\}`\}/)
+  assert.match(activity, /accessibilityState=\{\{ selected: query\.range === range\.id \}\}/)
+  assert.match(needs, /accessibilityState=\{\{ selected: active === row\.id \}\}/)
 })

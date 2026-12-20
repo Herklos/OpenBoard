@@ -72,6 +72,18 @@ export function serializeActivityParams(query: ActivityQueryState, session: stri
   return out
 }
 
+export function readActivityRoute(input?: Record<string, string | string[] | undefined>): { query: ActivityQueryState; session: string | null; card: string | null } {
+  const source = input ?? {}
+  const session = first(source.session)
+  const card = first(source.card)
+  return { query: parseActivityQuery(source), session: session || null, card: card || null }
+}
+
+export function activityRouteParams(query: ActivityQueryState, session: string | null, card: string | null): Record<string, string> {
+  const next = serializeActivityParams(query, session, card)
+  return { range: next.range ?? "", filter: next.filter ?? "", q: next.q ?? "", session: next.session ?? "", card: next.card ?? "" }
+}
+
 function toolOnly(row: ActivityRow): boolean {
   return row.kind === "tool" || /used a tool/i.test(row.summary)
 }
@@ -143,7 +155,14 @@ export function formatDayHeading(day: string, today: string): string {
   return day
 }
 
-export type FetchedSessionLog = { next: number; lines: SessionLogLine[]; reset?: boolean; gen?: string }
+export type FetchedSessionLog = { next: number; lines: SessionLogLine[]; reset?: boolean; gen?: string; legacy?: boolean }
+
+export const LEGACY_SESSION_NOTICE = "Older session — showing recorded tool calls only."
+
+export function sessionGateNotice(gates: { text: boolean; reasoning: boolean; output: boolean }): string {
+  const hidden = [gates.text ? "" : "agent messages", gates.reasoning ? "" : "thinking", gates.output ? "" : "tool output"].filter(Boolean)
+  return hidden.length ? `Hidden: ${hidden.join(", ")}. Add them to observability.show in .board/config.yaml.` : ""
+}
 
 function updateRunningTools(prior: SessionLogLine[], page: SessionLogLine[]): SessionLogLine[] {
   const upd = new Map<string, SessionLogLine>()
@@ -168,6 +187,7 @@ export function mergeFetchedSessionLog(
   replace: boolean,
   priorGen = "",
 ): { cursor: number; lines: SessionLogLine[]; retryMore: boolean } {
+  if (page.legacy) return { cursor: 0, lines: replace ? page.lines.slice() : mergeSessionLogLines(prior, page.lines, false), retryMore: false }
   const genChanged = Boolean(priorGen && page.gen && page.gen !== priorGen)
   if (replace || page.reset || genChanged) return { cursor: page.next, lines: page.lines.slice(), retryMore: false }
   const behind = at > from || page.next < at || (page.next === at && !page.lines.length)

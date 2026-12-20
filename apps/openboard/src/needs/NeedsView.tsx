@@ -38,9 +38,13 @@ export function NeedsView() {
   const toggle = (id: string) => setPicked((prev) => prev.includes(id) ? prev.filter((row) => row !== id) : [...prev, id])
 
   const approveSelected = () => {
+    if (data.actionsLocked()) return { failed: [] as string[] }
     const batch = selected
-    void runBulkApprove(batch.map((item) => item.id), batch, (item) => data.runAction(needActionKey("approve", item.id), buildApprovePayload(item)))
-      .then(({ failed }) => setPicked(failed))
+    return runBulkApprove(batch.map((item) => item.id), batch, (item) => data.runAction(needActionKey("approve", item.id), buildApprovePayload(item)))
+      .then(({ failed }) => {
+        setPicked(failed)
+        return { failed }
+      })
   }
 
   return (
@@ -57,7 +61,7 @@ export function NeedsView() {
         {filters.length > 1 ? (
           <View accessibilityLabel="Filter needs" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
             {filters.map((row) => (
-              <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: active === row.id }} onPress={() => setFilter(row.id)}>
+              <Pressable key={row.id} accessibilityRole="button" accessibilityLabel={`${row.label} ${row.count}`} accessibilityState={{ selected: active === row.id }} onPress={() => setFilter(row.id)}>
                 <Pill tone={active === row.id ? "accent" : "neutral"}>{`${row.label} ${row.count}`}</Pill>
               </Pressable>
             ))}
@@ -67,7 +71,7 @@ export function NeedsView() {
           <Card padding="compact">
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space[2] }}>
               <Text style={ink}>{selected.length} selected</Text>
-              <Button size="sm" disabled={!!data.busyKey} onPress={approveSelected}>Approve</Button>
+              <Button size="sm" disabled={!!data.busyKey} onPress={() => { void approveSelected() }}>Approve</Button>
             </View>
           </Card>
         ) : null}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, subscribeLive, type InboxItem, type NeedItem, type NeedsSuggestions, type SettledView } from "@openboard/api"
-import { actionErrorMessage } from "../board/card-model"
+import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
 
@@ -28,6 +28,7 @@ export type NeedsData = {
   retryRejected: (id: string) => Promise<void>
   dismissRejected: (id: string) => Promise<void>
   cancelQueued: (id: string) => Promise<void>
+  actionsLocked: () => boolean
 }
 
 export function useNeedsData(): NeedsData {
@@ -44,6 +45,7 @@ export function useNeedsData(): NeedsData {
   const [refused, setRefused] = useState<RefusedItem[]>([])
   const loadRef = useRef<(() => void) | null>(null)
   const clickIds = useRef<Map<string, string>>(new Map())
+  const guard = useRef(createActionGuard())
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -99,6 +101,8 @@ export function useNeedsData(): NeedsData {
   }, [active.baseUrl, token])
 
   const run = useCallback(async (key: string, work: () => Promise<unknown>): Promise<boolean> => {
+    const started = guard.current.start(key)
+    if (!started) return false
     setBusyKey(key)
     setActionError(null)
     try {
@@ -116,6 +120,7 @@ export function useNeedsData(): NeedsData {
       if (!ignored(reason)) setActionError(message(reason))
       return false
     } finally {
+      guard.current.finish(started, key)
       setBusyKey(null)
     }
   }, [])
@@ -161,5 +166,6 @@ export function useNeedsData(): NeedsData {
   return {
     writeMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
     refresh, runAction, retryRejected, dismissRejected, cancelQueued,
+    actionsLocked: () => guard.current.locked(),
   }
 }

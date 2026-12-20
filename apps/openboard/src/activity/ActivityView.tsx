@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
-import { ACTIVITY_FILTERS, ACTIVITY_RANGES, formatActivitySentence, formatCostUsd, formatDayHeading, groupActivityByDay, parseActivityQuery, serializeActivityParams, type ActivityQueryState } from "./model"
+import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityRouteParams, formatActivitySentence, formatCostUsd, formatDayHeading, groupActivityByDay, readActivityRoute, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
 import { useActivityData } from "./use-activity-data"
 
@@ -17,10 +17,10 @@ export function ActivityView() {
   const { isPhone } = useViewport()
   const router = useRouter()
   const params = useLocalSearchParams()
-  const [query, setQuery] = useState<ActivityQueryState>(() => parseActivityQuery(params))
-  const [text, setText] = useState(() => parseActivityQuery(params).q)
-  const [cardId, setCardId] = useState<string | null>(null)
-  const [sessionId, setSessionId] = useState<string | null>(null)
+  const [query, setQuery] = useState<ActivityQueryState>(() => readActivityRoute(params).query)
+  const [text, setText] = useState(() => readActivityRoute(params).query.q)
+  const [cardId, setCardId] = useState<string | null>(() => readActivityRoute(params).card)
+  const [sessionId, setSessionId] = useState<string | null>(() => readActivityRoute(params).session)
   const data = useActivityData(query)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
@@ -30,11 +30,20 @@ export function ActivityView() {
   const today = todayStamp()
 
   useEffect(() => {
-    const next = serializeActivityParams(query, null, null)
-    const current = serializeActivityParams(parseActivityQuery(params), null, null)
-    if (next.range === current.range && next.filter === current.filter && next.q === current.q) return
-    router.setParams({ range: next.range ?? "", filter: next.filter ?? "", q: next.q ?? "" })
-  }, [query, params, router])
+    const incoming = readActivityRoute(params)
+    setQuery((prev) => prev.range === incoming.query.range && prev.filter === incoming.query.filter && prev.q === incoming.query.q ? prev : incoming.query)
+    setText((prev) => prev === incoming.query.q ? prev : incoming.query.q)
+    setSessionId((prev) => prev === incoming.session ? prev : incoming.session)
+    setCardId((prev) => prev === incoming.card ? prev : incoming.card)
+  }, [params])
+
+  useEffect(() => {
+    const next = activityRouteParams(query, sessionId, cardId)
+    const incoming = readActivityRoute(params)
+    const current = activityRouteParams(incoming.query, incoming.session, incoming.card)
+    if (next.range === current.range && next.filter === current.filter && next.q === current.q && next.session === current.session && next.card === current.card) return
+    router.setParams(next)
+  }, [query, sessionId, cardId, params, router])
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -63,7 +72,7 @@ export function ActivityView() {
         </View>
         <View accessibilityLabel="Activity time range" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
           {ACTIVITY_RANGES.map((range) => (
-            <Pressable key={range.id} accessibilityRole="button" accessibilityState={{ selected: query.range === range.id }} onPress={() => setQuery((prev) => ({ ...prev, range: range.id }))}>
+            <Pressable key={range.id} accessibilityRole="button" accessibilityLabel={range.label} accessibilityState={{ selected: query.range === range.id }} onPress={() => setQuery((prev) => ({ ...prev, range: range.id }))}>
               <Pill tone={query.range === range.id ? "accent" : "neutral"}>{range.label}</Pill>
             </Pressable>
           ))}
@@ -72,7 +81,7 @@ export function ActivityView() {
           {ACTIVITY_FILTERS.map((filter) => {
             const label = filter.id === "problems" && data.page?.problems ? `${filter.label} ${data.page.problems}` : filter.label
             return (
-              <Pressable key={filter.id} accessibilityRole="button" accessibilityState={{ selected: query.filter === filter.id }} onPress={() => setQuery((prev) => ({ ...prev, filter: filter.id }))}>
+              <Pressable key={filter.id} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: query.filter === filter.id }} onPress={() => setQuery((prev) => ({ ...prev, filter: filter.id }))}>
                 <Pill tone={query.filter === filter.id ? "accent" : "neutral"}>{label}</Pill>
               </Pressable>
             )
