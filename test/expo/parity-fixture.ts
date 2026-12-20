@@ -35,6 +35,12 @@ export function seedParityProject() {
   board.claim("reviewer", { session: "s-rev-3", model: "anthropic/claude-opus-5-5", agent: "reviewer" }, s2.id)
   board.verify("s-rev-3", s2.id, { verdict: "accept" })
 
+  const s3 = board.file({ kind: "spec_row", title: "Offline queue backoff" }, "planner")
+  board.claim("planner", { session: "s-plan-3", model: "openai/gpt-6.2-sol", agent: "planner" }, s3.id)
+  board.submit("s-plan-3", s3.id, { summary: "Jittered reconnect queue" })
+  board.claim("reviewer", { session: "s-rev-4", model: "anthropic/claude-opus-5-5", agent: "reviewer" }, s3.id)
+  board.verify("s-rev-4", s3.id, { verdict: "accept" })
+
   board.claim("builder", { session: "s-build-2", model: "openai/gpt-6.2-sol", agent: "builder" }, t2.id)
   board.block("s-build-2", t2.id, "question", "Default timeout value?", "product")
 
@@ -49,7 +55,7 @@ export function seedParityProject() {
     JSON.stringify({ ts, id: "tool-1", type: "tool", tool: "bash", status: "completed", target: "npm test -- retry", exit: 0, ms: 420 }),
     JSON.stringify({ ts, id: "step-1", type: "step", n: 1, tokens: { input: 120, output: 45 }, cost: 0.004 }),
   ].join("\n") + "\n"
-  for (const id of ["s-plan-1", "s-rev-1", "s-split-1", "s-build-1", "s-rev-2", "s-plan-2", "s-rev-3", "s-build-2"]) {
+  for (const id of ["s-plan-1", "s-rev-1", "s-split-1", "s-build-1", "s-rev-2", "s-plan-2", "s-rev-3", "s-plan-3", "s-rev-4", "s-build-2"]) {
     writeFileSync(join(sessionsDir, `${id}.ndjson`), transcript, "utf8")
   }
 
@@ -62,5 +68,5 @@ export function seedParityProject() {
     "notes: Parity fixture context notes.",
   ].join("\n") + "\n", "utf8")
 
-  return { project, board, boardDir, ids: { s1: s1.id, s2: s2.id, t1: t1.id, t2: t2.id } }
+  return { project, board, boardDir, ids: { s1: s1.id, s2: s2.id, s3: s3.id, t1: t1.id, t2: t2.id } }
 }

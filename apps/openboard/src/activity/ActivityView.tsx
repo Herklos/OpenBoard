@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
-import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityRouteParams, formatActivitySentence, formatCostUsd, formatDayHeading, groupActivityByDay, readActivityRoute, reconcileActivityRoute, type ActivityQueryState } from "./model"
+import { ACTIVITY_FILTERS, ACTIVITY_RANGES, formatActivitySentence, formatCostUsd, formatDayHeading, DEFAULT_ACTIVITY_ROUTE, groupActivityByDay, nextActivitySyncAction, readActivityRoute, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
 import { useActivityData } from "./use-activity-data"
 
@@ -17,10 +17,10 @@ export function ActivityView() {
   const { isPhone } = useViewport()
   const router = useRouter()
   const params = useLocalSearchParams()
-  const [query, setQuery] = useState<ActivityQueryState>(() => readActivityRoute(params).query)
-  const [text, setText] = useState(() => readActivityRoute(params).query.q)
-  const [cardId, setCardId] = useState<string | null>(() => readActivityRoute(params).card)
-  const [sessionId, setSessionId] = useState<string | null>(() => readActivityRoute(params).session)
+  const [query, setQuery] = useState<ActivityQueryState>(DEFAULT_ACTIVITY_ROUTE.query)
+  const [text, setText] = useState("")
+  const [cardId, setCardId] = useState<string | null>(null)
+  const [sessionId, setSessionId] = useState<string | null>(null)
   const data = useActivityData(query)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
@@ -31,30 +31,23 @@ export function ActivityView() {
 
   const incomingRoute = readActivityRoute(params)
   const incomingKey = JSON.stringify(incomingRoute)
-  const prevIncomingRef = useRef(incomingRoute)
-  const prevIncomingKeyRef = useRef(incomingKey)
+  const prevIncomingRef = useRef(DEFAULT_ACTIVITY_ROUTE)
 
   useEffect(() => {
-    if (prevIncomingKeyRef.current === incomingKey) return
     const prev = prevIncomingRef.current
-    prevIncomingRef.current = incomingRoute
-    prevIncomingKeyRef.current = incomingKey
-    const { queryChanged } = reconcileActivityRoute(prev, incomingRoute, "")
-    if (queryChanged) {
-      setQuery(incomingRoute.query)
-      setText(incomingRoute.query.q)
+    const step = nextActivitySyncAction(prev, incomingRoute, { query, session: sessionId, card: cardId })
+    if (step.action === "apply-incoming") {
+      prevIncomingRef.current = incomingRoute
+      if (step.queryChanged) {
+        setQuery(incomingRoute.query)
+        setText(incomingRoute.query.q)
+      }
+      if (prev.session !== incomingRoute.session) setSessionId(incomingRoute.session)
+      if (prev.card !== incomingRoute.card) setCardId(incomingRoute.card)
+      return
     }
-    if (prev.session !== incomingRoute.session) setSessionId(incomingRoute.session)
-    if (prev.card !== incomingRoute.card) setCardId(incomingRoute.card)
-  }, [incomingKey])
-
-  useEffect(() => {
-    const next = activityRouteParams(query, sessionId, cardId)
-    const incoming = readActivityRoute(params)
-    const current = activityRouteParams(incoming.query, incoming.session, incoming.card)
-    if (next.range === current.range && next.filter === current.filter && next.q === current.q && next.session === current.session && next.card === current.card) return
-    router.setParams(next)
-  }, [query, sessionId, cardId, params, router])
+    if (step.action === "set-params") router.setParams(step.params)
+  }, [incomingKey, query, sessionId, cardId, router])
 
   useEffect(() => {
     const handle = setTimeout(() => {

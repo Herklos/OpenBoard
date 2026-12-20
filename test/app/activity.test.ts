@@ -20,6 +20,8 @@ import {
   parseActivityQuery,
   parseSessionLogEntries,
   readActivityRoute,
+  DEFAULT_ACTIVITY_ROUTE,
+  nextActivitySyncAction,
   reconcileActivityRoute,
   serializeActivityParams,
   sessionGateNotice,
@@ -295,4 +297,14 @@ test("reconcileActivityRoute preserves draft search when only drawer params chan
   assert.deepEqual(reconcileActivityRoute(base, withSession, "retry"), { queryChanged: false, text: "retry" })
   const withQuery = { query: { range: "7d" as const, filter: "all" as const, q: "timeout" }, session: "s-build-1", card: null }
   assert.deepEqual(reconcileActivityRoute(withSession, withQuery, "retry"), { queryChanged: true, text: "timeout" })
+})
+
+test("nextActivitySyncAction gives incoming navigation precedence over stale local state", () => {
+  const prev = DEFAULT_ACTIVITY_ROUTE
+  const incoming = { query: { range: "7d" as const, filter: "problems" as const, q: "builder" }, session: "s-build-2", card: null }
+  const staleLocal = { query: { range: "24h" as const, filter: "all" as const, q: "" }, session: "s-build-1", card: null }
+  assert.deepEqual(nextActivitySyncAction(prev, incoming, staleLocal), { action: "apply-incoming", queryChanged: true })
+  assert.deepEqual(nextActivitySyncAction(incoming, incoming, incoming), { action: "noop" })
+  const localEdit = { ...incoming, session: null }
+  assert.equal(nextActivitySyncAction(incoming, incoming, localEdit).action, "set-params")
 })

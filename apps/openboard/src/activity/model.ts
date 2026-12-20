@@ -74,9 +74,29 @@ export function serializeActivityParams(query: ActivityQueryState, session: stri
 
 export type ActivityRouteState = { query: ActivityQueryState; session: string | null; card: string | null }
 
+export const DEFAULT_ACTIVITY_ROUTE: ActivityRouteState = { query: { range: "24h", filter: "all", q: "" }, session: null, card: null }
+
 export function reconcileActivityRoute(prev: ActivityRouteState, incoming: ActivityRouteState, draftText: string): { queryChanged: boolean; text: string } {
   const queryChanged = prev.query.range !== incoming.query.range || prev.query.filter !== incoming.query.filter || prev.query.q !== incoming.query.q
   return { queryChanged, text: queryChanged ? incoming.query.q : draftText }
+}
+
+export function nextActivitySyncAction(
+  prevIncoming: ActivityRouteState,
+  incoming: ActivityRouteState,
+  local: ActivityRouteState,
+): { action: "apply-incoming"; queryChanged: boolean } | { action: "set-params"; params: Record<string, string> } | { action: "noop" } {
+  const prevKey = JSON.stringify(prevIncoming)
+  const incomingKey = JSON.stringify(incoming)
+  if (prevKey !== incomingKey) {
+    return { action: "apply-incoming", queryChanged: reconcileActivityRoute(prevIncoming, incoming, "").queryChanged }
+  }
+  const next = activityRouteParams(local.query, local.session, local.card)
+  const current = activityRouteParams(incoming.query, incoming.session, incoming.card)
+  if (next.range === current.range && next.filter === current.filter && next.q === current.q && next.session === current.session && next.card === current.card) {
+    return { action: "noop" }
+  }
+  return { action: "set-params", params: next }
 }
 
 export function readActivityRoute(input?: Record<string, string | string[] | undefined>): ActivityRouteState {
