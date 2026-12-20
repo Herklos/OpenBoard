@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { createApiClient, type FetchLike } from "../../packages/api/src/index.ts"
 import {
@@ -235,6 +236,21 @@ test("actionErrorMessage is null for 200 and 202 and otherwise prefers sentence,
   assert.equal(actionErrorMessage({ status: 409, sentence: "Stale card", outcome: "conflict" }), "Stale card")
   assert.equal(actionErrorMessage({ status: 409, outcome: "conflict" }), "conflict")
   assert.equal(actionErrorMessage({ status: 409, sentence: "", outcome: "" }), "Action failed")
+})
+
+test("card detail drops in-flight action state on card change and clears the note after success", () => {
+  const hook = readFileSync(new URL("../../apps/openboard/src/board/use-board-data.ts", import.meta.url), "utf8")
+  const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
+  const roadmap = readFileSync(new URL("../../apps/openboard/src/board/RoadmapView.tsx", import.meta.url), "utf8")
+  assert.match(hook, /if \(actionCardRef\.current !== cardId\) \{[\s\S]*actionLock\.current = false\s+setBusy\(null\)\s+setActionError\(null\)/)
+  assert.match(hook, /const startedFor = activeCardRef\.current/)
+  assert.match(hook, /if \(!current\(\)\) return false/)
+  assert.match(hook, /if \(current\(\)\) \{\s+actionLock\.current = false\s+setBusy\(null\)\s+\}/)
+  assert.match(sheet, /if \(actions\.length === 0\) \{ setNoteFor\(""\); setNote\(""\) \}/)
+  assert.match(sheet, /if \(ok\) \{ setNoteFor\(""\); setNote\(""\) \}/)
+  assert.match(sheet, /maxHeight: detailMode === "sheet" \? 520 : 640/)
+  assert.match(roadmap, /No stage counts/)
+  assert.doesNotMatch(roadmap, /stageLabel\("done"\)/)
 })
 
 test("card detail model helpers extract summary, acceptance, files, usage, timeline, and actions", () => {

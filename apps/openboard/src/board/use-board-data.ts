@@ -154,7 +154,7 @@ export type CardDetailModel = {
   busy: string | null
   refresh: () => void
   loadOlder: () => void
-  runAction: (payload: Record<string, unknown>) => Promise<void>
+  runAction: (payload: Record<string, unknown>) => Promise<boolean>
 }
 
 export function useCardDetail(cardId: string | null): CardDetailModel {
@@ -171,6 +171,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const olderMinRef = useRef<number | null>(null)
   const eventsRef = useRef(events)
   const actionLock = useRef(false)
+  const actionCardRef = useRef(cardId)
   const activeCardRef = useRef(cardId)
   eventsRef.current = events
   const loadRef = useRef<((initial?: boolean) => void) | null>(null)
@@ -181,6 +182,12 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderCtrlRef.current = null
     olderAfterRef.current = 0
     olderMinRef.current = null
+    if (actionCardRef.current !== cardId) {
+      actionCardRef.current = cardId
+      actionLock.current = false
+      setBusy(null)
+      setActionError(null)
+    }
     setTruncated(false)
     if (!cardId) {
       loadRef.current = null
@@ -282,23 +289,31 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   }, [client, cardId, truncated])
 
   const runAction = useCallback(async (payload: Record<string, unknown>) => {
-    if (actionLock.current) return
+    const startedFor = activeCardRef.current
+    if (!startedFor || actionLock.current) return false
     actionLock.current = true
     setBusy(typeof payload.action === "string" ? payload.action : "action")
     setActionError(null)
+    const current = () => activeCardRef.current === startedFor
     try {
       const result = await client.postAction(payload)
+      if (!current()) return false
       const failed = actionErrorMessage(result)
       if (failed) {
         setActionError(failed)
-        return
+        return false
       }
       loadRef.current?.(false)
+      return true
     } catch (reason) {
+      if (!current()) return false
       setActionError(message(reason))
+      return false
     } finally {
-      actionLock.current = false
-      setBusy(null)
+      if (current()) {
+        actionLock.current = false
+        setBusy(null)
+      }
     }
   }, [client])
 

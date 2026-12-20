@@ -2,7 +2,7 @@ import { Pressable, ScrollView, Text, View } from "react-native"
 import type { Theme } from "../theme"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
-import { filterRoadmapRows, roadmapStageCounts, stageLabel } from "./model"
+import { filterRoadmapRows, roadmapStageCounts } from "./model"
 import { useRoadmapData } from "./use-board-data"
 
 const STAGE_COLOR: Record<string, (colors: Theme["colors"]) => string> = {
@@ -69,7 +69,7 @@ export function RoadmapView({ release, released, onChange }: { release: string; 
                   {stages.map((stage) => (
                     <Pill key={stage.stage}>{`${stage.label} ${stage.count}`}</Pill>
                   ))}
-                  {stages.length === 0 ? <Text style={meta}>{stageLabel("done")}</Text> : null}
+                  {stages.length === 0 ? <Text style={meta}>No stage counts</Text> : null}
                 </View>
               </View>
             </Card>

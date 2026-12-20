@@ -11,7 +11,7 @@ const TONE: Record<string, ButtonVariant> = { primary: "accent", danger: "danger
 
 export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; onClose: () => void }) {
   const { theme } = useTheme()
-  const { isPhone } = useViewport()
+  const { detailMode } = useViewport()
   const detail = useCardDetail(cardId)
   const record = detail.record
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
@@ -31,12 +31,13 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
   useEffect(() => { setNoteFor(""); setNote("") }, [cardId])
+  useEffect(() => { if (actions.length === 0) { setNoteFor(""); setNote("") } }, [actions.length])
   const actionKey = (action: { verb: string; option?: string }) => action.option ?? action.verb
   const noteRequired = (action: { verb: string; option?: string; needsNote: boolean }) => action.needsNote && (action.verb === "reject" || action.option === "reject")
 
   return (
     <Dialog open={cardId !== null} onClose={onClose} title={detail.status === "ready" ? String(record?.id ?? cardId) : "Card"} testID="card-detail">
-      <ScrollView style={{ maxHeight: isPhone ? 520 : 640 }} contentContainerStyle={{ gap: theme.space[3], paddingBottom: theme.space[4] }}>
+      <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ gap: theme.space[3], paddingBottom: theme.space[4] }}>
         {detail.status === "loading" ? <Text style={ink}>Loading card…</Text> : null}
         {detail.status === "missing" ? <Text style={ink}>This card was not found.</Text> : null}
         {detail.status === "error" ? (
@@ -106,7 +107,9 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
                       if (action.needsNote && noteFor !== key) { setNoteFor(key); return }
                       const trimmed = note.trim()
                       if (noteRequired(action) && !trimmed) return
-                      void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(action.needsNote && trimmed ? { note: trimmed } : {}) }))
+                      void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(action.needsNote && trimmed ? { note: trimmed } : {}) })).then((ok) => {
+                        if (ok) { setNoteFor(""); setNote("") }
+                      })
                     }}
                   >
                     {action.label}
