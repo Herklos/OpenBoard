@@ -114,6 +114,13 @@ export function mergeTimelineEvents(events: CardEvent[], history: Record<string,
   return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
 }
 
+export function formatTimelineAt(at: string): string {
+  const ms = Date.parse(at)
+  if (!Number.isFinite(ms)) return ""
+  const date = new Date(ms)
+  return `${String(date.getUTCHours()).padStart(2, "0")}:${String(date.getUTCMinutes()).padStart(2, "0")}`
+}
+
 function readSeen(value: unknown): BoardSeen | undefined {
   if (!value || typeof value !== "object") return undefined
   const row = value as Record<string, unknown>

@@ -17,6 +17,8 @@ import {
   roadmapStageCounts,
   serializeBoardParams,
   phoneStage,
+  applySearchResync,
+  boardHasNoCards,
   selectedPhoneStage,
   stageLabel,
   cardStatusStage,
@@ -28,6 +30,7 @@ import {
   extractEvidenceFiles,
   formatUsage,
   fetchOlderCardEvents,
+  formatTimelineAt,
   mergeTimelineEvents,
   resolveCardActions,
 } from "../../apps/openboard/src/board/card-model.ts"
@@ -238,6 +241,20 @@ test("actionErrorMessage is null for 200 and 202 and otherwise prefers sentence,
   assert.equal(actionErrorMessage({ status: 409, sentence: "", outcome: "" }), "Action failed")
 })
 
+test("search resync keeps a pending edit and applies an external query when idle", () => {
+  const typing = applySearchResync("ship ", "", "ship")
+  assert.deepEqual(typing, { text: "ship ", baseline: "ship" })
+  const raced = applySearchResync("ship it", "ship", "ship")
+  assert.deepEqual(raced, { text: "ship it", baseline: "ship" })
+  const committed = applySearchResync("ship it", "ship", "ship it")
+  assert.deepEqual(committed, { text: "ship it", baseline: "ship it" })
+  const external = applySearchResync("ship it", "ship it", "other")
+  assert.deepEqual(external, { text: "other", baseline: "other" })
+  assert.equal(boardHasNoCards([{ cards: [] }, { cards: [] }], { failed: 2, cancelled: 0 }), false)
+  assert.equal(boardHasNoCards([{ cards: [] }], { failed: 0, cancelled: 0 }), true)
+  assert.equal(boardHasNoCards([{ cards: [{}] }], { failed: 0, cancelled: 0 }), false)
+})
+
 test("card detail drops in-flight action state on card change and clears the note after success", () => {
   const hook = readFileSync(new URL("../../apps/openboard/src/board/use-board-data.ts", import.meta.url), "utf8")
   const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
@@ -275,6 +292,9 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   assert.deepEqual(merged.map((e) => e.seq), [1, 2])
   assert.equal(merged[0]!.label, "created · user")
   assert.equal(merged[1]!.label, "edit · board.tsx")
+  assert.equal(formatTimelineAt(merged[0]!.at), "10:00")
+  assert.equal(formatTimelineAt(merged[1]!.at), "10:01")
+  assert.equal(formatTimelineAt(""), "")
 
   const seen = { phase: "awaiting_approval", step: "check", pendingHash: "h99" }
   const actions = resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", column: "needs_you", gate: true, seen })

@@ -211,6 +211,21 @@ export function formatCardFooter(card: Pick<BoardCard, "stage" | "ctx" | "whoLin
   return [who.role, verb].filter(Boolean).join(" · ")
 }
 
+export function applySearchResync(local: string, baseline: string, incoming: string): { text: string; baseline: string } {
+  const pending = local !== baseline && local.trim() !== baseline
+  if (pending) {
+    if (incoming === local.trim()) return { text: local, baseline: incoming }
+    return { text: local, baseline }
+  }
+  if (local === incoming) return { text: local, baseline: incoming }
+  return { text: incoming, baseline: incoming }
+}
+
+export function boardHasNoCards(columns: { cards: unknown[] }[], offscreen: { failed: number; cancelled: number }): boolean {
+  const shown = columns.reduce((sum, column) => sum + column.cards.length, 0)
+  return shown + offscreen.failed + offscreen.cancelled === 0
+}
+
 export function cardTapMode(action: BoardCardAttention["action"]): "open" | "act" {
   if (!action || action.verb === "open" || !action.oneTap) return "open"
   return "act"

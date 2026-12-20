@@ -48,6 +48,7 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false }: {
               </View>
             </View>
           ) : null}
+          {card.attachments ? <Text style={meta}>{`${card.attachments} attachment${card.attachments === 1 ? "" : "s"}`}</Text> : null}
           {progress ? <Text style={meta}>{progress}</Text> : null}
           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: theme.space[2] }}>
             <Text style={{ ...meta, flex: 1 }}>{footer}</Text>
@@ -55,10 +56,19 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false }: {
           </View>
         </View>
       </Pressable>
-      {act ? (
-        <Button size="sm" variant="accent" disabled={busy} onPress={() => onAct?.(buildOneTapPayload(card.id, action))}>
-          {action.label}
-        </Button>
+      {act || card.attention?.moreOptions ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
+          {act ? (
+            <Button size="sm" variant="accent" disabled={busy} onPress={() => onAct?.(buildOneTapPayload(card.id, action))}>
+              {action.label}
+            </Button>
+          ) : null}
+          {card.attention?.moreOptions ? (
+            <Button size="sm" variant="secondary" onPress={() => onSelect(card.id)}>
+              {`or ${card.attention.moreOptions} other ›`}
+            </Button>
+          ) : null}
+        </View>
       ) : null}
       </View>
     </Card>

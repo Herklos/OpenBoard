@@ -7,7 +7,7 @@ import { useTheme, useViewport } from "../theme"
 import { BoardCardItem } from "./BoardCardItem"
 import { actionErrorMessage } from "./card-model"
 import { FilterPickerDialog } from "./FilterPickerDialog"
-import { buildFilterChips, DONE_PERIODS, extractCardJump, SCOPES, selectedPhoneStage, stageLabel } from "./model"
+import { applySearchResync, boardHasNoCards, buildFilterChips, DONE_PERIODS, extractCardJump, SCOPES, selectedPhoneStage, stageLabel } from "./model"
 import { useBoardData } from "./use-board-data"
 
 type Picker = "epic" | "agent" | "type"
@@ -56,11 +56,18 @@ export function BoardView({ query, onQuery, onSelect }: {
   const onSelectRef = useRef(onSelect)
   const queryRef = useRef(query)
   const jumpedQ = useRef<string | null>(null)
+  const textRef = useRef(text)
+  const searchBase = useRef(query.q)
+  textRef.current = text
   onQueryRef.current = onQuery
   onSelectRef.current = onSelect
   queryRef.current = query
 
-  useEffect(() => { setText(query.q) }, [query.q])
+  useEffect(() => {
+    const next = applySearchResync(textRef.current, searchBase.current, query.q)
+    searchBase.current = next.baseline
+    if (next.text !== textRef.current) setText(next.text)
+  }, [query.q])
 
   useEffect(() => {
     const handle = setTimeout(() => {
@@ -93,7 +100,7 @@ export function BoardView({ query, onQuery, onSelect }: {
   const titles = useMemo(() => new Map((data?.options?.epics ?? []).map((epic) => [epic.id, epic.title])), [data])
   const chips = buildFilterChips(query, titles)
   const active = columns.find((column) => column.stage === stage) ?? columns[0]
-  const boardEmpty = Boolean(data) && columns.every((column) => column.cards.length === 0)
+  const boardEmpty = data !== null && boardHasNoCards(data.columns, data.offscreen)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const meta = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
 

@@ -3,7 +3,7 @@ import { ScrollView, Text, TextInput, View } from "react-native"
 import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
-import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatUsage, mergeTimelineEvents, resolveCardActions } from "./card-model"
+import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatTimelineAt, formatUsage, mergeTimelineEvents, resolveCardActions } from "./card-model"
 import { buildOneTapPayload, cardStatusStage, stageLabel } from "./model"
 import { useCardDetail } from "./use-board-data"
 
@@ -136,7 +136,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
             <View style={{ gap: theme.space[2] }}>
               <Text style={{ ...ink, fontWeight: "700" }}>Timeline</Text>
               {timeline.length ? timeline.map((event) => (
-                <Text key={event.seq} style={meta}>{event.label}</Text>
+                <Text key={event.seq} style={meta}>{[event.label, formatTimelineAt(event.at)].filter(Boolean).join(" · ")}</Text>
               )) : <Text style={meta}>No events yet.</Text>}
               {detail.truncated ? <Button variant="secondary" size="sm" onPress={detail.loadOlder}>Load older</Button> : null}
             </View>
