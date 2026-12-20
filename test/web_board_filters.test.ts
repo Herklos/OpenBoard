@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, readyTask, tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
+import { findChrome, readyTask, tmpProject, chromePageList, openChromeSession, stopChrome, waitForMounted } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 function chromeBrowserSkip(): string | false {
@@ -56,12 +56,7 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
-    const until = Date.now() + 30_000
-    while (Date.now() < until) {
-      if (await page.read(`document.querySelector("[data-filter='epic']")`)) break
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
-    assert.equal(await page.read(`Boolean(document.querySelector("[data-filter='epic']"))`), true)
+    assert.equal(await waitForMounted(page, `Boolean(document.querySelector("[data-filter='epic']"))`, { timeout: 30_000 }), true)
     const openMenu = async (name: string) => {
       const until = Date.now() + 5_000
       let text = ""
@@ -201,11 +196,7 @@ test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrow
   const page = await openChrome(browser)
   try {
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
-    const until = Date.now() + 30_000
-    while (Date.now() < until) {
-      if (await page.read(`document.querySelector("[data-filter='epic']")`)) break
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
+    assert.equal(await waitForMounted(page, `Boolean(document.querySelector("[data-filter='epic']"))`, { timeout: 30_000 }), true)
     for (const width of [1280, 820]) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false })
       for (const name of ["epic", "agent", "filter"]) {
@@ -223,6 +214,94 @@ test("epic, agent and filter menus stay inside 1280 and 820", { skip: chromeBrow
         await page.read(`document.querySelector("[data-filter='${name}']")?.click()`)
       }
     }
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("board recovers from a transient /api/board failure on clear filters", { skip: chromeBrowserSkip() }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  assert.equal(project.cli(["domain", "install", "projects"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const epic = board.file({ kind: "epic", title: "Board filtering", fields: { acceptance: "filters" } }, "owner")
+  const feature = readyTask({ board } as never, "Ship the ledger")
+  board.link(feature, { type: "part_of", target: epic.id })
+  readyTask({ board } as never, "Loose card")
+  const allBoardRecords = board.list()
+  const expectedTotal = allBoardRecords.length
+  const expectedOpenIds = allBoardRecords.filter((r) => r.status !== "done").map((r) => r.id).sort().join(",")
+  board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    assert.equal(await waitForMounted(page, `Boolean(document.querySelector("[data-filter='epic']"))`, { timeout: 30_000 }), true)
+    const menuUntil = Date.now() + 8_000
+    let menu = ""
+    while (Date.now() < menuUntil) {
+      menu = String(await page.read(`(() => { if (!document.querySelector("[data-menu='agent']")) document.querySelector("[data-filter='agent']")?.click(); return document.querySelector("[data-menu='agent']")?.innerText || "" })()`))
+      if (menu.includes("builder")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.match(menu, /builder/)
+    await page.read(`document.querySelector("[data-menu='agent'] [data-option='builder']")?.click()`)
+    await page.read(`document.querySelector("[data-menu='agent'] [data-apply]")?.click()`)
+    const filteredUntil = Date.now() + 8_000
+    let filtered = ""
+    while (Date.now() < filteredUntil) {
+      filtered = String(await page.read(`(document.querySelector("[data-board-count]")?.textContent || "").trim()`))
+      if (filtered === `2 of ${expectedTotal} cards` && String(await page.read("location.hash")).includes("agent=builder")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(filtered, `2 of ${expectedTotal} cards`)
+    await page.read(`(() => {
+      const orig = window.fetch
+      window.__boardFailsLeft = 2
+      window.fetch = function(input, init) {
+        const url = String(input instanceof Request ? input.url : input)
+        const params = new URL(url, location.origin).searchParams
+        if (window.__boardFailsLeft > 0 && url.includes("/api/board?") && params.get("scope") === "all" && !params.has("agent")) {
+          window.__boardFailsLeft -= 1
+          return Promise.reject(new TypeError("transient"))
+        }
+        return orig.call(this, input, init)
+      }
+      return true
+    })()`)
+    await page.read(`(() => {
+      window.__boardCounts = []
+      const target = document.querySelector("[data-board-count]")
+      const note = () => window.__boardCounts.push((target?.textContent || "").trim())
+      note()
+      const observer = new MutationObserver(note)
+      observer.observe(target, { childList: true, characterData: true, subtree: true })
+      window.__boardCountObserver = observer
+      document.querySelector("[data-clear-filters]")?.click()
+      return true
+    })()`)
+    const restored = Date.now() + 8_000
+    let summary = { count: "", ids: "" }
+    while (Date.now() < restored) {
+      summary = await page.read(`({
+        count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
+        ids: [...document.querySelectorAll("[data-board] .bcard-id")].map((node) => (node.textContent || "").trim()).sort().join(","),
+      })`) as typeof summary
+      if (summary.count === `${expectedTotal} cards` && summary.ids === expectedOpenIds) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    const snapshot = await page.read(`(() => {
+      window.__boardCountObserver?.disconnect()
+      return { counts: window.__boardCounts || [], failsLeft: window.__boardFailsLeft }
+    })()`) as { counts: string[]; failsLeft: number }
+    assert.equal(snapshot.failsLeft, 0)
+    assert.equal(snapshot.counts.includes("0 cards"), false)
+    assert.equal(summary.count, `${expectedTotal} cards`)
+    assert.equal(summary.ids, expectedOpenIds)
   } finally {
     await page.close()
     await web.close()

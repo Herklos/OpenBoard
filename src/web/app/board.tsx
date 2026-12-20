@@ -125,7 +125,9 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   }, [])
   useEffect(() => {
     if (!live) return
+    const controller = new AbortController()
     let stop = false
+    let retryTimer = 0
     const params = new URLSearchParams({ scope: query.scope })
     if (query.q) params.set("q", query.q)
     if (query.epic) params.set("epic", query.epic)
@@ -133,8 +135,21 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
     if (query.type) params.set("type", query.type)
     if (query.blocked) params.set("blocked", "1")
     if (query.done !== "7d") params.set("done", query.done)
-    void getJson(`/api/board?${params}`).then((body) => { if (!stop) setPayload(body as Payload) }).catch(() => { if (!stop) setPayload(null) })
-    return () => { stop = true }
+    const delays = [150, 300, 600]
+    const load = (attempt: number) => {
+      getJson(`/api/board?${params}`, { signal: controller.signal }).then((body) => {
+        if (!stop) setPayload(body as Payload)
+      }).catch(() => {
+        if (stop || controller.signal.aborted || attempt >= delays.length) return
+        retryTimer = window.setTimeout(() => load(attempt + 1), delays[attempt])
+      })
+    }
+    load(0)
+    return () => {
+      stop = true
+      controller.abort()
+      window.clearTimeout(retryTimer)
+    }
   }, [routeKey.value, live, tick, query.scope, query.q, query.epic, query.agent, query.type, query.blocked, query.done])
   useEffect(() => {
     const id = jump(query.q)
