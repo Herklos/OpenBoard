@@ -1,5 +1,5 @@
-import { Place } from "../components/shell"
+import { NeedsView } from "../needs"
 
 export default function Needs() {
-  return <Place title="Needs me" copy="Approvals and questions waiting on you." />
+  return <NeedsView />
 }

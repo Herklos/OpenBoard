@@ -158,7 +158,7 @@ test("reads each board endpoint", async () => {
     ["/api/record/T%201", () => api.getRecord("T 1")],
     ["/api/cards/T-1/events", () => api.getCardEvents("T-1")],
     ["/api/cards/T-1/events?after=4&limit=10", () => api.getCardEvents("T-1", { after: 4, limit: 10 })],
-    ["/api/activity", () => api.getActivity()],
+    ["/api/activity?range=24h&filter=all", () => api.getActivity()],
     ["/api/settings", () => api.getSettings()],
     ["/api/rules", () => api.getRules()],
     ["/api/context", () => api.getContext()],

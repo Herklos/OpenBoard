@@ -1,4 +1,4 @@
-import type { BoardLiveEvent, SseFrame } from "../contract/types.ts"
+import type { BoardLiveEvent, SessionLogLine, SseFrame } from "../contract/types.ts"
 
 type Acc = { id?: string; event?: string; data: string[]; retry?: number }
 
@@ -84,5 +84,16 @@ export function decodeBoardEvent(frame: SseFrame): BoardLiveEvent | null {
   if (frame.event === "activity") return { type: "activity", payload: body }
   if (frame.event === "event") return { type: "event", event: body }
   if (frame.event === "error") return typeof body.error === "string" ? { type: "error", error: body.error } : null
+  if (frame.event === "log") {
+    if (typeof body.session !== "string" || typeof body.from !== "number" || typeof body.next !== "number" || !Array.isArray(body.lines)) return null
+    return {
+      type: "log",
+      session: body.session,
+      from: body.from,
+      next: body.next,
+      lines: body.lines as SessionLogLine[],
+      ...(typeof body.gen === "string" ? { gen: body.gen } : {}),
+    }
+  }
   return null
 }

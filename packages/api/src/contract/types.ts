@@ -17,7 +17,191 @@ export type Snapshot = {
   error?: string
 }
 
-export type Inbox = { items: unknown[]; [key: string]: unknown }
+export type InboxItem = {
+  requestId?: string
+  action?: string
+  targetId?: string
+  state?: string
+  ageMs?: number
+  file?: string
+  path?: string
+  createdAt?: string
+  error?: { code?: string; message?: string; next?: string }
+  proposal?: unknown
+  submitter?: string
+  rejectedAt?: string
+  ids?: string[]
+}
+
+export type Inbox = { items: InboxItem[]; [key: string]: unknown }
+
+export type NeedSeen = { phase: string; step: string; pendingHash: string }
+
+export type NeedOption = { id: string; label: string; recommended?: boolean; needs_note?: boolean }
+
+export type NeedQuestion = { ref?: number; text?: string; why?: string; route?: string }
+
+export type NeedItem = {
+  id: string
+  title?: string
+  summary?: string
+  kind?: string
+  domain?: string
+  owner_role?: string
+  role?: string
+  goal?: string
+  gate?: boolean
+  requeueable?: boolean
+  blocked?: string
+  version?: number
+  ageSeconds?: number
+  parked?: { reason?: string; attempts?: number; error?: string; last?: string }
+  seen?: NeedSeen
+  question?: NeedQuestion
+  options?: NeedOption[]
+  acceptance?: { text?: string }[]
+  blockers?: { kind?: string; cause?: string; since?: string }[]
+  decision?: string
+  sameAs?: string[]
+  sameAsHash?: string
+  commands?: string[]
+}
+
+export type SettledRow = {
+  seq: number
+  id: string
+  title?: string
+  ref?: number
+  question?: string
+  answer?: string
+  askedBy?: string
+  model?: string
+  at?: string
+  state?: "open" | "fine" | "overruled" | string
+  overruledText?: string
+  canSendBack?: boolean
+  cardPhase?: string
+}
+
+export type SettledView = {
+  mode?: "owner" | "planner_first" | string
+  unacked?: number
+  rows?: SettledRow[]
+  week?: { settled?: number; overruled?: number; overruleRate?: number }
+  stats?: { asked?: number; settled?: number; escalated?: number; overruled?: number; overruleRate?: number }
+}
+
+export type NeedsSuggestions = { count?: number; refs?: string[]; oldest?: string }
+
+export type NeedsView = {
+  items?: NeedItem[]
+  suggestions?: NeedsSuggestions
+  settled?: SettledView
+  blockers?: unknown
+}
+
+export type ActivityRange = "24h" | "7d" | "30d"
+export type ActivityFilter = "all" | "you" | "agents" | "problems"
+
+export type ActivityQuery = {
+  range?: ActivityRange
+  filter?: ActivityFilter
+  q?: string
+  cursor?: string
+}
+
+export type ActivityChange = { field: string; from: string; to: string }
+export type ActivityWho = { kind: "agent" | "you" | "system"; name: string }
+
+export type ActivityRow = {
+  ts: string
+  day: string
+  clock: string
+  kind: string
+  card: string | null
+  actor: string
+  summary: string
+  eventCount: number
+  title?: string
+  outcome?: string
+  role?: string
+  updates?: number
+  changes?: ActivityChange[]
+  problem?: true
+  who?: ActivityWho
+  verb?: string
+  pill?: { code: string; label: string }
+  reason?: string
+  events?: number
+  tools?: { total: number; byName: Record<string, number> }
+  signal?: string
+  costUsd?: number
+  session?: string
+  icon?: string
+}
+
+export type ActivityDay = { day: string; items: number; costUsd: number }
+
+export type ActivitySummary = {
+  sessions: number
+  cardsDone: number
+  mostActiveRole: string | null
+  perHour: number[]
+  costUsd: number
+  mostlyRole?: string | null
+  cardsAdvanced?: number
+  waitingOnYou?: number
+  hours?: { count: number; minutes: number }[]
+  peak?: { hour: number; minutes: number }
+  lastActivityAt?: string
+}
+
+export type ActivityPayload = {
+  range: string
+  filter: string
+  summary: ActivitySummary
+  problems: number
+  days: ActivityDay[]
+  rows: ActivityRow[]
+  cursor?: string
+}
+
+export type SessionLogQuery = { after?: number; gen?: string; fb?: number }
+
+export type SessionLogLine = { ts: string; id: string } & (
+  | { type: "text"; add?: string; end?: true; clipped?: true }
+  | { type: "reasoning"; add?: string; start?: true; end?: true; ms?: number; clipped?: true }
+  | { type: "tool"; tool: string; status: "running" | "completed" | "error" | string; target?: string; title?: string; meta?: string; add?: number; del?: number; exit?: number; ms?: number; err?: string; input?: string; output?: string; diff?: string; cmd?: string; clipped?: string }
+  | { type: "step"; n: number; tokens?: { input?: number; output?: number; reasoning?: number }; cost?: number; reason?: string }
+  | { type: "cap" }
+)
+
+export type SessionLogPage = {
+  id: string
+  head: {
+    role?: string
+    card?: string
+    title?: string
+    model?: string
+    state?: string
+    startedAt?: string
+    endedAt?: string
+    steps?: number
+    tokens?: { input?: number; output?: number }
+    cost?: number
+  }
+  gates: { text: boolean; reasoning: boolean; output: boolean }
+  readOnly: boolean
+  lines: SessionLogLine[]
+  next: number
+  legacy: boolean
+  capped: boolean
+  size: number
+  more: boolean
+  reset?: boolean
+  gen?: string
+  fb?: number
+}
 
 export type PulseDomain = {
   name: string
@@ -78,8 +262,9 @@ export type BoardInbox = { type: "inbox"; payload: unknown }
 export type BoardActivity = { type: "activity"; payload: unknown }
 export type BoardCardEvent = { type: "event"; event: unknown }
 export type BoardErrorEvent = { type: "error"; error: string }
+export type BoardSessionLog = { type: "log"; session: string; from: number; next: number; lines: SessionLogLine[]; gen?: string }
 
-export type BoardLiveEvent = BoardHello | BoardReset | BoardChanged | BoardInbox | BoardActivity | BoardCardEvent | BoardErrorEvent
+export type BoardLiveEvent = BoardHello | BoardReset | BoardChanged | BoardInbox | BoardActivity | BoardCardEvent | BoardErrorEvent | BoardSessionLog
 
 export type LiveState = "open" | "retry" | "closed"
 
