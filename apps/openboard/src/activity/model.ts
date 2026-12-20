@@ -86,12 +86,15 @@ export function nextActivitySyncAction(
   prevIncoming: ActivityRouteState,
   incoming: ActivityRouteState,
   local: ActivityRouteState,
-): { action: "apply-incoming"; queryChanged: boolean; qChanged: boolean } | { action: "set-params"; params: Record<string, string> } | { action: "noop" } {
-  const prevKey = JSON.stringify(prevIncoming)
+  draftText = local.query.q,
+  pendingWrite: ActivityRouteState | null = null,
+): { action: "apply-incoming"; queryChanged: boolean; qChanged: boolean; text: string } | { action: "ack-local" } | { action: "set-params"; params: Record<string, string> } | { action: "noop" } {
   const incomingKey = JSON.stringify(incoming)
+  if (pendingWrite && JSON.stringify(pendingWrite) === incomingKey) return { action: "ack-local" }
+  const prevKey = JSON.stringify(prevIncoming)
   if (prevKey !== incomingKey) {
-    const rec = reconcileActivityRoute(prevIncoming, incoming, "")
-    return { action: "apply-incoming", queryChanged: rec.queryChanged, qChanged: rec.qChanged }
+    const rec = reconcileActivityRoute(prevIncoming, incoming, draftText)
+    return { action: "apply-incoming", queryChanged: rec.queryChanged, qChanged: rec.qChanged, text: rec.text }
   }
   const next = activityRouteParams(local.query, local.session, local.card)
   const current = activityRouteParams(incoming.query, incoming.session, incoming.card)

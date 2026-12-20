@@ -75,7 +75,7 @@ export function SettingsView() {
           {data.routing.threshold !== null ? <Text style={muted}>{`${data.routing.threshold} min`}</Text> : null}
         </Card>
         <View onLayout={trackSection("daily-limit")}>
-          <Card style={parsedFocus.focus === "daily-limit" ? hi : undefined}>
+          <Card testID="settings-daily-limit" style={parsedFocus.focus === "daily-limit" ? hi : undefined}>
             <Text style={{ ...ink, fontWeight: "700" }}>Runner & daily limit</Text>
             <Text style={ink}>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</Text>
             <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}</Text>

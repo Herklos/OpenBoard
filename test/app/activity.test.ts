@@ -305,10 +305,28 @@ test("nextActivitySyncAction gives incoming navigation precedence over stale loc
   const prev = DEFAULT_ACTIVITY_ROUTE
   const incoming = { query: { range: "7d" as const, filter: "problems" as const, q: "builder" }, session: "s-build-2", card: null }
   const staleLocal = { query: { range: "24h" as const, filter: "all" as const, q: "" }, session: "s-build-1", card: null }
-  assert.deepEqual(nextActivitySyncAction(prev, incoming, staleLocal), { action: "apply-incoming", queryChanged: true, qChanged: true })
+  assert.deepEqual(nextActivitySyncAction(prev, incoming, staleLocal, ""), { action: "apply-incoming", queryChanged: true, qChanged: true, text: "builder" })
   const rangeOnly = { query: { range: "7d" as const, filter: "all" as const, q: "" }, session: null, card: null }
-  assert.deepEqual(nextActivitySyncAction(prev, rangeOnly, prev), { action: "apply-incoming", queryChanged: true, qChanged: false })
-  assert.deepEqual(nextActivitySyncAction(incoming, incoming, incoming), { action: "noop" })
+  assert.deepEqual(nextActivitySyncAction(prev, rangeOnly, prev, "retry"), { action: "apply-incoming", queryChanged: true, qChanged: false, text: "retry" })
+  const committed = { query: { range: "24h" as const, filter: "all" as const, q: "builder" }, session: null, card: null }
+  assert.equal(nextActivitySyncAction(prev, prev, committed, "builder ").action, "set-params")
+  assert.deepEqual(nextActivitySyncAction(prev, committed, committed, "builder ", committed), { action: "ack-local" })
+  assert.deepEqual(nextActivitySyncAction(prev, committed, committed, "builder "), { action: "apply-incoming", queryChanged: true, qChanged: true, text: "builder" })
+  assert.deepEqual(nextActivitySyncAction(incoming, incoming, incoming, "builder"), { action: "noop" })
   const localEdit = { ...incoming, session: null }
   assert.equal(nextActivitySyncAction(incoming, incoming, localEdit).action, "set-params")
+})
+
+test("activity search draft round-trip keeps trailing space across local URL ack", () => {
+  const prev = DEFAULT_ACTIVITY_ROUTE
+  const typed = "builder "
+  const committed = { query: { range: "24h" as const, filter: "all" as const, q: "builder" }, session: null, card: null }
+  const write = nextActivitySyncAction(prev, prev, committed, typed)
+  assert.equal(write.action, "set-params")
+  const pending = committed
+  const echo = nextActivitySyncAction(prev, committed, committed, typed, pending)
+  assert.deepEqual(echo, { action: "ack-local" })
+  const afterAck = nextActivitySyncAction(committed, committed, committed, typed, null)
+  assert.deepEqual(afterAck, { action: "noop" })
+  assert.equal(typed, "builder ")
 })

@@ -32,21 +32,34 @@ export function ActivityView() {
   const incomingRoute = readActivityRoute(params)
   const incomingKey = JSON.stringify(incomingRoute)
   const prevIncomingRef = useRef(DEFAULT_ACTIVITY_ROUTE)
+  const pendingWriteRef = useRef<ReturnType<typeof readActivityRoute> | null>(null)
+  const draftRef = useRef(text)
+  draftRef.current = text
 
   useEffect(() => {
     const prev = prevIncomingRef.current
-    const step = nextActivitySyncAction(prev, incomingRoute, { query, session: sessionId, card: cardId })
+    const local = { query, session: sessionId, card: cardId }
+    const step = nextActivitySyncAction(prev, incomingRoute, local, draftRef.current, pendingWriteRef.current)
+    if (step.action === "ack-local") {
+      prevIncomingRef.current = incomingRoute
+      pendingWriteRef.current = null
+      return
+    }
     if (step.action === "apply-incoming") {
+      pendingWriteRef.current = null
       prevIncomingRef.current = incomingRoute
       if (step.queryChanged) {
         setQuery((prevQuery) => step.qChanged ? incomingRoute.query : { ...prevQuery, range: incomingRoute.query.range, filter: incomingRoute.query.filter })
-        if (step.qChanged) setText(incomingRoute.query.q)
+        if (step.qChanged) setText(step.text)
       }
       if (prev.session !== incomingRoute.session) setSessionId(incomingRoute.session)
       if (prev.card !== incomingRoute.card) setCardId(incomingRoute.card)
       return
     }
-    if (step.action === "set-params") router.setParams(step.params)
+    if (step.action === "set-params") {
+      pendingWriteRef.current = local
+      router.setParams(step.params)
+    }
   }, [incomingKey, query, sessionId, cardId, router])
 
   useEffect(() => {
