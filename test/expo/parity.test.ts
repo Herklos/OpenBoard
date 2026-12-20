@@ -115,6 +115,49 @@ function approveButtonForCardExpr(cardTitle: string) {
   })()`
 }
 
+function logButtonForCardExpr(cardId: string) {
+  return `(() => {
+    return [...document.querySelectorAll("[role=button]")].find((btn) => {
+      if (!btn.innerText.includes("View log ·")) return false;
+      let cur = btn.parentElement;
+      while (cur && cur !== document.body) {
+        const logs = [...cur.querySelectorAll("[role=button]")].filter((e) => e.innerText.includes("View log ·"));
+        const cardHit = [...cur.querySelectorAll("[role=button], [role=link], span, div, p")].some((e) => e.childNodes.length && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() === ${JSON.stringify(cardId)}));
+        if (cardHit && logs.length === 1 && logs[0] === btn) return true;
+        cur = cur.parentElement;
+      }
+      return false;
+    }) || null;
+  })()`
+}
+
+function expoFinishedCardsExpr(count: number) {
+  return `(() => [...document.querySelectorAll("div")].some((el) => {
+    const kids = [...el.children];
+    return kids.length >= 2 && kids[0].textContent?.trim() === "Cards finished" && kids[1].textContent?.trim() === ${JSON.stringify(String(count))};
+  }))()`
+}
+
+const EXPO_OVERFLOW = `(() => {
+  const root = document.documentElement;
+  const clipped = [];
+  if (root.scrollWidth > root.clientWidth + 1) clipped.push("root");
+  for (const el of document.querySelectorAll("*")) {
+    const style = getComputedStyle(el);
+    const oy = style.overflowY;
+    if (oy !== "auto" && oy !== "scroll") continue;
+    const ox = style.overflowX;
+    if (ox === "auto" || ox === "scroll") continue;
+    if (el.scrollWidth > el.clientWidth + 1) clipped.push(el.tagName.toLowerCase() + (el.getAttribute("data-testid") ? "#" + el.getAttribute("data-testid") : ""));
+  }
+  return {
+    scrollW: root.scrollWidth,
+    clientW: root.clientWidth,
+    clipped,
+    bg: getComputedStyle(document.querySelector('[data-testid="app-shell"]')).backgroundColor,
+  };
+})()`
+
 test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+light, and interactive flows", { skip: chromeSkip(findChrome(), process.env), timeout: 240_000 }, async () => {
   built()
   const browser = findChrome()
@@ -197,11 +240,11 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
           const expoReady = await chrome.until(`document.body && document.querySelector('[data-testid="app-shell"]') && getComputedStyle(document.querySelector('[data-testid="app-shell"]')).backgroundColor === ${JSON.stringify(scheme.bg)} && ${expoNeed.map((s) => `document.body.innerText.includes(${JSON.stringify(s)})`).join(" && ")}`)
           assert.equal(expoReady, true, `Expo ${vp.name} ${scheme.name} ${route.name} renders live fixture content`)
           if (route.name === "stats") {
-            const matched = await chrome.until('/Cards finished[\\s\\S]{0,40}\\b2\\b/i.test(document.body.innerText)')
+            const matched = await chrome.until(expoFinishedCardsExpr(2))
             assert.equal(matched, true, `Expo ${vp.name} ${scheme.name} stats shows Cards finished = 2`)
           }
-          const check = JSON.parse(String(await chrome.read(`JSON.stringify({ scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth, bg: getComputedStyle(document.querySelector('[data-testid="app-shell"]')).backgroundColor })`))) as { scrollW: number; clientW: number; bg: string }
-          assert.ok(check.scrollW <= check.clientW + 1, `Expo ${vp.name} ${scheme.name} ${route.name} overflow: ${check.scrollW} > ${check.clientW}`)
+          const check = JSON.parse(String(await chrome.read(`JSON.stringify(${EXPO_OVERFLOW})`))) as { scrollW: number; clientW: number; clipped: string[]; bg: string }
+          assert.deepEqual(check.clipped, [], `Expo ${vp.name} ${scheme.name} ${route.name} overflow: ${check.clipped.join(", ") || `${check.scrollW} > ${check.clientW}`}`)
           assert.equal(check.bg, scheme.bg, `Expo ${vp.name} ${scheme.name} ${route.name} applies ${scheme.name} theme surface`)
           if (vp.mobile) {
             const phoneNav = JSON.parse(String(await chrome.read(`JSON.stringify((() => {
@@ -273,14 +316,15 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
       return input.value;
     })()`)
     assert.equal(await chrome.until('location.search.includes("q=builder") && document.querySelector(\'input[aria-label="Filter by role, card or tag"]\')?.value === "builder"'), true, "Expo activity search debounce commits q= to URL")
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.includes("View log ·"))')
+    assert.equal(await chrome.until(`Boolean(${logButtonForCardExpr("T-1")}) && document.body.innerText.includes("T-1") && !document.body.innerText.includes("S-2")`), true, "Expo activity filter shows builder T-1 row")
+    await clickCenter(chrome, logButtonForCardExpr("T-1"))
     assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("npm test -- retry") && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("Step 1")'), true, "Expo SessionLogSheet renders seeded transcript")
-    assert.equal(await chrome.until('location.search.includes("q=builder") && location.search.includes("session=")'), true, "Expo session drawer ack keeps committed search in URL")
-    const activitySearchUrl = String(await chrome.read("location.pathname + location.search"))
+    assert.equal(await chrome.until('(() => { const q = new URLSearchParams(location.search); return q.get("q") === "builder" && q.get("session") === "s-build-1"; })()'), true, "Expo session drawer ack keeps committed search and exact session in URL")
+    const activityOpenUrl = String(await chrome.read("location.pathname + location.search"))
     await clickCenter(chrome, 'document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\')')
-    assert.equal(await chrome.until('!document.querySelector(\'[data-testid="session-log"]\')'), true, "Expo SessionLogSheet closes")
-    await chrome.send("Page.navigate", { url: `${base}${activitySearchUrl}` })
-    assert.equal(await chrome.until('location.search.includes("q=builder") && document.querySelector(\'input[aria-label="Filter by role, card or tag"]\')?.value === "builder" && document.body.innerText.includes("T-1")'), true, "Expo reload restores committed activity search from URL")
+    assert.equal(await chrome.until('!document.querySelector(\'[data-testid="session-log"]\') && (() => { const s = new URLSearchParams(location.search).get("session"); return !s; })()'), true, "Expo SessionLogSheet closes and clears session from URL")
+    await chrome.send("Page.navigate", { url: `${base}${activityOpenUrl}` })
+    assert.equal(await chrome.until('(() => { const q = new URLSearchParams(location.search); return q.get("q") === "builder" && q.get("session") === "s-build-1" && Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("npm test -- retry"); })()'), true, "Expo reload of open session URL restores search and transcript")
     await assertNoErrors(chrome, "Expo 1440 dark activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/activity` })
@@ -303,15 +347,15 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await assertNoErrors(chrome, "Preact 1440 dark agents->activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/x/stats` })
-    assert.equal(await chrome.until('(() => { if (!/Cards finished[\\s\\S]{0,40}\\b2\\b/i.test(document.body?.innerText || "")) return false; const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()'), true, "Expo Stats starts on 7 days")
+    assert.equal(await chrome.until(`(() => { if (!(${expoFinishedCardsExpr(2)})) return false; const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()`), true, "Expo Stats starts on 7 days with Cards finished = 2")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')
-    assert.equal(await chrome.until('(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d")); })()'), true, "Expo Stats switches to 30 days and updates URL")
+    assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats switches to 30 days, updates URL, and shows Cards finished = 3")
     await assertNoErrors(chrome, "Expo 1440 dark stats", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/stats` })
-    assert.equal(await chrome.until('(() => { const b7 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()'), true, "Preact Stats starts on 7 days")
+    assert.equal(await chrome.until('(() => { const b7 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true" && document.querySelector(".kpis p strong")?.textContent?.trim() === "2"); })()'), true, "Preact Stats starts on 7 days with finished cards = 2")
     await clickCenter(chrome, '[...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days")')
-    assert.equal(await chrome.until('(() => { const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.hash.includes("since=30d")); })()'), true, "Preact Stats switches to 30 days and updates hash")
+    assert.equal(await chrome.until('(() => { const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.hash.includes("since=30d") && document.querySelector(".kpis p strong")?.textContent?.trim() === "3"); })()'), true, "Preact Stats switches to 30 days, updates hash, and shows finished cards = 3")
     await assertNoErrors(chrome, "Preact 1440 dark stats", cdpErrors)
 
     // 820 light: Full Product tab switching (Signals -> Decisions -> Context) on both Expo and Preact
