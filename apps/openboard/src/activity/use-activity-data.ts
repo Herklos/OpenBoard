@@ -55,6 +55,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
         lastKeyRef.current = key
         setRows([])
         setPage(null)
+        setCursor(null)
       }
       setLoading(true)
       client.getActivity({ range, filter, q: q || undefined, signal: request.signal }).then((next) => {
@@ -94,7 +95,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
   }, [active.baseUrl, token])
 
   const loadMore = useCallback(() => {
-    if (!cursor) return
+    if (!cursor || loading || loadingMore) return
     const nextState = beginLoadMore(loadState.current)
     if (!nextState || nextState.moreToken == null) return
     loadState.current = nextState
@@ -116,7 +117,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
       loadState.current = finishLoadMore(loadState.current, token)
       setLoadingMore(loadState.current.loadingMore)
     })
-  }, [client, cursor, filter, q, range])
+  }, [client, cursor, filter, loading, loadingMore, q, range])
 
   return { page, rows, cursor, loading, loadingMore, error, refresh, loadMore }
 }
@@ -127,6 +128,8 @@ export type SessionLogData = {
   status: "idle" | "loading" | "ready" | "missing" | "error"
   error: string | null
   more: boolean
+  loading: boolean
+  loadingMore: boolean
   refresh: () => void
   loadMore: () => void
 }
@@ -138,10 +141,13 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   const [status, setStatus] = useState<SessionLogData["status"]>(sessionId ? "loading" : "idle")
   const [error, setError] = useState<string | null>(null)
   const [more, setMore] = useState(false)
+  const [loading, setLoading] = useState(Boolean(sessionId))
+  const [loadingMore, setLoadingMore] = useState(false)
   const cursorRef = useRef(0)
   const genRef = useRef<string | undefined>(undefined)
   const fbRef = useRef<number | undefined>(undefined)
   const reqRef = useRef(0)
+  const abortRef = useRef<AbortController | null>(null)
   const seenRef = useRef(sessionId)
   if (seenRef.current !== sessionId) {
     seenRef.current = sessionId
@@ -149,17 +155,26 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
     setLines([])
     setError(null)
     setMore(false)
+    setLoading(Boolean(sessionId))
+    setLoadingMore(false)
     setStatus(sessionId ? "loading" : "idle")
   }
 
   const pull = useCallback((session: string, mode: "replace" | "more") => {
     const id = ++reqRef.current
+    abortRef.current?.abort()
     const request = new AbortController()
+    abortRef.current = request
     if (mode === "replace") {
       cursorRef.current = 0
       genRef.current = undefined
       fbRef.current = undefined
+      setMore(false)
+      setLoading(true)
+      setLoadingMore(false)
       setStatus("loading")
+    } else {
+      setLoadingMore(true)
     }
     client.getSessionLog(session, {
       after: mode === "more" ? cursorRef.current : undefined,
@@ -177,8 +192,12 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       setMore(next.more === true)
       setError(null)
       setStatus("ready")
+      setLoading(false)
+      setLoadingMore(false)
     }).catch((reason: unknown) => {
       if (id !== reqRef.current || ignored(reason)) return
+      setLoading(false)
+      setLoadingMore(false)
       if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
         setStatus("missing")
         setPage(null)
@@ -199,12 +218,18 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   }, [pull, sessionId])
 
   const refresh = useCallback(() => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setMore(false)
+    setLoading(true)
+    setLoadingMore(false)
     if (sessionId) pull(sessionId, "replace")
   }, [pull, sessionId])
 
   const loadMore = useCallback(() => {
-    if (sessionId && more) pull(sessionId, "more")
-  }, [more, pull, sessionId])
+    if (!sessionId || !more || loading || loadingMore) return
+    pull(sessionId, "more")
+  }, [loading, loadingMore, more, pull, sessionId])
 
-  return { page, lines, status, error, more, refresh, loadMore }
+  return { page, lines, status, error, more, loading, loadingMore, refresh, loadMore }
 }

@@ -6,6 +6,7 @@ import {
   beginLoadMore,
   createActivityLoadState,
   finishLoadMore,
+  activityVerb,
   formatActivitySentence,
   formatCostUsd,
   formatDayHeading,
@@ -128,6 +129,22 @@ test("activity sentence and formatting helpers", () => {
   assert.equal(
     formatActivitySentence({ ts: "", day: "", clock: "", kind: "runner", card: null, actor: "runner", summary: "Runner paused", eventCount: 2 }),
     "Runner paused ×2",
+  )
+  assert.equal(activityVerb("worked"), "worked on")
+  assert.equal(activityVerb("held"), "asked about")
+  assert.equal(activityVerb("handed"), "left a handoff on")
+  assert.equal(activityVerb("approved"), "approved")
+  assert.equal(
+    formatActivitySentence({ ts: "", day: "", clock: "", kind: "card", card: "TASK-1", verb: "worked", actor: "builder", summary: "", eventCount: 1 }),
+    "builder worked on TASK-1",
+  )
+  assert.equal(
+    formatActivitySentence({ ts: "", day: "", clock: "", kind: "card", card: "TASK-3", verb: "held", actor: "planner", summary: "", eventCount: 1 }),
+    "planner asked about TASK-3",
+  )
+  assert.equal(
+    formatActivitySentence({ ts: "", day: "", clock: "", kind: "card", card: "TASK-4", verb: "handed", actor: "builder", summary: "", eventCount: 1 }),
+    "builder left a handoff on TASK-4",
   )
   assert.equal(
     formatActivitySentence({ ts: "", day: "", clock: "", kind: "card", card: "TASK-2", verb: "approved", actor: "you", who: { kind: "you", name: "You" }, summary: "", eventCount: 1 }),

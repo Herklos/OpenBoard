@@ -19,7 +19,7 @@ export function RejectedSection({ items, writeMode, busy, onOpen, onRetry, onDis
   if (!items.length) return null
   return (
     <View style={{ gap: theme.space[2] }}>
-      <Text style={{ ...ink, fontSize: theme.typography.section.fontSize, lineHeight: theme.typography.section.lineHeight, fontWeight: "700" }}>Rejected</Text>
+      <Text style={{ ...ink, fontSize: theme.typography.section.fontSize, lineHeight: theme.typography.section.lineHeight, fontWeight: "700" }}>Rejected inbox files</Text>
       {items.map((item) => {
         const shown = open === item.id
         return (

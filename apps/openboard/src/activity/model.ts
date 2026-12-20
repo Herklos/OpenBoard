@@ -101,12 +101,25 @@ export function groupActivityByDay(rows: ActivityRow[], days: ActivityDay[]): Ac
   return groups
 }
 
+const ACTIVITY_VERB: Record<string, string> = {
+  worked: "worked on",
+  approved: "approved",
+  created: "created",
+  held: "asked about",
+  edited: "edited",
+  handed: "left a handoff on",
+}
+
+export function activityVerb(verb: string | undefined): string {
+  if (!verb) return "updated"
+  return ACTIVITY_VERB[verb] ?? verb
+}
+
 export function formatActivitySentence(row: ActivityRow): string {
   const name = row.who?.name || row.actor
   if (row.signal && row.card) return `${name} created ${row.card} from signal ${row.signal}`
   if (row.kind === "runner" && row.eventCount > 1) return `${row.summary} ×${row.eventCount}`
-  if (row.card && row.verb && row.verb !== "updated") return `${name} ${row.verb} ${row.card}`
-  if (row.card) return `${name} ${row.verb || "updated"} ${row.card}`
+  if (row.card) return `${name} ${activityVerb(row.verb)} ${row.card}`
   return row.summary.startsWith(name) ? row.summary : `${name} ${row.summary}`
 }
 

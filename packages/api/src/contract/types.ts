@@ -64,6 +64,7 @@ export type NeedItem = {
   decision?: string
   sameAs?: string[]
   sameAsHash?: string
+  commands?: string[]
 }
 
 export type SettledRow = {

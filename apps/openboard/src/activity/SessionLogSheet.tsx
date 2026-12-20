@@ -45,8 +45,8 @@ export function SessionLogSheet({ sessionId, onClose }: { sessionId: string | nu
           <Text style={muted}>Log capped at 2 MB. Later tool calls are listed without output.</Text>
         ) : null}
         <View style={{ flexDirection: "row", gap: theme.space[2] }}>
-          <Button size="sm" variant="secondary" onPress={log.refresh}>Refresh</Button>
-          {log.more ? <Button size="sm" variant="ghost" onPress={log.loadMore}>Load more</Button> : null}
+          <Button size="sm" variant="secondary" disabled={log.loading || log.loadingMore} onPress={log.refresh}>Refresh</Button>
+          {log.more ? <Button size="sm" variant="ghost" disabled={log.loading || log.loadingMore} onPress={log.loadMore}>Load more</Button> : null}
         </View>
       </ScrollView>
     </Dialog>

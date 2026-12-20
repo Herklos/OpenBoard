@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, subscribeLive, type InboxItem, type NeedItem, type NeedsSuggestions, type SettledView } from "@openboard/api"
 import { actionErrorMessage } from "../board/card-model"
 import { useInstances } from "../instances/context"
-import { extractNeedsView, extractQueuedItems, extractRefusedItems, type RefusedItem } from "./model"
+import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "Request failed"
@@ -121,7 +121,19 @@ export function useNeedsData(): NeedsData {
   }, [])
 
   const runAction = useCallback((key: string, payload: Record<string, unknown>, channel?: "pause") => {
-    if (channel === "pause") return run(key, () => client.postSettingsPause({ paused: false }))
+    if (channel === "pause") {
+      return run(key, async () => {
+        const pause = await client.postSettingsPause({ paused: false })
+        const settings = await client.getSettings()
+        const record = settings && typeof settings === "object" ? settings as { path?: string; version?: string; values?: Record<string, unknown> } : null
+        if (record?.values?.["runner.enabled"] !== false) return pause
+        await client.putSettings({
+          files: { [record.path ?? ""]: record.version ?? "" },
+          changes: [{ key: "runner.enabled", value: true }],
+        })
+        return pause
+      })
+    }
     const action = typeof payload.action === "string" ? payload.action : ""
     const idempotent = action === "approve" || action === "reject" || action === "choose"
     return run(key, async () => {
@@ -132,9 +144,14 @@ export function useNeedsData(): NeedsData {
         clickIds.current.set(key, clickId)
         if (!given) body = { ...payload, clickId }
       }
-      const result = await client.postAction(body)
-      if (idempotent && !actionErrorMessage(result)) clickIds.current.delete(key)
-      return result
+      try {
+        const result = await client.postAction(body)
+        if (idempotent && !shouldKeepClickId(result.status)) clickIds.current.delete(key)
+        return result
+      } catch (error) {
+        if (idempotent && !shouldKeepClickId(error)) clickIds.current.delete(key)
+        throw error
+      }
     })
   }, [client, run])
   const retryRejected = useCallback(async (id: string) => { await run(`retry:${id}`, () => client.retryRejected(id)) }, [client, run])

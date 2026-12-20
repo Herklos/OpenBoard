@@ -90,6 +90,11 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
           ))}
         </View>
       ) : null}
+      {(item.commands ?? []).length ? (
+        <View style={{ marginTop: theme.space[2], gap: 4 }}>
+          {item.commands?.map((command) => <Text key={command} style={muted}>{command}</Text>)}
+        </View>
+      ) : null}
       {blockers.length ? (
         <View style={{ marginTop: theme.space[2], gap: 4 }}>
           {blockers.map((row, index) => (

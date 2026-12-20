@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createApiClient, type FetchLike, type Inbox, type NeedItem, type SettledRow, type Snapshot } from "../../packages/api/src/index.ts"
+import { ApiError, createApiClient, type FetchLike, type Inbox, type NeedItem, type SettledRow, type Snapshot } from "../../packages/api/src/index.ts"
 import {
   activeNeedsCount,
   buildAnswerPayload,
@@ -14,6 +14,7 @@ import {
   buildRunnerResumePayload,
   buildSettledAckPayload,
   classifyNeedSection,
+  shouldKeepClickId,
   extractNeedsView,
   extractQueuedItems,
   extractRefusedItems,
@@ -180,7 +181,7 @@ test("stuck runner actions match pause, runner_resume, and loop requeue", () => 
   const loop = resolveNeedActions({ id: "TASK-1", parked: { reason: "loop_guard" } })
   assert.deepEqual(loop, [
     { verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true },
-    { verb: "cancel", label: "Archive", needsNote: false, optionalNote: true },
+    { verb: "cancel", label: "Archive", needsNote: true },
   ])
   assert.deepEqual(buildRequeuePayload({ id: "TASK-1", parked: { reason: "loop_guard" } }), { action: "requeue", id: "TASK-1" })
 })
@@ -192,9 +193,21 @@ test("breaker roles resume like runners and loop-parked cards can be archived", 
   assert.equal(buildRunnerResumePayload({ id: "breaker:" }), null)
 
   const parked = { id: "TASK-1", parked: { reason: "loop_guard" as const } }
-  assert.equal(resolveNeedActions(parked).some((action) => action.verb === "cancel" && action.label === "Archive" && action.optionalNote === true), true)
-  assert.deepEqual(buildCancelPayload(parked), { action: "cancel", id: "TASK-1" })
+  assert.equal(resolveNeedActions(parked).some((action) => action.verb === "cancel" && action.label === "Archive" && action.needsNote === true && action.optionalNote === undefined), true)
+  assert.equal(buildCancelPayload(parked), null)
+  assert.equal(buildCancelPayload(parked, "   "), null)
   assert.deepEqual(buildCancelPayload(parked, "  stuck  "), { action: "cancel", id: "TASK-1", note: "stuck" })
+})
+
+test("clickId is kept only when the server may not have answered", () => {
+  assert.equal(shouldKeepClickId(200), false)
+  assert.equal(shouldKeepClickId(400), false)
+  assert.equal(shouldKeepClickId(409), false)
+  assert.equal(shouldKeepClickId(new ApiError("conflict", false, "stale", 409)), false)
+  assert.equal(shouldKeepClickId(new ApiError("http", false, "bad", 400)), false)
+  assert.equal(shouldKeepClickId(new ApiError("network", true, "offline")), true)
+  assert.equal(shouldKeepClickId(new ApiError("timeout", true, "timed out")), true)
+  assert.equal(shouldKeepClickId(new Error("socket hang up")), true)
 })
 
 test("needs action payload builders enforce required fields and match server contract", () => {

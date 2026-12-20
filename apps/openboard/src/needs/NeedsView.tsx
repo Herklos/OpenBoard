@@ -48,7 +48,7 @@ export function NeedsView() {
           <Text accessibilityRole="header" style={{ ...ink, fontSize: theme.typography.section.fontSize + (isPhone ? 4 : 8), lineHeight: theme.typography.section.lineHeight + 8, fontWeight: "700" }}>Needs me</Text>
           <Text style={muted}>{count} waiting{oldest !== null ? ` · oldest ${formatAge(oldest)}` : ""}</Text>
         </View>
-        {data.error ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.error}</Text> : null}
+        {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.error}</Text> : null}
         {data.actionError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.actionError}</Text> : null}
         {data.loading && !data.items.length ? <Text style={muted}>Loading…</Text> : null}
         {!data.writeMode && !data.loading ? <Text style={muted}>Read-only. Actions are unavailable.</Text> : null}

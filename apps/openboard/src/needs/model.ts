@@ -1,4 +1,4 @@
-import type { Inbox, InboxItem, NeedItem, NeedOption, NeedsView, SettledRow, Snapshot } from "@openboard/api"
+import { ApiError, type Inbox, type InboxItem, type NeedItem, type NeedOption, type NeedsView, type SettledRow, type Snapshot } from "@openboard/api"
 
 export type NeedSection = "stuck" | "approval" | "blocked" | "question"
 
@@ -109,7 +109,7 @@ export function resolveNeedActions(item: NeedItem): NeedAction[] {
   if (loopGuard(item)) {
     return [
       { verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true },
-      { verb: "cancel", label: "Archive", needsNote: false, optionalNote: true },
+      { verb: "cancel", label: "Archive", needsNote: true },
     ]
   }
   const resume = buildRunnerResumePayload(item)
@@ -192,9 +192,19 @@ export function buildRequeuePayload(item: NeedItem, note?: string): ActionBody {
   return { action: "requeue", id: item.id, ...(trimmed ? { note: trimmed } : {}) }
 }
 
-export function buildCancelPayload(item: NeedItem, note?: string): ActionBody {
+export function buildCancelPayload(item: NeedItem, note?: string): ActionBody | null {
   const trimmed = note?.trim() ?? ""
-  return { action: "cancel", id: item.id, ...(trimmed ? { note: trimmed } : {}) }
+  if (!trimmed) return null
+  return { action: "cancel", id: item.id, note: trimmed }
+}
+
+export function shouldKeepClickId(errorOrStatus: unknown): boolean {
+  if (typeof errorOrStatus === "number") return false
+  if (errorOrStatus instanceof ApiError) return typeof errorOrStatus.status !== "number"
+  if (errorOrStatus && typeof errorOrStatus === "object" && "status" in errorOrStatus) {
+    return typeof (errorOrStatus as { status?: unknown }).status !== "number"
+  }
+  return true
 }
 
 export function buildAnswerPayload(item: NeedItem, text: string): Record<string, unknown> | null {
