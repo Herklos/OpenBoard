@@ -372,7 +372,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     assert.match(actions, /Open this view by default/)
     assert.match(actions, /Copy link/)
     assert.match(actions, /Delete/)
-    await page.read(`Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (text) => { window.__copied = text; return Promise.resolve() } } })`)
+    await page.read(`window.__copied = ""; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (text) => { window.__copied = text; return Promise.resolve() } } })`)
     await page.read(`(() => { if (!document.querySelector("[data-view-actions]")) { document.querySelector("[data-view-more='Mine']")?.click() } document.querySelector("[data-view-link='Mine']")?.click(); return true })()`)
     const copied = Date.now() + 3_000
     let link = ""
@@ -381,10 +381,26 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
       if (link.includes("scope=ops")) break
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
+    assert.match(link, /^https?:\/\//)
     assert.match(link, /scope=ops/)
-    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
-    const def = Date.now() + 3_000
-    while (Date.now() < def && !await page.read(`Boolean(document.querySelector("[data-view-default='Mine']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=ops" }])); true`)
+    await page.send("Page.navigate", { url: link })
+    const linked = Date.now() + 20_000
+    while (Date.now() < linked) {
+      const place = String(await page.read("location.pathname + location.search + location.hash") ?? "")
+      const ready = await page.read(`Boolean(document.querySelector("[data-marker='views']"))`)
+      if (place.includes("scope=ops") && ready) break
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
+    assert.match(String(await page.read("location.pathname + location.search + location.hash") ?? ""), /scope=ops/)
+    assert.equal(await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`), false)
+    await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=ops" }])); true`)
+    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); if (!document.querySelector("[data-view-more='Mine']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
+    const def = Date.now() + 5_000
+    while (Date.now() < def && !await page.read(`Boolean(document.querySelector("[data-view-default='Mine']"))`)) {
+      await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
     await page.read(`document.querySelector("[data-view-default='Mine']")?.click()`)
     assert.equal(await page.read(`localStorage.getItem("openboard.view.default")`), "Mine")
     await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)

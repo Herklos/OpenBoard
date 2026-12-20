@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
-import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { actionErrorMessage, createActionGuard, fetchOlderCardEvents, mergeCardEvents, timelineAfterEventsPage } from "./card-model"
 import { useInstances } from "../instances/context"
 
@@ -24,7 +24,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
   const [data, setData] = useState<BoardPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => void | Promise<unknown>) | null>(null)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
   const { scope, q, epic, agent, type, blocked, done } = query
   const key = `${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
@@ -51,7 +51,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
       return () => { live = false }
     }
     setLoading(true)
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
@@ -61,11 +61,12 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
         setData(next)
         setError(null)
         setLoading(false)
+        notifyRecovered()
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
-        throw reason
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
@@ -80,7 +81,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
   useEffect(() => subscribeBoardLive((event) => {
     if (event.type === "changed" || event.type === "poll") void loadRef.current?.()
   }), [])
-  useEffect(() => registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve()), [])
+  useEffect(() => registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve()), [])
 
   return { data, loading, error, refresh }
 }
@@ -90,7 +91,7 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
   const [data, setData] = useState<RoadmapPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => void | Promise<unknown>) | null>(null)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -117,7 +118,7 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
       }
     }
     setLoading(true)
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
@@ -127,11 +128,12 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
         setData(next)
         setError(null)
         setLoading(false)
+        notifyRecovered()
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
-        throw reason
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
@@ -139,7 +141,7 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
     const offLive = subscribeBoardLive((event) => {
       if (event.type === "changed" || event.type === "poll") void load()
     })
-    const offJob = registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve())
+    const offJob = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
     return () => {
       live = false
       loadRef.current = null

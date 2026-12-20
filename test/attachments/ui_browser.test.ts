@@ -227,7 +227,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     assert.equal(await page.until(`document.body.innerText.includes("2 of 2")`), true)
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
-    assert.equal(await page.until(`!document.body.innerText.includes("1 of 2") && document.querySelector(".drawer")`), true)
+    assert.equal(await page.until(`!document.querySelector("[data-lightbox], [aria-label='Attachment preview']") && document.querySelector(".drawer")`), true)
     const add = release()
     add.catch(() => undefined)
     await page.setFile(".drawer [data-attach]", [small])

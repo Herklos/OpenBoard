@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type ContextPayload, type ContextSuggestion, type DecisionItem, type RuleItem, type RulesPayload, type SignalItem, type StatsPayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { actionResultError, buildStatsSummary, normalizeStatsSince, summarizeContextRules, type ProductScreen, type StatsSince, type StatsSummary } from "./model"
 
 function message(error: unknown): string {
@@ -48,7 +48,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
   const [pendingCount, setPendingCount] = useState(0)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const loadRef = useRef<(() => Promise<unknown> | undefined) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown> | undefined) | null>(null)
   const busyRef = useRef<string | null>(null)
   const contextHold = useRef<ContextPayload | null>(null)
   const rulesHold = useRef<RulesPayload | null>(null)
@@ -59,7 +59,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
@@ -117,11 +117,12 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         if (!live || id !== reqId) return
         setError(null)
         setLoading(false)
+        notifyRecovered()
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
-        throw reason
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
@@ -129,7 +130,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     const off = subscribeBoardLive((event) => {
       if (event.type === "changed" || event.type === "poll" || event.type === "inbox") void loadRef.current?.()
     })
-    const job = registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve())
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
     return () => {
       live = false
       loadRef.current = null

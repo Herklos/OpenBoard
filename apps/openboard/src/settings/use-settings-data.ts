@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type ModelsPayload, type SettingsPayload, type StoragePayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { buildFallbackRoleRows, buildRoutingSummary, buildRunnerLimitSummary, buildStorageSummary, runnerIsPaused, type FallbackRoleRow, type RoutingSummary, type RunnerLimitSummary, type StorageSummary } from "./model"
 
 function message(error: unknown): string {
@@ -35,7 +35,7 @@ export function useSettingsData(): SettingsData {
   const [limit, setLimit] = useState<RunnerLimitSummary>(EMPTY_LIMIT)
   const [chains, setChains] = useState<FallbackRoleRow[]>([])
   const [storage, setStorage] = useState<StorageSummary | null>(null)
-  const loadRef = useRef<(() => Promise<unknown> | undefined) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown> | undefined) | null>(null)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -43,7 +43,7 @@ export function useSettingsData(): SettingsData {
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
@@ -69,11 +69,12 @@ export function useSettingsData(): SettingsData {
         setStorage(store ? buildStorageSummary(store) : null)
         setError(null)
         setLoading(false)
+        notifyRecovered()
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
-        throw reason
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
@@ -81,7 +82,7 @@ export function useSettingsData(): SettingsData {
     const off = subscribeBoardLive((event) => {
       if (event.type === "changed" || event.type === "poll") void loadRef.current?.()
     })
-    const job = registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve())
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
     return () => {
       live = false
       loadRef.current = null

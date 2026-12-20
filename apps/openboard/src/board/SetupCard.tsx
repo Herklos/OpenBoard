@@ -57,7 +57,7 @@ export function SetupCard({ write }: { write: boolean }) {
               ) : row.link === "context" ? (
                 <span style={ink}><b style={ink}>{row.label}</b> <a href="#/product/context" style={link}>Open Context</a></span>
               ) : (
-                <span style={ink}><b style={ink}>{row.label}</b> <a href="#screen=home" style={link} onClick={(event) => { event.preventDefault(); openComposer("spec") }}>New spec</a></span>
+                <span style={ink}><b style={ink}>{row.label}</b> <a href="#screen=home" style={link} aria-disabled={write ? undefined : "true"} onClick={(event) => { event.preventDefault(); if (write) openComposer("spec") }}>New spec</a></span>
               )
             ) : <Text style={ink}>{row.label}</Text>}
           </View>

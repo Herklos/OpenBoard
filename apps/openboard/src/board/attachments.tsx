@@ -9,15 +9,21 @@ const MAX = 10 * 1024 * 1024
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/
 type FileRow = { sha256: string; name: string; type?: string; bytes?: number }
 type Pending = { name: string; state: "up" | "done" | "bad"; sha256?: string; note?: string }
+let lightboxOpen = false
+export function attachmentLightboxOpen(): boolean { return lightboxOpen }
 
-function putFile(file: File, token: string): Promise<{ sha256?: string }> {
+function putFile(file: File, token: string): Promise<{ sha256: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open("PUT", "/api/attachment")
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`)
-    xhr.setRequestHeader("X-Filename", file.name)
+    xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name))
     xhr.onload = () => {
-      try { resolve(JSON.parse(xhr.responseText) as { sha256?: string }) } catch { reject(new Error("upload")) }
+      try {
+        const body = JSON.parse(xhr.responseText) as { sha256?: string }
+        if (xhr.status >= 200 && xhr.status < 300 && typeof body.sha256 === "string" && body.sha256) resolve({ sha256: body.sha256 })
+        else reject(new Error("upload"))
+      } catch { reject(new Error("upload")) }
     }
     xhr.onerror = () => reject(new Error("upload"))
     xhr.send(file)
@@ -38,10 +44,20 @@ async function saveAttachment(sha: string, name: string, token: string): Promise
   URL.revokeObjectURL(link.href)
 }
 
+function mergeFiles(files: FileRow[], added: FileRow[], gone: string | null): FileRow[] {
+  const seen = new Set<string>()
+  const rows: FileRow[] = []
+  for (const file of [...files, ...added]) {
+    if (file.sha256 === gone || seen.has(file.sha256)) continue
+    seen.add(file.sha256)
+    rows.push(file)
+  }
+  return rows
+}
+
 export function ComposerFiles({ onChange, onBusy }: { onChange: (files: { sha256: string; name: string }[]) => void; onBusy?: (up: boolean) => void }) {
   const { token } = useInstances()
   const [rows, setRows] = useState<Pending[]>([])
-  const taken = useRef("")
   useEffect(() => {
     onChange(rows.filter((row) => row.state === "done" && row.sha256).map((row) => ({ sha256: row.sha256!, name: row.name })))
     onBusy?.(rows.some((row) => row.state === "up"))
@@ -49,17 +65,19 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: { sha256
   if (Platform.OS !== "web") return null
   const take = (list: FileList | null) => {
     const file = list?.[0]
-    if (!file || taken.current === file.name) return
-    taken.current = file.name
+    if (!file) return
+    if (rows.some((row) => row.name === file.name && row.state === "up")) return
     if (file.size > MAX) {
-      setRows((prev) => prev.concat([{ name: file.name, state: "bad", note: "Over 10 MB" }]))
+      setRows((prev) => prev.filter((row) => row.name !== file.name).concat([{ name: file.name, state: "bad", note: "Over 10 MB" }]))
       return
     }
     onBusy?.(true)
-    setRows((prev) => prev.concat([{ name: file.name, state: "up" }]))
+    setRows((prev) => prev.filter((row) => !(row.name === file.name && row.state !== "done")).concat([{ name: file.name, state: "up" }]))
     putFile(file, token).then((body) => {
       setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "done", sha256: body.sha256 } : row))
-    }).catch(() => setRows((prev) => prev.filter((row) => !(row.name === file.name && row.state === "up"))))
+    }).catch(() => {
+      setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "bad", note: "Upload failed" } : row))
+    })
   }
   const bad = rows.some((row) => row.state === "bad")
   return (
@@ -77,7 +95,7 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: { sha256
           <button type="button" className="att-x" aria-label={`Remove ${row.name}`} onClick={() => setRows((prev) => prev.filter((item) => item !== row))}>×</button>
         </div>
       ))}
-      {bad ? <p id="composer-hint">That file is over 10 MB and won't be attached.</p> : null}
+      {bad ? <p id="composer-hint">{rows.some((row) => row.note === "Over 10 MB") ? "That file is over 10 MB and won't be attached." : "That file could not be attached."}</p> : null}
     </div>
   )
 }
@@ -88,14 +106,15 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const { theme } = useTheme()
   const [gone, setGone] = useState<string | null>(null)
   const [timer, setTimer] = useState<ReturnType<typeof setTimeout> | null>(null)
-  const [light, setLight] = useState<number | null>(null)
+  const [light, setLightState] = useState<number | null>(null)
+  const setLight = (value: number | null) => { lightboxOpen = value !== null; setLightState(value) }
   const [added, setAdded] = useState<FileRow[]>([])
   const [previews, setPreviews] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pendingRef = useRef<string | null>(null)
   const undoRef = useRef<() => void>(() => {})
-  const rows = [...files, ...added].filter((file) => file.sha256 !== gone)
+  const rows = mergeFiles(files, added, gone)
   const shots = rows.filter((file) => isShot(file))
   const others = rows.filter((file) => !isShot(file))
   const ink = { color: theme.colors.ink, background: "transparent", border: "none", font: "inherit" }
@@ -122,6 +141,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
     for (const url of Object.values(previewRef.current)) URL.revokeObjectURL(url)
   }, [])
   useEffect(() => {
+    lightboxOpen = light !== null
     if (Platform.OS !== "web" || light === null) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && event.code !== "Escape" && event.key !== "Esc") return
@@ -132,7 +152,11 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
     const close = () => setLight(null)
     window.addEventListener("keydown", onKey, true)
     window.addEventListener("ob-close-light", close)
-    return () => { window.removeEventListener("keydown", onKey, true); window.removeEventListener("ob-close-light", close) }
+    return () => {
+      window.removeEventListener("keydown", onKey, true)
+      window.removeEventListener("ob-close-light", close)
+      lightboxOpen = false
+    }
   }, [light])
   useEffect(() => {
     if (Platform.OS !== "web") return
@@ -216,8 +240,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
           if (!file || file.size > MAX) return
           setError(null)
           putFile(file, token).then((body) => {
-            if (!body.sha256) return
-            setAdded((prev) => prev.concat([{ sha256: body.sha256!, name: file.name, type: file.type, bytes: file.size }]))
+            setAdded((prev) => prev.some((row) => row.sha256 === body.sha256) ? prev : prev.concat([{ sha256: body.sha256, name: file.name, type: file.type, bytes: file.size }]))
             void client.postAction({ action: "attach", id, files: [{ sha256: body.sha256, name: file.name }] }).then((result) => {
               const failed = actionErrorMessage(result)
               if (failed) {
@@ -234,7 +257,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
       {timer && gone ? <button type="button" data-toast-undo onClick={undo}>Undo</button> : null}
       {error ? <p role="alert" style={{ color: theme.colors.danger }}>{error}</p> : null}
       {current ? (
-        <div role="dialog" aria-label="Attachment preview" style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.72)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, color: theme.colors.ink }}>
+        <div role="dialog" aria-label="Attachment preview" data-lightbox="1" style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.72)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, color: theme.colors.ink }}>
           <div style={{ color: "#fff" }}>{`${(light ?? 0) + 1} of ${shots.length}`}</div>
           {previews[current.sha256] ? <img src={previews[current.sha256]} alt={current.name} style={{ maxWidth: "90vw", maxHeight: "70vh", objectFit: "contain" }} /> : <span style={{ color: "#fff" }}>{current.name}</span>}
           <div style={{ display: "flex", gap: 8 }}>

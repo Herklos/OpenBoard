@@ -489,6 +489,10 @@ test("a read-only link disables New", { skip: chromeBrowserSkip(findChrome(), pr
     await page.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })); true`)
     await new Promise((resolve) => setTimeout(resolve, 300))
     assert.equal(await page.read(`Boolean(document.querySelector("[data-testid='composer']"))`), false)
+    await until(page.read, `Boolean(document.querySelector("[data-setup-step='spec'] a"))`)
+    await page.read(`document.querySelector("[data-setup-step='spec'] a")?.click(); true`)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-testid='composer']"))`), false)
   } finally {
     await page.close()
     await web.close()

@@ -37,6 +37,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const [mounted, setMounted] = useState(false)
   const [renaming, setRenaming] = useState("")
   const [toast, setToast] = useState<Row | null>(null)
+  const [viewError, setViewError] = useState<string | null>(null)
   const bootDefaultOnce = useRef(false)
   const onApplyRef = useRef(onApply)
   onApplyRef.current = onApply
@@ -52,14 +53,15 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
             setSaved(list)
             setRev(body.rev ?? "")
             setLoaded(true)
-            return
+            return body.rev ?? ""
           }
         } catch { /* retry until the inbox applies */ }
         await new Promise((resolve) => setTimeout(resolve, 50))
       }
       setLoaded(true)
+      return ""
     }
-    void pull()
+    return pull()
   }
   useEffect(() => {
     if (Platform.OS !== "web") return
@@ -79,18 +81,37 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   }, [token])
   const shareLocal = (row: Row) => {
     if (!write) return
+    setViewError(null)
     void client.postAction({ action: "save_view", name: row.name, query: row.query, base: rev }).then((result) => {
-      if (actionErrorMessage(result)) return
+      const failed = actionErrorMessage(result)
+      if (failed) { setViewError(failed); return }
       const next = readLocal().filter((item) => item.name !== row.name)
       localStorage.setItem(LOCAL, JSON.stringify(next))
       setMine(next)
       setMore("")
-      load()
+      void load()
+    })
+  }
+  const keepLocal = (row: Row) => {
+    if (!write) return
+    setViewError(null)
+    const next = readLocal().filter((item) => item.name !== row.name).concat([row])
+    localStorage.setItem(LOCAL, JSON.stringify(next))
+    setMine(next)
+    void client.postAction({ action: "delete_view", name: row.name, base: rev }).then((result) => {
+      const failed = actionErrorMessage(result)
+      if (failed) {
+        setViewError(failed)
+        return
+      }
+      setSaved((list) => list.filter((item) => item.name !== row.name))
+      setMore("")
+      void load()
     })
   }
   useEffect(() => {
     setMine(readLocal())
-    load()
+    void load()
     if (Platform.OS !== "web") return
     try {
       const saved = sessionStorage.getItem("ob-view")
@@ -98,7 +119,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     } catch { /* ignore */ }
     let stop = false
     const filtersOn = () => {
-      const keys = ["scope", "q", "epic", "agent", "type", "blocked"]
+      const keys = ["scope", "q", "epic", "agent", "type", "blocked", "done"]
       const here = new URLSearchParams(location.search.replace(/^\?/, ""))
       if (keys.some((key) => here.has(key))) return true
       const boot = sessionStorage.getItem("ob-boot-query") || ""
@@ -154,6 +175,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     const field = Platform.OS === "web" ? document.getElementById("field-name") as HTMLInputElement | null : null
     const trimmed = (field?.value || name).trim()
     if (!trimmed) return
+    setViewError(null)
     if (who === "browser") {
       const next = readLocal().filter((row) => row.name !== trimmed).concat([{ name: trimmed, query: current }])
       localStorage.setItem(LOCAL, JSON.stringify(next))
@@ -163,11 +185,19 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     }
     if (!write) return
     const row = { name: trimmed, query: current || here() }
-    setSaved((list) => list.filter((item) => item.name !== trimmed).concat([row]))
-    setAsk(false)
-    void client.postAction({ action: "save_view", name: trimmed, query: row.query, base: rev }).then(() => load(trimmed))
+    void client.postAction({ action: "save_view", name: trimmed, query: row.query, base: rev }).then((result) => {
+      const failed = actionErrorMessage(result)
+      if (failed) {
+        setViewError(failed)
+        return
+      }
+      setSaved((list) => list.filter((item) => item.name !== trimmed).concat([row]))
+      setAsk(false)
+      void load(trimmed)
+    })
   }
   const remove = (row: Row, where: "board" | "browser") => {
+    setViewError(null)
     if (where === "browser") {
       const next = readLocal().filter((item) => item.name !== row.name)
       localStorage.setItem(LOCAL, JSON.stringify(next))
@@ -177,7 +207,43 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       return
     }
     if (!write) return
-    void client.postAction({ action: "delete_view", name: row.name, base: rev }).then(() => { setMore(""); load() })
+    void client.postAction({ action: "delete_view", name: row.name, base: rev }).then((result) => {
+      const failed = actionErrorMessage(result)
+      if (failed) { setViewError(failed); return }
+      setMore("")
+      void load()
+    })
+  }
+  const renameRow = (row: Row, where: "board" | "browser", nextName: string) => {
+    const trimmed = nextName.trim()
+    if (!trimmed || trimmed === row.name) { setRenaming(""); return }
+    setViewError(null)
+    if (where === "browser") {
+      const next = readLocal().map((item) => item.name === row.name ? { ...item, name: trimmed } : item)
+      localStorage.setItem(LOCAL, JSON.stringify(next))
+      setMine(next)
+      setRenaming("")
+      setMore("")
+      return
+    }
+    if (!write) { setRenaming(""); return }
+    void client.postAction({ action: "save_view", name: trimmed, query: row.query, base: rev }).then(async (result) => {
+      const failed = actionErrorMessage(result)
+      if (failed) { setViewError(failed); setRenaming(""); return }
+      const nextRev = await load(trimmed) || rev
+      const dropped = await client.postAction({ action: "delete_view", name: row.name, base: nextRev })
+      const dropFailed = actionErrorMessage(dropped)
+      if (dropFailed) setViewError(dropFailed)
+      setRenaming("")
+      setMore("")
+      void load(trimmed)
+    })
+  }
+  const copyLink = (row: Row) => {
+    const query = row.query.replace(/^\?/, "")
+    const url = `${location.origin}/board${query ? `?${query}` : ""}`
+    void navigator.clipboard?.writeText(url)
+    setMore("")
   }
   const ink = theme.colors.ink
   const btn = { color: ink, background: "transparent", border: "none", padding: 0, font: "inherit", cursor: "pointer", textAlign: "left" as const }
@@ -190,15 +256,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
           defaultValue={row.name}
           ref={(node) => {
             if (!node) return
-            const commit = () => {
-              const value = node.value.trim()
-              if (where === "browser" && value) {
-                const next = readLocal().map((item) => item.name === row.name ? { ...item, name: value } : item)
-                localStorage.setItem(LOCAL, JSON.stringify(next))
-                setMine(next)
-              }
-              setRenaming("")
-            }
+            const commit = () => renameRow(row, where, node.value)
             node.addEventListener("blur", commit)
             return () => node.removeEventListener("blur", commit)
           }}
@@ -214,9 +272,9 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       {more === row.name ? (
         <span data-view-actions role="none">
           <button type="button" role="menuitem" data-view-rename-start={row.name} onClick={() => setRenaming(row.name)} style={btn}>Rename</button>
-          <button type="button" role="menuitem" data-view-move={row.name} onClick={() => { if (where === "browser") shareLocal(row) }} style={btn}>{where === "board" ? "Keep only in this browser" : "Share to this board"}</button>
+          <button type="button" role="menuitem" data-view-move={row.name} onClick={() => { if (where === "browser") shareLocal(row); else keepLocal(row) }} style={btn}>{where === "board" ? "Keep only in this browser" : "Share to this board"}</button>
           <button type="button" role="menuitem" data-view-default={row.name} onClick={() => { localStorage.setItem(DEFAULT, where === "board" ? `board:${row.name}` : row.name); setMore("") }} style={btn}>Open this view by default</button>
-          <button type="button" role="menuitem" data-view-link={row.name} onClick={() => { const text = `#/board&${row.query}`; void navigator.clipboard?.writeText(text); (window as unknown as { __copied?: string }).__copied = text }} style={btn}>Copy link</button>
+          <button type="button" role="menuitem" data-view-link={row.name} onClick={() => copyLink(row)} style={btn}>Copy link</button>
           <button type="button" role="menuitem" data-view-delete={row.name} aria-label={`Delete view ${row.name}`} disabled={!canWrite && where === "board"} title={!canWrite && where === "board" ? READ_ONLY : ""} onClick={() => remove(row, where)} style={btn}>Delete</button>
         </span>
       ) : null}
@@ -235,7 +293,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
           {mine.length ? <li role="none">Only in this browser</li> : null}
           {mine.map((row) => rowBtn(row, "browser"))}
           {loaded && !saved.length && !mine.length ? <li role="none" data-view-hint>No saved views yet. Set filters on the board, then save them here, for everyone on this board or only in this browser.</li> : null}
-          <li role="none"><button type="button" role="menuitem" data-save-current onClick={() => { setOpen(false); setAsk(true); setName(""); setWho(canWrite ? "board" : "browser") }} style={btn}>Save current view...</button></li>
+          <li role="none"><button type="button" role="menuitem" data-save-current onClick={() => { setOpen(false); setAsk(true); setName(""); setWho(canWrite ? "board" : "browser"); setViewError(null) }} style={btn}>Save current view...</button></li>
         </ul>
       ) : null}
       {ask ? (
@@ -244,8 +302,10 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
           <label style={{ color: ink }}><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
           <button type="button" data-view-who="browser" data-on={who === "browser" ? "1" : "0"} onClick={() => setWho("browser")} style={btn}>Only in this browser</button>
           <button type="button" data-view-save onClick={save} style={btn}>Save</button>
+          {viewError ? <p role="alert" data-view-error>{viewError}</p> : null}
         </div>
       ) : null}
+      {!ask && viewError ? <p role="alert" data-view-error style={{ color: theme.colors.danger }}>{viewError}</p> : null}
       {toast ? <button type="button" data-toast-undo onClick={() => { const next = readLocal().filter((item) => item.name !== toast.name).concat([toast]); localStorage.setItem(LOCAL, JSON.stringify(next)); setMine(next); setToast(null) }} style={btn}>Undo</button> : null}
     </div>
   )

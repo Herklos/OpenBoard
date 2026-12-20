@@ -58,7 +58,7 @@ test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review,
   try {
     const order = ["needs_you", "draft", "ready", "running", "review", "done"]
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
-    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     let tabs: string[] = []
     while (Date.now() < until) {
@@ -71,9 +71,16 @@ test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review,
     assert.equal(pressed, "needs_you")
     const stages = (await page.read(`[...document.querySelectorAll("[data-board] [data-stage]")].map((node) => node.getAttribute("data-stage"))`) ?? []) as string[]
     assert.deepEqual(stages, order)
+    assert.equal(await page.read(`[...document.querySelectorAll("[data-col]")].every((node) => { const s = getComputedStyle(node); return s.width !== "1px" && s.height !== "1px" })`), true)
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 })
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 })
-    const landed = String(await page.read(`document.querySelector(".bcard[aria-current='true']")?.closest("[data-stage]")?.getAttribute("data-stage") || ""`))
+    const moved = Date.now() + 5_000
+    let landed = ""
+    while (Date.now() < moved) {
+      landed = String(await page.read(`document.querySelector(".bcard[aria-current='true']")?.closest("[data-stage]")?.getAttribute("data-stage") || ""`))
+      if (landed === "draft") break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
     assert.equal(landed, "draft")
   } finally {
     await page.close()

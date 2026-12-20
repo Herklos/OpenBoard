@@ -51,6 +51,12 @@ function terminal(error: unknown): boolean {
   return error.status === 401 || error.status === 403 || error.kind === "unauthorized" || error.kind === "forbidden" || error.kind === "expired" || error.kind === "revoked"
 }
 
+export function notifyRecovered() {
+  if (!restarting) return
+  restarting = false
+  emit()
+}
+
 export function noteStreamReset() {
   const ticket = ++flight
   restarting = true

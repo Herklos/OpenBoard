@@ -48,6 +48,8 @@ test("hashToAppPath maps legacy hash routes to Expo Router paths", () => {
   assert.equal(hashToAppPath("#/log/ses_1"), "/activity?session=ses_1")
   assert.equal(hashToAppPath("#/log/ses%2F1"), "/activity?session=ses%2F1")
   assert.equal(hashToAppPath("#/log/ses_1&card=T-1"), "/activity?card=T-1&session=ses_1")
+  assert.equal(hashToAppPath("#/board&session=abc"), "/activity?session=abc")
+  assert.equal(hashToAppPath("#/board&session=abc&card=T-1"), "/activity?session=abc&card=T-1")
   assert.equal(hashToAppPath("#/board&q=bug&scope=bugs"), "/board?q=bug&scope=bugs")
   assert.equal(hashToAppPath("#/needs?filter=approvals"), "/needs?filter=approvals")
   assert.equal(hashToAppPath(""), null)

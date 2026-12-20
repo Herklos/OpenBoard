@@ -87,6 +87,7 @@ export function hashToAppPath(hash: string): string | null {
     else if (path === "/product/context") next = "/product/context"
     else if (path === "/stats") next = "/stats"
     else if (APP_PATHS.has(path)) next = path
+    if (next === "/board" && params.has("session")) next = "/activity"
     return withQuery(next, params)
   }
   const screen = params.get("screen")

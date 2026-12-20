@@ -1,10 +1,17 @@
 import { useEffect, type ReactNode } from "react"
 import { Modal, Platform, Pressable, Text, View } from "react-native"
+import { attachmentLightboxOpen } from "../../board/attachments"
 import { domClass } from "../../web-attrs"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useTheme, useViewport } from "../../theme"
 import { Button } from "./button"
 import { dialogStyle } from "./styles"
+
+function lightboxUp(): boolean {
+  if (attachmentLightboxOpen()) return true
+  if (typeof document === "undefined") return false
+  return Boolean(document.querySelector("[data-lb-next], [data-lightbox], [aria-label='Attachment preview']"))
+}
 
 export type DialogProps = {
   open: boolean
@@ -27,7 +34,8 @@ export function Dialog({ open, onClose, title, testID, asSheet, className, child
     if (!open || Platform.OS !== "web") return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" || event.code === "Escape") {
-        if (document.querySelector("[data-lb-next]")) {
+        if (lightboxUp()) {
+          event.stopPropagation()
           window.dispatchEvent(new Event("ob-close-light"))
           return
         }
@@ -59,7 +67,7 @@ export function Dialog({ open, onClose, title, testID, asSheet, className, child
       animationType={Platform.OS === "web" ? "none" : sheetLayout ? "slide" : "fade"}
       accessibilityLabel={name}
       onRequestClose={() => {
-        if (typeof document !== "undefined" && document.querySelector("[data-lb-next]")) {
+        if (lightboxUp()) {
           window.dispatchEvent(new Event("ob-close-light"))
           return
         }

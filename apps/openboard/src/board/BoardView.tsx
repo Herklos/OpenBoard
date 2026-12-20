@@ -98,16 +98,26 @@ export function BoardView({ query, onQuery, onSelect }: {
   useEffect(() => {
     if (Platform.OS !== "web") return
     const onKey = (event: KeyboardEvent) => {
-      if (window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 599) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest("input, textarea, [contenteditable='true']")) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
+      const stages = columnsRef.current.map((column) => column.stage)
+      if (phoneRef.current && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+        event.preventDefault()
+        const index = Math.max(0, stages.indexOf(stageRef.current))
+        const next = stages[index + (event.key === "ArrowRight" ? 1 : -1)]
+        if (!next) return
+        const first = columnsRef.current.find((column) => column.stage === next)?.cards[0]?.id ?? null
+        setPicked(next)
+        setCurrentId(first)
+        return
+      }
+      if (window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 599) return
       const rows = () => {
         const phone = window.innerWidth <= 599
         const cols = phone ? columnsRef.current.filter((column) => column.stage === stageRef.current) : columnsRef.current
         return cols.flatMap((column) => column.cards)
       }
-      const stages = columnsRef.current.map((column) => column.stage)
       if (event.key === "j" || event.key === "ArrowDown") {
         event.preventDefault()
         const list = rows()
@@ -129,11 +139,6 @@ export function BoardView({ query, onQuery, onSelect }: {
         setCurrentId((prev) => { if (prev) onSelectRef.current(prev); return prev })
       } else if (event.key === "Escape") {
         setCurrentId(null)
-      } else if (phoneRef.current && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
-        event.preventDefault()
-        const index = Math.max(0, stages.indexOf(stageRef.current))
-        const next = stages[index + (event.key === "ArrowRight" ? 1 : -1)]
-        if (next) { setPicked(next); setCurrentId(null) }
       }
     }
     window.addEventListener("keydown", onKey, true)
@@ -333,16 +338,13 @@ export function BoardView({ query, onQuery, onSelect }: {
       {data && isPhone && active && !boardEmpty ? (
         <View style={{ gap: theme.space[2], flex: 1, height: "100%" }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }} {...{ dataSet: { colSwitch: "1" } }}>
-            <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: theme.space[2] }}>
+            <View style={{ flexDirection: "row", gap: theme.space[2] }}>
             {columns.map((column) => (
-              <Pressable key={column.stage} accessibilityRole="tab" {...{ dataSet: { col: column.stage } }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} accessibilityState={{ selected: column.stage === active.stage }} aria-selected={column.stage === active.stage} onPress={() => setPicked(column.stage)}>
+              <Pressable key={column.stage} accessibilityRole="button" {...{ dataSet: { col: column.stage } }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} accessibilityState={{ selected: column.stage === active.stage }} aria-pressed={column.stage === active.stage} onPress={() => setPicked(column.stage)}>
                 <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} (${column.cards.length})`}</Pill>
               </Pressable>
             ))}
             </View>
-            {columns.map((column) => (
-              <button key={`col-${column.stage}`} type="button" aria-pressed={column.stage === active.stage} data-col={column.stage} aria-label={stageLabel(column.stage)} style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }} />
-            ))}
           </ScrollView>
           {columns.map((column) => (
             <View key={column.stage} ref={domClass(column.stage === active.stage ? "bcol is-on" : "bcol")} {...{ dataSet: { stage: column.stage } }} style={{ display: column.stage === active.stage ? "flex" : "none", gap: theme.space[2] }}>
