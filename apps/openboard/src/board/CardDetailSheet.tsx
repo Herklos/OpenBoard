@@ -28,6 +28,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
   const kind = typeof record?.kind === "string" ? record.kind : typeof record?.type === "string" ? record.type : ""
   const stage = record ? cardStatusStage(record) : ""
   const danger = stage === "failed" || stage === "blocked" || record?.status === "failed" || record?.status === "blocked"
+  const showing = Boolean(cardId && record && record.id === cardId && detail.status === "ready")
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
   useEffect(() => { setNoteFor(""); setNote("") }, [cardId])
@@ -36,7 +37,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
   const noteRequired = (action: { verb: string; option?: string; needsNote: boolean }) => action.needsNote && (action.verb === "reject" || action.option === "reject")
 
   return (
-    <Dialog open={cardId !== null} onClose={onClose} title={detail.status === "ready" ? String(record?.id ?? cardId) : "Card"} testID="card-detail">
+    <Dialog open={cardId !== null} asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? String(record.id) : "Card"} testID="card-detail">
       <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ gap: theme.space[3], paddingBottom: theme.space[4] }}>
         {detail.status === "loading" ? <Text style={ink}>Loading card…</Text> : null}
         {detail.status === "missing" ? <Text style={ink}>This card was not found.</Text> : null}
@@ -46,7 +47,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
             <Button variant="secondary" onPress={detail.refresh}>Retry</Button>
           </View>
         ) : null}
-        {detail.status === "ready" && detail.error ? (
+        {showing && detail.error ? (
           <Card tone="warn" padding="compact">
             <View style={{ gap: theme.space[2] }}>
               <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{detail.error}</Text>
@@ -54,7 +55,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
             </View>
           </Card>
         ) : null}
-        {detail.status === "ready" && record ? (
+        {showing && record ? (
           <View style={{ gap: theme.space[3] }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
               <Pill>{String(record.id ?? cardId)}</Pill>

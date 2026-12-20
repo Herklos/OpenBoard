@@ -10,18 +10,19 @@ export type DialogProps = {
   onClose: () => void
   title?: string
   testID?: string
+  asSheet?: boolean
   children?: ReactNode
 }
 
-export function Dialog({ open, onClose, title, testID, children }: DialogProps) {
+export function Dialog({ open, onClose, title, testID, asSheet, children }: DialogProps) {
   const { theme } = useTheme()
-  const { detailMode } = useViewport()
+  const { isPhone } = useViewport()
   const insets = useSafeAreaInsets()
-  const asSheet = detailMode === "sheet"
-  const sheet = dialogStyle(theme, { isPhone: asSheet })
+  const sheetLayout = asSheet ?? isPhone
+  const sheet = dialogStyle(theme, { isPhone: sheetLayout })
   return (
-    <Modal visible={open} transparent animationType={asSheet ? "slide" : "fade"} onRequestClose={onClose}>
-      <View style={{ flex: 1, justifyContent: asSheet ? "flex-end" : "center" }}>
+    <Modal visible={open} transparent animationType={sheetLayout ? "slide" : "fade"} onRequestClose={onClose}>
+      <View style={{ flex: 1, justifyContent: sheetLayout ? "flex-end" : "center" }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Dismiss"
@@ -32,7 +33,7 @@ export function Dialog({ open, onClose, title, testID, children }: DialogProps) 
           testID={testID}
           style={[
             sheet,
-            asSheet ? { marginHorizontal: 0, paddingBottom: 16 + insets.bottom } : { marginHorizontal: 16 },
+            sheetLayout ? { marginHorizontal: 0, paddingBottom: 16 + insets.bottom } : { marginHorizontal: 16 },
           ]}
         >
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: title ? 12 : 0 }}>

@@ -176,6 +176,19 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   eventsRef.current = events
   const loadRef = useRef<((initial?: boolean) => void) | null>(null)
   activeCardRef.current = cardId
+  const seenCardRef = useRef(cardId)
+  if (seenCardRef.current !== cardId) {
+    seenCardRef.current = cardId
+    actionCardRef.current = cardId
+    actionLock.current = false
+    setStatus(cardId ? "loading" : "idle")
+    setRecord(null)
+    setEvents([])
+    setTruncated(false)
+    setError(null)
+    setActionError(null)
+    setBusy(null)
+  }
 
   useEffect(() => {
     olderCtrlRef.current?.abort()
@@ -212,30 +225,50 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         setEvents([])
         setTruncated(false)
       }
+      let recordDone = false
+      let eventsDone = false
+      let recordMsg: string | null = null
+      let eventsMsg: string | null = null
+      let hideEventsError = false
+      const settleError = () => {
+        if (!live || id !== reqId || !recordDone || !eventsDone) return
+        setError(hideEventsError ? recordMsg : recordMsg ?? eventsMsg)
+      }
       client.getRecord(cardId, { signal: reqCtrl.signal }).then((nextRecord) => {
         if (!live || id !== reqId) return
+        recordDone = true
         setRecord(nextRecord)
-        setError(null)
         setStatus("ready")
+        settleError()
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || ignored(reason)) return
+        recordDone = true
         if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
+          hideEventsError = true
           setStatus("missing")
           setRecord(null)
           setError(null)
+          settleError()
           return
         }
-        setError(message(reason))
+        recordMsg = message(reason)
+        setError(recordMsg)
         if (initial) setStatus((prev) => (prev === "ready" ? prev : "error"))
+        settleError()
       })
       client.getCardEvents(cardId, { signal: reqCtrl.signal }).then((page) => {
         if (!live || id !== reqId) return
+        eventsDone = true
         setEvents((prev) => initial ? page.events : mergeBySeq(prev, page.events))
         if (initial) setTruncated(page.truncated === true)
+        settleError()
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || ignored(reason)) return
+        eventsDone = true
+        eventsMsg = message(reason)
         if (initial) setTruncated(false)
-        setError((prev) => prev ?? message(reason))
+        if (!hideEventsError) setError((prev) => recordMsg ?? prev ?? eventsMsg)
+        settleError()
       })
     }
     loadRef.current = load
