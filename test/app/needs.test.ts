@@ -20,6 +20,7 @@ import {
   needMeta,
   needTitle,
   resolveNeedActions,
+  runBulkApprove,
 } from "../../apps/openboard/src/needs/model.ts"
 
 const mockJson = (payload: unknown, status = 200): Response =>
@@ -138,6 +139,18 @@ test("resolveNeedActions gates approve/reject on gate===true and supports choose
     ],
   )
   assert.equal(isBulkApprovable(decision), false)
+
+  const gatedWithoutSeen = resolveNeedActions({ id: "SPEC-9", gate: true, requeueable: true })
+  assert.equal(gatedWithoutSeen.some((action) => action.verb === "approve" || action.verb === "reject"), false)
+  assert.deepEqual(gatedWithoutSeen.map((action) => action.verb), ["requeue"])
+
+  const rejectOption = resolveNeedActions({
+    id: "DEC-5",
+    seen: { phase: "held", step: "decide", pendingHash: "h5" },
+    options: [{ id: "reject", label: "Reject" }],
+  })
+  assert.equal(rejectOption[0]?.needsNote, true)
+  assert.deepEqual(resolveNeedActions({ id: "DEC-6", options: [{ id: "keep", label: "Keep" }] }), [])
 })
 
 test("needs action payload builders enforce required fields and match server contract", () => {
@@ -166,9 +179,23 @@ test("needs action payload builders enforce required fields and match server con
     action: "choose",
     id: "SPEC-1",
     option: "opt-b",
+    hash: "h1",
     note: "Wait for Q2",
-    seen: { phase: "held", step: "spec", pendingHash: "h1" },
-    baseVersion: 4,
+  })
+  assert.deepEqual(buildChoosePayload({ ...gated, sameAsHash: "group-hash" }, { id: "keep", label: "Keep" }, ""), {
+    action: "choose",
+    id: "SPEC-1",
+    option: "keep",
+    hash: "group-hash",
+  })
+  assert.equal(buildChoosePayload({ id: "DEC-1", options: [{ id: "keep", label: "Keep" }] }, { id: "keep", label: "Keep" }, "ok"), null)
+  assert.equal(buildChoosePayload(gated, { id: "reject", label: "Reject" }, "  "), null)
+  assert.deepEqual(buildChoosePayload(gated, { id: "reject", label: "Reject" }, "Not now"), {
+    action: "choose",
+    id: "SPEC-1",
+    option: "reject",
+    hash: "h1",
+    note: "Not now",
   })
   assert.deepEqual(buildRequeuePayload({ id: "TASK-3", requeueable: true }), { action: "requeue", id: "TASK-3" })
 
@@ -199,6 +226,28 @@ test("needs action payload builders enforce required fields and match server con
     id: "TASK-10",
     text: "Keep current",
   })
+})
+
+test("runBulkApprove keeps failed ids and runs one at a time", async () => {
+  const items: NeedItem[] = [
+    { id: "A", gate: true, seen: { phase: "held", step: "s", pendingHash: "ha" } },
+    { id: "B", gate: true, seen: { phase: "held", step: "s", pendingHash: "hb" } },
+    { id: "C", gate: true, seen: { phase: "held", step: "s", pendingHash: "hc" } },
+  ]
+  const order: string[] = []
+  let open = 0
+  let maxOpen = 0
+  const result = await runBulkApprove(["A", "B", "C"], items, async (item) => {
+    open += 1
+    maxOpen = Math.max(maxOpen, open)
+    order.push(item.id)
+    await Promise.resolve()
+    open -= 1
+    return item.id !== "B"
+  })
+  assert.deepEqual(order, ["A", "B", "C"])
+  assert.equal(maxOpen, 1)
+  assert.deepEqual(result.failed, ["B"])
 })
 
 test("needs formatting helpers and API write endpoints", async () => {

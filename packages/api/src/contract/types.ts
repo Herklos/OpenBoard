@@ -62,6 +62,8 @@ export type NeedItem = {
   acceptance?: { text?: string }[]
   blockers?: { kind?: string; cause?: string; since?: string }[]
   decision?: string
+  sameAs?: string[]
+  sameAsHash?: string
 }
 
 export type SettledRow = {

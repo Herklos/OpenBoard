@@ -50,14 +50,14 @@ export function ActivityView() {
           <Stat label="Cost" value={summary ? formatCostUsd(summary.costUsd) : "—"} />
           <Stat label="Problems" value={data.page ? String(data.page.problems) : "—"} />
         </View>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
+        <View accessibilityLabel="Activity time range" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
           {ACTIVITY_RANGES.map((range) => (
             <Pressable key={range.id} accessibilityRole="button" accessibilityState={{ selected: query.range === range.id }} onPress={() => setQuery((prev) => ({ ...prev, range: range.id }))}>
               <Pill tone={query.range === range.id ? "accent" : "neutral"}>{range.label}</Pill>
             </Pressable>
           ))}
         </View>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
+        <View accessibilityLabel="Filter activity" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
           {ACTIVITY_FILTERS.map((filter) => {
             const label = filter.id === "problems" && data.page?.problems ? `${filter.label} ${data.page.problems}` : filter.label
             return (

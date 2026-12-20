@@ -7,14 +7,14 @@ import { useTheme, useViewport } from "../theme"
 import { NeedCard } from "./NeedCard"
 import { RejectedSection } from "./RejectedSection"
 import { SettledSection } from "./SettledSection"
-import { buildApprovePayload, buildNeedFilters, classifyNeedSection, formatAge, isBulkApprovable, oldestAgeSeconds, sectionLabel, type NeedSection } from "./model"
+import { buildApprovePayload, buildNeedFilters, classifyNeedSection, formatAge, isBulkApprovable, oldestAgeSeconds, runBulkApprove, sectionLabel, type NeedSection } from "./model"
 import { useNeedsData } from "./use-needs-data"
 
 const SECTIONS: NeedSection[] = ["stuck", "approval", "blocked", "question"]
 
 export function NeedsView() {
   const { theme } = useTheme()
-  const { isPhone, isTablet } = useViewport()
+  const { isPhone } = useViewport()
   const data = useNeedsData()
   const [filter, setFilter] = useState("all")
   const [picked, setPicked] = useState<string[]>([])
@@ -36,11 +36,10 @@ export function NeedsView() {
   const toggle = (id: string) => setPicked((prev) => prev.includes(id) ? prev.filter((row) => row !== id) : [...prev, id])
 
   const approveSelected = () => {
-    for (const item of selected) data.runAction(`approve:${item.id}`, buildApprovePayload(item))
-    setPicked([])
+    const batch = selected
+    void runBulkApprove(batch.map((item) => item.id), batch, (item) => data.runAction(`approve:${item.id}`, buildApprovePayload(item)))
+      .then(({ failed }) => setPicked(failed))
   }
-
-  const columns = isPhone ? 1 : isTablet ? 1 : 1
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
@@ -50,11 +49,11 @@ export function NeedsView() {
           <Text style={muted}>{count} waiting{oldest !== null ? ` · oldest ${formatAge(oldest)}` : ""}</Text>
         </View>
         {data.error ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.error}</Text> : null}
-        {data.actionError ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.actionError}</Text> : null}
+        {data.actionError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.actionError}</Text> : null}
         {data.loading && !data.items.length ? <Text style={muted}>Loading…</Text> : null}
         {!data.writeMode && !data.loading ? <Text style={muted}>Read-only. Actions are unavailable.</Text> : null}
         {filters.length > 1 ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
+          <View accessibilityLabel="Filter needs" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
             {filters.map((row) => (
               <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: active === row.id }} onPress={() => setFilter(row.id)}>
                 <Pill tone={active === row.id ? "accent" : "neutral"}>{`${row.label} ${row.count}`}</Pill>
@@ -74,7 +73,7 @@ export function NeedsView() {
           const rows = visible.filter((item) => classifyNeedSection(item) === section)
           if (!rows.length || (active !== "all" && active !== section)) return null
           return (
-            <View key={section} style={{ gap: theme.space[2], flexDirection: columns > 1 ? "row" : "column" }}>
+            <View key={section} style={{ gap: theme.space[2] }}>
               <Text style={{ ...ink, fontWeight: "700" }}>{sectionLabel(section)} {rows.length}</Text>
               {rows.map((item) => (
                 <NeedRow key={item.id} item={item} data={data} picked={picked.includes(item.id)} onPick={toggle} onOpen={setCardId} />

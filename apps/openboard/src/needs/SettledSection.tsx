@@ -88,7 +88,7 @@ export function SettledSection({ view, writeMode, busy, onOpen, onAction }: {
                     <Text style={ink}>{sendBack ? "☑" : "☐"} Send card back</Text>
                   </Pressable>
                 ) : null}
-                {localError ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{localError}</Text> : null}
+                {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{localError}</Text> : null}
                 <Button size="sm" disabled={busy || !draft.trim()} onPress={() => overrule(row)}>Save overrule</Button>
               </View>
             ) : null}

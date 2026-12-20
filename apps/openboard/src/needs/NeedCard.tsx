@@ -118,7 +118,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
               style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, color: theme.colors.ink, padding: theme.space[2], fontFamily: theme.fonts.sans }}
             />
           ) : null}
-          {localError ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{localError}</Text> : null}
+          {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{localError}</Text> : null}
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
             {actions.map((action) => {
               const option = options.find((row) => row.id === action.option)

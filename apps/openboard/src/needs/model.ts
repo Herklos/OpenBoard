@@ -81,18 +81,25 @@ export function buildNeedFilters(items: NeedItem[], settledCount: number): NeedF
   return [{ id: "all", label: "All", count: items.length + settledCount }, ...body]
 }
 
+function validSeen(seen: NeedItem["seen"]): NonNullable<NeedItem["seen"]> | null {
+  if (!seen || typeof seen.phase !== "string" || typeof seen.step !== "string" || typeof seen.pendingHash !== "string" || !seen.pendingHash) return null
+  return seen
+}
+
 export function resolveNeedActions(item: NeedItem): NeedAction[] {
   const options = item.options ?? []
   if (options.length) {
+    const hash = item.sameAsHash ?? validSeen(item.seen)?.pendingHash
+    if (!hash) return []
     return options.slice(0, 3).map((option) => ({
       verb: "choose",
       label: option.label || option.id,
       option: option.id,
-      needsNote: option.needs_note === true,
+      needsNote: option.needs_note === true || option.id === "reject",
     }))
   }
   const out: NeedAction[] = []
-  if (item.gate === true) {
+  if (item.gate === true && validSeen(item.seen) !== null) {
     out.push({ verb: "approve", label: "Approve", needsNote: false })
     out.push({ verb: "reject", label: "Reject", needsNote: true })
   }
@@ -122,15 +129,31 @@ export function buildRejectPayload(item: NeedItem, note: string): Record<string,
 }
 
 export function buildChoosePayload(item: NeedItem, option: NeedOption, note: string): Record<string, unknown> | null {
-  const text = note.trim()
-  if (option.needs_note === true && !text) return null
+  const trimmed = note.trim()
+  const needsNote = option.needs_note === true || option.id === "reject"
+  const hash = item.sameAsHash ?? validSeen(item.seen)?.pendingHash
+  if (!hash || !item.id || (needsNote && !trimmed)) return null
   return {
     action: "choose",
     id: item.id,
     option: option.id,
-    ...(text ? { note: text } : {}),
-    ...seenBody(item),
+    hash,
+    ...(trimmed ? { note: trimmed } : {}),
   }
+}
+
+export async function runBulkApprove(
+  ids: string[],
+  items: NeedItem[],
+  runOne: (item: NeedItem) => Promise<boolean>,
+): Promise<{ failed: string[] }> {
+  const byId = new Map(items.map((item) => [item.id, item]))
+  const failed: string[] = []
+  for (const id of ids) {
+    const item = byId.get(id)
+    if (!item || !(await runOne(item))) failed.push(id)
+  }
+  return { failed }
 }
 
 export function buildRequeuePayload(item: NeedItem): Record<string, unknown> {
