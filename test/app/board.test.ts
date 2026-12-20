@@ -1,0 +1,378 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import { createApiClient, type FetchLike } from "../../packages/api/src/index.ts"
+import {
+  buildFilterChips,
+  attentionLabel,
+  buildOneTapPayload,
+  cardTapMode,
+  extractCardJump,
+  filterRoadmapRows,
+  formatCardCost,
+  formatCardFooter,
+  formatCardReason,
+  formatProgress,
+  parseBoardQuery,
+  roadmapStageCounts,
+  serializeBoardParams,
+  phoneStage,
+  applySearchResync,
+  boardHasNoCards,
+  selectedPhoneStage,
+  stageLabel,
+  cardStatusStage,
+} from "../../apps/openboard/src/board/model.ts"
+import {
+  actionErrorMessage,
+  extractAcceptance,
+  extractCardSummary,
+  extractEvidenceFiles,
+  formatUsage,
+  fetchOlderCardEvents,
+  formatTimelineAt,
+  mergeTimelineEvents,
+  resolveCardActions,
+  createActionGuard,
+  timelineAfterEventsPage,
+} from "../../apps/openboard/src/board/card-model.ts"
+
+function mockFetch(responseBody: unknown): { fetch: FetchLike; urls: string[] } {
+  const urls: string[] = []
+  const fetch: FetchLike = async (input) => {
+    urls.push(String(input))
+    return new Response(JSON.stringify(responseBody), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })
+  }
+  return { fetch, urls }
+}
+
+test("api client getBoard encodes query params and getRoadmap hits /api/view/roadmap", async () => {
+  const boardMock = mockFetch({ columns: [], offscreen: { failed: 0, cancelled: 0, columns: [] }, counts: { all: 0 }, total: 0 })
+  const client = createApiClient({ baseUrl: "http://127.0.0.1:4173", fetch: boardMock.fetch })
+  await client.getBoard({ scope: "bugs", q: "crash", epic: "E-1", agent: "builder", type: "Bug", blocked: true, done: "30d" })
+  assert.equal(
+    boardMock.urls[0],
+    "http://127.0.0.1:4173/api/board?scope=bugs&q=crash&epic=E-1&agent=builder&type=Bug&blocked=1&done=30d",
+  )
+
+  const defaultMock = mockFetch({ columns: [], offscreen: { failed: 0, cancelled: 0, columns: [] }, counts: {}, total: 0 })
+  const client2 = createApiClient({ baseUrl: "http://127.0.0.1:4173", fetch: defaultMock.fetch })
+  await client2.getBoard({ scope: "all", done: "7d" })
+  assert.equal(defaultMock.urls[0], "http://127.0.0.1:4173/api/board?scope=all")
+
+  const roadMock = mockFetch({ releases: [] })
+  const client3 = createApiClient({ baseUrl: "http://127.0.0.1:4173", fetch: roadMock.fetch })
+  const road = await client3.getRoadmap()
+  assert.equal(roadMock.urls[0], "http://127.0.0.1:4173/api/view/roadmap")
+  assert.deepEqual(road.releases, [])
+})
+
+test("board query parsing, stage labels, filter chips, and card jump", () => {
+  assert.equal(stageLabel("needs_you"), "Needs me")
+  assert.equal(stageLabel("failed"), "Failed")
+  assert.equal(stageLabel("cancelled"), "Cancelled")
+  assert.equal(stageLabel("running"), "Running")
+  assert.equal(cardStatusStage({ stageNow: "review", column: "in_progress" }), "review")
+  assert.equal(cardStatusStage({ column: "queued" }), "ready")
+  assert.equal(cardStatusStage({ column: "in_progress" }), "running")
+  assert.equal(cardStatusStage({ column: "in_review" }), "review")
+  assert.equal(cardStatusStage({ column: "held" }), "needs_you")
+  assert.equal(cardStatusStage({ column: "needs_you" }), "needs_you")
+  assert.equal(cardStatusStage({ column: "failed" }), "needs_you")
+  assert.equal(cardStatusStage({ column: "done" }), "done")
+  assert.equal(cardStatusStage({ phase: "awaiting_approval" }), "needs_you")
+
+  const parsed = parseBoardQuery({ scope: "features", q: "auth", epic: "E-1,none", blocked: "1", done: "30d" })
+  assert.deepEqual(parsed, { scope: "features", q: "auth", epic: "E-1,none", agent: "", type: "", blocked: true, done: "30d" })
+
+  const fallback = parseBoardQuery({ scope: "invalid", done: "nope" })
+  assert.equal(fallback.scope, "all")
+  assert.equal(fallback.done, "7d")
+  assert.equal(fallback.blocked, false)
+
+  const chips = buildFilterChips(parsed, new Map([["E-1", "Auth"]]))
+  assert.deepEqual(
+    chips.map((c) => c.label),
+    ["Epic: E-1 Auth", "Epic: No epic", "Blocked only"],
+  )
+
+  assert.equal(extractCardJump("TASK-42"), "TASK-42")
+  assert.equal(extractCardJump("#SPEC-7"), "SPEC-7")
+  assert.equal(extractCardJump("hello world"), null)
+
+  const full = parseBoardQuery({ scope: "bugs", q: "auth", epic: "E-1,none", agent: "builder", type: "Bug", blocked: "1", done: "all" })
+  const params = serializeBoardParams(full, "roadmap", "T-1", { release: "v0.13", released: true })
+  assert.deepEqual(params, {
+    scope: "bugs",
+    q: "auth",
+    epic: "E-1,none",
+    agent: "builder",
+    type: "Bug",
+    blocked: "1",
+    done: "all",
+    view: "roadmap",
+    card: "T-1",
+    release: "v0.13",
+    released: "1",
+  })
+  assert.deepEqual(parseBoardQuery(params), full)
+  assert.deepEqual(serializeBoardParams(parseBoardQuery({}), "board", null), {})
+  assert.deepEqual(serializeBoardParams({ ...full, scope: "all", q: "", epic: "", agent: "", type: "", blocked: false, done: "7d" }, "board", ""), {})
+})
+
+test("card formatting helpers and one-tap payloads", () => {
+  assert.deepEqual(formatCardCost(null), { text: "—", warn: false, show: false })
+  assert.deepEqual(formatCardCost({ usd: 1.5, budgetUsd: 2 }), { text: "$1.5 / $2", warn: false, show: true })
+  assert.deepEqual(formatCardCost({ usd: 1.8, budgetUsd: 2 }), { text: "$1.8 / $2", warn: true, show: true })
+  assert.deepEqual(formatCardCost({ usd: 1250, partial: true }), { text: "≥ $1.25k", warn: false, show: true })
+
+  assert.equal(
+    formatProgress({ mode: "steps", steps: ["a", "b", "c"], current: 1, stepName: "Build", subtasks: { done: 2, total: 5 } }),
+    "Build · step 2 of 3 · 2 of 5 subtasks",
+  )
+  assert.equal(
+    formatProgress({ mode: "children", done: 3, total: 4, checks: { done: 2, total: 2 } }),
+    "3 of 4 tasks · 2 of 2 checks",
+  )
+
+  assert.equal(formatCardReason("TASK-1", "TASK-1: waiting on review"), "Waiting on review")
+  assert.equal(formatCardReason("TASK-1", "Needs approval"), "Needs approval")
+  assert.equal(formatCardReason("T-3", "T-3 can't start: can't start: needs an approved spec"), "Can't start: needs an approved spec")
+  assert.equal(formatCardReason("T-3", "T-30 is a different card"), "T-30 is a different card")
+
+  const now = Date.parse("2026-12-19T12:00:00Z")
+  assert.equal(
+    formatCardFooter({ stage: "draft", ctx: { parent: { id: "EPIC-1", title: "P", kind: "epic" } } }, now),
+    "starts when you approve EPIC-1",
+  )
+  assert.equal(
+    formatCardFooter({ stage: "running", whoLine: { role: "builder", verb: "working", since: "2026-12-19T11:55:00Z", live: true } }, now),
+    "builder · working 5m",
+  )
+
+  assert.equal(cardTapMode(undefined), "open")
+  assert.equal(cardTapMode({ verb: "open", label: "Open", oneTap: true }), "open")
+  assert.equal(cardTapMode({ verb: "approve", label: "Approve", oneTap: false }), "open")
+  assert.equal(cardTapMode({ verb: "approve", label: "Approve", oneTap: true }), "act")
+
+  const seen = { phase: "review", step: "gate", pendingHash: "abc" }
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "approve", label: "Approve", seen }),
+    { action: "approve", id: "TASK-9", seen },
+  )
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "choose", label: "Option A", option: "a", hash: "h1" }),
+    { action: "choose", id: "TASK-9", option: "a", hash: "h1" },
+  )
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "reject", label: "Reject" }),
+    { action: "reject", id: "TASK-9", note: "Reject" },
+  )
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "cancel", label: "Cancel", note: "Stopped" }),
+    { action: "cancel", id: "TASK-9", note: "Stopped" },
+  )
+  assert.deepEqual(
+    buildOneTapPayload("TASK-9", { verb: "reject", label: "Reject", seen, note: "" }),
+    { action: "reject", id: "TASK-9", seen, note: "Reject" },
+  )
+
+  assert.equal(attentionLabel("needs"), "Needs me")
+  assert.equal(attentionLabel("blocked"), "Blocked")
+  assert.equal(attentionLabel("fail"), "Failed")
+  assert.equal(attentionLabel("warn"), "Warning")
+})
+
+test("roadmap filtering and stage counts", () => {
+  const rows = [
+    { id: "v0.12", title: "0.12", released: true, stages: { done: 5 }, toGo: 0 },
+    { id: "v0.13", title: "0.13", released: false, stages: { done: 2, running: 1, ready: 3 }, toGo: 4 },
+  ]
+  const activeOnly = filterRoadmapRows(rows, false, "")
+  assert.deepEqual(activeOnly.shown.map((r) => r.id), ["v0.13"])
+  assert.equal(activeOnly.releasedCount, 1)
+
+  const withReleased = filterRoadmapRows(rows, true, "v0.12")
+  assert.deepEqual(withReleased.shown.map((r) => r.id), ["v0.12"])
+  assert.equal(withReleased.picked, "v0.12")
+
+  const stages = roadmapStageCounts(rows[1]!)
+  assert.deepEqual(
+    stages.map((s) => [s.stage, s.count]),
+    [["done", 2], ["running", 1], ["ready", 3]],
+  )
+})
+
+test("fetchOlderCardEvents walks after 0 then page.next, stops when seq reaches minSeq, and respects maxPages", async () => {
+  const calls: number[] = []
+  const older = await fetchOlderCardEvents(async (after) => {
+    calls.push(after)
+    if (after === 0) return { events: [{ seq: 1, verb: "created" }, { seq: 2, verb: "edit" }], next: 2 }
+    if (after === 2) return { events: [{ seq: 5, verb: "review" }, { seq: 9, verb: "done" }], next: 9 }
+    return { events: [{ seq: 12, verb: "later" }], next: 12 }
+  }, 5)
+  assert.deepEqual(calls, [0, 2])
+  assert.equal(older.hasMore, false)
+  assert.deepEqual(older.events.map((event) => event.seq), [1, 2])
+
+  let pages = 0
+  const capped = await fetchOlderCardEvents(async (after) => {
+    pages += 1
+    return { events: [{ seq: after, verb: "old" }], next: after + 1 }
+  }, 100, 3)
+  assert.equal(pages, 3)
+  assert.equal(capped.hasMore, true)
+  assert.equal(capped.nextAfter, 3)
+  assert.deepEqual(capped.events.map((event) => event.seq), [0, 1, 2])
+
+  const resumed = await fetchOlderCardEvents(async (after) => {
+    if (after === 3) return { events: [{ seq: 3, verb: "old" }, { seq: 100, verb: "window" }], next: 100 }
+    return { events: [{ seq: 101, verb: "later" }] }
+  }, 100, 3, capped.nextAfter)
+  assert.equal(resumed.hasMore, false)
+  assert.equal(resumed.nextAfter, undefined)
+  assert.deepEqual(resumed.events.map((event) => event.seq), [3])
+})
+
+test("actionErrorMessage is null for 200 and 202 and otherwise prefers sentence, then outcome", () => {
+  assert.equal(actionErrorMessage({ status: 202, sentence: "ok", outcome: "queued" }), null)
+  assert.equal(actionErrorMessage({ status: 200, sentence: "done", outcome: "ok" }), null)
+  assert.equal(actionErrorMessage({ status: 409, sentence: "Stale card", outcome: "conflict" }), "Stale card")
+  assert.equal(actionErrorMessage({ status: 409, outcome: "conflict" }), "conflict")
+  assert.equal(actionErrorMessage({ status: 409, sentence: "", outcome: "" }), "Action failed")
+})
+
+test("search resync keeps a pending edit and applies an external query when idle", () => {
+  const typing = applySearchResync("ship ", "", "ship")
+  assert.deepEqual(typing, { text: "ship ", baseline: "ship" })
+  const raced = applySearchResync("ship it", "ship", "ship")
+  assert.deepEqual(raced, { text: "ship it", baseline: "ship" })
+  const committed = applySearchResync("ship it", "ship", "ship it")
+  assert.deepEqual(committed, { text: "ship it", baseline: "ship it" })
+  const external = applySearchResync("ship it", "ship it", "other")
+  assert.deepEqual(external, { text: "other", baseline: "other" })
+  assert.equal(boardHasNoCards([{ cards: [] }, { cards: [] }], { failed: 2, cancelled: 0 }), false)
+  assert.equal(boardHasNoCards([{ cards: [] }], { failed: 0, cancelled: 0 }), true)
+  assert.equal(boardHasNoCards([{ cards: [{}] }], { failed: 0, cancelled: 0 }), false)
+})
+
+test("ready events error then a soft retry restores truncation", () => {
+  const readyWithEventsError = { events: [] as { seq: number; verb: string }[], truncated: false, error: "Events failed" }
+  const retried = timelineAfterEventsPage(
+    readyWithEventsError,
+    { events: [{ seq: 4, verb: "edit" }, { seq: 9, verb: "review" }], truncated: true },
+    false,
+  )
+  assert.equal(retried.truncated, true)
+  assert.deepEqual(retried.events.map((event) => event.seq), [4, 9])
+
+  const loadedOlder = timelineAfterEventsPage(
+    { events: [{ seq: 1, verb: "created" }, { seq: 9, verb: "review" }], truncated: false, error: null },
+    { events: [{ seq: 10, verb: "done" }], truncated: true },
+    false,
+  )
+  assert.equal(loadedOlder.truncated, false)
+  assert.deepEqual(loadedOlder.events.map((event) => event.seq), [1, 9, 10])
+
+  const afterEventsErrorWithHistory = timelineAfterEventsPage(
+    { events: [{ seq: 9, verb: "review" }], truncated: false, error: "Events failed" },
+    { events: [{ seq: 9, verb: "review" }], truncated: true },
+    false,
+  )
+  assert.equal(afterEventsErrorWithHistory.truncated, true)
+})
+
+test("action guard drops the lock on card change and ignores a stale finish", () => {
+  const guard = createActionGuard("A")
+  assert.equal(guard.start("A"), "A")
+  assert.equal(guard.start("A"), null)
+  assert.equal(guard.align("B"), true)
+  assert.equal(guard.locked(), false)
+  assert.equal(guard.start("B"), "B")
+  guard.finish("A", "B")
+  assert.equal(guard.locked(), true)
+  guard.finish("B", "B")
+  assert.equal(guard.locked(), false)
+  assert.equal(guard.start(null), null)
+})
+
+test("card detail clears the note after success and keeps the ready error banner", () => {
+  const hook = readFileSync(new URL("../../apps/openboard/src/board/use-board-data.ts", import.meta.url), "utf8")
+  const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
+  const roadmap = readFileSync(new URL("../../apps/openboard/src/board/RoadmapView.tsx", import.meta.url), "utf8")
+  assert.match(sheet, /if \(actions\.length === 0\) \{ setNoteFor\(""\); setNote\(""\) \}/)
+  assert.match(sheet, /if \(ok\) \{ setNoteFor\(""\); setNote\(""\) \}/)
+  assert.match(hook, /if \(seenCardRef\.current !== cardId\) \{[\s\S]*setStatus\(cardId \? "loading" : "idle"\)\s+setRecord\(null\)\s+setEvents\(\[\]\)\s+setTruncated\(false\)\s+setError\(null\)\s+setActionError\(null\)\s+setBusy\(null\)/)
+  assert.match(hook, /const settleError = \(\) => \{[\s\S]*setError\(hideEventsError \? recordMsg : recordMsg \?\? eventsMsg\)/)
+  assert.match(hook, /timelineAfterEventsPage\(/)
+  assert.doesNotMatch(hook, /setRecord\(nextRecord\)\s+setError\(null\)/)
+  assert.match(sheet, /const showing = Boolean\(cardId && record && record\.id === cardId && detail\.status === "ready"\)/)
+  assert.match(sheet, /asSheet=\{detailMode === "sheet"\}/)
+  assert.match(sheet, /maxHeight: detailMode === "sheet" \? 520 : 640/)
+  assert.match(roadmap, /No stage counts/)
+  assert.doesNotMatch(roadmap, /stageLabel\("done"\)/)
+})
+
+test("card detail model helpers extract summary, acceptance, files, usage, timeline, and actions", () => {
+  assert.equal(extractCardSummary({ goal: "Ship A6", body: "Ignored when goal set" }), "Ship A6")
+  assert.equal(extractCardSummary({ body: "Fallback body" }), "Fallback body")
+
+  const acc = extractAcceptance({ acceptance: [{ text: "Works on phone", met: true }, { text: "Passes gate", met: false }] })
+  assert.deepEqual(acc, [{ text: "Works on phone", met: true }, { text: "Passes gate", met: false }])
+
+  const files = extractEvidenceFiles({ evidence: { files: [{ path: "apps/openboard/src/app/board.tsx" }] } })
+  assert.deepEqual(files, ["apps/openboard/src/app/board.tsx"])
+
+  assert.equal(formatUsage({ usage: { tokens: 12500, cost_usd: 0.42 } }), "12.5k tokens · $0.42")
+
+  const merged = mergeTimelineEvents(
+    [{ seq: 2, t: "2026-12-19T10:01:00Z", verb: "edit", target: "board.tsx" }],
+    [
+      { seq: 1, ts: "2026-12-19T10:00:00Z", event: "created", by: { role: "user" } },
+      { seq: 2, ts: "2026-12-19T10:01:00Z", event: "duplicate" },
+    ],
+  )
+  assert.deepEqual(merged.map((e) => e.seq), [1, 2])
+  assert.equal(merged[0]!.label, "created · user")
+  assert.equal(merged[1]!.label, "edit · board.tsx")
+  assert.equal(formatTimelineAt(merged[0]!.at), "10:00")
+  assert.equal(formatTimelineAt(merged[1]!.at), "10:01")
+  assert.equal(formatTimelineAt(""), "")
+
+  const seen = { phase: "awaiting_approval", step: "check", pendingHash: "h99" }
+  const actions = resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", column: "needs_you", gate: true, seen })
+  assert.deepEqual(actions.map((a) => a.verb), ["approve", "reject"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", gate: false, requeueable: true, seen }).map((a) => a.verb), ["requeue"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "failed" }).map((a) => a.verb), ["requeue"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "leased", column: "in_progress" }).map((a) => a.verb), [])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "leased lease expired (not yet recorded)" }).map((a) => a.verb), ["cancel"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", column: "in_review" }).map((a) => a.verb), [])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", parked: { reason: "loop_guard" }, requeueable: true }).map((a) => a.verb), ["requeue", "cancel"])
+  const choose = resolveCardActions({
+    id: "TASK-5",
+    seen,
+    pending: { reason: { options: [{ id: "ship", label: "Ship it", recommended: true }, { id: "hold", label: "Hold" }] } },
+  })
+  assert.equal(choose[0]?.verb, "choose")
+  assert.equal(choose[0]?.option, "ship")
+  assert.equal(choose[0]?.hash, "h99")
+  assert.equal(choose[0]?.needsNote, false)
+  assert.equal(choose[1]?.needsNote, false)
+  const noted = resolveCardActions({
+    id: "TASK-5",
+    seen,
+    options: [{ id: "ship", label: "Ship", needs_note: true }, { id: "reject", label: "No" }],
+  })
+  assert.equal(noted[0]?.needsNote, true)
+  assert.equal(noted[1]?.needsNote, true)
+  assert.equal(resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", gate: true, seen }).find((action) => action.verb === "reject")?.needsNote, true)
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "done", phase: "done" }), [])
+  assert.equal(phoneStage([{ stage: "needs_you", cards: [] }, { stage: "running", cards: [{}] }], "needs_you"), "running")
+  assert.equal(phoneStage([{ stage: "needs_you", cards: [{}] }, { stage: "running", cards: [{}] }], "needs_you"), "needs_you")
+  assert.equal(selectedPhoneStage([{ stage: "draft", cards: [] }, { stage: "running", cards: [{}] }], "draft"), "draft")
+  assert.equal(selectedPhoneStage([{ stage: "draft", cards: [] }, { stage: "running", cards: [{}] }], null), "running")
+  assert.equal(selectedPhoneStage([{ stage: "running", cards: [{}] }], "draft"), "running")
+})

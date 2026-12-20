@@ -1,5 +1,95 @@
-import { Place } from "../components/shell"
+import { useEffect, useRef, useState } from "react"
+import { Pressable, Text, View } from "react-native"
+import { useLocalSearchParams, useRouter } from "expo-router"
+import { BoardView, CardDetailSheet, RoadmapView } from "../board"
+import { parseBoardQuery, serializeBoardParams } from "../board/model"
+import { useTheme } from "../theme"
 
-export default function Board() {
-  return <Place title="Board" copy="Tasks, decisions, and handoffs in one board." />
+function one(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? value[0] ?? "" : value ?? ""
+}
+
+export default function BoardScreen() {
+  const params = useLocalSearchParams()
+  const router = useRouter()
+  const { theme } = useTheme()
+  const paramQuery = parseBoardQuery({
+    scope: one(params.scope),
+    q: one(params.q),
+    epic: one(params.epic),
+    agent: one(params.agent),
+    type: one(params.type),
+    blocked: one(params.blocked),
+    done: one(params.done),
+  })
+  const paramView = one(params.view) === "roadmap" ? "roadmap" : "board"
+  const paramCard = one(params.card) || null
+  const paramRoadmap = { release: one(params.release), released: one(params.released) === "1" || one(params.released) === "true" }
+  const paramFilterKey = JSON.stringify(serializeBoardParams(paramQuery, "board", null))
+  const roadmapKey = `${paramRoadmap.release}|${paramRoadmap.released ? 1 : 0}`
+  const [query, setQuery] = useState(paramQuery)
+  const [view, setView] = useState<"board" | "roadmap">(paramView)
+  const [cardId, setCardId] = useState<string | null>(paramCard)
+  const [roadmap, setRoadmap] = useState(paramRoadmap)
+  const prevParamFilterKeyRef = useRef(paramFilterKey)
+  const prevRoadmapKeyRef = useRef(roadmapKey)
+  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans, fontSize: theme.typography.body.fontSize }
+
+  useEffect(() => {
+    if (prevParamFilterKeyRef.current !== paramFilterKey) {
+      prevParamFilterKeyRef.current = paramFilterKey
+      setQuery(paramQuery)
+    }
+  }, [paramFilterKey])
+
+  useEffect(() => {
+    if (prevRoadmapKeyRef.current !== roadmapKey) {
+      prevRoadmapKeyRef.current = roadmapKey
+      setRoadmap(paramRoadmap)
+    }
+  }, [roadmapKey])
+
+  useEffect(() => {
+    setView(paramView)
+  }, [paramView])
+
+  useEffect(() => {
+    setCardId(paramCard)
+  }, [paramCard])
+
+  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query, nextRoadmap: typeof roadmap = roadmap) => {
+    router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard, nextRoadmap) })
+  }
+
+  const updateQuery = (nextQuery: typeof query) => {
+    setQuery(nextQuery)
+    syncRoute(view, cardId, nextQuery)
+  }
+
+  const selectCard = (id: string | null) => {
+    setCardId(id)
+    syncRoute(view, id, query)
+  }
+
+  const switchView = (id: "board" | "roadmap") => {
+    setView(id)
+    syncRoute(id, cardId, query)
+  }
+
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.bg, paddingHorizontal: theme.layout.pagePadX, paddingTop: theme.layout.pagePadY, gap: theme.space[3] }}>
+      <View style={{ flexDirection: "row", gap: theme.space[4], borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+        {(["board", "roadmap"] as const).map((id) => {
+          const on = view === id
+          return (
+            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => switchView(id)} style={{ paddingBottom: theme.space[2], borderBottomWidth: 2, borderBottomColor: on ? theme.colors.accent : "transparent" }}>
+              <Text style={{ ...ink, fontWeight: on ? "700" : "500", color: on ? theme.colors.ink : theme.colors.ink2 }}>{id === "board" ? "Board" : "Roadmap"}</Text>
+            </Pressable>
+          )
+        })}
+      </View>
+      {view === "board" ? <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} /> : <RoadmapView release={roadmap.release} released={roadmap.released} onChange={(next) => { setRoadmap(next); syncRoute(view, cardId, query, next) }} />}
+      <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} />
+    </View>
+  )
 }

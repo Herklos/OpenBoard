@@ -24,6 +24,18 @@ export type {
   Snapshot,
   SseFrame,
   TokenSource,
+  BoardScope,
+  BoardDonePeriod,
+  BoardSeen,
+  BoardQuery,
+  BoardCardAttention,
+  BoardCardProgress,
+  BoardCard,
+  BoardColumn,
+  BoardEpicOption,
+  BoardPayload,
+  RoadmapRow,
+  RoadmapPayload,
 } from "./contract/types.ts"
 export { ApiError } from "./client/errors.ts"
 export type { ApiErrorKind } from "./client/errors.ts"
