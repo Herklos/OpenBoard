@@ -141,7 +141,7 @@ export type RulesPayload = {
   refused?: ContextSuggestion[]
 }
 
-export type StatsUsageRow = { total?: number; cost?: number; missingTokens?: number; missingCost?: number }
+export type StatsUsageRow = { total?: number | string; cost?: number | string; missingTokens?: number; missingCost?: number }
 
 export type StatsPayload = {
   window?: { since?: string; until?: string } | string

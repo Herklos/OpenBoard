@@ -36,7 +36,9 @@ export type StatsModelRow = {
   model: string
   provider: string
   tokens: number
+  tokensText: string
   cost: number
+  costText: string
   sharePct: number
 }
 
@@ -174,10 +176,10 @@ export function buildStatsSummary(payload: StatsPayload): StatsSummary {
   }
   const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : undefined
   const entries = Object.entries(usage?.byModel ?? {})
-  const maxCost = Math.max(0, ...entries.map(([, row]) => (typeof row.cost === "number" ? row.cost : 0)))
+  const maxCost = Math.max(0, ...entries.map(([, row]) => finiteStat(row.cost) ?? 0))
   const models = entries.map(([name, row]) => modelRow(name, row, maxCost))
-  const totalTokens = typeof usage?.total?.total === "number" ? usage.total.total : models.reduce((sum, row) => sum + row.tokens, 0)
-  const totalSpend = typeof usage?.total?.cost === "number" ? usage.total.cost : models.reduce((sum, row) => sum + row.cost, 0)
+  const tokens = usage ? usageMetric(usage.total?.total, entries.map(([, row]) => row.total), formatCount) : { value: 0, text: "n/a" }
+  const spend = usage ? usageMetric(usage.total?.cost, entries.map(([, row]) => row.cost), formatSpend) : { value: 0, text: "n/a" }
   const kinds = Object.entries(payload.finished?.byKind ?? {}).map(([kind, count]) => `${count} ${kind}`).join(", ")
   const median = payload.finished?.medianMs
   const maxParallel = finiteStat(payload.chart?.maxParallel)
@@ -185,10 +187,10 @@ export function buildStatsSummary(payload: StatsPayload): StatsSummary {
     cardsFinished: payload.finished?.count ?? 0,
     kinds,
     cycleText: typeof median === "number" ? formatDuration(median) : "n/a",
-    tokens: usage ? totalTokens : 0,
-    tokensText: usage ? formatCount(totalTokens) : "n/a",
-    spend: totalSpend,
-    spendText: typeof usage?.total?.cost === "number" || models.length ? formatSpend(totalSpend) : "n/a",
+    tokens: tokens.value,
+    tokensText: tokens.text,
+    spend: spend.value,
+    spendText: spend.text,
     dayPeak: days.length ? Math.max(...days) : 0,
     days,
     requeued: finiteStat(payload.requeued) ?? 0,
@@ -204,16 +206,40 @@ export function buildStatsSummary(payload: StatsPayload): StatsSummary {
   }
 }
 
+function sumFinite(values: Array<number | string | undefined>): number | null {
+  let sum = 0
+  let any = false
+  for (const value of values) {
+    const numeric = finiteStat(value)
+    if (numeric === null) continue
+    any = true
+    sum += numeric
+  }
+  return any ? sum : null
+}
+
+function usageMetric(primary: number | string | undefined, parts: Array<number | string | undefined>, format: (value: number) => string): { value: number; text: string } {
+  const numeric = finiteStat(primary)
+  if (numeric !== null) return { value: numeric, text: format(numeric) }
+  if (typeof primary === "string") return { value: 0, text: "n/a" }
+  const sum = sumFinite(parts)
+  if (sum === null) return { value: 0, text: "n/a" }
+  return { value: sum, text: format(sum) }
+}
+
 function modelRow(name: string, row: StatsUsageRow, maxCost: number): StatsModelRow {
   const named = splitModel(name)
-  const cost = typeof row.cost === "number" ? row.cost : 0
+  const tokens = finiteStat(row.total)
+  const cost = finiteStat(row.cost)
   return {
     name,
     model: named.model,
     provider: named.provider,
-    tokens: typeof row.total === "number" ? row.total : 0,
-    cost,
-    sharePct: maxCost > 0 && typeof row.cost === "number" ? Math.round(row.cost / maxCost * 100) : 0,
+    tokens: tokens ?? 0,
+    tokensText: tokens === null ? "n/a" : formatCount(tokens),
+    cost: cost ?? 0,
+    costText: cost === null ? "n/a" : formatSpend(cost),
+    sharePct: maxCost > 0 && cost !== null ? Math.round(cost / maxCost * 100) : 0,
   }
 }
 

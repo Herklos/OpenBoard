@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react"
-import { Pressable, ScrollView, Text, View } from "react-native"
+import { useEffect, useRef, useState } from "react"
+import { Pressable, ScrollView, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { Card, Pill } from "../components/ui"
 import { statusBadge } from "../instances/store"
@@ -15,8 +15,26 @@ export function SettingsView() {
   const { theme, preference, setPreference } = useTheme()
   const { active } = useInstances()
   const router = useRouter()
-  const focus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
+  const parsedFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
   const data = useSettingsData()
+  const scrollRef = useRef<ScrollViewInstance>(null)
+  const sectionY = useRef<Partial<Record<"daily-limit" | "fallbacks", number>>>({})
+  const scrolledKey = useRef<string | null>(null)
+  const [layoutVersion, setLayoutVersion] = useState(0)
+  const focusKey = parsedFocus.focus === "daily-limit" || parsedFocus.focus === "fallbacks" ? `${parsedFocus.focus}:${parsedFocus.role ?? ""}` : null
+  useEffect(() => {
+    if (parsedFocus.focus !== "daily-limit" && parsedFocus.focus !== "fallbacks") return
+    const y = sectionY.current[parsedFocus.focus]
+    if (y === undefined || scrolledKey.current === focusKey) return
+    scrolledKey.current = focusKey
+    scrollRef.current?.scrollTo({ y, animated: true })
+  }, [parsedFocus.focus, focusKey, layoutVersion])
+  const trackSection = (id: "daily-limit" | "fallbacks") => (event: LayoutChangeEvent) => {
+    const y = event.nativeEvent.layout.y
+    if (sectionY.current[id] === y) return
+    sectionY.current[id] = y
+    setLayoutVersion((version) => version + 1)
+  }
   const [density, setDensity] = useState<(typeof DENSITY)[number]>(() => storedDensity(readWebPref(DENSITY_STORAGE_KEY)))
   useEffect(() => { applyWebDensity(density) }, [density])
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
@@ -29,7 +47,7 @@ export function SettingsView() {
   )
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
-      <ScrollView contentContainerStyle={{ padding: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
+      <ScrollView ref={scrollRef} contentContainerStyle={{ padding: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
         <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Settings</Text>
         {data.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
 
@@ -52,21 +70,25 @@ export function SettingsView() {
           {data.routing.mode ? <Text style={muted}>{data.routing.mode}</Text> : null}
           {data.routing.threshold !== null ? <Text style={muted}>{`${data.routing.threshold} min`}</Text> : null}
         </Card>
-        <Card style={focus.focus === "daily-limit" ? hi : undefined}>
-          <Text style={{ ...ink, fontWeight: "700" }}>Runner & daily limit</Text>
-          <Text style={ink}>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</Text>
-          <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}</Text>
-        </Card>
-        <Card>
-          <Text style={{ ...ink, fontWeight: "700" }}>Model & provider fallbacks</Text>
-          {data.chains.map((row) => (
-            <View key={row.role} style={focus.focus === "fallbacks" && focus.role === row.role ? hi : undefined}>
-              <Text style={{ ...ink, fontWeight: "700" }}>{row.role}</Text>
-              <Text style={muted}>{row.model || "n/a"}</Text>
-              <Text style={ink}>{row.fallbacks.length ? row.fallbacks.join("\n") : "No fallbacks"}</Text>
-            </View>
-          ))}
-        </Card>
+        <View onLayout={trackSection("daily-limit")}>
+          <Card style={parsedFocus.focus === "daily-limit" ? hi : undefined}>
+            <Text style={{ ...ink, fontWeight: "700" }}>Runner & daily limit</Text>
+            <Text style={ink}>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</Text>
+            <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}</Text>
+          </Card>
+        </View>
+        <View onLayout={trackSection("fallbacks")}>
+          <Card>
+            <Text style={{ ...ink, fontWeight: "700" }}>Model & provider fallbacks</Text>
+            {data.chains.map((row) => (
+              <View key={row.role} style={parsedFocus.focus === "fallbacks" && parsedFocus.role === row.role ? hi : undefined}>
+                <Text style={{ ...ink, fontWeight: "700" }}>{row.role}</Text>
+                <Text style={muted}>{row.model || "n/a"}</Text>
+                <Text style={ink}>{row.fallbacks.length ? row.fallbacks.join("\n") : "No fallbacks"}</Text>
+              </View>
+            ))}
+          </Card>
+        </View>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Attachment storage</Text>
           {data.storage ? <Text style={ink}>{`${data.storage.modeLabel}\n${data.storage.location}\n${data.storage.count} files\n${data.storage.usageText}`}</Text> : null}

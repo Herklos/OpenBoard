@@ -2,7 +2,7 @@ import { Pressable, ScrollView, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
-import { formatCount, formatDuration, formatSpend, normalizeStatsSince, type StatsSince } from "./model"
+import { formatDuration, normalizeStatsSince, type StatsSince } from "./model"
 import { useStatsData } from "./use-product-data"
 
 const WINDOWS: { id: StatsSince; label: string }[] = [{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }]
@@ -68,7 +68,7 @@ export function StatsView() {
           <Text style={{ ...ink, fontWeight: "700" }}>Usage by model</Text>
           <Text style={muted}>Model · Provider · Tokens · Cost · Share</Text>
           {(summary?.models ?? []).map((row) => (
-            <Text key={row.name} style={ink}>{`${row.model} · ${row.provider} · ${formatCount(row.tokens)} · ${formatSpend(row.cost)} · ${row.sharePct}%`}</Text>
+            <Text key={row.name} style={ink}>{`${row.model} · ${row.provider} · ${row.tokensText} · ${row.costText} · ${row.sharePct}%`}</Text>
           ))}
         </Card>
         <Card>

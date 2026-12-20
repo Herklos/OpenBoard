@@ -106,6 +106,17 @@ test("product model computes stats KPIs, throughput peak, time breakdown, and mo
   assert.deepEqual(missing.occupancy, [])
   assert.equal(missing.maxParallel, null)
   assert.equal(missing.maxParallelText, "n/a")
+
+  const unreported = buildStatsSummary({
+    usage: {
+      total: { total: "n/a (not reported)", cost: "n/a (not reported)" },
+      byModel: { "xai/grok": { total: "n/a (not reported)", cost: "n/a (not reported)" } },
+    },
+  })
+  assert.equal(unreported.tokensText, "n/a")
+  assert.equal(unreported.spendText, "n/a")
+  assert.equal(unreported.models[0]!.tokensText, "n/a")
+  assert.equal(unreported.models[0]!.costText, "n/a")
 })
 
 test("api client exposes typed getSignals, getDecisions, getContext, getRules, and getStats", async () => {
