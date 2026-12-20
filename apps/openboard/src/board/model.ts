@@ -22,6 +22,15 @@ export const ROADMAP_STAGES = ["done", "review", "running", "ready", "needs_you"
 
 const STAGE_LABEL = new Map<string, string>(STAGES)
 
+export function phoneStage(columns: { stage: string; cards: readonly unknown[] }[], selected: string): string {
+  const current = columns.find((column) => column.stage === selected)
+  if (current && current.cards.length > 0) return current.stage
+  const filled = columns.find((column) => column.cards.length > 0)
+  if (filled) return filled.stage
+  if (current) return current.stage
+  return columns[0]?.stage ?? selected
+}
+
 export function stageLabel(stage: string): string {
   if (stage === "failed") return "Failed"
   if (stage === "cancelled") return "Cancelled"

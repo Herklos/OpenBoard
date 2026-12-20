@@ -7,7 +7,7 @@ import { useTheme, useViewport } from "../theme"
 import { BoardCardItem } from "./BoardCardItem"
 import { actionErrorMessage } from "./card-model"
 import { FilterPickerDialog } from "./FilterPickerDialog"
-import { buildFilterChips, DONE_PERIODS, extractCardJump, SCOPES, stageLabel } from "./model"
+import { buildFilterChips, DONE_PERIODS, extractCardJump, phoneStage, SCOPES, stageLabel } from "./model"
 import { useBoardData } from "./use-board-data"
 
 type Picker = "epic" | "agent" | "type"
@@ -71,13 +71,14 @@ export function BoardView({ query, onQuery, onSelect }: {
     return off ? [...data.columns, ...data.offscreen.columns] : data.columns
   }, [data, off])
 
+  const preferred = phoneStage(columns, stage)
   useEffect(() => {
-    if (!columns.some((column) => column.stage === stage) && columns[0]) setStage(columns[0].stage)
-  }, [columns, stage])
+    if (preferred !== stage) setStage(preferred)
+  }, [preferred, stage])
 
   const titles = useMemo(() => new Map((data?.options?.epics ?? []).map((epic) => [epic.id, epic.title])), [data])
   const chips = buildFilterChips(query, titles)
-  const active = columns.find((column) => column.stage === stage) ?? columns[0]
+  const active = columns.find((column) => column.stage === preferred) ?? columns[0]
   const boardEmpty = Boolean(data) && columns.every((column) => column.cards.length === 0)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const meta = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }

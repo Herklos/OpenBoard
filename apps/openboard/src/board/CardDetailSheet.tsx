@@ -1,4 +1,5 @@
-import { ScrollView, Text, View } from "react-native"
+import { useEffect, useState } from "react"
+import { ScrollView, Text, TextInput, View } from "react-native"
 import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
@@ -27,6 +28,9 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
   const kind = typeof record?.kind === "string" ? record.kind : typeof record?.type === "string" ? record.type : ""
   const stage = record ? cardStatusStage(record) : ""
   const danger = stage === "failed" || stage === "blocked" || record?.status === "failed" || record?.status === "blocked"
+  const [rejectNote, setRejectNote] = useState("")
+  useEffect(() => { setRejectNote("") }, [cardId])
+  const needsRejectNote = actions.some((action) => action.verb === "reject")
 
   return (
     <Dialog open={cardId !== null} onClose={onClose} title={detail.status === "ready" ? String(record?.id ?? cardId) : "Card"} testID="card-detail">
@@ -65,17 +69,39 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
                 {parked.last ? <Text style={meta}>{parked.last}</Text> : null}
               </Card>
             ) : null}
+            {needsRejectNote ? (
+              <TextInput
+                value={rejectNote}
+                onChangeText={setRejectNote}
+                accessibilityLabel="Reject note"
+                placeholder="Note"
+                placeholderTextColor={theme.colors.ink3}
+                style={{
+                  minHeight: theme.layout.controlH,
+                  borderWidth: 1,
+                  borderColor: theme.colors.border,
+                  borderRadius: theme.radius.control,
+                  paddingHorizontal: theme.space[3],
+                  paddingVertical: theme.space[2],
+                  color: theme.colors.ink,
+                  backgroundColor: theme.colors.surface1,
+                  fontFamily: theme.fonts.sans,
+                  fontSize: theme.typography.body.fontSize,
+                }}
+              />
+            ) : null}
             {actions.length ? (
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
                 {actions.map((action) => (
                   <Button
-                    key={action.verb}
+                    key={action.option ? `${action.verb}:${action.option}` : action.verb}
                     variant={TONE[action.tone] ?? "secondary"}
                     busy={detail.busy === action.verb}
-                    disabled={detail.busy !== null && detail.busy !== action.verb}
+                    disabled={(detail.busy !== null && detail.busy !== action.verb) || (action.verb === "reject" && !rejectNote.trim())}
                     onPress={() => {
                       if (!cardId) return
-                      void detail.runAction(buildOneTapPayload(cardId, action))
+                      const note = action.verb === "reject" ? rejectNote.trim() : undefined
+                      void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(note ? { note } : {}) }))
                     }}
                   >
                     {action.label}

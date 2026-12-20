@@ -15,6 +15,7 @@ import {
   parseBoardQuery,
   roadmapStageCounts,
   serializeBoardParams,
+  phoneStage,
   stageLabel,
   cardStatusStage,
 } from "../../apps/openboard/src/board/model.ts"
@@ -250,8 +251,8 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   const merged = mergeTimelineEvents(
     [{ seq: 2, t: "2026-12-19T10:01:00Z", verb: "edit", target: "board.tsx" }],
     [
-      { seq: 1, at: "2026-12-19T10:00:00Z", event: "created", actor: "user" },
-      { seq: 2, at: "2026-12-19T10:01:00Z", event: "duplicate" },
+      { seq: 1, ts: "2026-12-19T10:00:00Z", event: "created", by: { role: "user" } },
+      { seq: 2, ts: "2026-12-19T10:01:00Z", event: "duplicate" },
     ],
   )
   assert.deepEqual(merged.map((e) => e.seq), [1, 2])
@@ -259,11 +260,23 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   assert.equal(merged[1]!.label, "edit · board.tsx")
 
   const seen = { phase: "awaiting_approval", step: "check", pendingHash: "h99" }
-  const actions = resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", column: "needs_you", seen })
+  const actions = resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", column: "needs_you", gate: true, seen })
   assert.deepEqual(actions.map((a) => a.verb), ["approve", "reject"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", gate: false, requeueable: true, seen }).map((a) => a.verb), ["requeue"])
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "failed" }).map((a) => a.verb), ["requeue"])
-  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "leased", column: "in_progress" }).map((a) => a.verb), ["cancel"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "leased", column: "in_progress" }).map((a) => a.verb), [])
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "leased lease expired (not yet recorded)" }).map((a) => a.verb), ["cancel"])
-  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", column: "in_review" }).map((a) => a.verb), ["cancel"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", column: "in_review" }).map((a) => a.verb), [])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", parked: { reason: "loop_guard" }, requeueable: true }).map((a) => a.verb), ["requeue", "cancel"])
+  const choose = resolveCardActions({
+    id: "TASK-5",
+    seen,
+    pending: { reason: { options: [{ id: "ship", label: "Ship it", recommended: true }, { id: "hold", label: "Hold" }] } },
+  })
+  assert.equal(choose[0]?.verb, "choose")
+  assert.equal(choose[0]?.option, "ship")
+  assert.equal(choose[0]?.hash, "h99")
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "done", phase: "done" }), [])
+  assert.equal(phoneStage([{ stage: "needs_you", cards: [] }, { stage: "running", cards: [{}] }], "needs_you"), "running")
+  assert.equal(phoneStage([{ stage: "needs_you", cards: [{}] }, { stage: "running", cards: [{}] }], "needs_you"), "needs_you")
 })

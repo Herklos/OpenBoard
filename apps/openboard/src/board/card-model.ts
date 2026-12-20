@@ -95,11 +95,13 @@ export async function fetchOlderCardEvents(
 export function mergeTimelineEvents(events: CardEvent[], history: Record<string, unknown>[]): { seq: number; at: string; label: string }[] {
   const bySeq = new Map<number, { seq: number; at: string; label: string }>()
   for (const row of history) {
+    if (!row || typeof row !== "object") continue
     const seq = typeof row.seq === "number" ? row.seq : Number.NaN
     if (!Number.isFinite(seq)) continue
     const event = typeof row.event === "string" ? row.event : ""
-    const actor = typeof row.actor === "string" ? row.actor : ""
-    const at = typeof row.at === "string" ? row.at : typeof row.t === "string" ? row.t : ""
+    const by = row.by && typeof row.by === "object" ? row.by as Record<string, unknown> : null
+    const actor = by && typeof by.role === "string" ? by.role : ""
+    const at = typeof row.ts === "string" ? row.ts : ""
     bySeq.set(seq, { seq, at, label: [event, actor].filter(Boolean).join(" · ") })
   }
   for (const event of events) {
@@ -119,10 +121,42 @@ function readSeen(value: unknown): BoardSeen | undefined {
   return { phase: row.phase, step: row.step, pendingHash: row.pendingHash }
 }
 
-export type CardAction = { verb: "approve" | "reject" | "requeue" | "cancel"; label: string; tone: "primary" | "danger" | "secondary"; seen?: BoardSeen }
+export type CardAction = {
+  verb: "approve" | "reject" | "requeue" | "cancel" | "choose"
+  label: string
+  tone: "primary" | "danger" | "secondary"
+  seen?: BoardSeen
+  option?: string
+  hash?: string
+}
 
 function text(record: Record<string, unknown>, key: string): string {
   return typeof record[key] === "string" ? record[key] : ""
+}
+
+function reasonOptions(record: Record<string, unknown>): { id: string; label: string; recommended?: boolean }[] {
+  const pending = record.pending && typeof record.pending === "object" ? record.pending as Record<string, unknown> : null
+  const run = record.run && typeof record.run === "object" ? record.run as Record<string, unknown> : null
+  const runPending = run?.pending && typeof run.pending === "object" ? run.pending as Record<string, unknown> : null
+  const reason = pending?.reason && typeof pending.reason === "object"
+    ? pending.reason as Record<string, unknown>
+    : runPending?.reason && typeof runPending.reason === "object"
+      ? runPending.reason as Record<string, unknown>
+      : null
+  const list = Array.isArray(record.options) ? record.options : reason && Array.isArray(reason.options) ? reason.options : []
+  return list.flatMap((item) => {
+    if (!item || typeof item !== "object") return []
+    const row = item as Record<string, unknown>
+    const id = typeof row.id === "string" ? row.id : ""
+    if (!id) return []
+    const label = typeof row.label === "string" && row.label ? row.label : id
+    return [{ id, label, ...(row.recommended === true ? { recommended: true } : {}) }]
+  }).slice(0, 3)
+}
+
+function loopParked(record: Record<string, unknown>): boolean {
+  const parked = record.parked
+  return Boolean(parked && typeof parked === "object" && (parked as { reason?: unknown }).reason === "loop_guard")
 }
 
 export function resolveCardActions(record: Record<string, unknown>): CardAction[] {
@@ -130,16 +164,29 @@ export function resolveCardActions(record: Record<string, unknown>): CardAction[
   const column = text(record, "column")
   const status = text(record, "status")
   const seen = readSeen(record.seen)
-  if (seen && (phase === "awaiting_approval" || column === "needs_you" || column === "review")) {
+  const options = reasonOptions(record)
+  if (options.length && seen) {
+    const filled = Math.max(0, options.findIndex((row) => row.recommended === true))
+    return options.map((row, index) => ({
+      verb: "choose",
+      label: row.label,
+      tone: index === filled ? "primary" : "secondary",
+      option: row.id,
+      hash: seen.pendingHash,
+      seen,
+    }))
+  }
+  if (record.gate === true && seen) {
     return [
       { verb: "approve", label: "Approve", tone: "primary", seen },
       { verb: "reject", label: "Reject", tone: "danger", seen },
     ]
   }
-  if (phase.startsWith("leased") || status === "running" || column === "in_progress" || column === "in_review") {
-    return [{ verb: "cancel", label: "Cancel", tone: "secondary", ...(seen ? { seen } : {}) }]
-  }
   const requeue = record.requeueable === true || phase === "held" || phase === "failed" || status === "failed" || status === "blocked" || column === "held" || column === "failed"
-  if (requeue) return [{ verb: "requeue", label: "Requeue", tone: "secondary", ...(seen ? { seen } : {}) }]
-  return []
+  const expired = /lease expired/i.test(phase)
+  const parked = loopParked(record)
+  const out: CardAction[] = []
+  if (requeue) out.push({ verb: "requeue", label: "Requeue", tone: "secondary", ...(seen ? { seen } : {}) })
+  if (expired || parked) out.push({ verb: "cancel", label: "Cancel", tone: "secondary", ...(seen ? { seen } : {}) })
+  return out
 }
