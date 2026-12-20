@@ -23,7 +23,7 @@ export type ActivityData = {
 }
 
 export function useActivityData(query: ActivityQueryState): ActivityData {
-  const { client, token, active } = useInstances()
+  const { client, token, active, booted } = useInstances()
   const [page, setPage] = useState<ActivityPayload | null>(null)
   const [rows, setRows] = useState<ActivityRow[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
@@ -38,6 +38,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
+    if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -78,7 +79,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, range, filter, q])
+  }, [client, booted, range, filter, q])
 
   useEffect(() => {
     if (!token) return

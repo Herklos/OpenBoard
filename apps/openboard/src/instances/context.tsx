@@ -8,6 +8,7 @@ export type InstancesValue = {
   status: InstanceStatus
   client: ReturnType<typeof createLocalClient>
   token: string
+  booted: boolean
   redirectPath: string | null
 }
 
@@ -17,10 +18,12 @@ const emptyBoot: WebBoot = { token: "", redirectPath: null }
 
 export function InstanceProvider({ children }: { children: ReactNode }) {
   const [boot, setBoot] = useState<WebBoot>(emptyBoot)
+  const [booted, setBooted] = useState(false)
   const [active, setActive] = useState<BoardInstance>(() => createLocalInstance(""))
   useLayoutEffect(() => {
     const next = bootWebSession()
     setBoot(next)
+    setBooted(true)
     if (!next.token) setActive((prev) => ({ ...prev, status: "expired", error: undefined }))
   }, [])
   const client = useMemo(() => createLocalClient("", boot.token), [boot.token])
@@ -49,8 +52,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }, [client, boot.token])
 
   const value = useMemo<InstancesValue>(
-    () => ({ active, status: active.status, client, token: boot.token, redirectPath: boot.redirectPath }),
-    [active, client, boot.token, boot.redirectPath],
+    () => ({ active, status: active.status, client, token: boot.token, booted, redirectPath: boot.redirectPath }),
+    [active, client, boot.token, booted, boot.redirectPath],
   )
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>
 }

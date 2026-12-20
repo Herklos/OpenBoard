@@ -29,6 +29,8 @@ const COLLECTOR = `
   const origFetch = window.fetch.bind(window);
   window.fetch = async (...args) => {
     const url = typeof args[0] === "string" ? args[0] : (args[0] && args[0].url) || "";
+    const delay = Number(window.__boardDelayMs) || 0;
+    if (delay > 0 && url.includes("/api/board")) await new Promise((resolve) => setTimeout(resolve, delay));
     const snap = url.includes("/api/snapshot");
     if (snap) { window.__snapshotGets++; window.__snapshotInflight++; }
     try {
@@ -197,8 +199,11 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await chrome.read('localStorage.setItem("openboard-scheme", "system")')
     await assertNoErrors(chrome, "Preact boot", cdpErrors)
 
+    await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__boardDelayMs = 1500;" })
     await chrome.send("Page.navigate", { url: `${base}/x/#t=${web.token}` })
+    assert.equal(await chrome.until('(() => { const text = document.body?.innerText || ""; if (text.includes("This link has expired")) return false; return text.includes("Loading board…") || text.includes("Loading…"); })()'), true, "Expo root with delayed Board stays loading without a false expired error")
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Expo root /x/#t=<token> renders live Board cards")
+    await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__boardDelayMs = 0;" })
     const href = String(await chrome.read("location.href"))
     assert.equal(href.includes(web.token), false, "token is dropped from URL")
     await assertNoErrors(chrome, "Expo root /x/", cdpErrors)

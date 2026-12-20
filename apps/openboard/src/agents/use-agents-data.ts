@@ -6,7 +6,7 @@ import { extractAgentsSummary, fallbackCountsFor, formatRunnerEvents, type Agent
 const EMPTY: AgentsSummary = { runningCount: 0, waitingCount: 0, failedToday: null, runnerOn: false, capText: "n/a", failureNote: "", runningRoles: [], waitingRoles: [] }
 
 export function useAgentsData() {
-  const { client, token, active } = useInstances()
+  const { client, token, active, booted } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [agents, setAgents] = useState<LiveAgent[]>([])
@@ -18,6 +18,7 @@ export function useAgentsData() {
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
+    if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -60,7 +61,7 @@ export function useAgentsData() {
     loadRef.current = load
     load()
     return () => { live = false; loadRef.current = null; inFlight?.abort() }
-  }, [client])
+  }, [client, booted])
 
   useEffect(() => {
     if (!token) return

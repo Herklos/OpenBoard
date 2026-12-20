@@ -32,7 +32,7 @@ export type ProductData = {
 }
 
 export function useProductData(screen: ProductScreen, signalStatus: string, decisionStatus: string): ProductData {
-  const { client } = useInstances()
+  const { client, booted } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [writeMode, setWriteMode] = useState(false)
@@ -54,6 +54,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
+    if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -128,7 +129,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, screen, signalStatus, decisionStatus])
+  }, [client, booted, screen, signalStatus, decisionStatus])
 
   const postBody = useCallback(async (id: string, body: Record<string, unknown>) => {
     if (busyRef.current) return
@@ -166,13 +167,14 @@ export type StatsData = {
 }
 
 export function useStatsData(since: StatsSince): StatsData {
-  const { client } = useInstances()
+  const { client, booted } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [summary, setSummary] = useState<StatsSummary | null>(null)
   const loadRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
+    if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -199,7 +201,7 @@ export function useStatsData(since: StatsSince): StatsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, since])
+  }, [client, booted, since])
 
   return { loading, error, since, summary }
 }

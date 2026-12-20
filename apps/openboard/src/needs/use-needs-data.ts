@@ -32,7 +32,7 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { client, token, active } = useInstances()
+  const { client, token, active, booted } = useInstances()
   const [writeMode, setWriteMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -49,6 +49,7 @@ export function useNeedsData(): NeedsData {
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
+    if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -84,7 +85,7 @@ export function useNeedsData(): NeedsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client])
+  }, [client, booted])
 
   useEffect(() => {
     if (!token) return
