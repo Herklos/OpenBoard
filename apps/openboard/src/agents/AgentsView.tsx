@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Pressable, ScrollView, Text, View } from "react-native"
+import { Platform, Pressable, ScrollView, Text, View } from "react-native"
 import { useRouter } from "expo-router"
 import type { LiveAgent } from "@openboard/api"
 import { CardDetailSheet } from "../board/CardDetailSheet"
@@ -8,6 +8,15 @@ import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { agentStateLabel, formatAgentElapsed, formatEventOffset, formatFallbackLink, formatLeaseView, isWaiting, partitionAgents, resolveOverrideUntil, untilClock } from "./model"
 import { useAgentsData } from "./use-agents-data"
+
+function FallbackLink(props: { role: string; count: number; color: string; onNative: () => void }) {
+  const text = formatFallbackLink(props.count)
+  if (Platform.OS === "web") {
+    const href = `#/settings?focus=fallbacks&role=${encodeURIComponent(props.role)}`
+    return <a data-fallback-link href={href} aria-label={`${props.role} fallbacks`} style={{ color: props.color }} onClick={(e) => { e.preventDefault(); location.hash = href }}>{text}</a>
+  }
+  return <Pressable accessibilityRole="link" accessibilityLabel={`${props.role} fallbacks`} onPress={props.onNative}><Text style={{ color: props.color }}>{text}</Text></Pressable>
+}
 
 export function AgentsView() {
   const { theme } = useTheme()
@@ -59,7 +68,7 @@ export function AgentsView() {
                   <Text style={ink}>{`${agent.role} — ${agent.why ?? ""}`}</Text>
                   <Text style={muted}>{`${ago ? `last run ${ago} ago` : ""}${until ? ` until ${untilClock(until)}` : ""}`}</Text>
                 </Pressable>
-                {data.fallbacks ? <Pressable accessibilityRole="link" accessibilityLabel={`${agent.role} fallbacks`} onPress={openFallback}><Text style={{ color: theme.colors.accent }}>{formatFallbackLink(data.fallbacks[agent.role] ?? 0)}</Text></Pressable> : null}
+                {data.fallbacks ? <FallbackLink role={agent.role} count={data.fallbacks[agent.role] ?? 0} color={theme.colors.accent} onNative={openFallback} /> : null}
               </View>
             )
           }) : <Text style={muted}>Every role is active.</Text>}
@@ -98,7 +107,7 @@ function AgentCard(props: { agent: LiveAgent; now: number; count: number | null;
         {agent.card?.id ? <Button size="sm" variant="secondary" onPress={props.onCard}>Open card</Button> : null}
         <Button size="sm" variant="ghost" onPress={props.onActivity}>Open activity</Button>
       </View>
-      {count !== null ? <Pressable accessibilityRole="link" accessibilityLabel={`${agent.role} fallbacks`} onPress={props.onFallback}><Text style={{ color: theme.colors.accent }}>{formatFallbackLink(count)}</Text></Pressable> : null}
+      {count !== null ? <FallbackLink role={agent.role} count={count} color={theme.colors.accent} onNative={props.onFallback} /> : null}
     </Card>
   )
 }

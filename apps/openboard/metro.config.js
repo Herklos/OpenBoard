@@ -4,6 +4,7 @@ const path = require("path")
 const config = getDefaultConfig(__dirname)
 const sitemapStub = path.join(__dirname, "src/metro-sitemap-stub.js")
 const animatedStub = path.join(__dirname, "src/metro-animated-stub.js")
+const rnStub = path.join(__dirname, "src/metro-rn-stub.js")
 
 const WEB_UNUSED_EXPORTS = new Set([
   "./views/useSitemap",
@@ -35,8 +36,8 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   }
   const resolved = context.resolveRequest(context, moduleName, platform)
   const filePath = resolved && resolved.filePath ? resolved.filePath.replaceAll("\\", "/") : ""
-  if (platform === "web" && /react-native(-web)?\/.*\/(VirtualizedList|VirtualizedSectionList|FlatList|SectionList|FillRateHelper)(\/|$)/.test(filePath)) {
-    return { type: "sourceFile", filePath: sitemapStub }
+  if (platform === "web" && /react-native(-web)?\/.*\/(VirtualizedList|VirtualizedSectionList|FlatList|SectionList|FillRateHelper|ActivityIndicator|ProgressBar|ProgressViewIOS|RefreshControl|DrawerLayoutAndroid|TouchableNativeFeedback|CheckBox|DatePickerIOS|MaskedViewIOS|PickerIOS|ProgressView|SegmentedControlIOS|SnapshotViewIOS|SwipeableListView|ToastAndroid|ToolbarAndroid|ViewPagerAndroid|InputAccessoryView|KeyboardAvoidingView|Modal|Switch|Picker|ImageBackground|AccessibilityInfo)(\/|$)/.test(filePath)) {
+    return { type: "sourceFile", filePath: rnStub }
   }
   if (
     platform === "web"
@@ -50,4 +51,18 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return resolved
 }
 
+config.transformer = config.transformer || {}
+config.transformer.minifierConfig = {
+  compress: {
+    drop_console: true,
+    passes: 2,
+    pure_getters: true,
+    unsafe: true,
+    unsafe_comps: true,
+    unsafe_math: true,
+    hoist_funs: true,
+  },
+  mangle: { toplevel: true },
+  output: { comments: false, ascii_only: true },
+}
 module.exports = config

@@ -24,7 +24,7 @@ export type ActivityData = {
 }
 
 export function useActivityData(query: ActivityQueryState): ActivityData {
-  const { client, token, active, booted } = useInstances()
+  const { client, booted } = useInstances()
   const [page, setPage] = useState<ActivityPayload | null>(null)
   const [rows, setRows] = useState<ActivityRow[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
@@ -76,11 +76,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
     }
     loadRef.current = load
     void load()
-    return () => {
-      live = false
-      loadRef.current = null
-      inFlight?.abort()
-    }
+    return () => { live = false; loadRef.current = null; inFlight?.abort() }
   }, [client, booted, range, filter, q])
 
   useEffect(() => {
@@ -133,7 +129,7 @@ export type SessionLogData = {
 }
 
 export function useSessionLog(sessionId: string | null): SessionLogData {
-  const { client, token, active } = useInstances()
+  const { client, token } = useInstances()
   const [page, setPage] = useState<SessionLogPage | null>(null)
   const [lines, setLines] = useState<SessionLogLine[]>([])
   const [status, setStatus] = useState<SessionLogData["status"]>(sessionId ? "loading" : "idle")
@@ -185,9 +181,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       setLoading(true)
       setLoadingMore(false)
       setStatus("loading")
-    } else {
-      setLoadingMore(true)
-    }
+    } else setLoadingMore(true)
     const drain = () => {
       const queued = pendingRef.current
       pendingRef.current = []
@@ -253,12 +247,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   useEffect(() => {
     if (!sessionId) return
     const stop = pull(sessionId, "replace")
-    return () => {
-      reqRef.current += 1
-      abortRef.current?.abort()
-      abortRef.current = null
-      stop()
-    }
+    return () => { reqRef.current += 1; abortRef.current?.abort(); abortRef.current = null; stop() }
   }, [pull, sessionId])
 
   const refresh = useCallback(() => {
@@ -274,29 +263,28 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
     if (!sessionId || !token) return
     const session = sessionId
     const off = subscribeBoardLive((event) => {
-        if (event.type === "poll") {
-          const state = pageRef.current?.head.state
-          const ended = Boolean(state && state !== "running")
-          if (pageRef.current && !ended) pull(session, "more")
-          return
-        }
-        if (event.type !== "log" || event.session !== session) return
-        if (event.gen && genRef.current && event.gen !== genRef.current) {
-          refresh()
-          return
-        }
-        if (!pageRef.current) {
-          pendingRef.current.push(event)
-          return
-        }
-        const genOk = !genRef.current || !event.gen || event.gen === genRef.current
-        if (genOk && event.from === afterRef.current) {
-          linesRef.current = mergeSessionLogLines(linesRef.current, event.lines, false)
-          setLines(linesRef.current)
-          afterRef.current = event.next
-          return
-        }
-        pull(session, "more")
+      if (event.type === "poll") {
+        const state = pageRef.current?.head.state
+        if (pageRef.current && !(state && state !== "running")) pull(session, "more")
+        return
+      }
+      if (event.type !== "log" || event.session !== session) return
+      if (event.gen && genRef.current && event.gen !== genRef.current) {
+        refresh()
+        return
+      }
+      if (!pageRef.current) {
+        pendingRef.current.push(event)
+        return
+      }
+      const genOk = !genRef.current || !event.gen || event.gen === genRef.current
+      if (genOk && event.from === afterRef.current) {
+        linesRef.current = mergeSessionLogLines(linesRef.current, event.lines, false)
+        setLines(linesRef.current)
+        afterRef.current = event.next
+        return
+      }
+      pull(session, "more")
     })
     return () => { off() }
   }, [pull, refresh, sessionId, token])

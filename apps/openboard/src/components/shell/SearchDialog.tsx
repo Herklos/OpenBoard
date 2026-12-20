@@ -6,19 +6,16 @@ import { useTheme } from "../../theme"
 import { Dialog } from "../ui"
 
 type Hit = { group: "cards" | "agents" | "events" | "notes"; id: string; title: string; meta: string; text: string; href: string }
-
 const LABELS = { cards: "Cards", agents: "Agents", events: "Events and handoffs", notes: "Notes" } as const
+const GROUPS = ["cards", "agents", "events", "notes"] as const
 
 function parts(text: string, query: string): { text: string; mark: boolean }[] {
-  const q = query.trim()
-  const source = text.replace(/\s+/g, " ").trim()
+  const q = query.trim(), source = text.replace(/\s+/g, " ").trim()
   if (!q || !source) return []
   const at = source.toLowerCase().indexOf(q.toLowerCase())
   if (at < 0) return []
-  const start = Math.max(0, at - 24)
-  const end = Math.min(source.length, at + q.length + 24)
-  const out: { text: string; mark: boolean }[] = []
-  const lead = source.slice(start, at)
+  const start = Math.max(0, at - 24), end = Math.min(source.length, at + q.length + 24)
+  const out: { text: string; mark: boolean }[] = [], lead = source.slice(start, at)
   if (start > 0) out.push({ text: `…${lead}`, mark: false })
   else if (lead) out.push({ text: lead, mark: false })
   out.push({ text: source.slice(at, at + q.length), mark: true })
@@ -36,9 +33,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [loaded, setLoaded] = useState(0)
   const [picked, setPicked] = useState("all")
   const [active, setActive] = useState(0)
-  useEffect(() => {
-    if (!open) { setQ(""); setPicked("all"); return }
-  }, [open])
+  useEffect(() => { if (!open) { setQ(""); setPicked("all") } }, [open])
   useEffect(() => {
     if (!open) return
     const ctrl = new AbortController()
@@ -51,9 +46,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     ]).then(([board, context, agents, activity, snapshot]) => {
       if (ctrl.signal.aborted) return
       const cards = board ? [...board.columns, ...board.offscreen.columns].flatMap((column) => column.cards) : []
-      const notes = context?.notes ?? []
-      const agentRows = agents?.agents ?? []
-      const events = activity?.rows ?? []
+      const notes = context?.notes ?? [], agentRows = agents?.agents ?? [], events = activity?.rows ?? []
       const needs = snapshot?.views?.needs as { latestHandoff?: { id?: string; text?: string; role?: string; at?: string } } | undefined
       const handoff = needs?.latestHandoff
       const rows: Hit[] = [
@@ -74,7 +67,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     const counts = { cards: 0, agents: 0, events: 0, notes: 0 }
     for (const hit of matched) counts[hit.group] += 1
     const list = [{ id: "all", label: "All" }]
-    for (const id of ["cards", "agents", "events", "notes"] as const) if (counts[id]) list.push({ id, label: `${LABELS[id]} ${counts[id]}` })
+    for (const id of GROUPS) if (counts[id]) list.push({ id, label: `${LABELS[id]} ${counts[id]}` })
     return matched.length ? list : []
   }, [matched])
   const group = tabs.some((tab) => tab.id === picked) ? picked : (tabs[0]?.id ?? "all")
@@ -83,32 +76,19 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   useEffect(() => { setActive(0) }, [group, needle])
   const onKey = (event: { key: string; shiftKey?: boolean; preventDefault: () => void; stopPropagation: () => void }) => {
     if (event.key === "Escape") {
-      event.stopPropagation()
-      event.preventDefault()
+      event.stopPropagation(); event.preventDefault()
       if (q) setQ("")
       else onClose()
       return
     }
     if (event.key === "Tab" && tabs.length > 1) {
       const index = Math.max(0, tabs.findIndex((tab) => tab.id === group))
-      const next = (index + (event.shiftKey ? tabs.length - 1 : 1)) % tabs.length
-      setPicked(tabs[next]!.id)
+      setPicked(tabs[(index + (event.shiftKey ? tabs.length - 1 : 1)) % tabs.length]!.id)
       return
     }
-    if (event.key === "ArrowDown" && shown.length) {
-      event.preventDefault()
-      setActive((index) => (index + 1) % shown.length)
-      return
-    }
-    if (event.key === "ArrowUp" && shown.length) {
-      event.preventDefault()
-      setActive((index) => (index - 1 + shown.length) % shown.length)
-      return
-    }
-    if (event.key === "Enter" && shown[active]) {
-      event.preventDefault()
-      go(shown[active]!.href)
-    }
+    if (event.key === "ArrowDown" && shown.length) { event.preventDefault(); setActive((i) => (i + 1) % shown.length); return }
+    if (event.key === "ArrowUp" && shown.length) { event.preventDefault(); setActive((i) => (i - 1 + shown.length) % shown.length); return }
+    if (event.key === "Enter" && shown[active]) { event.preventDefault(); go(shown[active]!.href) }
   }
   if (!open) return null
   const ink = theme.colors.ink
@@ -118,13 +98,12 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
       <div role="tablist">{tabs.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === group} onClick={() => setPicked(tab.id)} style={{ color: ink, background: tab.id === group ? theme.colors.accentSoft : "transparent", border: "none", font: "inherit", cursor: "pointer" }}>{tab.label}</button>)}</div>
       <div role="listbox" aria-label="Search results">
         {shown.map((hit, index) => {
-          const snip = parts(hit.text, q)
-          const on = index === active
+          const snip = parts(hit.text, q), on = index === active
           return (
             <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" aria-selected={on} tabIndex={0} onClick={() => go(hit.href)} style={{ display: "block", textAlign: "left", background: on ? theme.colors.accentSoft : "transparent", color: ink, border: 0, font: "inherit", cursor: "pointer", width: "100%" }}>
               <span style={{ color: ink }}>{`${hit.id} ${hit.title}`}</span>
               {hit.meta ? <span className="search-meta" style={{ color: theme.colors.ink2 }}>{` ${hit.meta}`}</span> : null}
-              {snip.length ? <span style={{ color: ink }}> {snip.map((part, partIndex) => part.mark ? <mark key={partIndex} style={{ color: ink, background: theme.colors.accentSoft }}>{part.text}</mark> : <span key={partIndex} style={{ color: ink }}>{part.text}</span>)}</span> : null}
+              {snip.length ? <span style={{ color: ink }}> {snip.map((part, i) => part.mark ? <mark key={i} style={{ color: ink, background: theme.colors.accentSoft }}>{part.text}</mark> : <span key={i} style={{ color: ink }}>{part.text}</span>)}</span> : null}
             </button>
           )
         })}

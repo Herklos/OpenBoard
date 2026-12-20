@@ -19,23 +19,28 @@ function liveCardEvent(value: unknown, cardId: string): CardEvent | null {
   return value as CardEvent
 }
 
-export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload | null; loading: boolean; error: string | null; refresh: () => void } {
-  const { client, token, booted } = useInstances()
-  const [data, setData] = useState<BoardPayload | null>(null)
+type Resource<T> = { data: T | null; loading: boolean; error: string | null; refresh: () => void }
+
+function useTokenResource<T>(
+  booted: boolean,
+  token: string | null | undefined,
+  loadFn: (signal: AbortSignal) => Promise<T>,
+  deps: unknown[],
+  resetKey?: string,
+): Resource<T> {
+  const [data, setData] = useState<T | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const loadRef = useRef<((asRecovery?: boolean) => void | Promise<unknown>) | null>(null)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
-  const { scope, q, epic, agent, type, blocked, done } = query
-  const key = `${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
-  const lastKeyRef = useRef(key)
+  const lastKeyRef = useRef(resetKey)
 
   useEffect(() => {
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    if (lastKeyRef.current !== key) {
-      lastKeyRef.current = key
+    if (resetKey !== undefined && lastKeyRef.current !== resetKey) {
+      lastKeyRef.current = resetKey
       setData(null)
     }
     if (!booted) {
@@ -56,7 +61,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      return client.getBoard({ scope, q, epic, agent, type, blocked, done, signal: request.signal }).then((next) => {
+      return loadFn(request.signal).then((next) => {
         if (!live || id !== reqId) return
         setData(next)
         setError(null)
@@ -71,12 +76,8 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
     }
     loadRef.current = load
     load()
-    return () => {
-      live = false
-      loadRef.current = null
-      inFlight?.abort()
-    }
-  }, [client, token, booted, scope, q, epic, agent, type, blocked, done, key])
+    return () => { live = false; loadRef.current = null; inFlight?.abort() }
+  }, [booted, token, resetKey, ...deps])
 
   useEffect(() => subscribeBoardLive((event) => {
     if (event.type === "changed" || event.type === "poll") void loadRef.current?.()
@@ -86,73 +87,16 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
   return { data, loading, error, refresh }
 }
 
-export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolean; error: string | null; refresh: () => void } {
-  const { client, token, active, booted } = useInstances()
-  const [data, setData] = useState<RoadmapPayload | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const loadRef = useRef<((asRecovery?: boolean) => void | Promise<unknown>) | null>(null)
-  const refresh = useCallback(() => { loadRef.current?.() }, [])
+export function useBoardData(query: Required<BoardQuery>): Resource<BoardPayload> {
+  const { client, token, booted } = useInstances()
+  const { scope, q, epic, agent, type, blocked, done } = query
+  const key = `${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
+  return useTokenResource(booted, token, (signal) => client.getBoard({ scope, q, epic, agent, type, blocked, done, signal }), [client, scope, q, epic, agent, type, blocked, done, key], key)
+}
 
-  useEffect(() => {
-    const ctrl = new AbortController()
-    let live = true
-    let reqId = 0
-    let inFlight: AbortController | null = null
-    if (!booted) {
-      setLoading(true)
-      loadRef.current = null
-      return () => {
-        live = false
-        ctrl.abort()
-      }
-    }
-    if (!token) {
-      setData(null)
-      setError("This link has expired")
-      setLoading(false)
-      loadRef.current = null
-      return () => {
-        live = false
-        ctrl.abort()
-      }
-    }
-    setLoading(true)
-    const load = (asRecovery = false) => {
-      const id = ++reqId
-      inFlight?.abort()
-      const request = new AbortController()
-      inFlight = request
-      return client.getRoadmap({ signal: request.signal }).then((next) => {
-        if (!live || id !== reqId) return
-        setData(next)
-        setError(null)
-        setLoading(false)
-        notifyRecovered()
-      }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
-        setLoading(false)
-        if (asRecovery) throw reason
-      })
-    }
-    loadRef.current = load
-    load()
-    const offLive = subscribeBoardLive((event) => {
-      if (event.type === "changed" || event.type === "poll") void load()
-    })
-    const offJob = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
-    return () => {
-      live = false
-      loadRef.current = null
-      ctrl.abort()
-      inFlight?.abort()
-      offLive()
-      offJob()
-    }
-  }, [client, token, booted])
-
-  return { data, loading, error, refresh }
+export function useRoadmapData(): Resource<RoadmapPayload> {
+  const { client, token, booted } = useInstances()
+  return useTokenResource(booted, token, (signal) => client.getRoadmap({ signal }), [client])
 }
 
 export type CardDetailModel = {
@@ -185,12 +129,12 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const errorRef = useRef(error)
   const actionGuard = useRef(createActionGuard(cardId))
   const activeCardRef = useRef(cardId)
+  const loadRef = useRef<((initial?: boolean) => void) | null>(null)
+  const seenCardRef = useRef(cardId)
   eventsRef.current = events
   truncatedRef.current = truncated
   errorRef.current = error
-  const loadRef = useRef<((initial?: boolean) => void) | null>(null)
   activeCardRef.current = cardId
-  const seenCardRef = useRef(cardId)
   if (seenCardRef.current !== cardId) {
     seenCardRef.current = cardId
     actionGuard.current.align(cardId)
@@ -221,7 +165,6 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       setError(null)
       return
     }
-    const ctrl = new AbortController()
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -302,7 +245,6 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     return () => {
       live = false
       loadRef.current = null
-      ctrl.abort()
       inFlight?.abort()
       olderCtrlRef.current?.abort()
       offLive()
@@ -329,8 +271,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       setTruncated(result.hasMore)
       olderAfterRef.current = result.nextAfter ?? 0
     }).catch((reason: unknown) => {
-      if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
-      if (ignored(reason)) return
+      if (ctrl.signal.aborted || activeCardRef.current !== cardId || ignored(reason)) return
       setActionError(message(reason))
     })
   }, [client, cardId, truncated])

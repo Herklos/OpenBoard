@@ -312,7 +312,7 @@ test("card detail clears the note after success and keeps the ready error banner
   const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
   const roadmap = readFileSync(new URL("../../apps/openboard/src/board/RoadmapView.tsx", import.meta.url), "utf8")
   assert.match(sheet, /if \(actions\.length === 0\) \{ setNoteFor\(""\); setNote\(""\) \}/)
-  assert.match(sheet, /if \(ok\) \{ setNoteFor\(""\); setNote\(""\) \}/)
+  assert.match(sheet, /if \(!ok\) return\s+setNoteFor\(""\); setNote\(""\)/)
   assert.match(hook, /if \(seenCardRef\.current !== cardId\) \{[\s\S]*setStatus\(cardId \? "loading" : "idle"\)\s+setRecord\(null\)\s+setEvents\(\[\]\)\s+setTruncated\(false\)\s+setError\(null\)\s+setActionError\(null\)\s+setBusy\(null\)/)
   assert.match(hook, /const settleError = \(\) => \{[\s\S]*setError\(hideEventsError \? recordMsg : recordMsg \?\? eventsMsg\)/)
   assert.match(hook, /timelineAfterEventsPage\(/)
@@ -429,6 +429,17 @@ test("share refusal keeps the local browser-only view until the board list confi
   assert.match(source, /setViewError\(failed\)/)
   assert.match(source, /Share is still waiting on the server/)
   assert.match(source, /await load\(row\.name\)/)
+  assert.match(source, /item\.name === row\.name && norm\(item\.query\) === norm\(row\.query\)/)
+})
+
+test("shareLocal preserves a newer browser copy with the same name and a different query", () => {
+  const drop = (mine: { name: string; query: string }[], row: { name: string; query: string }) =>
+    mine.filter((item) => !(item.name === row.name && norm(item.query) === norm(row.query)))
+  const row = { name: "Bugs", query: "scope=bugs" }
+  const newer = { name: "Bugs", query: "scope=ops&q=ship" }
+  const other = { name: "Ops", query: "scope=ops" }
+  assert.deepEqual(drop([row, newer, other], row), [newer, other])
+  assert.deepEqual(drop([row, other], row), [other])
 })
 
 test("board-view delete reconciles against the authoritative list and restores Undo", () => {

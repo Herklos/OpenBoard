@@ -4,23 +4,32 @@ import type { ContextPayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
 import { useTheme } from "../theme"
 import {
-  STAGES, LIMITS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
+  STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
   type ContextExtra, type ContextFields,
 } from "./context-model"
+import { reconcilePitchLive } from "./pitch-model"
 
 const EMPTY: ContextFields = { pitch: "", stage: "", focus: "", guidance: "" }
+const IDS = ["pitch", "focus", "guidance"] as const
+const FAIL = "Could not save"
+type DraftId = (typeof IDS)[number]
+type Ctx = ContextPayload & ContextExtra
+const isField = (n: Element | null): n is HTMLInputElement | HTMLTextAreaElement =>
+  n instanceof HTMLInputElement || n instanceof HTMLTextAreaElement
 
 function readField(id: string, fallback: string): string {
   if (Platform.OS !== "web") return fallback
   const node = document.getElementById(id)
-  if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) return node.value
-  return fallback
+  return isField(node) ? node.value : fallback
 }
 
+const fromContext = (ctx: Ctx): ContextFields =>
+  ({ pitch: textOf(ctx.pitch), stage: textOf(ctx.stage), focus: textOf(ctx.focus), guidance: textOf(ctx.guidance) })
+
 export function PitchEditor({ context, writeMode, onSaved }: {
-  context: (ContextPayload & ContextExtra) | null
+  context: Ctx | null
   writeMode: boolean
-  onSaved?: (next: ContextPayload & ContextExtra) => void
+  onSaved?: (next: Ctx) => void
 }) {
   const { theme } = useTheme()
   const { client } = useInstances()
@@ -29,49 +38,49 @@ export function PitchEditor({ context, writeMode, onSaved }: {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [receipt, setReceipt] = useState("")
-  const [now, setNow] = useState(Date.now())
+  const [now, setNow] = useState(Date.now)
   const sent = useRef<ContextFields | null>(null)
   const version = useRef(0)
+  const synced = useRef<ContextFields>(EMPTY)
+  const dirty = useRef(false)
+  const fieldsRef = useRef(fields)
+  fieldsRef.current = fields
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const fieldStyle = {
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    borderRadius: theme.radius.control,
-    padding: theme.space[2],
-    color: theme.colors.ink,
-    fontFamily: theme.fonts.sans,
-    width: "100%" as const,
+    borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control,
+    padding: theme.space[2], ...ink, width: "100%" as const,
   }
 
   useEffect(() => {
-    const timer = Platform.OS === "web" ? window.setInterval(() => setNow(Date.now()), 30_000) : 0
-    return () => { if (timer) window.clearInterval(timer) }
+    const t = Platform.OS === "web" ? window.setInterval(() => setNow(Date.now()), 30_000) : 0
+    return () => { if (t) window.clearInterval(t) }
   }, [])
 
   useEffect(() => {
     if (!context) return
-    const next = {
-      pitch: textOf(context.pitch),
-      stage: textOf(context.stage),
-      focus: textOf(context.focus),
-      guidance: textOf(context.guidance),
-    }
-    version.current = context.version ?? 0
-    if (!sent.current) setFields(next)
-    setLoaded(true)
+    const next = fromContext(context)
+    const live = reconcilePitchLive({
+      version: version.current, saved: synced.current.pitch, draft: fieldsRef.current.pitch,
+      dirty: dirty.current || Boolean(sent.current), error: null,
+    }, { version: context.version ?? 0, pitch: next.pitch })
+    version.current = live.version
+    if (live.error) setError(live.error)
     if (sent.current && fieldsMatch(context, sent.current)) {
-      sent.current = null
-      setSaving(false)
-      setFields(next)
+      sent.current = null; dirty.current = false; synced.current = next
+      setSaving(false); setFields(next); setLoaded(true)
+      return
     }
+    if (!live.dirty) { synced.current = next; setFields(next) }
+    setLoaded(true)
   }, [context])
 
   const problems = contextProblemsOf(fields)
   const serverEmpty = !textOf(context?.pitch) && !textOf(context?.stage) && !textOf(context?.focus) && !textOf(context?.guidance)
   const set = (key: keyof ContextFields) => (value: string) => {
+    dirty.current = true
     setFields((prev) => ({ ...prev, [key]: value }))
     setError("")
-    setReceipt("")
+    if (!sent.current) setReceipt("")
   }
 
   const save = async () => {
@@ -88,60 +97,54 @@ export function PitchEditor({ context, writeMode, onSaved }: {
     }
     setFields(next)
     if (contextProblemsOf(next).length) return
-    setSaving(true)
-    setError("")
+    setSaving(true); setError(""); setReceipt("")
     sent.current = next
     try {
       const result = await client.postAction(contextEditPayload(version.current, next))
       if (result.status !== 200 && result.status !== 202) {
-        sent.current = null
-        setSaving(false)
-        setError(result.sentence || result.outcome || "Could not save")
+        sent.current = null; setSaving(false)
+        setError(result.sentence || result.outcome || FAIL)
         return
       }
-      const clock = new Date()
-      setReceipt(`Saved · ${String(clock.getHours()).padStart(2, "0")}:${String(clock.getMinutes()).padStart(2, "0")}`)
-      window.setTimeout(() => setReceipt(""), 4000)
-      const started = Date.now()
-      while (Date.now() - started < 12_000) {
-        const fresh = await client.getContext() as ContextPayload & ContextExtra
+      const c = new Date()
+      setReceipt(`Saved · ${String(c.getHours()).padStart(2, "0")}:${String(c.getMinutes()).padStart(2, "0")}`)
+      window.setTimeout(() => { if (!sent.current) setReceipt("") }, 3000)
+      await new Promise((r) => setTimeout(r, 0))
+      for (let t0 = Date.now(); Date.now() - t0 < 12_000;) {
+        const fresh = await client.getContext() as Ctx
         if (fieldsMatch(fresh, next)) {
-          sent.current = null
-          setSaving(false)
+          sent.current = null; dirty.current = false; setSaving(false)
           version.current = fresh.version ?? version.current
-          setFields({
-            pitch: textOf(fresh.pitch),
-            stage: textOf(fresh.stage),
-            focus: textOf(fresh.focus),
-            guidance: textOf(fresh.guidance),
-          })
-          onSaved?.(fresh)
+          const landed = fromContext(fresh)
+          synced.current = landed; setFields(landed); onSaved?.(fresh)
           return
         }
-        await new Promise((resolve) => setTimeout(resolve, 200))
+        await new Promise((r) => setTimeout(r, 200))
       }
-      setError("Save is still waiting on the server")
-      setSaving(false)
-      sent.current = null
+      setError("Save is still waiting on the server"); setSaving(false); sent.current = null
     } catch (reason) {
-      sent.current = null
-      setSaving(false)
-      setError(reason instanceof Error ? reason.message : "Could not save")
+      sent.current = null; setSaving(false)
+      setError(reason instanceof Error ? reason.message : FAIL)
     }
   }
 
-  const invalid = problems.length > 0
   const footer = error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: context?.updatedAt ?? null, now }) : "Loading…")
+  const readLine = (id: DraftId) => (
+    <p><span className="field-line"><strong>{DRAFT_LABELS[id]}</strong><span className="count">{countLabel(fields[id].length, LIMITS[id])}</span></span>{fields[id] || "Not set"}</p>
+  )
+  const edit = (id: DraftId, multiline?: boolean) =>
+    writeMode ? <Field id={id} value={fields[id]} multiline={multiline} disabled={!loaded} onChange={set(id)} /> : readLine(id)
 
   if (Platform.OS !== "web") {
+    const gap = theme.space
     return (
-      <View style={{ gap: theme.space[2] }}>
-        {(["pitch", "focus", "guidance"] as const).map((id) => (
-          <View key={id} style={{ gap: theme.space[1] }}>
-            <Text style={{ ...ink, fontWeight: "700" }}>{DRAFT_LABEL(id)}</Text>
-            {writeMode ? (
-              <TextInput nativeID={id} accessibilityLabel={DRAFT_LABEL(id)} value={fields[id]} onChangeText={set(id)} multiline={id === "guidance"} style={fieldStyle} />
-            ) : <Text style={ink}>{fields[id] || "—"}</Text>}
+      <View style={{ gap: gap[2] }}>
+        {IDS.map((id) => (
+          <View key={id} style={{ gap: gap[1] }}>
+            <Text style={{ ...ink, fontWeight: "700" }}>{DRAFT_LABELS[id]}</Text>
+            {writeMode
+              ? <TextInput nativeID={id} accessibilityLabel={DRAFT_LABELS[id]} value={fields[id]} onChangeText={set(id)} multiline={id === "guidance"} style={fieldStyle} />
+              : <Text style={ink}>{fields[id] || "—"}</Text>}
           </View>
         ))}
         <Text style={{ ...ink, fontWeight: "700" }}>Stage</Text>
@@ -150,38 +153,23 @@ export function PitchEditor({ context, writeMode, onSaved }: {
     )
   }
 
-  const shown = (value: string) => value || "Not set"
   return (
     <div className="card context-form">
       <header className="card-head"><h2 id="context-title">Product context</h2></header>
-      {writeMode ? (
-        <Field id="pitch" label="Pitch" value={fields.pitch} limit={LIMITS.pitch} disabled={!loaded} onChange={set("pitch")} />
-      ) : (
-        <p><span className="field-line"><strong>Pitch</strong><span className="count">{countLabel(fields.pitch.length, LIMITS.pitch)}</span></span>{shown(fields.pitch)}</p>
-      )}
+      {edit("pitch")}
       <div className="field">
         <span>Stage</span>
         {writeMode ? (
           <div className="segmented" role="group" aria-label="Stage">
-            {STAGES.map((id) => (
-              <button key={id} type="button" aria-pressed={fields.stage === id} disabled={!loaded} onClick={() => set("stage")(id)}>{id}</button>
-            ))}
+            {STAGES.map((id) => <button key={id} type="button" aria-pressed={fields.stage === id} disabled={!loaded} onClick={() => set("stage")(id)}>{id}</button>)}
           </div>
         ) : fields.stage ? <span className="pill pill-accent">{fields.stage}</span> : <span>Not set</span>}
       </div>
-      {writeMode ? (
-        <Field id="focus" label="Current focus" value={fields.focus} limit={LIMITS.focus} disabled={!loaded} onChange={set("focus")} />
-      ) : (
-        <p><span className="field-line"><strong>Current focus</strong><span className="count">{countLabel(fields.focus.length, LIMITS.focus)}</span></span>{shown(fields.focus)}</p>
-      )}
-      {writeMode ? (
-        <Field id="guidance" label="Agent guidance" value={fields.guidance} limit={LIMITS.guidance} multiline disabled={!loaded} onChange={set("guidance")} />
-      ) : (
-        <p><span className="field-line"><strong>Agent guidance</strong><span className="count">{countLabel(fields.guidance.length, LIMITS.guidance)}</span></span>{shown(fields.guidance)}</p>
-      )}
+      {edit("focus")}
+      {edit("guidance", true)}
       {writeMode ? (
         <div className="context-foot">
-          <p role={error ? "alert" : undefined} className={invalid ? "hot" : undefined}>{footer}</p>
+          <p role={error ? "alert" : undefined} className={problems.length ? "hot" : undefined}>{footer}</p>
           {receipt ? <span role="status" data-save-receipt>{receipt}</span> : null}
           <button type="button" aria-label="Save" disabled={!loaded || saving} onClick={() => { void save() }}>Save</button>
         </div>
@@ -190,47 +178,29 @@ export function PitchEditor({ context, writeMode, onSaved }: {
   )
 }
 
-function DRAFT_LABEL(id: "pitch" | "focus" | "guidance"): string {
-  return id === "pitch" ? "Pitch" : id === "focus" ? "Current focus" : "Agent guidance"
-}
-
-function Field(props: {
-  id: "pitch" | "focus" | "guidance"
-  label: string
-  value: string
-  limit: number
-  multiline?: boolean
-  disabled?: boolean
-  onChange: (value: string) => void
+function Field({ id, value, multiline, disabled, onChange }: {
+  id: DraftId; value: string; multiline?: boolean; disabled?: boolean; onChange: (value: string) => void
 }) {
-  const over = props.value.length > props.limit
-  const onChangeRef = useRef(props.onChange)
-  onChangeRef.current = props.onChange
-  // Native input listener so browser tests that set .value + dispatch Event("input") update React state.
+  const label = DRAFT_LABELS[id], limit = LIMITS[id], over = value.length > limit
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
   useEffect(() => {
-    const node = document.getElementById(props.id)
-    if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)) return
+    const node = document.getElementById(id)
+    if (!isField(node)) return
     const handle = () => onChangeRef.current(node.value)
     node.addEventListener("input", handle)
     return () => node.removeEventListener("input", handle)
-  }, [props.id])
-  const common = {
-    id: props.id,
-    "aria-label": props.label,
-    "aria-invalid": over ? true : undefined,
-    disabled: props.disabled,
-    value: props.value,
-    onInput: (event: { currentTarget: { value: string } }) => props.onChange(event.currentTarget.value),
-    onChange: (event: { currentTarget: { value: string } }) => props.onChange(event.currentTarget.value),
-  }
+  }, [id])
+  const change = (e: { currentTarget: { value: string } }) => onChange(e.currentTarget.value)
+  const common = { id, "aria-label": label, "aria-invalid": over || undefined, disabled, value, onInput: change, onChange: change }
   return (
     <div className="field">
       <span className="field-line">
-        <label htmlFor={props.id}>{props.label}</label>
-        <span className={over ? "hot" : "count"}>{countLabel(props.value.length, props.limit)}</span>
+        <label htmlFor={id}>{label}</label>
+        <span className={over ? "hot" : "count"}>{countLabel(value.length, limit)}</span>
       </span>
-      {props.multiline ? <textarea {...common} rows={7} /> : <input {...common} />}
-      {over ? <span className="hot" role="alert">{overLimitMessage(props.value.length, props.limit)}</span> : null}
+      {multiline ? <textarea {...common} rows={7} /> : <input {...common} />}
+      {over ? <span className="hot" role="alert">{overLimitMessage(value.length, limit)}</span> : null}
     </div>
   )
 }

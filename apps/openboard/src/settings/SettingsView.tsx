@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react"
-import { Pressable, ScrollView, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native"
+import { Platform, Pressable, ScrollView, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { Card, Pill } from "../components/ui"
+import { FallbackSettings } from "../fallback"
 import { statusBadge } from "../instances/store"
 import { useInstances } from "../instances/context"
 import { useTheme, type SchemePreference } from "../theme"
@@ -81,17 +82,19 @@ export function SettingsView() {
             <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}</Text>
           </Card>
         </View>
-        <View onLayout={trackSection("fallbacks")}>
-          <Card>
-            <Text style={{ ...ink, fontWeight: "700" }}>Model & provider fallbacks</Text>
-            {data.chains.map((row) => (
-              <View key={row.role} style={parsedFocus.focus === "fallbacks" && parsedFocus.role === row.role ? hi : undefined}>
-                <Text style={{ ...ink, fontWeight: "700" }}>{row.role}</Text>
-                <Text style={muted}>{row.model || "n/a"}</Text>
-                <Text style={ink}>{row.fallbacks.length ? row.fallbacks.join("\n") : "No fallbacks"}</Text>
-              </View>
-            ))}
-          </Card>
+        <View onLayout={trackSection("fallbacks")} style={parsedFocus.focus === "fallbacks" ? hi : undefined}>
+          {Platform.OS === "web" ? <FallbackSettings /> : (
+            <Card>
+              <Text style={{ ...ink, fontWeight: "700" }}>Model & provider fallbacks</Text>
+              {data.chains.map((row) => (
+                <View key={row.role} style={parsedFocus.focus === "fallbacks" && parsedFocus.role === row.role ? hi : undefined}>
+                  <Text style={{ ...ink, fontWeight: "700" }}>{row.role}</Text>
+                  <Text style={muted}>{row.model || "n/a"}</Text>
+                  <Text style={ink}>{row.fallbacks.length ? row.fallbacks.join("\n") : "No fallbacks"}</Text>
+                </View>
+              ))}
+            </Card>
+          )}
         </View>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Attachment storage</Text>

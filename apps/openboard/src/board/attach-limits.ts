@@ -1,6 +1,9 @@
 export const MAX_FILE_BYTES = 10 * 1024 * 1024
 export const MAX_FILES = 10
 export const MAX_RECORD_BYTES = 25 * 1024 * 1024
+export const ATT_ERR_TOO_MANY = "That record would hold too many attachments."
+export const ATT_ERR_OVER_RECORD = "Those attachments are over the 25 MB record limit."
+const WAIT_UP = "Waiting for uploads to finish…"
 
 export type PendingFile = { name: string; state: "up" | "done" | "bad"; sha256?: string; note?: string; bytes?: number }
 
@@ -14,19 +17,19 @@ export function attachmentBytesOk(rows: PendingFile[], extra = 0): boolean {
 }
 
 export function attachmentSetBlocked(rows: PendingFile[]): string | null {
-  if (rows.some((row) => row.state === "up")) return "Waiting for uploads to finish…"
+  if (rows.some((row) => row.state === "up")) return WAIT_UP
   const done = rows.filter((row) => row.state === "done")
-  if (done.length > MAX_FILES) return "That record would hold too many attachments."
+  if (done.length > MAX_FILES) return ATT_ERR_TOO_MANY
   const total = done.reduce((sum, row) => sum + (row.bytes ?? 0), 0)
-  if (total > MAX_RECORD_BYTES) return "Those attachments are over the 25 MB record limit."
+  if (total > MAX_RECORD_BYTES) return ATT_ERR_OVER_RECORD
   return null
 }
 
 export function attachmentHint(rows: PendingFile[]): string {
-  if (rows.some((row) => row.state === "up")) return "Waiting for uploads to finish…"
+  if (rows.some((row) => row.state === "up")) return WAIT_UP
   if (rows.some((row) => row.state === "bad" && row.note === "Over 10 MB")) return "That file is over 10 MB and won't be attached."
-  if (rows.some((row) => row.state === "bad" && row.note === "Over 25 MB total")) return "Those attachments are over the 25 MB record limit."
-  if (rows.some((row) => row.state === "bad" && row.note === "Too many files")) return "That record would hold too many attachments."
+  if (rows.some((row) => row.state === "bad" && row.note === "Over 25 MB total")) return ATT_ERR_OVER_RECORD
+  if (rows.some((row) => row.state === "bad" && row.note === "Too many files")) return ATT_ERR_TOO_MANY
   if (rows.some((row) => row.state === "bad")) return "That file could not be attached."
   return attachmentSetBlocked(rows) ?? ""
 }

@@ -49,3 +49,29 @@ test("pending attachment removals keep independent timers and flush on unmount",
   assert.match(source, /Keep the SHA in `gone`/)
   assert.doesNotMatch(source, /setGone\(\(prev\) => \{ const next = new Set\(prev\); next\.delete\(target\); return next \}\)\s*\n\s*setPendingTick/)
 })
+
+test("HEIC load clears the loading cache entry after a transient fetch failure", async () => {
+  const heic = await import("../../apps/openboard/src/board/attach/heic.ts")
+  heic.clearHeicCache()
+  const original = globalThis.fetch
+  globalThis.fetch = async () => { throw new Error("network down") }
+  try {
+    const first = await heic.loadHeicView("deadbeef", "tok")
+    assert.equal(first.state, "none")
+    assert.equal(heic.heicCached("deadbeef"), undefined)
+    let calls = 0
+    globalThis.fetch = async () => {
+      calls += 1
+      return new Response("not-heic", { status: 404 })
+    }
+    const second = await heic.loadHeicView("deadbeef", "tok")
+    assert.equal(second.state, "none")
+    assert.ok(calls >= 1)
+    assert.equal(heic.heicCached("deadbeef")?.state, "none")
+  } finally {
+    globalThis.fetch = original
+    heic.clearHeicCache()
+  }
+  const source = readFileSync(new URL("../../apps/openboard/src/board/attach/heic.ts", import.meta.url), "utf8")
+  assert.match(source, /cache\.delete\(sha\)/)
+})

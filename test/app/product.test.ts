@@ -63,6 +63,8 @@ test("PitchEditor keeps the edit base when a live refresh arrives while dirty", 
   const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
   assert.match(source, /context_edit|contextEditPayload/)
   assert.match(source, /fieldsMatch/)
+  assert.match(source, /reconcilePitchLive/)
+  assert.match(source, /dirty\.current/)
   const model = readFileSync(new URL("../../apps/openboard/src/product/pitch-model.ts", import.meta.url), "utf8")
   assert.match(model, /Context changed since you loaded it\./)
 })

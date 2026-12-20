@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
-import { Platform, Pressable, Text, View } from "react-native"
+import { Platform, Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native"
 import { domClass, webAttrs } from "../../web-attrs"
 import { useRouter, usePathname } from "expo-router"
 import { bindNewOpen, NewCardDialog } from "./NewCardDialog"
@@ -7,6 +7,7 @@ import { Orchestrator } from "./Orchestrator"
 import { SearchDialog } from "./SearchDialog"
 import { useShellMeta } from "./shell-meta"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { StallBanner } from "../../fallback"
 import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
 import { useInstances } from "../../instances/context"
 import { statusBadge } from "../../instances/store"
@@ -29,6 +30,7 @@ const shellKeys: ShellKeys = {
   live: false,
 }
 let queuedPanel: ShellPanel | null = null
+const web = Platform.OS === "web"
 
 function openPanel(panel: ShellPanel | ((value: ShellPanel) => ShellPanel)) {
   if (!shellKeys.live) {
@@ -42,19 +44,10 @@ if (typeof window !== "undefined") {
   window.addEventListener("keydown", (event) => {
     const target = event.target instanceof Element ? event.target : null
     const typing = Boolean(target?.closest("input, textarea, [contenteditable='true']"))
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-      event.preventDefault()
-      openPanel("search")
-      return
-    }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") {
-      event.preventDefault()
-      event.stopPropagation()
-      openPanel("orchestrator")
-      return
-    }
-    const coarse = window.matchMedia("(pointer: coarse)").matches
-    if (!typing && !event.metaKey && !event.ctrlKey && !event.altKey && event.key === "?" && !coarse) {
+    const mod = event.metaKey || event.ctrlKey
+    if (mod && event.key.toLowerCase() === "k") { event.preventDefault(); openPanel("search"); return }
+    if (mod && event.key.toLowerCase() === "j") { event.preventDefault(); event.stopPropagation(); openPanel("orchestrator"); return }
+    if (!typing && !mod && !event.altKey && event.key === "?" && !window.matchMedia("(pointer: coarse)").matches) {
       event.preventDefault()
       openPanel((value) => value === "help" ? "" : "help")
       return
@@ -64,17 +57,12 @@ if (typeof window !== "undefined") {
       const searchInput = document.querySelector("[data-search] input") as HTMLInputElement | null
       const panel = shellKeys.live ? shellKeys.panel() : (queuedPanel ?? "")
       if (panel === "search" && searchInput?.value) return
-      if (panel === "help" || panel === "search" || panel === "new" || panel === "orchestrator") openPanel("")
+      if (panel) openPanel("")
       return
     }
-    if (typing || event.metaKey || event.ctrlKey || event.altKey) return
-    if (event.key === "/") {
-      event.preventDefault()
-      openPanel("search")
-    } else if (event.key === "n" || event.key === "N") {
-      event.preventDefault()
-      if (shellKeys.write()) openPanel("new")
-    }
+    if (typing || mod || event.altKey) return
+    if (event.key === "/") { event.preventDefault(); openPanel("search") }
+    else if (event.key === "n" || event.key === "N") { event.preventDefault(); if (shellKeys.write()) openPanel("new") }
   }, true)
 }
 
@@ -90,6 +78,66 @@ function RestartStrip() {
   )
 }
 
+function GhostBtn(props: {
+  label: string
+  "aria-label"?: string
+  onPress: () => void
+  "data-slot"?: string
+  testID?: string
+  title?: string
+  disabled?: boolean
+  className?: string
+  pad?: boolean
+  color?: string
+  weight?: TextStyle["fontWeight"]
+  role?: "button" | "link"
+}) {
+  const { theme } = useTheme()
+  const aria = props["aria-label"] ?? props.label
+  const color = props.color ?? theme.colors.ink
+  const pad = props.pad ? theme.space[2] : undefined
+  const slot = props["data-slot"]
+  if (web) {
+    const btn = (
+      <button
+        type="button"
+        aria-label={aria}
+        data-testid={props.testID}
+        title={props.title}
+        disabled={props.disabled}
+        className={props.className}
+        onClick={props.onPress}
+        style={{
+          minHeight: theme.layout.controlHTouch,
+          background: "transparent",
+          border: 0,
+          color,
+          fontWeight: props.weight === "700" ? 700 : 600,
+          paddingLeft: pad,
+          paddingRight: pad,
+          opacity: props.disabled ? 0.45 : undefined,
+        }}
+      >
+        {props.label}
+      </button>
+    )
+    return slot ? <span data-slot={slot}>{btn}</span> : btn
+  }
+  return (
+    <Pressable
+      accessibilityRole={props.role ?? "button"}
+      accessibilityLabel={aria}
+      accessibilityState={props.disabled != null ? { disabled: props.disabled } : undefined}
+      disabled={props.disabled}
+      testID={props.testID}
+      onPress={props.onPress}
+      style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2], opacity: props.disabled ? 0.45 : undefined }}
+    >
+      <Text style={{ color, fontFamily: theme.fonts.sans, fontWeight: props.weight ?? "600" }}>{props.label}</Text>
+    </Pressable>
+  )
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const { theme } = useTheme()
   const viewport = useViewport()
@@ -100,13 +148,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { needs, write } = useShellMeta()
   const [panel, setPanel] = useState<ShellPanel>("")
   const [more, setMore] = useState(false)
-  // Gate app-shell on hydration so SSR HTML cannot satisfy readiness before shortcuts bind.
   const [hydrated, setHydrated] = useState(false)
   const panelRef = useRef(panel)
   const writeRef = useRef(write)
   panelRef.current = panel
   writeRef.current = write
-  // Bind during render so shortcuts work as soon as the shell hydrates.
   shellKeys.setPanel = setPanel
   shellKeys.panel = () => panelRef.current
   shellKeys.write = () => writeRef.current
@@ -126,22 +172,21 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   }, [])
   useLayoutEffect(() => {
-    if (Platform.OS !== "web" || typeof document === "undefined" || document.querySelector('link[href="/app.css"]')) return
+    if (!web || typeof document === "undefined" || document.querySelector('link[href="/app.css"]')) return
     const link = document.createElement("link"); link.rel = "stylesheet"; link.href = "/app.css"; document.head.appendChild(link)
   }, [])
   useEffect(() => bindNewOpen(() => setPanel("new")), [])
   const badge = statusBadge(status)
   useEffect(() => {
-    if (Platform.OS !== "web") return
+    if (!web) return
     const node = document.querySelector("[data-testid='new']")
     if (node) node.setAttribute("title", write ? "New" : "Read-only")
   }, [write])
   const tab = resolveActiveTab(pathname)
   const items = getNavItems(viewport.navMode, Platform.OS)
   const phone = viewport.navMode === "tabs"
-  // RNW can leave shell chrome on a stale background after a scheme flip; paint from the live theme.
   useLayoutEffect(() => {
-    if (Platform.OS !== "web" || typeof document === "undefined") return
+    if (!web || typeof document === "undefined") return
     const shell = document.querySelector(".shell")
     if (shell instanceof HTMLElement) shell.style.backgroundColor = theme.colors.bg
     const bar = shell?.firstElementChild
@@ -152,196 +197,106 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [theme.colors.bg, theme.colors.surface1, theme.colors.border, theme.scheme, phone])
 
   const go = (href: NavItem["href"]) => router.replace(href)
+  const touch = theme.layout.controlHTouch
+  const row = theme.typography.row
+  const card = theme.typography.card
+  const meta = theme.typography.meta
+  const { colors, fonts, space, radius, layout } = theme
 
-  // Native HTML on web: RNW Text can keep a stale ink color across scheme flips.
-  const brand = Platform.OS === "web" ? (
-    <button
-      type="button"
-      aria-label="OpenBoard"
-      onClick={() => go("/board")}
-      style={{
-        minHeight: theme.layout.controlHTouch,
-        background: "transparent",
-        border: 0,
-        color: theme.colors.ink,
-        fontFamily: theme.fonts.sans,
-        fontSize: theme.typography.card.fontSize,
-        lineHeight: `${theme.typography.card.lineHeight}px`,
-        fontWeight: 700,
-        padding: 0,
-        cursor: "pointer",
-      }}
-    >
+  const brand = web ? (
+    <button type="button" className="brand" aria-label="OpenBoard" onClick={() => go("/board")} style={{ minHeight: touch, background: "transparent", border: 0, color: colors.ink, fontFamily: fonts.sans, fontSize: card.fontSize, lineHeight: `${card.lineHeight}px`, fontWeight: 700, padding: 0, cursor: "pointer" }}>
       OpenBoard
     </button>
   ) : (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="OpenBoard"
-      onPress={() => go("/board")}
-      style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center" }}
-    >
-      <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontSize: theme.typography.card.fontSize, lineHeight: theme.typography.card.lineHeight, fontWeight: "700" }}>
-        OpenBoard
-      </Text>
+    <Pressable accessibilityRole="button" accessibilityLabel="OpenBoard" onPress={() => go("/board")} style={{ minHeight: touch, justifyContent: "center" }}>
+      <Text style={{ color: colors.ink, fontFamily: fonts.sans, fontSize: card.fontSize, lineHeight: card.lineHeight, fontWeight: "700" }}>OpenBoard</Text>
     </Pressable>
   )
 
   const statusPill = <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
   const tools = (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[1] }}>
-      {Platform.OS === "web" ? (
-        <span data-slot="search"><button type="button" aria-label="Search" onClick={() => setPanel("search")} style={{ minHeight: theme.layout.controlHTouch, background: "transparent", border: 0, color: theme.colors.ink, fontWeight: 600 }}>Search</button></span>
-      ) : (
-        <Pressable accessibilityRole="button" accessibilityLabel="Search" onPress={() => setPanel("search")} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2] }}>
-          <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "600" }}>Search</Text>
-        </Pressable>
-      )}
-      {Platform.OS === "web" ? (
-        <span data-slot="new"><button type="button" data-testid="new" title={write ? "New" : "Read-only"} disabled={!write} onClick={() => { if (write) setPanel("new") }} style={{ minHeight: theme.layout.controlHTouch, paddingLeft: theme.space[2], paddingRight: theme.space[2], opacity: write ? 1 : 0.45, background: "transparent", border: 0, color: theme.colors.ink, fontWeight: 600 }}>New</button></span>
-      ) : (
-        <Pressable accessibilityRole="button" accessibilityLabel="New" accessibilityState={{ disabled: !write }} disabled={!write} testID="new" onPress={() => { if (write) setPanel("new") }} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2], opacity: write ? 1 : 0.45 }}>
-          <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "600" }}>New</Text>
-        </Pressable>
-      )}
-      {Platform.OS === "web" ? (
-        <span data-slot="orchestrator"><button type="button" className="ask-bar" aria-label="Ask the orchestrator" onClick={() => setPanel("orchestrator")} style={{ minHeight: theme.layout.controlHTouch, background: "transparent", border: 0, color: theme.colors.ink, fontWeight: 600 }}>Ask</button></span>
-      ) : (
-        <Pressable accessibilityRole="button" accessibilityLabel="Ask the orchestrator" onPress={() => setPanel("orchestrator")} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2] }}>
-          <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "600" }}>Ask</Text>
-        </Pressable>
-      )}
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space[1] }}>
+      <GhostBtn label="Search" data-slot="search" onPress={() => setPanel("search")} />
+      <GhostBtn label="New" data-slot="new" testID="new" title={write ? "New" : "Read-only"} disabled={!write} pad onPress={() => { if (write) setPanel("new") }} />
+      <GhostBtn label="Ask" aria-label="Ask the orchestrator" data-slot="orchestrator" className="ask-bar" onPress={() => setPanel("orchestrator")} />
     </View>
   )
 
   const tabRow = (phoneBar: boolean) => (
-    <View accessibilityRole="tablist" style={{ flexDirection: "row", alignItems: "center", gap: phoneBar ? 0 : theme.space[1], flexWrap: phoneBar ? "nowrap" : "wrap" }}>
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", alignItems: "center", gap: phoneBar ? 0 : space[1], flexWrap: phoneBar ? "nowrap" : "wrap" }}>
       {items.map((item) => {
         const selected = item.key === tab
         const label = item.key === "needs" && needs > 0 ? `${item.label} ${needs}` : item.label
-        const tabStyle = {
+        const pad = phoneBar ? space[1] : space[3]
+        const box: ViewStyle = {
           flex: phoneBar ? 1 : undefined,
-          minHeight: theme.layout.controlHTouch,
-          minWidth: phoneBar ? 0 : theme.layout.controlHTouch,
-          paddingLeft: phoneBar ? theme.space[1] : theme.space[3],
-          paddingRight: phoneBar ? theme.space[1] : theme.space[3],
-          alignItems: "center" as const,
-          justifyContent: "center" as const,
-          borderRadius: theme.radius.control,
-          backgroundColor: selected ? theme.colors.accentSoft : theme.colors.bg,
-          color: selected ? theme.colors.accent : theme.colors.ink2,
-          fontFamily: theme.fonts.sans,
-          fontSize: theme.typography.row.fontSize,
-          lineHeight: `${theme.typography.row.lineHeight}px`,
-          fontWeight: selected ? 700 : 500,
-          border: 0,
-          textAlign: "center" as const,
-          cursor: "pointer" as const,
+          minHeight: touch,
+          minWidth: phoneBar ? 0 : touch,
+          paddingHorizontal: pad,
+          alignItems: "center",
+          justifyContent: "center",
+          borderRadius: radius.control,
+          backgroundColor: selected ? colors.accentSoft : colors.bg,
         }
-        return Platform.OS === "web" ? (
-          <button
-            key={item.key}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-label={label}
-            onClick={() => go(item.href)}
-            style={{ ...tabStyle, flex: phoneBar ? 1 : undefined, display: "flex" }}
-          >
-            {label}
-          </button>
-        ) : (
-          <Pressable
-            key={item.key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected }}
-            aria-selected={selected}
-            accessibilityLabel={label}
-            onPress={() => go(item.href)}
-            style={{
-              flex: phoneBar ? 1 : undefined,
-              minHeight: theme.layout.controlHTouch,
-              minWidth: phoneBar ? 0 : theme.layout.controlHTouch,
-              paddingHorizontal: phoneBar ? theme.space[1] : theme.space[3],
-              alignItems: "center",
-              justifyContent: "center",
-              borderRadius: theme.radius.control,
-              backgroundColor: selected ? theme.colors.accentSoft : theme.colors.bg,
-            }}
-          >
-            <Text style={{ textAlign: "center", color: selected ? theme.colors.accent : theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.row.fontSize, lineHeight: theme.typography.row.lineHeight, fontWeight: selected ? "700" : "500" }}>
+        const ink = selected ? colors.accent : colors.ink2
+        if (web) {
+          return (
+            <button key={item.key} type="button" role="tab" aria-selected={selected} aria-label={label} onClick={() => go(item.href)} style={{ ...box, paddingLeft: pad, paddingRight: pad, color: ink, fontFamily: fonts.sans, fontSize: row.fontSize, lineHeight: `${row.lineHeight}px`, fontWeight: selected ? 700 : 500, border: 0, textAlign: "center", cursor: "pointer", display: "flex" } as object}>
               {label}
-            </Text>
+            </button>
+          )
+        }
+        return (
+          <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected }} aria-selected={selected} accessibilityLabel={label} onPress={() => go(item.href)} style={box}>
+            <Text style={{ textAlign: "center", color: ink, fontFamily: fonts.sans, fontSize: row.fontSize, lineHeight: row.lineHeight, fontWeight: selected ? "700" : "500" }}>{label}</Text>
           </Pressable>
         )
       })}
     </View>
   )
 
+  const barStyle: ViewStyle = {
+    paddingTop: insets.top,
+    paddingHorizontal: phone ? space[4] : layout.pagePadX,
+    minHeight: layout.barH + insets.top,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.surface1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space[3],
+  }
+  const endRow: ViewStyle = { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: phone ? space[1] : space[2] }
+  const productOn = tab === null && pathname.includes("/product")
+  const barInner = (
+    <>
+      {brand}
+      {phone ? (
+        <View style={endRow}>{tools}{statusPill}</View>
+      ) : (
+        <>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space[2], flexShrink: 1 }}>
+            {web ? (
+              <span style={{ color: colors.ink2, fontFamily: fonts.sans, fontSize: meta.fontSize, lineHeight: `${meta.lineHeight}px`, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{active.name}</span>
+            ) : (
+              <Text numberOfLines={1} style={{ color: colors.ink2, fontFamily: fonts.sans, fontSize: meta.fontSize, lineHeight: meta.lineHeight }}>{active.name}</Text>
+            )}
+            {statusPill}
+          </View>
+          <View style={endRow}>
+            {tools}
+            {tabRow(false)}
+            <GhostBtn label="Product" role="link" color={productOn ? colors.accent : colors.ink2} pad onPress={() => router.push("/product/signals")} />
+          </View>
+        </>
+      )}
+    </>
+  )
+  const fillCol = { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } as const
   const chrome = (
     <>
-      <View
-        style={{
-          paddingTop: insets.top,
-          paddingHorizontal: phone ? theme.space[4] : theme.layout.pagePadX,
-          minHeight: theme.layout.barH + insets.top,
-          borderBottomWidth: 1,
-          borderBottomColor: theme.colors.border,
-          backgroundColor: theme.colors.surface1,
-          flexDirection: "row",
-          alignItems: "center",
-          gap: theme.space[3],
-        }}
-      >
-        {brand}
-        {phone ? (
-          <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: theme.space[1] }}>{tools}{statusPill}</View>
-        ) : (
-          <>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2], flexShrink: 1 }}>
-              {Platform.OS === "web" ? (
-                <span style={{ color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: `${theme.typography.meta.lineHeight}px`, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                  {active.name}
-                </span>
-              ) : (
-                <Text numberOfLines={1} style={{ color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }}>
-                  {active.name}
-                </Text>
-              )}
-              {statusPill}
-            </View>
-            <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: theme.space[2] }}>
-              {tools}
-              {tabRow(false)}
-              {Platform.OS === "web" ? (
-                <button
-                  type="button"
-                  aria-label="Product"
-                  onClick={() => router.push("/product/signals")}
-                  style={{
-                    minHeight: theme.layout.controlHTouch,
-                    background: "transparent",
-                    border: 0,
-                    color: tab === null && pathname.includes("/product") ? theme.colors.accent : theme.colors.ink2,
-                    fontFamily: theme.fonts.sans,
-                    fontWeight: 600,
-                    paddingLeft: theme.space[2],
-                    paddingRight: theme.space[2],
-                    cursor: "pointer",
-                  }}
-                >
-                  Product
-                </button>
-              ) : (
-                <Pressable accessibilityRole="link" accessibilityLabel="Product" onPress={() => router.push("/product/signals")} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2] }}>
-                  <Text style={{ color: tab === null && pathname.includes("/product") ? theme.colors.accent : theme.colors.ink2, fontFamily: theme.fonts.sans, fontWeight: "600" }}>Product</Text>
-                </Pressable>
-              )}
-            </View>
-          </>
-        )}
-      </View>
-      {Platform.OS === "web" ? <main data-dim="false" style={{ display: "contents" }}><View style={{ flex: 1 }}><RestartStrip />{children}</View></main> : <View style={{ flex: 1 }}><RestartStrip />{children}</View>}
+      {web ? <header className="shell" style={barStyle as object}>{barInner}</header> : <View style={barStyle}>{barInner}</View>}
+      {web ? <main className="screen" data-dim="false" style={fillCol}><RestartStrip /><StallBanner /><div style={fillCol}>{children}</div></main> : <View style={{ flex: 1 }}><RestartStrip />{children}</View>}
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help" className="dialog" asSheet={false}>
         <div {...webAttrs({ className: "shortcuts" })}>
           <h3>Anywhere</h3><dl><dt>New card</dt><dd>n</dd><dt>Search</dt><dd>⌘ K or /</dd><dt>Orchestrator</dt><dd>⌘ J</dd></dl>
@@ -353,19 +308,19 @@ export function AppShell({ children }: { children: ReactNode }) {
       <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
       <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
       <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
-      {phone ? (Platform.OS === "web" ? (
-        <div data-bottom style={{ paddingBottom: Math.max(insets.bottom, theme.space[2]), paddingTop: theme.space[1], paddingLeft: theme.space[2], paddingRight: theme.space[2], borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
+      {phone ? (web ? (
+        <nav className="bottom" data-bottom aria-label="Primary" style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingLeft: space[2], paddingRight: space[2], borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: colors.border, backgroundColor: colors.surface1 }}>
           {tabRow(true)}
           <button type="button" aria-label="More" onClick={() => setMore((value) => !value)}>More</button>
           {more ? <div role="menu">{(["Activity", "Stats", "Settings"] as const).map((label) => <button key={label} type="button" role="menuitemradio" onClick={() => { setMore(false); router.push(label === "Activity" ? "/activity" : label === "Stats" ? "/stats" : "/settings") }}>{label}</button>)}</div> : null}
-        </div>
+        </nav>
       ) : (
-        <View style={{ paddingBottom: Math.max(insets.bottom, theme.space[2]), paddingTop: theme.space[1], paddingHorizontal: theme.space[2], borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>{tabRow(true)}</View>
+        <View style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingHorizontal: space[2], borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface1 }}>{tabRow(true)}</View>
       )) : null}
     </>
   )
-  if (Platform.OS === "web") {
-    return <div key={theme.scheme} {...(hydrated ? { "data-testid": "app-shell" } : {})} className="shell" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: "100%", backgroundColor: theme.colors.bg }}>{chrome}</div>
+  if (web) {
+    return <div {...(hydrated ? { "data-testid": "app-shell" } : {})} className="shell" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: "100%", backgroundColor: colors.bg }}>{chrome}</div>
   }
-  return <View key={theme.scheme} testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: theme.colors.bg }}>{chrome}</View>
+  return <View testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: colors.bg }}>{chrome}</View>
 }

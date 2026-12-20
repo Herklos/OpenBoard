@@ -54,26 +54,36 @@ export async function loadHeicView(sha: string, token: string): Promise<HeicView
   const known = cache.get(sha)
   if (known && known.state !== "loading") return known
   cache.set(sha, { state: "loading" })
-  const preview = await authed(`/api/attachment/${encodeURIComponent(sha)}/preview`, token)
-  if (preview.ok) {
-    const url = URL.createObjectURL(await preview.blob())
-    const next = { state: "preview" as const, url }
-    cache.set(sha, next)
-    return next
-  }
-  const raw = await authed(`/api/attachment/${encodeURIComponent(sha)}`, token)
-  if (raw.ok) {
-    const url = URL.createObjectURL(new Blob([await raw.blob()], { type: "image/heic" }))
-    if (await showable(url)) {
-      const next = { state: "original" as const, url }
+  try {
+    const preview = await authed(`/api/attachment/${encodeURIComponent(sha)}/preview`, token)
+    if (preview.ok) {
+      const url = URL.createObjectURL(await preview.blob())
+      const next = { state: "preview" as const, url }
       cache.set(sha, next)
       return next
     }
-    URL.revokeObjectURL(url)
+    const raw = await authed(`/api/attachment/${encodeURIComponent(sha)}`, token)
+    if (raw.ok) {
+      const url = URL.createObjectURL(new Blob([await raw.blob()], { type: "image/heic" }))
+      if (await showable(url)) {
+        const next = { state: "original" as const, url }
+        cache.set(sha, next)
+        return next
+      }
+      URL.revokeObjectURL(url)
+    }
+    const none = { state: "none" as const }
+    cache.set(sha, none)
+    return none
+  } catch {
+    cache.delete(sha)
+    return { state: "none" }
   }
-  const none = { state: "none" as const }
-  cache.set(sha, none)
-  return none
+}
+
+export function clearHeicCache(sha?: string) {
+  if (sha) cache.delete(sha)
+  else cache.clear()
 }
 
 export function heicCached(sha: string): HeicView | undefined {
