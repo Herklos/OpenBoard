@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react"
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { Platform, Pressable, ScrollView, Text, View } from "react-native"
+import { Pressable, ScrollView, Text, View } from "react-native"
 import type { NeedItem } from "@openboard/api"
 import { CardDetailSheet } from "../board/CardDetailSheet"
-import { skipShellNeed } from "../components/shell/shell-meta"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
 import { NeedCard } from "./NeedCard"
@@ -25,19 +24,6 @@ export function NeedsView() {
   const paramCard = Array.isArray(params.card) ? params.card[0] ?? "" : params.card ?? ""
   const [cardId, setCardId] = useState<string | null>(paramCard || null)
   useEffect(() => { setCardId(paramCard || null) }, [paramCard])
-  useEffect(() => {
-    if (Platform.OS !== "web") return
-    const onClick = (event: MouseEvent) => {
-      const target = event.target instanceof Element ? event.target : null
-      const button = target?.closest("button, [role='button']")
-      if (!button || (button.textContent || "").trim() !== "Approve") return
-      const card = button.closest("[data-testid^='need-']")
-      const id = card?.getAttribute("data-testid")?.slice(5) || ""
-      if (id) skipShellNeed(id)
-    }
-    document.addEventListener("click", onClick, true)
-    return () => document.removeEventListener("click", onClick, true)
-  }, [])
   const settledCount = data.settled?.rows?.length ?? 0
   const filters = buildNeedFilters(data.items, settledCount)
   const active = filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")

@@ -127,7 +127,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     loadRef.current = load
     void load()
     const off = subscribeBoardLive((event) => {
-      if (event.type === "changed" || event.type === "reset" || event.type === "poll" || event.type === "inbox") void loadRef.current?.()
+      if (event.type === "changed" || event.type === "poll" || event.type === "inbox") void loadRef.current?.()
     })
     const job = registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve())
     return () => {

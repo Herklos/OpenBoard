@@ -286,7 +286,15 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.doesNotMatch(probe.text, /Agent used a tool/)
         assert.ok(Number(await browser.read(`document.querySelectorAll(".feed-row").length`)) > 0, "feed rows")
         assert.equal(Number(await browser.read(`document.querySelectorAll("[data-activity-chart] [data-hour]").length`)), 24)
-        assert.equal(await browser.read(`[...document.querySelectorAll("[data-activity-chart] ~ * , [data-activity-chart]")].some(() => false) || [...document.body.querySelectorAll("*")].some((el) => getComputedStyle(el).position === "sticky")`), true)
+        const chart = await browser.read(`(() => {
+          const bars = [...document.querySelectorAll("[data-activity-chart] [data-hour]")]
+          const heights = bars.map((el) => el.getBoundingClientRect().height)
+          const minutes = bars.map((el) => Number(el.getAttribute("data-minutes") || 0))
+          return { distinct: new Set(heights.map((h) => Math.round(h))).size, peaked: minutes.some((n) => n > 0), max: Math.max(...heights), min: Math.min(...heights) }
+        })()`) as { distinct: number; peaked: boolean; max: number; min: number }
+        assert.equal(chart.peaked, true, "chart has activity")
+        assert.ok(chart.distinct > 1 || chart.max > chart.min + 1, "chart bars vary by activity")
+        assert.equal(await browser.read(`[...document.body.querySelectorAll("*")].some((el) => getComputedStyle(el).position === "sticky")`), true)
         await browser.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
         const paint = theme === "dark" ? "rgb(13, 17, 23)" : "rgb(246, 247, 249)"
         assert.equal(await waitFor(async () => String(await browser.read(`getComputedStyle(document.body).backgroundColor`)) === paint, { timeout: 4_000, interval: 40 }), true, `${theme} surface`)
@@ -448,7 +456,19 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
       window.fetch = (input, init) => {
         const url = String(input instanceof Request ? input.url : input)
         if (window.__holdSnap && url.includes("/api/board")) {
-          return new Promise((resolve, reject) => { window.__snapGate.push(() => orig(input, init).then(resolve, reject)) })
+          return new Promise((resolve, reject) => {
+            const signal = init && init.signal
+            const abort = () => reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }))
+            if (signal) {
+              if (signal.aborted) { abort(); return }
+              signal.addEventListener("abort", abort, { once: true })
+            }
+            window.__snapGate.push(() => {
+              if (signal) signal.removeEventListener("abort", abort)
+              if (signal && signal.aborted) { abort(); return }
+              orig(input, init).then(resolve, reject)
+            })
+          })
         }
         return orig(input, init)
       }

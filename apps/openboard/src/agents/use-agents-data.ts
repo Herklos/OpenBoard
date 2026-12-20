@@ -66,7 +66,7 @@ export function useAgentsData() {
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
-      if (event.type === "changed" || event.type === "reset" || event.type === "activity" || event.type === "poll") loadRef.current?.()
+      if (event.type === "changed" || event.type === "activity" || event.type === "poll") loadRef.current?.()
     })
     const job = registerRecoveryJob(() => Promise.resolve(loadRef.current?.()))
     return () => { off(); job() }

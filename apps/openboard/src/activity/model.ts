@@ -37,6 +37,27 @@ export function finishLoadMore(state: ActivityLoadState, token: number): Activit
 
 export type ActivityDayGroup = { day: string; items: number; costUsd: number; rows: ActivityRow[] }
 
+export type HourBar = { minutes: number; height: number; stub: boolean }
+
+export function hourChart(hours: { minutes: number }[]): { bars: HourBar[]; empty: boolean } {
+  const peak = Math.max(0, ...hours.map((hour) => hour.minutes))
+  if (peak <= 0) return { bars: hours.map((hour) => ({ minutes: hour.minutes, height: 0, stub: true })), empty: true }
+  return {
+    empty: false,
+    bars: hours.map((hour) => ({
+      minutes: hour.minutes,
+      stub: hour.minutes <= 0,
+      height: hour.minutes <= 0 ? 0 : Math.round(hour.minutes / peak * 100),
+    })),
+  }
+}
+
+export function activityHourBars(summary: { hours?: { count: number; minutes: number }[]; perHour?: number[] } | null | undefined): HourBar[] {
+  const hours = summary?.hours ?? (summary?.perHour ?? []).map((count) => ({ count, minutes: count }))
+  const padded = Array.from({ length: 24 }, (_, index) => hours[index] ?? { minutes: 0 })
+  return hourChart(padded).bars
+}
+
 export type SessionLogEntry =
   | { kind: "text"; id: string; text: string }
   | { kind: "reasoning"; id: string; text: string; ms?: number }

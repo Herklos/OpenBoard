@@ -41,19 +41,20 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   const grouped = Array.isArray(item.sameAs) && item.sameAs.length > 0
   const groupSize = grouped ? (item.sameAs?.length ?? 0) + 1 : 0
 
-  const send = async (key: string, payload: ActionBody | null, needsNote: boolean, channel?: "pause", empty = "Write a note.") => {
+  const send = async (key: string, payload: ActionBody | null, needsNote: boolean, channel?: "pause", empty = "Write a note."): Promise<boolean> => {
     if (needsNote && !payload) {
       setLocalError(empty)
-      return
+      return false
     }
-    if (!payload) return
+    if (!payload) return false
     setLocalError("")
     const ok = await onAction(key, payload, channel)
-    if (!ok) return
+    if (!ok) return false
     setNote("")
     setNoteFor("")
     setConfirmFor("")
     setAnswer("")
+    return true
   }
 
   return (
@@ -133,8 +134,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
         </View>
       ) : null}
       {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans, marginTop: theme.space[2] }}>{localError}</Text> : null}
-      {null}
-      {writes.length ? (
+      {writeMode && writes.length ? (
         <View style={{ marginTop: theme.space[3], gap: theme.space[2] }}>
           {noteFor ? (
             <TextInput
@@ -153,6 +153,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
               const option = options.find((row) => row.id === action.option)
               const key = needActionKey(action.verb, item.id, action.option)
               const run = () => {
+                if (!writeMode) return
                 const wantsNote = action.needsNote || action.optionalNote === true
                 if (wantsNote && noteFor !== key) {
                   setNoteFor(key)
@@ -164,8 +165,6 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
                   setLocalError("")
                   return
                 }
-                if (action.verb === "approve") skipShellNeed(item.id)
-                if (!writeMode) return
                 const payload = action.verb === "approve"
                   ? buildApprovePayload(item)
                   : action.verb === "reject"
@@ -177,7 +176,9 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
                         : action.verb === "resume"
                         ? buildRunnerResumePayload(item)
                         : buildChoosePayload(item, option ?? { id: action.option ?? "", label: action.label }, note)
-                void send(key, payload, action.needsNote, action.channel)
+                void send(key, payload, action.needsNote, action.channel).then((ok) => {
+                  if (ok && action.verb === "approve") skipShellNeed(item.id)
+                })
               }
               if (Platform.OS === "web") {
                 return (

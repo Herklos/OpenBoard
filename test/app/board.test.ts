@@ -36,6 +36,7 @@ import {
   createActionGuard,
   timelineAfterEventsPage,
 } from "../../apps/openboard/src/board/card-model.ts"
+import { norm } from "../../apps/openboard/src/board/views-model.ts"
 
 function mockFetch(responseBody: unknown): { fetch: FetchLike; urls: string[] } {
   const urls: string[] = []
@@ -384,4 +385,17 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   assert.equal(selectedPhoneStage([{ stage: "draft", cards: [] }, { stage: "running", cards: [{}] }], "draft"), "draft")
   assert.equal(selectedPhoneStage([{ stage: "draft", cards: [] }, { stage: "running", cards: [{}] }], null), "running")
   assert.equal(selectedPhoneStage([{ stage: "running", cards: [{}] }], "draft"), "running")
+})
+
+test("saved view norm keeps ampersands in q and persists roadmap as tab", () => {
+  assert.equal(norm("q=red%26blue"), "q=red%26blue")
+  assert.equal(norm("q=red&blue"), "q=red")
+  assert.equal(new URLSearchParams(norm("q=red%26blue")).get("q"), "red&blue")
+  assert.equal(norm("view=roadmap&scope=bugs"), "scope=bugs&tab=roadmap")
+  assert.equal(norm("tab=roadmap&q=ship"), "q=ship&tab=roadmap")
+  assert.equal(norm("tab=board&scope=ops"), "scope=ops")
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(source, /__react/)
+  assert.doesNotMatch(source, /20000|locksAt/)
+  assert.match(source, /actionErrorMessage\(result\)/)
 })

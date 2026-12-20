@@ -7,12 +7,14 @@ import {
   beginLoadMore,
   createActivityLoadState,
   finishLoadMore,
+  activityHourBars,
   activityVerb,
   formatActivitySentence,
   formatCostUsd,
   formatDayHeading,
   formatDurationMs,
   groupActivityByDay,
+  hourChart,
   activityRouteParams,
   LEGACY_SESSION_NOTICE,
   mergeFetchedSessionLog,
@@ -345,6 +347,24 @@ test("drawer ack still writes a search that committed in the same turn", () => {
   }
   const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
   assert.match(activity, /ack-local[\s\S]*nextActivitySyncAction\(incomingRoute, incomingRoute, local/)
+})
+
+test("activityHourBars scales 24 hourly buckets from summary data", () => {
+  const bars = activityHourBars({ perHour: [0, 0, 4, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] })
+  assert.equal(bars.length, 24)
+  assert.equal(bars[2]?.minutes, 4)
+  assert.equal(bars[4]?.minutes, 12)
+  assert.equal(bars[4]?.height, 100)
+  assert.equal(bars[2]?.height, 33)
+  assert.equal(bars[0]?.stub, true)
+  assert.equal(bars[4]?.stub, false)
+  const empty = hourChart([{ minutes: 0 }, { minutes: 0 }])
+  assert.equal(empty.empty, true)
+  assert.equal(empty.bars.every((bar) => bar.stub), true)
+  const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
+  assert.match(activity, /activityHourBars\(summary\)/)
+  assert.doesNotMatch(activity, /Array\.from\(\{ length: 24 \}/)
+  assert.doesNotMatch(activity, /<div className="feed-row" \/>/)
 })
 
 test("filtered navigation applies incoming drawer close over unacked local open", () => {

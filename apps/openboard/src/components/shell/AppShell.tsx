@@ -34,16 +34,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { active, status } = useInstances()
   const { needs, write } = useShellMeta()
   const [panel, setPanel] = useState<"" | "search" | "new" | "help">("")
-  const [homeScreen, setHomeScreen] = useState(false)
-  useEffect(() => {
-    if (Platform.OS !== "web") return
-    const read = () => {
-      try { setHomeScreen(sessionStorage.getItem("ob-screen") === "home" || /(?:^|[?&#])screen=home(?:&|$)/.test(location.hash)) } catch { setHomeScreen(false) }
-    }
-    read()
-    window.addEventListener("hashchange", read)
-    return () => window.removeEventListener("hashchange", read)
-  }, [])
   const [more, setMore] = useState(false)
   useEffect(() => bindNewOpen(() => setPanel("new")), [])
   const badge = statusBadge(status)
@@ -160,7 +150,6 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <View testID="app-shell" ref={domClass("shell")} style={{ flex: 1, backgroundColor: theme.colors.bg }}>
-      {Platform.OS === "web" && homeScreen ? <div data-home=""><h1>Home</h1></div> : null}
       <View
         style={{
           paddingTop: insets.top,

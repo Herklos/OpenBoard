@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
-import { ACTIVITY_FILTERS, ACTIVITY_RANGES, formatActivitySentence, formatCostUsd, formatDayHeading, DEFAULT_ACTIVITY_ROUTE, groupActivityByDay, nextActivitySyncAction, readActivityRoute, type ActivityQueryState } from "./model"
+import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityHourBars, formatActivitySentence, formatCostUsd, formatDayHeading, DEFAULT_ACTIVITY_ROUTE, groupActivityByDay, nextActivitySyncAction, readActivityRoute, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
 import { useActivityData } from "./use-activity-data"
 
@@ -155,8 +155,14 @@ export function ActivityView() {
         />
         {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.error}</Text> : null}
         {data.loading && !data.rows.length ? <Text style={muted}>Loading…</Text> : null}
-        <View {...{ dataSet: { activityChart: "1" } }} style={{ flexDirection: "row", height: 28, alignItems: "flex-end", gap: 2 }}>
-          {Array.from({ length: 24 }, (_, hour) => <View key={hour} {...{ dataSet: { hour: String(hour) } }} style={{ flex: 1, height: 8, backgroundColor: theme.colors.surface3 }} />)}
+        <View {...{ dataSet: { activityChart: "1" } }} style={{ flexDirection: "row", height: 48, alignItems: "flex-end", gap: 2 }}>
+          {activityHourBars(summary).map((bar, hour) => (
+            <View
+              key={hour}
+              {...{ dataSet: { hour: String(hour), stub: bar.stub ? "1" : undefined, minutes: String(bar.minutes) } }}
+              style={{ flex: 1, height: bar.stub ? 2 : Math.max(4, Math.round(bar.height * 0.44)), backgroundColor: bar.stub ? theme.colors.surface3 : theme.colors.accent }}
+            />
+          ))}
         </View>
         {groups.map((group) => (
           <View key={group.day} style={{ gap: theme.space[2] }}>
@@ -166,7 +172,6 @@ export function ActivityView() {
               const steps = row.tools?.total ?? row.events ?? 0
               return (
                 <Card key={`${row.ts}-${row.card ?? ""}-${index}`} padding="compact">
-                  {Platform.OS === "web" ? <div className="feed-row" /> : null}
                   <View ref={domClass("feed-row")} style={{ flexDirection: "row", gap: theme.space[2], alignItems: "flex-start" }}>
                     {Platform.OS === "web" ? <svg aria-hidden="true" width="12" height="12" /> : null}
                     <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: theme.colors.surface2, alignItems: "center", justifyContent: "center" }}>

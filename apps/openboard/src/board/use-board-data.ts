@@ -78,7 +78,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
   }, [client, token, booted, scope, q, epic, agent, type, blocked, done, key])
 
   useEffect(() => subscribeBoardLive((event) => {
-    if (event.type === "changed" || event.type === "reset" || event.type === "poll") void loadRef.current?.()
+    if (event.type === "changed" || event.type === "poll") void loadRef.current?.()
   }), [])
   useEffect(() => registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve()), [])
 
@@ -137,7 +137,7 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
     loadRef.current = load
     load()
     const offLive = subscribeBoardLive((event) => {
-      if (event.type === "changed" || event.type === "reset" || event.type === "poll") void load()
+      if (event.type === "changed" || event.type === "poll") void load()
     })
     const offJob = registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve())
     return () => {
@@ -294,7 +294,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
         return
       }
-      if (event.type === "poll" || event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
+      if (event.type === "poll" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
     }) : () => {}
     const offJob = token ? registerRecoveryJob(() => loadRef.current?.(false) ?? Promise.resolve()) : () => {}
     return () => {

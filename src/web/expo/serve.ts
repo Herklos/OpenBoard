@@ -40,6 +40,7 @@ const payloadFor = (bundle: ExpoBundle, key: string, raw: Buffer, coded: string)
 }
 
 const CODINGS = ["br", "gzip", "identity"] as const
+type Coding = (typeof CODINGS)[number]
 
 const codingQ = (header: string, name: string) => {
   let star: number | null = null
@@ -58,18 +59,18 @@ const codingQ = (header: string, name: string) => {
   return name === "identity" ? 1 : 0
 }
 
-const negotiateEncoding = (header: string | string[] | undefined): "br" | "gzip" | "" | "none" => {
+const negotiateEncoding = (header: string | string[] | undefined, available: readonly Coding[] = CODINGS): "br" | "gzip" | "" | "none" => {
   const text = (Array.isArray(header) ? header.join(",") : header ?? "").toLowerCase()
-  let best: (typeof CODINGS)[number] | null = null
+  let best: Coding | null = null
   let bestQ = 0
-  for (const name of CODINGS) {
+  for (const name of available) {
     const q = codingQ(text, name)
     if (q > bestQ) {
       best = name
       bestQ = q
     }
   }
-  if (!best) return "none"
+  if (!best || bestQ <= 0) return "none"
   return best === "identity" ? "" : best
 }
 
@@ -134,10 +135,9 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
   const raw = Buffer.from(asset.body, asset.encoding)
   const canCompress = compressible(asset.type)
   const encoding = req.headers["accept-encoding"]
-  const text = (Array.isArray(encoding) ? encoding.join(",") : encoding ?? "").toLowerCase()
-  const picked = negotiateEncoding(encoding)
-  const identityRejected = text.length > 0 && codingQ(text, "identity") === 0
-  if (picked === "none" || (picked && !canCompress) || (!picked && identityRejected && !canCompress)) {
+  const available: readonly Coding[] = canCompress ? CODINGS : ["identity"]
+  const picked = negotiateEncoding(encoding, available)
+  if (picked === "none") {
     plain(req, res, 406, "Not acceptable")
     return true
   }

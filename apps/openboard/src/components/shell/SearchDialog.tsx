@@ -36,6 +36,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [loaded, setLoaded] = useState(0)
   const [picked, setPicked] = useState("all")
   const [narrow, setNarrow] = useState(false)
+  const [active, setActive] = useState(0)
   useEffect(() => {
     if (!open) { setQ(""); setPicked("all"); return }
     if (Platform.OS !== "web") return
@@ -86,6 +87,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const group = tabs.some((tab) => tab.id === picked) ? picked : (tabs[0]?.id ?? "all")
   const shown = group === "all" ? matched : matched.filter((hit) => hit.group === group)
   const go = (href: string) => { onClose(); router.push(href) }
+  useEffect(() => { setActive(0) }, [group, needle])
   const onKey = (event: { key: string; shiftKey?: boolean; preventDefault: () => void; stopPropagation: () => void }) => {
     if (event.key === "Escape") {
       event.stopPropagation()
@@ -94,11 +96,20 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
       else onClose()
       return
     }
-    if (event.key !== "Tab" || !tabs.length) return
-    event.preventDefault()
-    const index = Math.max(0, tabs.findIndex((tab) => tab.id === group))
-    const next = tabs[(index + (event.shiftKey ? tabs.length - 1 : 1)) % tabs.length]!
-    setPicked(next.id)
+    if (event.key === "ArrowDown" && shown.length) {
+      event.preventDefault()
+      setActive((index) => (index + 1) % shown.length)
+      return
+    }
+    if (event.key === "ArrowUp" && shown.length) {
+      event.preventDefault()
+      setActive((index) => (index - 1 + shown.length) % shown.length)
+      return
+    }
+    if (event.key === "Enter" && shown[active]) {
+      event.preventDefault()
+      go(shown[active]!.href)
+    }
   }
   if (!open) return null
   const ink = theme.colors.ink
@@ -107,13 +118,14 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
       <input id="search-q" aria-label="Search" placeholder="Search" autoFocus value={q} onInput={(event) => setQ((event.target as HTMLInputElement).value)} onKeyDown={onKey} style={{ width: "100%", color: ink, background: theme.colors.surface1, border: `1px solid ${theme.colors.border}`, borderRadius: 8, padding: 8 }} />
       <div role="tablist">{tabs.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === group} onClick={() => setPicked(tab.id)} style={{ color: ink, background: tab.id === group ? theme.colors.accentSoft : "transparent", border: "none", font: "inherit", cursor: "pointer" }}>{tab.label}</button>)}</div>
       <div role="listbox" aria-label="Search results">
-        {shown.map((hit) => {
+        {shown.map((hit, index) => {
           const snip = parts(hit.text, q)
+          const on = index === active
           return (
-            <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" onClick={() => go(hit.href)} style={{ display: "block", textAlign: "left", background: "transparent", color: ink, border: 0, font: "inherit", cursor: "pointer" }}>
+            <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" aria-selected={on} tabIndex={0} onClick={() => go(hit.href)} style={{ display: "block", textAlign: "left", background: on ? theme.colors.accentSoft : "transparent", color: ink, border: 0, font: "inherit", cursor: "pointer", width: "100%" }}>
               <span style={{ color: ink }}>{`${hit.id} ${hit.title}`}</span>
               {hit.meta ? <span className="search-meta" style={{ color: theme.colors.ink2 }}>{` ${hit.meta}`}</span> : null}
-              {snip.length ? <span style={{ color: ink }}> {snip.map((part, index) => part.mark ? <mark key={index} style={{ color: ink, background: theme.colors.accentSoft }}>{part.text}</mark> : <span key={index} style={{ color: ink }}>{part.text}</span>)}</span> : null}
+              {snip.length ? <span style={{ color: ink }}> {snip.map((part, partIndex) => part.mark ? <mark key={partIndex} style={{ color: ink, background: theme.colors.accentSoft }}>{part.text}</mark> : <span key={partIndex} style={{ color: ink }}>{part.text}</span>)}</span> : null}
             </button>
           )
         })}

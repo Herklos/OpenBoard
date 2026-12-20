@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { getNavItems, resolveActiveTab } from "../../apps/openboard/src/components/shell/nav.ts"
 
@@ -25,4 +26,24 @@ test("resolveActiveTab matches the active tab from root paths", () => {
   assert.equal(resolveActiveTab("/product/signals"), null)
   assert.equal(resolveActiveTab("/product/context"), null)
   assert.equal(resolveActiveTab("/stats"), null)
+})
+
+test("search dialog lets Tab move focus and needs actions stay write-gated", () => {
+  const search = readFileSync(new URL("../../apps/openboard/src/components/shell/SearchDialog.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(search, /event\.key !== "Tab"/)
+  assert.doesNotMatch(search, /key !== "Tab"/)
+  assert.match(search, /ArrowDown/)
+  assert.match(search, /ArrowUp/)
+  assert.match(search, /Enter/)
+  const shell = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(shell, /data-home/)
+  assert.doesNotMatch(shell, /homeScreen/)
+  const need = readFileSync(new URL("../../apps/openboard/src/needs/NeedCard.tsx", import.meta.url), "utf8")
+  assert.match(need, /writeMode && writes\.length/)
+  assert.match(need, /ok && action\.verb === "approve"/)
+  const board = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(board, /dataSet: \{ doneMenu: "1" \}[\s\S]{0,80}width: 1, height: 1/)
+  assert.match(board, /dataSet: \{ doneMenu: "1" \}/)
+  assert.match(board, /Done cards shown for/)
+  assert.match(board, /doneOpen/)
 })

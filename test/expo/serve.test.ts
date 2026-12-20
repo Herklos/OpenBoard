@@ -192,6 +192,31 @@ test("a missing bundle is 503 and q=0 encodings stay uncompressed", async () => 
   }
 })
 
+test("binary image assets negotiate identity when the client accepts br or gzip", async () => {
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64").toString("base64")
+  const bundle: ExpoBundle = {
+    inputHash: "img",
+    csp: { scriptHashes: [], styleHashes: [] },
+    assets: { "/icon.png": { type: "image/png", encoding: "base64", body: png } },
+  }
+  const served = await listen(() => bundle)
+  try {
+    const withBr = await call(served.port, "/icon.png", "GET", { "accept-encoding": "br, gzip" })
+    assert.equal(withBr.status, 200)
+    assert.equal(withBr.headers["content-encoding"], undefined)
+    assert.equal(withBr.headers["vary"], undefined)
+    assert.equal(withBr.body.equals(Buffer.from(png, "base64")), true)
+    const identityOnly = await call(served.port, "/icon.png", "GET", { "accept-encoding": "identity" })
+    assert.equal(identityOnly.status, 200)
+    const rejected = await call(served.port, "/icon.png", "GET", { "accept-encoding": "identity;q=0" })
+    assert.equal(rejected.status, 406)
+    const brOnlyRejected = await call(served.port, "/icon.png", "GET", { "accept-encoding": "br, gzip, identity;q=0" })
+    assert.equal(brOnlyRejected.status, 406)
+  } finally {
+    await served.close()
+  }
+})
+
 test("GET /legacy/board serves the Preact page and a tiny asset refuses identity", async () => {
   const { serveLegacy } = await import("../../src/web/expo/serve.ts")
   const { pageAssets } = await import("../../src/web/generated.ts")

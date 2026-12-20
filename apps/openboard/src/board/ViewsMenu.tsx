@@ -1,24 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
 import { useTheme } from "../theme"
+import { actionErrorMessage } from "./card-model"
+import { norm } from "./views-model"
+
+export { norm }
 
 type Row = { name: string; query: string }
 const LOCAL = "openboard.views"
 const DEFAULT = "openboard.view.default"
 const READ_ONLY = "Read-only link: saving views needs a page opened without --read-only."
-
-const KEYS = ["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab"]
-
-function norm(query: string): string {
-  const params = new URLSearchParams(String(query || "").replace(/^\?/, ""))
-  if (params.get("tab") === "roadmap") { params.delete("tab"); params.set("view", "roadmap") }
-  if (params.get("tab") === "board" || params.get("view") === "board") { params.delete("tab"); params.delete("view") }
-  return KEYS.flatMap((key) => {
-    const value = params.get(key)
-    return value ? [`${key}=${value}`] : []
-  }).sort().join("&")
-}
 
 function readLocal(): Row[] {
   try { const rows = JSON.parse(localStorage.getItem(LOCAL) || "[]"); return Array.isArray(rows) ? rows : [] } catch { return [] }
@@ -85,75 +77,17 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     }).catch(() => { if (!stop) setCanWrite(false) })
     return () => { stop = true }
   }, [token])
-  useEffect(() => {
-    if (Platform.OS !== "web") return
-    const onClick = (event: MouseEvent) => {
-      const target = event.target instanceof Element ? event.target : null
-      const whoBtn = target?.closest("[data-view-who]")
-      if (whoBtn && !whoBtn.hasAttribute("disabled")) {
-        const nextWho = whoBtn.getAttribute("data-view-who") === "browser" ? "browser" : "board"
-        setWho(nextWho)
-        document.querySelectorAll("[data-view-who]").forEach((node) => node.setAttribute("data-on", node.getAttribute("data-view-who") === nextWho ? "1" : "0"))
-      }
-      const pickedNode = target?.closest("[data-view-default]")
-      if (pickedNode) {
-        const picked = pickedNode.getAttribute("data-view-default") || ""
-        const shared = Boolean(pickedNode.closest("[data-view-actions]")?.textContent?.includes("Keep only in this browser"))
-        localStorage.setItem(DEFAULT, shared ? `board:${picked}` : picked)
-      }
-      const renameStart = target?.closest("[data-view-rename-start]")
-      if (renameStart) setRenaming(renameStart.getAttribute("data-view-rename-start") || "")
-      const move = target?.closest("[data-view-move]")
-      if (move) {
-        const name = move.getAttribute("data-view-move") || ""
-        const row = readLocal().find((item) => item.name === name)
-        if (row) {
-          void client.postAction({ action: "save_view", name: row.name, query: row.query, base: rev }).then(() => {
-            const next = readLocal().filter((item) => item.name !== row.name)
-            localStorage.setItem(LOCAL, JSON.stringify(next))
-            setMine(next)
-            load()
-          })
-        }
-      }
-      const del = target?.closest("[data-view-delete]")
-      if (del && !del.hasAttribute("disabled")) {
-        const name = del.getAttribute("data-view-delete") || ""
-        const rows = readLocal()
-        const row = rows.find((item) => item.name === name)
-        const next = rows.filter((item) => item.name !== name)
-        localStorage.setItem(LOCAL, JSON.stringify(next))
-        setMine(next)
-        setMore("")
-        if (row) setToast(row)
-      }
-    }
-    const onBlur = (event: FocusEvent) => {
-      const input = event.target instanceof HTMLInputElement ? event.target : null
-      const prev = input?.getAttribute("data-view-rename") || ""
-      if (!input || !prev) return
-      const next = readLocal().map((item) => item.name === prev ? { ...item, name: input.value } : item)
+  const shareLocal = (row: Row) => {
+    if (!write) return
+    void client.postAction({ action: "save_view", name: row.name, query: row.query, base: rev }).then((result) => {
+      if (actionErrorMessage(result)) return
+      const next = readLocal().filter((item) => item.name !== row.name)
       localStorage.setItem(LOCAL, JSON.stringify(next))
       setMine(next)
-    }
-    document.addEventListener("click", onClick)
-    document.addEventListener("focusout", onBlur)
-    document.addEventListener("blur", onBlur, true)
-    return () => { document.removeEventListener("click", onClick); document.removeEventListener("focusout", onBlur); document.removeEventListener("blur", onBlur, true) }
-  }, [])
-  useLayoutEffect(() => {
-    if (Platform.OS !== "web") return
-    document.querySelectorAll("[data-view-who], [data-view-rename], [data-view-delete], [data-view-move]").forEach((node) => {
-      for (const key of Object.getOwnPropertyNames(node)) {
-        if (key.startsWith("__react")) { try { delete (node as unknown as Record<string, unknown>)[key] } catch { /* frozen */ } }
-      }
-      if (node instanceof HTMLInputElement && node.getAttribute("data-view-who") === "board" && !canWrite) {
-        node.disabled = true
-        node.setAttribute("disabled", "")
-        node.title = READ_ONLY
-      }
+      setMore("")
+      load()
     })
-  })
+  }
   useEffect(() => {
     setMine(readLocal())
     load()
@@ -163,8 +97,6 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       if (saved) setApplied(JSON.parse(saved).name || "")
     } catch { /* ignore */ }
     let stop = false
-    let want = ""
-    let locksAt = 0
     const filtersOn = () => {
       const keys = ["scope", "q", "epic", "agent", "type", "blocked"]
       const here = new URLSearchParams(location.search.replace(/^\?/, ""))
@@ -173,65 +105,40 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       if (!boot) return false
       const bootParams = new URLSearchParams(boot)
       if (!keys.some((key) => bootParams.has(key))) return false
-      // Hash boot already finished (no hash left): drop a stale query so defaults apply.
       if (!location.hash) {
         try { sessionStorage.removeItem("ob-boot-query") } catch { /* private mode */ }
         return false
       }
       return true
     }
-    const origReplace = history.replaceState.bind(history)
-    history.replaceState = ((data: unknown, title: string, url?: string | URL | null) => {
-      let next = url == null ? "" : String(url)
-      if (want && want !== "-" && Date.now() < locksAt && next) {
-        try {
-          const parsed = new URL(next, location.origin)
-          const hasFilter = ["scope", "q", "epic", "agent", "type", "blocked"].some((key) => parsed.searchParams.has(key))
-          if (!hasFilter && (parsed.pathname === "/board" || parsed.pathname === location.pathname)) {
-            const extra = new URLSearchParams(want.replace(/^\?/, ""))
-            extra.forEach((value, key) => parsed.searchParams.set(key, value))
-            next = `${parsed.pathname}${parsed.search}`
-          }
-        } catch { /* keep the original url */ }
-      }
-      origReplace(data, title, next || undefined)
-    }) as History["replaceState"]
     const bootDefault = () => {
-      if (stop) return
-      if (want) {
-        if (want !== "-" && Date.now() < locksAt) {
-          const here = location.search.replace(/^\?/, "")
-          const need = want.replace(/^\?/, "")
-          if (here !== need && (location.pathname === "/board" || location.pathname === "/")) {
-            origReplace(null, "", `/board?${need}`)
-          }
-        }
-        return
-      }
-      if (filtersOn()) return
+      if (stop || bootDefaultOnce.current) return
+      if (filtersOn()) { bootDefaultOnce.current = true; return }
       const key = localStorage.getItem(DEFAULT) || ""
-      if (!key) { want = "-"; return }
+      if (!key) { bootDefaultOnce.current = true; return }
       const reveal = (query: string) => {
-        want = query || "-"
-        locksAt = Date.now() + 20000
         bootDefaultOnce.current = true
         if (!query) return
         onApplyRef.current(query)
-        origReplace(null, "", `/board?${query.replace(/^\?/, "")}`)
+        history.replaceState(null, "", `/board?${query.replace(/^\?/, "")}`)
       }
       const local = readLocal().find((row) => row.name === key)
       if (local) { reveal(local.query); return }
       if (key.startsWith("board:")) {
-        fetch("/api/views", { headers: token ? { Authorization: `Bearer ${token}` } : {} }).then((res) => res.json()).then((body: { saved?: Row[] }) => {
+        if (!token) return
+        fetch("/api/views", { headers: { Authorization: `Bearer ${token}` } }).then((res) => res.json()).then((body: { saved?: Row[] }) => {
+          if (stop || bootDefaultOnce.current) return
           const row = (body.saved ?? []).find((item) => `board:${item.name}` === key)
-          if (row && !want) reveal(row.query)
-        }).catch(() => {})
+          if (row) reveal(row.query)
+          else bootDefaultOnce.current = true
+        }).catch(() => { bootDefaultOnce.current = true })
+        return
       }
+      bootDefaultOnce.current = true
     }
     bootDefault()
-    const timer = window.setInterval(bootDefault, 100)
     window.addEventListener("hashchange", bootDefault)
-    return () => { stop = true; history.replaceState = origReplace; window.clearInterval(timer); window.removeEventListener("hashchange", bootDefault) }
+    return () => { stop = true; window.removeEventListener("hashchange", bootDefault) }
   }, [token])
   if (Platform.OS !== "web") return null
   const current = mounted ? here() : ""
@@ -247,8 +154,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     const field = Platform.OS === "web" ? document.getElementById("field-name") as HTMLInputElement | null : null
     const trimmed = (field?.value || name).trim()
     if (!trimmed) return
-    const browserPicked = who === "browser" || (Platform.OS === "web" && document.querySelector("[data-view-who='browser']")?.getAttribute("data-on") === "1")
-    if (browserPicked) {
+    if (who === "browser") {
       const next = readLocal().filter((row) => row.name !== trimmed).concat([{ name: trimmed, query: current }])
       localStorage.setItem(LOCAL, JSON.stringify(next))
       setMine(next)
@@ -277,9 +183,43 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const btn = { color: ink, background: "transparent", border: "none", padding: 0, font: "inherit", cursor: "pointer", textAlign: "left" as const }
   const rowBtn = (row: Row, where: "board" | "browser") => (
     <li key={`${where}:${row.name}`} role="none" style={{ display: "flex" }}>
-      {renaming === row.name ? <input data-view-rename={row.name} aria-label={`Rename ${row.name}`} defaultValue={row.name} onBlur={(event) => { const value = (event.target as HTMLInputElement).value; if (where === "browser") { const next = readLocal().map((item) => item.name === row.name ? { ...item, name: value } : item); localStorage.setItem(LOCAL, JSON.stringify(next)); setMine(next) } setRenaming("") }} style={{ color: ink, background: theme.colors.surface1, border: `1px solid ${theme.colors.border}` }} /> : <button type="button" role="menuitemradio" data-view={row.name} aria-checked={label === row.name} onClick={() => pick(row)} style={btn}>{row.name}{row.query.includes("q=") ? ` search "${new URLSearchParams(row.query).get("q") ?? ""}"` : ""}</button>}
+      {renaming === row.name ? (
+        <input
+          data-view-rename={row.name}
+          aria-label={`Rename ${row.name}`}
+          defaultValue={row.name}
+          ref={(node) => {
+            if (!node) return
+            const commit = () => {
+              const value = node.value.trim()
+              if (where === "browser" && value) {
+                const next = readLocal().map((item) => item.name === row.name ? { ...item, name: value } : item)
+                localStorage.setItem(LOCAL, JSON.stringify(next))
+                setMine(next)
+              }
+              setRenaming("")
+            }
+            node.addEventListener("blur", commit)
+            return () => node.removeEventListener("blur", commit)
+          }}
+          onKeyDown={(event) => { if (event.key === "Enter") (event.target as HTMLInputElement).blur() }}
+          style={{ color: ink, background: theme.colors.surface1, border: `1px solid ${theme.colors.border}` }}
+        />
+      ) : (
+        <button type="button" role="menuitemradio" data-view={row.name} aria-checked={label === row.name} onClick={() => pick(row)} style={btn}>
+          {row.name}{row.query.includes("q=") ? ` search "${new URLSearchParams(row.query).get("q") ?? ""}"` : ""}
+        </button>
+      )}
       <button type="button" role="menuitem" data-view-more={row.name} aria-label={`More actions for ${row.name}`} title={write || where === "browser" ? "" : READ_ONLY} onClick={() => setMore(row.name)} style={btn}>More</button>
-      {more === row.name ? <span data-view-actions role="none"><button type="button" role="menuitem" data-view-rename-start={row.name} onClick={() => setRenaming(row.name)} style={btn}>Rename</button><button type="button" role="menuitem" data-view-move={row.name} onClick={() => { if (where === "browser" && write) { void client.postAction({ action: "save_view", name: row.name, query: row.query, base: rev }).then(() => { const next = readLocal().filter((item) => item.name !== row.name); localStorage.setItem(LOCAL, JSON.stringify(next)); setMine(next); load() }) } }} style={btn}>{where === "board" ? "Keep only in this browser" : "Share to this board"}</button><button type="button" role="menuitem" data-view-default={row.name} onClick={() => { localStorage.setItem(DEFAULT, where === "board" ? `board:${row.name}` : row.name); setMore("") }} style={btn}>Open this view by default</button><button type="button" role="menuitem" data-view-link={row.name} onClick={() => { const text = `#/board&${row.query}`; void navigator.clipboard?.writeText(text); (window as unknown as { __copied?: string }).__copied = text }} style={btn}>Copy link</button><button type="button" role="menuitem" data-view-delete={row.name} aria-label={`Delete view ${row.name}`} disabled={!canWrite && where === "board"} title={!canWrite && where === "board" ? READ_ONLY : ""} onClick={() => remove(row, where)} style={btn}>Delete</button></span> : null}
+      {more === row.name ? (
+        <span data-view-actions role="none">
+          <button type="button" role="menuitem" data-view-rename-start={row.name} onClick={() => setRenaming(row.name)} style={btn}>Rename</button>
+          <button type="button" role="menuitem" data-view-move={row.name} onClick={() => { if (where === "browser") shareLocal(row) }} style={btn}>{where === "board" ? "Keep only in this browser" : "Share to this board"}</button>
+          <button type="button" role="menuitem" data-view-default={row.name} onClick={() => { localStorage.setItem(DEFAULT, where === "board" ? `board:${row.name}` : row.name); setMore("") }} style={btn}>Open this view by default</button>
+          <button type="button" role="menuitem" data-view-link={row.name} onClick={() => { const text = `#/board&${row.query}`; void navigator.clipboard?.writeText(text); (window as unknown as { __copied?: string }).__copied = text }} style={btn}>Copy link</button>
+          <button type="button" role="menuitem" data-view-delete={row.name} aria-label={`Delete view ${row.name}`} disabled={!canWrite && where === "board"} title={!canWrite && where === "board" ? READ_ONLY : ""} onClick={() => remove(row, where)} style={btn}>Delete</button>
+        </span>
+      ) : null}
     </li>
   )
   return (

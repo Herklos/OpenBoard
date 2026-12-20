@@ -79,7 +79,7 @@ export function useSettingsData(): SettingsData {
     loadRef.current = load
     void load()
     const off = subscribeBoardLive((event) => {
-      if (event.type === "changed" || event.type === "reset" || event.type === "poll") void loadRef.current?.()
+      if (event.type === "changed" || event.type === "poll") void loadRef.current?.()
     })
     const job = registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve())
     return () => {

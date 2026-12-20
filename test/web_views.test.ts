@@ -117,7 +117,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     await page.read(`document.querySelector("[data-marker='views']")?.click()`)
     await page.read(`document.querySelector("[data-save-current]")?.click()`)
     const whoReady = Date.now() + 4_000
-    while (Date.now() < whoReady && !await page.read(`document.querySelector("[data-view-who='board']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    while (Date.now() < whoReady && !await page.read(`Boolean(document.querySelector("[data-view-who='board']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
     assert.equal(await page.read(`document.querySelector("[data-view-who='board']")?.disabled === true`), false)
     await page.read(`(() => { const input = document.querySelector("#field-name"); input.value = "Ops only"; input.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
     const posts: string[] = []
@@ -392,7 +392,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     while (Date.now() < renameWait && !await page.read(`Boolean(document.querySelector("[data-view-rename-start='Mine']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
     await page.read(`document.querySelector("[data-view-rename-start='Mine']")?.click()`)
     const inputWait = Date.now() + 3_000
-    while (Date.now() < inputWait && !await page.read(`document.querySelector("[data-view-rename='Mine']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    while (Date.now() < inputWait && !await page.read(`Boolean(document.querySelector("[data-view-rename='Mine']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
     const renamedNow = String(await page.read(`(() => { const input = document.querySelector("[data-view-rename='Mine']"); if (!input) return false; input.focus(); input.value = "Mine only"; input.dispatchEvent(new FocusEvent("blur")); return input.value + " :: " + (localStorage.getItem("openboard.views") || "") })()`))
     assert.match(renamedNow, /Mine only/)
     const renamed = Date.now() + 4_000
@@ -400,7 +400,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine only/)
     await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine only']")?.click(); return true })()`)
     const deleteWait = Date.now() + 3_000
-    while (Date.now() < deleteWait && !await page.read(`document.querySelector("[data-view-delete='Mine only']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    while (Date.now() < deleteWait && !await page.read(`Boolean(document.querySelector("[data-view-delete='Mine only']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
     await page.read(`document.querySelector("[data-view-delete='Mine only']")?.click()`)
     const gone = Date.now() + 4_000
     while (Date.now() < gone && String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
@@ -411,7 +411,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine only/)
     await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine only']")?.click(); return true })()`)
     const moveWait = Date.now() + 3_000
-    while (Date.now() < moveWait && !await page.read(`document.querySelector("[data-view-move='Mine only']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    while (Date.now() < moveWait && !await page.read(`Boolean(document.querySelector("[data-view-move='Mine only']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
     await page.read(`window.__posts = []; const orig = window.fetch; window.fetch = function(url, init) { if (String(url).includes("/api/action") && init && init.body) window.__posts.push(String(init.body) + " " + ""); return orig.apply(this, arguments) }`)
     await page.read(`document.querySelector("[data-view-move='Mine only']")?.click()`)
     const posted = Date.now() + 3_000
@@ -428,12 +428,19 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     const line = String(await page.read(`document.querySelector("[data-done-line]")?.textContent || ""`))
     assert.match(line, /Last 7 days|No cards done yet/)
     await page.read(`document.querySelector("[data-col-menu]")?.click()`)
+    const doneMenuWait = Date.now() + 4_000
+    while (Date.now() < doneMenuWait && !await page.read(`Boolean(document.querySelector("[data-done-menu]"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-done-menu]"))`), true)
     const periods = String(await page.read(`document.querySelector("[data-done-menu]")?.textContent || ""`))
     assert.match(periods, /Last 24 hours/)
     assert.match(periods, /Last 7 days/)
     assert.match(periods, /Last 30 days/)
     assert.match(periods, /Done cards shown for/)
     assert.match(periods, /All time/)
+    await page.read(`document.querySelector("[data-done-period='24h']")?.click()`)
+    const donePickWait = Date.now() + 4_000
+    while (Date.now() < donePickWait && !await page.read(`!document.querySelector("[data-done-menu]") && (document.querySelector("[data-col-menu]")?.textContent || "").includes("24h")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(await page.read(`!document.querySelector("[data-done-menu]") && (document.querySelector("[data-col-menu]")?.textContent || "").includes("24h")`), true)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
     await page.read(axeSource)
     const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]

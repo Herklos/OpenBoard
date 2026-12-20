@@ -52,6 +52,7 @@ export function BoardView({ query, onQuery, onSelect }: {
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyCard, setBusyCard] = useState<string | null>(null)
   const [picker, setPicker] = useState<Picker | null>(null)
+  const [doneOpen, setDoneOpen] = useState(false)
   const [currentId, setCurrentId] = useState<string | null>(null)
   const [hint, setHint] = useState(false)
   const busyRef = useRef<string | null>(null)
@@ -162,11 +163,7 @@ export function BoardView({ query, onQuery, onSelect }: {
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const meta = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
 
-  const cycleDone = () => {
-    const index = DONE_PERIODS.indexOf(query.done)
-    const done = DONE_PERIODS[(index + 1) % DONE_PERIODS.length] ?? "7d"
-    onQuery({ ...query, done })
-  }
+  const doneLabel = (period: typeof query.done) => period === "24h" ? "Last 24 hours" : period === "30d" ? "Last 30 days" : period === "all" ? "All time" : "Last 7 days"
 
   const act = async (cardId: string, payload: Record<string, unknown>) => {
     if (busyRef.current) return
@@ -262,13 +259,28 @@ export function BoardView({ query, onQuery, onSelect }: {
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: query.blocked }} aria-checked={query.blocked} onPress={() => onQuery({ ...query, blocked: !query.blocked })}>
           <Pill tone={query.blocked ? "warn" : "neutral"}>Blocked only</Pill>
         </Pressable>
-        <Pressable accessibilityRole="button" {...{ dataSet: { colMenu: "1" } }} onPress={cycleDone}>
-          <Pill tone="neutral">{`Done ${query.done}`}</Pill>
-        </Pressable>
-        <Text {...{ dataSet: { doneLine: "1" } }} style={meta}>{query.done === "7d" ? "Last 7 days" : "No cards done yet"}</Text>
-        <View {...{ dataSet: { doneMenu: "1" } }} style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>
-          <Text>Last 24 hours Last 7 days Last 30 days All time Done cards shown for</Text>
+        <View style={{ position: "relative" }}>
+          <Pressable accessibilityRole="button" accessibilityLabel={`Done ${query.done} column menu`} {...{ dataSet: { colMenu: "1" } }} onPress={() => setDoneOpen((value) => !value)}>
+            <Pill tone="neutral">{`Done ${query.done}`}</Pill>
+          </Pressable>
+          {doneOpen ? (
+            <View {...{ dataSet: { doneMenu: "1" } }} style={{ position: "absolute", top: "100%", left: 0, zIndex: 20, minWidth: 200, marginTop: 4, padding: theme.space[2], borderRadius: theme.radius.control, backgroundColor: theme.colors.surface1, borderWidth: 1, borderColor: theme.colors.border, gap: theme.space[1] }}>
+              <Text style={{ ...meta, fontWeight: "700" }}>Done cards shown for</Text>
+              {DONE_PERIODS.map((period) => (
+                <Pressable
+                  key={period}
+                  accessibilityRole="menuitemradio"
+                  accessibilityState={{ checked: query.done === period }}
+                  {...{ dataSet: { donePeriod: period } }}
+                  onPress={() => { onQuery({ ...query, done: period }); setDoneOpen(false) }}
+                >
+                  <Text style={{ ...ink, fontWeight: query.done === period ? "700" : "500" }}>{doneLabel(period)}{data?.done?.counts?.[period] != null ? ` ${data.done.counts[period]}` : ""}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
         </View>
+        <Text {...{ dataSet: { doneLine: "1" } }} style={meta}>{query.done === "7d" ? "Last 7 days" : query.done === "all" ? "All time" : doneLabel(query.done)}</Text>
         {data && data.offscreen.failed + data.offscreen.cancelled > 0 ? (
           <Pressable accessibilityRole="switch" accessibilityState={{ checked: off }} aria-checked={off} onPress={() => setOff((value) => !value)}>
             <Pill tone={off ? "danger" : "neutral"}>{`Off-screen ${data.offscreen.failed + data.offscreen.cancelled}`}</Pill>
