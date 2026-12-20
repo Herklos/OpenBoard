@@ -330,3 +330,26 @@ test("activity search draft round-trip keeps trailing space across local URL ack
   assert.deepEqual(afterAck, { action: "noop" })
   assert.equal(typed, "builder ")
 })
+
+test("filtered navigation applies incoming drawer close over unacked local open", () => {
+  const prev = DEFAULT_ACTIVITY_ROUTE
+  const localOpen = { ...DEFAULT_ACTIVITY_ROUTE, session: "s-build-1" }
+  const write = nextActivitySyncAction(prev, prev, localOpen, "retry ")
+  assert.equal(write.action, "set-params")
+  if (write.action === "set-params") assert.equal(write.params.session, "s-build-1")
+  const filtered = { query: { range: "24h" as const, filter: "all" as const, q: "builder" }, session: null, card: null }
+  const step = nextActivitySyncAction(prev, filtered, localOpen, "retry ", localOpen)
+  assert.deepEqual(step, { action: "apply-incoming", queryChanged: true, qChanged: true, text: "builder" })
+  const applied = { query: filtered.query, session: filtered.session, card: filtered.card }
+  assert.deepEqual(activityRouteParams(applied.query, applied.session, applied.card), {
+    range: "", filter: "", q: "builder", session: "", card: "",
+  })
+  assert.equal(nextActivitySyncAction(filtered, filtered, applied, "builder").action, "noop")
+  const rangeOnly = { query: { range: "7d" as const, filter: "all" as const, q: "" }, session: null, card: null }
+  assert.deepEqual(nextActivitySyncAction(prev, rangeOnly, localOpen, "retry ", localOpen), {
+    action: "apply-incoming", queryChanged: true, qChanged: false, text: "retry ",
+  })
+  const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
+  assert.match(activity, /setSessionId\(incomingRoute\.session\)/)
+  assert.match(activity, /setCardId\(incomingRoute\.card\)/)
+})

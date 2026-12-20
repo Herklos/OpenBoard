@@ -19,6 +19,8 @@ function chromeSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string 
 const COLLECTOR = `
   window.__parityErrors = [];
   window.__liveEvents = [];
+  window.__snapshotGets = 0;
+  window.__snapshotInflight = 0;
   window.addEventListener("error", (e) => window.__parityErrors.push("error: " + (e.message || e.error)));
   window.addEventListener("unhandledrejection", (e) => window.__parityErrors.push("rejection: " + ((e.reason && e.reason.message) || e.reason)));
   window.addEventListener("securitypolicyviolation", (e) => window.__parityErrors.push("csp: " + e.violatedDirective + " " + e.blockedURI));
@@ -26,14 +28,20 @@ const COLLECTOR = `
   console.error = (...args) => { window.__parityErrors.push("console.error: " + args.map(String).join(" ")); origErr(...args); };
   const origFetch = window.fetch.bind(window);
   window.fetch = async (...args) => {
-    const res = await origFetch(...args);
     const url = typeof args[0] === "string" ? args[0] : (args[0] && args[0].url) || "";
-    if (url.includes("/api/stream") && res.ok && res.body) {
-      const dec = new TextDecoder();
-      const tap = new TransformStream({ transform(chunk, ctrl) { window.__liveEvents.push(dec.decode(chunk, { stream: true })); ctrl.enqueue(chunk); } });
-      return new Response(res.body.pipeThrough(tap), { status: res.status, statusText: res.statusText, headers: res.headers });
+    const snap = url.includes("/api/snapshot");
+    if (snap) { window.__snapshotGets++; window.__snapshotInflight++; }
+    try {
+      const res = await origFetch(...args);
+      if (url.includes("/api/stream") && res.ok && res.body) {
+        const dec = new TextDecoder();
+        const tap = new TransformStream({ transform(chunk, ctrl) { window.__liveEvents.push(dec.decode(chunk, { stream: true })); ctrl.enqueue(chunk); } });
+        return new Response(res.body.pipeThrough(tap), { status: res.status, statusText: res.statusText, headers: res.headers });
+      }
+      return res;
+    } finally {
+      if (snap) window.__snapshotInflight--;
     }
-    return res;
   };
 `
 
@@ -75,9 +83,10 @@ async function clickCenter(chrome: Awaited<ReturnType<typeof openChrome>>, selec
   await chrome.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 })
 }
 
-async function assertNoErrors(chrome: Awaited<ReturnType<typeof openChrome>>, label: string) {
+async function assertNoErrors(chrome: Awaited<ReturnType<typeof openChrome>>, label: string, cdpErrors: string[]) {
   const errs = JSON.parse(String(await chrome.read("JSON.stringify(window.__parityErrors)"))) as string[]
   assert.deepEqual(errs, [], `${label} errors: ${errs.join("; ")}`)
+  assert.deepEqual(cdpErrors, [], `${label} browser log: ${cdpErrors.join("; ")}`)
 }
 
 async function waitForInboxFile(boardDir: string, timeoutMs = 10_000) {
@@ -112,10 +121,24 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
   assert.ok(browser)
   const { project, board, boardDir } = seedParityProject()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
-  const chrome = await openChrome(browser, "expo-parity")
   try {
+    const chrome = await openChrome(browser, "expo-parity")
+    const cdpErrors: string[] = []
+    chrome.ws.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data)) as { method?: string; params?: { type?: string; args?: { value?: unknown; description?: string }[]; exceptionDetails?: { text?: string; exception?: { description?: string } }; entry?: { level?: string; text?: string; url?: string; source?: string } } }
+      if (message.method === "Runtime.consoleAPICalled" && message.params?.type === "error") cdpErrors.push(message.params.args?.map((arg) => String(arg.value ?? arg.description ?? "")).join(" ") || "console error")
+      if (message.method === "Runtime.exceptionThrown") cdpErrors.push(message.params?.exceptionDetails?.exception?.description || message.params?.exceptionDetails?.text || "exception")
+      if (message.method === "Log.entryAdded" && message.params?.entry?.level === "error") {
+        const text = message.params.entry.text ?? "log error"
+        const url = message.params.entry.url ?? ""
+        if (/\/api\//.test(url) || /401 \(Unauthorized\)/.test(text)) return
+        cdpErrors.push(text)
+      }
+    })
+    try {
     await chrome.send("Page.enable")
     await chrome.send("Runtime.enable")
+    await chrome.send("Log.enable")
     await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: COLLECTOR })
 
     const base = `http://127.0.0.1:${web.port}`
@@ -130,38 +153,38 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await chrome.send("Page.navigate", { url: `${base}/#/board&t=${web.token}` })
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Preact root boots with token")
     await chrome.read('localStorage.setItem("openboard-scheme", "system")')
-    await assertNoErrors(chrome, "Preact boot")
+    await assertNoErrors(chrome, "Preact boot", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/x/#t=${web.token}` })
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Expo root /x/#t=<token> renders live Board cards")
     const href = String(await chrome.read("location.href"))
     assert.equal(href.includes(web.token), false, "token is dropped from URL")
-    await assertNoErrors(chrome, "Expo root /x/")
+    await assertNoErrors(chrome, "Expo root /x/", cdpErrors)
 
     // Direct-load hydration regression checks for parameterized static routes
     await chrome.send("Page.navigate", { url: `${base}/x/activity?q=builder` })
     assert.equal(await chrome.until('(() => { const input = document.querySelector("input"); return Boolean(input && input.value === "builder" && document.body.innerText.includes("T-1") && !document.body.innerText.includes("S-2")); })()'), true, "Direct load /x/activity?q=builder hydrates cleanly and filters out non-builder rows")
-    await assertNoErrors(chrome, "Expo /x/activity?q=builder")
+    await assertNoErrors(chrome, "Expo /x/activity?q=builder", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/x/?view=roadmap` })
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("v0.13 Unified App")'), true, "Direct load /x/?view=roadmap hydrates cleanly")
-    await assertNoErrors(chrome, "Expo /x/?view=roadmap")
+    await assertNoErrors(chrome, "Expo /x/?view=roadmap", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/x/stats?since=30d` })
     assert.equal(await chrome.until('(() => { const b = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b && b.getAttribute("aria-pressed") === "true"); })()'), true, "Direct load /x/stats?since=30d hydrates cleanly with 30 days pressed")
-    await assertNoErrors(chrome, "Expo /x/stats?since=30d")
+    await assertNoErrors(chrome, "Expo /x/stats?since=30d", cdpErrors)
 
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 520, deviceScaleFactor: 1, mobile: false })
     await chrome.send("Page.navigate", { url: `${base}/x/settings?focus=daily-limit` })
     assert.equal(await chrome.until('(() => { const card = document.querySelector(\'[data-testid="settings-daily-limit"]\'); if (!card || !card.innerText.includes("20-session cap")) return false; if (getComputedStyle(card).borderTopWidth !== "2px") return false; const r = card.getBoundingClientRect(); return r.top >= 0 && r.top < 220 && r.bottom > 0; })()'), true, "Direct load /x/settings?focus=daily-limit scrolls to and highlights runner card after hydration")
-    await assertNoErrors(chrome, "Expo /x/settings?focus=daily-limit")
+    await assertNoErrors(chrome, "Expo /x/settings?focus=daily-limit", cdpErrors)
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
 
     await chrome.send("Page.navigate", { url: "about:blank" })
     await chrome.until('location.href === "about:blank"')
     await chrome.send("Page.navigate", { url: `${base}/x/#/product/context&t=${web.token}` })
     assert.equal(await chrome.until('location.pathname === "/x/product/context" && document.body.innerText.includes("OpenBoard is a local-first board")'), true, "hash-boot deep link #/product/context navigates to /x/product/context")
-    await assertNoErrors(chrome, "Expo hash-boot deep link")
+    await assertNoErrors(chrome, "Expo hash-boot deep link", cdpErrors)
 
     // Full 6-configuration matrix (1440/820/390 x dark/light) across all 10 routes + paired card detail open/close on Board
     for (const vp of VIEWPORTS) {
@@ -186,7 +209,7 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
             await clickCenter(chrome, 'document.querySelector(\'[aria-label="Close"]\')')
             assert.equal(await chrome.until('!document.querySelector(\'[data-testid="card-detail"]\')'), true, `Expo ${vp.name} ${scheme.name} card detail closes`)
           }
-          await assertNoErrors(chrome, `Expo ${vp.name} ${scheme.name} ${route.name}`)
+          await assertNoErrors(chrome, `Expo ${vp.name} ${scheme.name} ${route.name}`, cdpErrors)
 
           await chrome.send("Page.navigate", { url: `${base}${route.preact}` })
           const preactReady = await chrome.until(`(() => { if (!document.body) return false; if (document.documentElement.dataset.theme !== ${JSON.stringify(scheme.name)}) return false; if (getComputedStyle(document.body).backgroundColor !== ${JSON.stringify(scheme.bg)}) return false; const all = document.body.innerText + " " + [...document.querySelectorAll("input,textarea")].map((e) => e.value).join(" "); return ${route.shared.map((s) => `all.includes(${JSON.stringify(s)})`).join(" && ")}; })()`)
@@ -203,7 +226,7 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
             await clickCenter(chrome, 'document.querySelector(\'[aria-label^="Close"]\')')
             assert.equal(await chrome.until('!document.getElementById("card-title")'), true, `Preact ${vp.name} ${scheme.name} card detail closes`)
           }
-          await assertNoErrors(chrome, `Preact ${vp.name} ${scheme.name} ${route.name}`)
+          await assertNoErrors(chrome, `Preact ${vp.name} ${scheme.name} ${route.name}`, cdpErrors)
         }
       }
     }
@@ -216,13 +239,13 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await chrome.until('Boolean(document.querySelector(\'[aria-label="Open S-2 Dark mode contrast tokens"]\'))')
     await clickCenter(chrome, '[...document.querySelectorAll("[role=tab]")].find((e) => e.innerText.trim() === "Roadmap")')
     assert.equal(await chrome.until('document.body.innerText.includes("v0.13 Unified App")'), true, "Expo Roadmap tab click displays seeded release")
-    await assertNoErrors(chrome, "Expo 1440 dark roadmap tab")
+    await assertNoErrors(chrome, "Expo 1440 dark roadmap tab", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/board` })
     await chrome.until('Boolean(document.querySelector(\'a[href="#/board/roadmap"]\'))')
     await clickCenter(chrome, 'document.querySelector(\'a[href="#/board/roadmap"]\')')
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("v0.13 Unified App")'), true, "Preact Roadmap tab click displays seeded release")
-    await assertNoErrors(chrome, "Preact 1440 dark roadmap tab")
+    await assertNoErrors(chrome, "Preact 1440 dark roadmap tab", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/x/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
@@ -230,38 +253,38 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("npm test -- retry") && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("Step 1")'), true, "Expo SessionLogSheet renders seeded transcript")
     await clickCenter(chrome, 'document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\')')
     assert.equal(await chrome.until('!document.querySelector(\'[data-testid="session-log"]\')'), true, "Expo SessionLogSheet closes")
-    await assertNoErrors(chrome, "Expo 1440 dark activity")
+    await assertNoErrors(chrome, "Expo 1440 dark activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
     await clickCenter(chrome, '[...document.querySelectorAll("a, button")].find((e) => e.innerText.includes("View log ·"))')
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("npm test -- retry") && Boolean(document.querySelector(\'[aria-label="Close"]\'))'), true, "Preact session log renders seeded transcript")
     await clickCenter(chrome, 'document.querySelector(\'[aria-label="Close"]\')')
-    await assertNoErrors(chrome, "Preact 1440 dark activity")
+    await assertNoErrors(chrome, "Preact 1440 dark activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/x/agents` })
     await chrome.until('Boolean(document.querySelector(\'[aria-label="Open builder activity"]\'))')
     await clickCenter(chrome, 'document.querySelector(\'[aria-label="Open builder activity"]\')')
     assert.equal(await chrome.until('location.pathname === "/x/activity" && location.search.includes("q=builder") && document.querySelector("input")?.value === "builder"'), true, "Expo Agents role row navigates to filtered Activity")
-    await assertNoErrors(chrome, "Expo 1440 dark agents->activity")
+    await assertNoErrors(chrome, "Expo 1440 dark agents->activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/agents` })
     await chrome.until('document.body && document.body.innerText.includes("builder")')
     await clickCenter(chrome, '[...document.querySelectorAll("a, button, [role=button]")].find((e) => e.innerText.includes("builder"))')
     assert.equal(await chrome.until('location.hash.includes("activity") && location.hash.includes("builder")'), true, "Preact Agents role row navigates to filtered Activity")
-    await assertNoErrors(chrome, "Preact 1440 dark agents->activity")
+    await assertNoErrors(chrome, "Preact 1440 dark agents->activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/x/stats` })
     assert.equal(await chrome.until('(() => { if (!/Cards finished[\\s\\S]{0,40}\\b2\\b/i.test(document.body?.innerText || "")) return false; const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()'), true, "Expo Stats starts on 7 days")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')
     assert.equal(await chrome.until('(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d")); })()'), true, "Expo Stats switches to 30 days and updates URL")
-    await assertNoErrors(chrome, "Expo 1440 dark stats")
+    await assertNoErrors(chrome, "Expo 1440 dark stats", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/stats` })
     assert.equal(await chrome.until('(() => { const b7 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()'), true, "Preact Stats starts on 7 days")
     await clickCenter(chrome, '[...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days")')
     assert.equal(await chrome.until('(() => { const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.hash.includes("since=30d")); })()'), true, "Preact Stats switches to 30 days and updates hash")
-    await assertNoErrors(chrome, "Preact 1440 dark stats")
+    await assertNoErrors(chrome, "Preact 1440 dark stats", cdpErrors)
 
     // 820 light: Full Product tab switching (Signals -> Decisions -> Context) on both Expo and Preact
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 820, height: 1024, deviceScaleFactor: 1, mobile: false })
@@ -273,7 +296,7 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until('location.pathname === "/x/product/decisions" && document.body.innerText.includes("Adopt Expo Router static export")'), true, "Expo 820 light switches Signals -> Decisions")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim().startsWith("Context"))')
     assert.equal(await chrome.until('location.pathname === "/x/product/context" && document.body.innerText.includes("OB1")'), true, "Expo 820 light switches Decisions -> Context")
-    await assertNoErrors(chrome, "Expo 820 light product tabs")
+    await assertNoErrors(chrome, "Expo 820 light product tabs", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/product/signals` })
     await chrome.until('document.body && document.body.innerText.includes("Mobile users report slow initial load")')
@@ -281,7 +304,7 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until('document.body.innerText.includes("Adopt Expo Router static export")'), true, "Preact 820 light switches Signals -> Decisions")
     await clickCenter(chrome, '[...document.querySelectorAll("a, button")].find((e) => e.innerText.trim().startsWith("Context"))')
     assert.equal(await chrome.until('document.body.innerText.includes("OB1")'), true, "Preact 820 light switches Decisions -> Context")
-    await assertNoErrors(chrome, "Preact 820 light product tabs")
+    await assertNoErrors(chrome, "Preact 820 light product tabs", cdpErrors)
 
     // 390 dark/light: Settings theme toggle (both), Settings -> Agents, Activity log
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
@@ -295,14 +318,14 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until('getComputedStyle(document.querySelector(\'[data-testid="app-shell"]\')).backgroundColor === "rgb(13, 17, 23)"'), true, "Expo 390 Dark theme toggle updates surface")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=link]")].find((e) => e.innerText.trim() === "Agents")')
     assert.equal(await chrome.until('location.pathname === "/x/agents" && document.body.innerText.includes("planner")'), true, "Expo 390 Settings Agents link reaches /x/agents")
-    await assertNoErrors(chrome, "Expo 390 settings/agents")
+    await assertNoErrors(chrome, "Expo 390 settings/agents", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/x/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.includes("View log ·"))')
     assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("npm test -- retry")'), true, "Expo 390 session log renders transcript")
     await clickCenter(chrome, 'document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\')')
-    await assertNoErrors(chrome, "Expo 390 activity log")
+    await assertNoErrors(chrome, "Expo 390 activity log", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/settings` })
     await chrome.until('document.body && document.body.innerText.includes("Appearance")')
@@ -310,33 +333,43 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until('document.documentElement.dataset.theme === "light" && getComputedStyle(document.body).backgroundColor === "rgb(246, 247, 249)"'), true, "Preact 390 Light theme toggle updates surface")
     await clickCenter(chrome, '[...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Dark")')
     assert.equal(await chrome.until('document.documentElement.dataset.theme === "dark" && getComputedStyle(document.body).backgroundColor === "rgb(13, 17, 23)"'), true, "Preact 390 Dark theme toggle updates surface")
-    await assertNoErrors(chrome, "Preact 390 settings")
+    await assertNoErrors(chrome, "Preact 390 settings", cdpErrors)
 
     // Needs me dual-frontend approval targeting specific seeded cards + SSE wire-event verification
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await chrome.send("Page.navigate", { url: `${base}/x/needs` })
     await chrome.until('document.body && document.body.innerText.includes("Dark mode contrast tokens") && document.body.innerText.includes("Offline queue backoff") && window.__liveEvents.length > 0')
     await chrome.read('window.__sameDoc = "expo-needs-doc"')
+    const expoSnapBeforeApprove = Number(await chrome.read("window.__snapshotGets"))
     await clickCenter(chrome, approveButtonForCardExpr("Dark mode contrast tokens"))
     assert.equal(await chrome.until('document.body.innerText.includes("Pending")'), true, "Expo approve queues Pending inbox action for S-2")
     await waitForInboxFile(boardDir)
-    const beforeLive = Number(await chrome.read("window.__liveEvents.length"))
+    assert.equal(await chrome.until(`window.__snapshotGets > ${expoSnapBeforeApprove} && window.__snapshotInflight === 0 && document.body.innerText.includes("Dark mode contrast tokens") && document.body.innerText.includes("Offline queue backoff")`), true, "Expo approval refresh settled with both cards still present")
+    const expoBeforeLive = Number(await chrome.read("window.__liveEvents.length"))
+    const expoSnapBeforeDrain = Number(await chrome.read("window.__snapshotGets"))
     await drainInbox(board, boardDir)
-    assert.equal(await chrome.until(`document.body && !document.body.innerText.includes("Dark mode contrast tokens") && document.body.innerText.includes("Offline queue backoff") && window.__liveEvents.slice(${beforeLive}).join("").match(/event:\\s*(changed|inbox|reset)/)`), true, "Expo Needs me receives /api/stream SSE event and clears S-2 while keeping S-3")
+    assert.equal(await chrome.until(`document.body && !document.body.innerText.includes("Dark mode contrast tokens") && document.body.innerText.includes("Offline queue backoff") && window.__liveEvents.slice(${expoBeforeLive}).join("").match(/event:\\s*(changed|inbox|reset)/) && window.__snapshotGets > ${expoSnapBeforeDrain}`), true, "Expo Needs me drain triggers fresh /api/snapshot via SSE and clears S-2 while keeping S-3")
     assert.equal(await chrome.read("window.__sameDoc"), "expo-needs-doc", "Expo live refresh stayed in the same document without reload")
-    await assertNoErrors(chrome, "Expo needs approve")
+    await assertNoErrors(chrome, "Expo needs approve", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/needs` })
-    await chrome.until('document.body && document.body.innerText.includes("Offline queue backoff") && !document.body.innerText.includes("Dark mode contrast tokens")')
+    await chrome.until('document.body && document.body.innerText.includes("Offline queue backoff") && !document.body.innerText.includes("Dark mode contrast tokens") && window.__liveEvents.length > 0')
     await chrome.read('window.__sameDoc = "preact-needs-doc"')
+    const preactSnapBeforeApprove = Number(await chrome.read("window.__snapshotGets"))
     await clickCenter(chrome, approveButtonForCardExpr("Offline queue backoff"))
+    assert.equal(await chrome.until('document.body.innerText.includes("Pending") || document.body.innerText.includes("Approved")'), true, "Preact approve reaches Pending/Approved for S-3")
     await waitForInboxFile(boardDir)
+    assert.equal(await chrome.until(`window.__snapshotGets > ${preactSnapBeforeApprove} && window.__snapshotInflight === 0 && document.body.innerText.includes("Offline queue backoff")`), true, "Preact approval refresh settled with S-3 still present")
+    const preactBeforeLive = Number(await chrome.read("window.__liveEvents.length"))
+    const preactSnapBeforeDrain = Number(await chrome.read("window.__snapshotGets"))
     await drainInbox(board, boardDir)
-    assert.equal(await chrome.until('document.body && document.body.innerText.includes("Default timeout value?") && !document.body.innerText.includes("Offline queue backoff")'), true, "Preact Needs me approval drains and clears S-3")
+    assert.equal(await chrome.until(`document.body && document.body.innerText.includes("Default timeout value?") && !document.body.innerText.includes("Offline queue backoff") && window.__liveEvents.slice(${preactBeforeLive}).join("").match(/event:\\s*(changed|inbox|reset)/) && window.__snapshotGets > ${preactSnapBeforeDrain}`), true, "Preact Needs me drain triggers fresh /api/snapshot via SSE and clears S-3")
     assert.equal(await chrome.read("window.__sameDoc"), "preact-needs-doc", "Preact live refresh stayed in the same document without reload")
-    await assertNoErrors(chrome, "Preact needs approve")
+    await assertNoErrors(chrome, "Preact needs approve", cdpErrors)
+    } finally {
+      await chrome.close()
+    }
   } finally {
-    await chrome.close()
     await web.close()
   }
 })

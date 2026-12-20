@@ -52,8 +52,8 @@ export function ActivityView() {
         setQuery((prevQuery) => step.qChanged ? incomingRoute.query : { ...prevQuery, range: incomingRoute.query.range, filter: incomingRoute.query.filter })
         if (step.qChanged) setText(step.text)
       }
-      if (prev.session !== incomingRoute.session) setSessionId(incomingRoute.session)
-      if (prev.card !== incomingRoute.card) setCardId(incomingRoute.card)
+      setSessionId(incomingRoute.session)
+      setCardId(incomingRoute.card)
       return
     }
     if (step.action === "set-params") {
