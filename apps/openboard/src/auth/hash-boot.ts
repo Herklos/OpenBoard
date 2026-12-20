@@ -72,6 +72,13 @@ export function hashToAppPath(hash: string): string | null {
     if (!params.has("view")) params.set("view", "roadmap")
     return withQuery("/board", params)
   }
+  const log = /^\/log\/([^/]+)$/.exec(path)
+  if (log) {
+    let session = log[1] ?? ""
+    try { session = decodeURIComponent(session) } catch { /* keep the raw segment */ }
+    if (session) params.set("session", session)
+    return withQuery("/activity", params)
+  }
   if (path) {
     let next = "/board"
     if (path === "/" || path.startsWith("/board")) next = "/board"
@@ -118,6 +125,18 @@ const browserEnv = (): BootEnv | null => {
 export type WebBoot = { token: string; redirectPath: string | null }
 
 let browserBoot: WebBoot | null = null
+const tokenListeners = new Set<(token: string) => void>()
+
+export function subscribeSessionToken(listener: (token: string) => void): () => void {
+  tokenListeners.add(listener)
+  return () => { tokenListeners.delete(listener) }
+}
+
+function publishToken(token: string, remember: boolean) {
+  if (!token) return
+  if (remember && browserBoot) browserBoot = { token, redirectPath: browserBoot.redirectPath }
+  for (const listener of tokenListeners) listener(token)
+}
 
 export function bootWebSession(env?: BootEnv): WebBoot {
   if (!env && browserBoot) return browserBoot
@@ -128,6 +147,7 @@ export function bootWebSession(env?: BootEnv): WebBoot {
   let token = taken.token
   if (token) {
     try { live.storage.setItem(TOKEN_KEY, token) } catch { /* quota or private mode */ }
+    publishToken(token, !env)
   } else {
     try { token = live.storage.getItem(TOKEN_KEY) ?? "" } catch { token = "" }
   }
@@ -152,6 +172,7 @@ export function scrubLocationHash(): string | null {
   const taken = takeHashToken(win.location.hash)
   if (taken.token) {
     try { win.sessionStorage.setItem(TOKEN_KEY, taken.token) } catch { /* private mode */ }
+    publishToken(taken.token, true)
   }
   const path = hashToAppPath(taken.hash)
   if (!taken.token && !path) return null

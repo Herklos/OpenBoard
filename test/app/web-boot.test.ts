@@ -1,8 +1,12 @@
 import assert from "node:assert/strict"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
 import { test } from "node:test"
 import { ApiError } from "../../packages/api/src/index.ts"
 import { bootWebSession, consumeRedirect, hashToAppPath, takeHashToken } from "../../apps/openboard/src/auth/hash-boot.ts"
 import { createLocalClient, createLocalInstance, mapStatusFromError, statusBadge } from "../../apps/openboard/src/instances/store.ts"
+import { attachChromePage, findChrome, openChromeSession, tmpProject, waitFor } from "../helpers.ts"
+import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 
 test("takeHashToken extracts and strips #t= and #token= while preserving path and params", () => {
   assert.deepEqual(takeHashToken("#t=secret123"), { token: "secret123", hash: "" })
@@ -39,6 +43,9 @@ test("hashToAppPath maps legacy hash routes to Expo Router paths", () => {
   assert.equal(hashToAppPath("#/stats"), "/stats")
   assert.equal(hashToAppPath("#/stats?since=30d"), "/stats?since=30d")
   assert.equal(hashToAppPath("#/stats&since=7d"), "/stats?since=7d")
+  assert.equal(hashToAppPath("#/log/ses_1"), "/activity?session=ses_1")
+  assert.equal(hashToAppPath("#/log/ses%2F1"), "/activity?session=ses%2F1")
+  assert.equal(hashToAppPath("#/log/ses_1&card=T-1"), "/activity?card=T-1&session=ses_1")
   assert.equal(hashToAppPath("#/board&q=bug&scope=bugs"), "/board?q=bug&scope=bugs")
   assert.equal(hashToAppPath("#/needs?filter=approvals"), "/needs?filter=approvals")
   assert.equal(hashToAppPath(""), null)
@@ -174,6 +181,57 @@ test("local instance store defaults and error status mapping", () => {
   const badge = statusBadge("connected")
   assert.ok(badge.label.length > 0)
   assert.ok(badge.glyph.length > 0)
+})
+
+test("a fresh hash token recovers an already-open expired tab", { skip: process.env[SB_PROFILE] || process.env[SB_ARGS] || !findChrome() ? "no Chrome" : false }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await attachChromePage(browser, "expo-token-recover")
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
+  try {
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/` })
+    assert.equal(await waitFor(async () => String(await read("document.body?.innerText || ''")).includes("Expired"), { timeout: 30_000, interval: 50 }), true)
+    await read(`location.hash = ${JSON.stringify(`#t=${web.token}`)}`)
+    assert.equal(await waitFor(async () => {
+      const text = String(await read("document.body?.innerText || ''"))
+      const hash = String(await read("location.hash"))
+      return text.includes("Connected") && !hash.includes("t=")
+    }, { timeout: 30_000, interval: 50 }), true)
+  } finally {
+    ws.close()
+    await page.close()
+    await web.close()
+  }
+})
+
+test("a legacy #/log/<session> link opens the transcript on /", { skip: process.env[SB_PROFILE] || process.env[SB_ARGS] || !findChrome() ? "no Chrome" : false }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const dir = join(project.dir, ".board", "state", "sessions")
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, "s-a10.ndjson"), `${JSON.stringify({ ts: "2026-01-01T00:00:00.000Z", id: "1", type: "tool", tool: "bash", status: "completed", target: "transcript-marker-a10" })}\n`)
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await attachChromePage(browser, "expo-log-hash")
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
+  try {
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/log/s-a10&t=${web.token}` })
+    assert.equal(await waitFor(async () => {
+      const search = String(await read("location.pathname + location.search"))
+      const text = String(await read(`document.querySelector("[data-testid='session-log']")?.innerText || ""`))
+      return search.startsWith("/activity") && search.includes("session=s-a10") && text.includes("transcript-marker-a10")
+    }, { timeout: 30_000, interval: 50 }), true)
+  } finally {
+    ws.close()
+    await page.close()
+    await web.close()
+  }
 })
 
 test("tokenless local client fails with a terminal expired error", async () => {

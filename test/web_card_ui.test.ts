@@ -125,14 +125,14 @@ test("a Review plan button opens the drawer and posts nothing", { skip: chromeBr
     let label = ""
     while (Date.now() < until) {
       label = String(await page.read(`(() => {
-        const act = [...document.querySelectorAll("[role='button']")].find((node) => (node.textContent || "").includes("Filter the ledger"))
-        return act ? "Filter the ledger" : ""
+        const act = [...document.querySelectorAll("button, [role='button']")].find((node) => (node.textContent || "").trim() === "Review plan")
+        return act ? "Review plan" : ""
       })()`) ?? "")
-      if (label === "Filter the ledger") break
+      if (label === "Review plan") break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    assert.equal(label, "Filter the ledger")
-    await page.read(`(() => { [...document.querySelectorAll("[role='button']")].find((node) => (node.textContent || "").includes("Filter the ledger"))?.click(); return true })()`)
+    assert.equal(label, "Review plan")
+    await page.read(`(() => { [...document.querySelectorAll("button, [role='button']")].find((node) => (node.textContent || "").trim() === "Review plan")?.click(); return true })()`)
     const drawerUntil = Date.now() + 10_000
     let opened = false
     while (Date.now() < drawerUntil) {

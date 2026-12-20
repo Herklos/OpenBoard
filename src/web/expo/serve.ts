@@ -39,13 +39,39 @@ const payloadFor = (bundle: ExpoBundle, key: string, raw: Buffer, coded: string)
   return payload
 }
 
-const encodingAllowed = (header: string | string[] | undefined, name: string) =>
-  (Array.isArray(header) ? header.join(",") : header ?? "").toLowerCase().split(",").some((part) => {
+const CODINGS = ["br", "gzip", "identity"] as const
+
+const codingQ = (header: string, name: string) => {
+  let star: number | null = null
+  let specific: number | null = null
+  for (const part of header.split(",")) {
     const [token, ...params] = part.trim().split(";").map((piece) => piece.trim())
-    if (token !== name) return false
-    const q = params.find((piece) => piece.startsWith("q="))
-    return q === undefined || Number(q.slice(2)) !== 0
-  })
+    if (!token) continue
+    const raw = params.find((piece) => piece.startsWith("q="))
+    const q = raw === undefined ? 1 : Number(raw.slice(2))
+    const value = Number.isFinite(q) ? q : 0
+    if (token === "*") star = value
+    else if (token === name) specific = value
+  }
+  if (specific !== null) return specific
+  if (star !== null) return star
+  return name === "identity" ? 1 : 0
+}
+
+const negotiateEncoding = (header: string | string[] | undefined): "br" | "gzip" | "" | "none" => {
+  const text = (Array.isArray(header) ? header.join(",") : header ?? "").toLowerCase()
+  let best: (typeof CODINGS)[number] | null = null
+  let bestQ = 0
+  for (const name of CODINGS) {
+    const q = codingQ(text, name)
+    if (q > bestQ) {
+      best = name
+      bestQ = q
+    }
+  }
+  if (!best) return "none"
+  return best === "identity" ? "" : best
+}
 
 type PageAsset = { type: string; body: string }
 
@@ -81,10 +107,8 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
     const url = req.url ?? ""
     const q = url.indexOf("?")
     const search = q === -1 ? "" : url.slice(q)
-    const rest = path.slice(2).replace(/^[\/\\]+/, "")
-    const target = path === "/x" || path === "/x/" ? "/" : `/${rest}`
     finish(req, res, 302, {
-      Location: `${target}${search}`,
+      Location: `/${search}`,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "no-referrer",
@@ -106,7 +130,12 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
   const raw = Buffer.from(asset.body, asset.encoding)
   const eligible = compressible(asset.type) && raw.length > 1024
   const encoding = req.headers["accept-encoding"]
-  const coded = !eligible ? "" : encodingAllowed(encoding, "br") ? "br" : encodingAllowed(encoding, "gzip") ? "gzip" : ""
+  const picked = !eligible ? "" : negotiateEncoding(encoding)
+  if (picked === "none") {
+    plain(req, res, 406, "Not acceptable")
+    return true
+  }
+  const coded = picked
   const payload = payloadFor(bundle, found.key, raw, coded)
   finish(req, res, found.status, {
     "Content-Type": asset.type,

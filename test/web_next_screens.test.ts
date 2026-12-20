@@ -436,9 +436,21 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
     assert.equal(ready, true)
     await browser.read(`(() => {
       window.__restartSeen = false
+      window.__holdSnap = false
+      window.__snapGate = []
+      const orig = window.fetch.bind(window)
+      window.fetch = (input, init) => {
+        const url = String(input instanceof Request ? input.url : input)
+        if (window.__holdSnap && url.includes("/api/snapshot")) {
+          return new Promise((resolve, reject) => { window.__snapGate.push(() => orig(input, init).then(resolve, reject)) })
+        }
+        return orig(input, init)
+      }
       const mark = () => { if (document.querySelector("[data-testid='restart']")) window.__restartSeen = true }
       new MutationObserver(mark).observe(document.body, { childList: true, subtree: true })
       mark()
+      window.__holdSnap = true
+      return true
     })()`)
     const configPath = join(project.dir, ".board/config.yaml")
     writeFileSync(configPath, readFileSync(configPath, "utf8").replace("lease_minutes: 40", "lease_minutes: 45"))
@@ -448,6 +460,9 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
       return shown
     }, { timeout: 60_000, interval: 30 })
     assert.equal(shown, true)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.equal(await browser.read(`Boolean(document.querySelector("[data-testid='restart']")) && window.__snapGate.length > 0`), true)
+    await browser.read(`(() => { window.__holdSnap = false; const queued = window.__snapGate.splice(0); queued.forEach((release) => release()); return true })()`)
     let gone = false
     await waitFor(async () => {
       gone = Boolean(await browser.read(`window.__restartSeen === true && !document.querySelector("[data-testid='restart']")`))

@@ -85,29 +85,20 @@ test("GET /legacy and /legacy/ serve Preact UI with Preact CSP", async () => {
   assert.match(String(legacyJs.headers["content-type"] ?? ""), /javascript/)
 })
 
-test("GET /x and /x/... redirect cleanly to root paths", async () => {
+test("GET /x, /x/, and /x/* redirect to / and keep only the query string", async () => {
   for (const [from, to] of [
     ["/x", "/"],
     ["/x/", "/"],
-    ["/x/board", "/board"],
-    ["/x/product/signals", "/product/signals"],
-    ["/x/board?view=roadmap", "/board?view=roadmap"],
+    ["/x/board", "/"],
+    ["/x/no-such-route", "/"],
+    ["/x//evil.com", "/"],
+    ["/x/board?view=roadmap", "/?view=roadmap"],
+    ["/x//evil.com?a=1", "/?a=1"],
   ] as const) {
     const res = await call(port, from)
     assert.equal(res.status, 302, from)
     assert.equal(res.headers.location, to, from)
     assert.equal(res.headers["cache-control"], "no-store")
-  }
-})
-
-test("GET /x//... redirects to a single-slash same-origin path", async () => {
-  for (const [from, to] of [
-    ["/x//evil.com", "/evil.com"],
-    ["/x//evil.com?a=1", "/evil.com?a=1"],
-  ] as const) {
-    const res = await call(port, from)
-    assert.equal(res.status, 302, from)
-    assert.equal(res.headers.location, to, from)
   }
 })
 
@@ -188,6 +179,14 @@ test("a missing bundle is 503 and q=0 encodings stay uncompressed", async () => 
     }
     const gzipped = await call(served.port, "/app.js", "GET", { "accept-encoding": "br;q=0, gzip" })
     assert.equal(gzipped.headers["content-encoding"], "gzip")
+    const star = await call(served.port, "/app.js", "GET", { "accept-encoding": "*;q=1, identity;q=0" })
+    assert.equal(star.status, 200)
+    assert.equal(star.headers["content-encoding"], "br")
+    assert.equal(brotliDecompressSync(star.body).toString("utf8"), body)
+    const preferGzip = await call(served.port, "/app.js", "GET", { "accept-encoding": "gzip;q=0.9, br;q=0.1, identity;q=0" })
+    assert.equal(preferGzip.headers["content-encoding"], "gzip")
+    const rejected = await call(served.port, "/app.js", "GET", { "accept-encoding": "br;q=0, gzip;q=0, identity;q=0" })
+    assert.equal(rejected.status, 406)
   } finally {
     await served.close()
   }

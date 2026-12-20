@@ -55,8 +55,9 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
-    const idsOf = `(() => document.body.innerText.match(/[A-Z]+-\\d+/g)?.slice().sort().join(",") || "")()`
+    const idsOf = `(() => [...document.querySelectorAll("[aria-label^='Open ']")].map((el) => (el.getAttribute("aria-label") || "").split(" ")[1] || "").filter(Boolean).sort().join(","))()`
     const hrefOf = `location.pathname + location.search`
     const clickNamed = (label: string) => `(() => { const wanted = ${JSON.stringify(label)}; const textOf = (el) => (((el.getAttribute && el.getAttribute("aria-label")) || "") + " " + (el.textContent || "")).replace(/\\s+/g, " ").trim(); const roots = [document.querySelector("[data-testid='filter-dialog']"), document].filter(Boolean); let node = null; for (const root of roots) { node = [...root.querySelectorAll("button,[role='button'],[role='checkbox']")].find((el) => textOf(el).includes(wanted)); if (node) break } node?.click(); return Boolean(node) })()`
     assert.equal(await waitForMounted(page, `document.body.innerText.includes("Epic") && document.body.innerText.includes("Ship the ledger")`, { timeout: 30_000 }), true)
@@ -103,7 +104,7 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
       if (expectedOpenIds.split(",").every((id) => unfiltered.includes(id))) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    for (const id of expectedOpenIds.split(",")) assert.ok(unfiltered.includes(id), id)
+    assert.equal([...new Set(unfiltered.split(",").filter(Boolean))].sort().join(","), expectedOpenIds)
     assert.match(await openMenu("Agent"), /builder/)
     assert.equal(await page.read(clickNamed("builder")), true)
     assert.equal(await page.read(clickNamed("Apply")), true)
@@ -131,7 +132,7 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
       if (expectedOpenIds.split(",").every((id) => restoredIds.includes(id)) && String(await page.read(`document.body.innerText`)).includes("Done 7d")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    for (const id of expectedOpenIds.split(",")) assert.ok(restoredIds.includes(id), id)
+    assert.equal([...new Set(restoredIds.split(",").filter(Boolean))].sort().join(","), expectedOpenIds)
     assert.match(String(await page.read(`document.body.innerText`)), /Done 7d/)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
     await new Promise((resolve) => setTimeout(resolve, 80))

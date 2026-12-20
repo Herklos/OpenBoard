@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react"
 import { ApiError } from "@openboard/api"
-import { bootWebSession, type WebBoot } from "../auth/hash-boot"
+import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
 import { createLocalClient, createLocalInstance, mapStatusFromError, type BoardInstance, type InstanceStatus } from "./store"
 
 export type InstancesValue = {
@@ -27,6 +27,11 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     if (!next.token) setActive((prev) => ({ ...prev, status: "expired", error: undefined }))
   }, [])
   const client = useMemo(() => createLocalClient("", boot.token), [boot.token])
+
+  useEffect(() => subscribeSessionToken((token) => {
+    setBoot((prev) => prev.token === token ? prev : { ...prev, token })
+    setActive((prev) => prev.status === "connected" ? prev : { ...prev, status: "connecting", error: undefined })
+  }), [])
 
   useEffect(() => {
     if (!boot.token) return

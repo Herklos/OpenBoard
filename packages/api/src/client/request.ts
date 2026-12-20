@@ -77,10 +77,10 @@ export function actionResult(status: number, body: unknown): ActionResult {
 
 export function createTransport(options: ClientOptions): Transport {
   const baseUrl = normalizeBase(options.baseUrl)
-  const fetchImpl = options.fetch ?? fetch
+  const fetchImpl = () => options.fetch ?? fetch
   return {
     baseUrl,
-    fetch: fetchImpl,
+    get fetch() { return fetchImpl() },
     token: options.token,
     async request<T>(method: string, path: string, init?: CallInit): Promise<T> {
       const controller = new AbortController()
@@ -96,7 +96,7 @@ export function createTransport(options: ClientOptions): Transport {
         const hasBody = init?.json !== undefined
         let res: Response
         try {
-          res = await fetchImpl(`${baseUrl}${path}`, {
+          res = await fetchImpl()(`${baseUrl}${path}`, {
             method,
             headers: authHeaders(options.token, hasBody),
             body: hasBody ? JSON.stringify(init.json) : undefined,

@@ -2,6 +2,7 @@ import { Text, View } from "react-native"
 import type { ContextPayload, ContextSuggestion, RuleItem } from "@openboard/api"
 import { Button, Card } from "../components/ui"
 import { useTheme } from "../theme"
+import { PitchEditor } from "./PitchEditor"
 import { ruleStatusMark, suggestionSummary } from "./model"
 
 export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, onDecide }: {
@@ -21,6 +22,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
   const fields = [["Pitch", context?.pitch], ["Stage", context?.stage], ["Focus", context?.focus], ["Guidance", context?.guidance]] as const
   return (
     <View style={{ gap: theme.space[2] }}>
+      <Card><PitchEditor context={context} writeMode={writeMode} /></Card>
       <Card>{fields.map(([label, value]) => <Text key={label} style={ink}>{`${label}: ${value || "—"}`}</Text>)}</Card>
       <Card>
         <Text style={{ ...ink, fontWeight: "700" }}>Notes</Text>

@@ -12,6 +12,7 @@ export type ButtonProps = {
   pressed?: boolean
   onPress?: () => void
   accessibilityLabel?: string
+  title?: string
   testID?: string
   style?: StyleProp<ViewStyle>
   children?: ReactNode
@@ -26,6 +27,7 @@ export function Button({
   pressed = false,
   onPress,
   accessibilityLabel,
+  title,
   testID,
   style,
   children,
@@ -37,6 +39,7 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      {...(title ? { title } : {})}
       accessibilityState={{ disabled: isDisabled, busy: !!busy }}
       disabled={isDisabled}
       onPress={onPress}

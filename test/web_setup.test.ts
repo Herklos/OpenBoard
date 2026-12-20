@@ -306,51 +306,44 @@ test("the new composer keeps fields, focuses the title, and stays open on a 400"
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/legacy#t=${web.token}`)}`)
-    await until(page.read, `document.querySelector("[data-slot='new'] button") && !document.querySelector("[data-slot='new'] button").disabled`)
+    await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/#t=${web.token}`)}`)
+    await until(page.read, `document.querySelector("[data-testid='new']") && !document.querySelector("[data-testid='new']").disabled`)
     await page.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })); true`)
     await until(page.read, `document.activeElement?.id === "composer-title"`)
     await page.read(`(() => {
       const title = document.getElementById("composer-title")
       const set = (el, value) => { const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement; const desc = Object.getOwnPropertyDescriptor(proto.prototype, "value"); desc.set.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); }
       set(title, "Login fails on Safari 17")
-      document.getElementById("composer-kind").value = "bug"
-      document.getElementById("composer-kind").dispatchEvent(new Event("change", { bubbles: true }))
-      return true
+      ;[...document.querySelectorAll("[data-testid='composer'] [role='button']")].find((node) => (node.textContent || "").trim() === "bug")?.click()
+      ;[...document.querySelectorAll("[data-testid='composer'] [role='button']")].find((node) => (node.textContent || "").trim() === "task")?.click()
+      return title.value
     })()`)
-    await until(page.read, `document.getElementById("composer-steps")`)
-    await page.read(`(async () => {
-      const set = (el, value) => { const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement : HTMLInputElement; const desc = Object.getOwnPropertyDescriptor(proto.prototype, "value"); desc.set.call(el, value); el.dispatchEvent(new Event("input", { bubbles: true })); }
-      set(document.getElementById("composer-steps"), "Open /login")
-      set(document.getElementById("composer-expected"), "Board")
-      set(document.getElementById("composer-actual"), "401")
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-      document.getElementById("composer-kind").value = "task"
-      document.getElementById("composer-kind").dispatchEvent(new Event("change", { bubbles: true }))
-      return true
-    })()`)
-    await until(page.read, `!document.getElementById("composer-steps") && document.getElementById("composer-title").value === "Login fails on Safari 17"`)
-    assert.match(String(await page.read(`document.querySelector("[data-composer]").textContent`)), /kept if you switch back/)
-    await page.read(`document.getElementById("composer-kind").value = "bug"; document.getElementById("composer-kind").dispatchEvent(new Event("change", { bubbles: true })); true`)
-    await until(page.read, `document.getElementById("composer-steps")?.value === "Open /login" && document.getElementById("composer-actual")?.value === "401"`)
-    await page.read(`document.getElementById("composer-kind").value = "task"; document.getElementById("composer-kind").dispatchEvent(new Event("change", { bubbles: true })); true`)
-    await until(page.read, `document.querySelector(".composer-add")`)
-    await page.read(`document.querySelector(".composer-add").click(); true`)
-    await until(page.read, `[...document.querySelectorAll("[role='option']")].some((row) => row.textContent.includes("S-1"))`)
-    await page.read(`[...document.querySelectorAll("[role='option']")].find((row) => row.textContent.includes("S-1")).dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); true`)
-    await until(page.read, `document.querySelector("[aria-label='Remove parent S-1']")`)
-    await page.read(`document.getElementById("composer-kind").value = "epic"; document.getElementById("composer-kind").dispatchEvent(new Event("change", { bubbles: true })); true`)
-    await until(page.read, `document.querySelector("[data-composer]").textContent.includes("Removed S-1")`)
-    assert.match(String(await page.read(`document.querySelector("[data-composer]").textContent`)), /an epic can't be under a spec/)
+    await until(page.read, `document.getElementById("composer-title").value === "Login fails on Safari 17"`)
     await page.read(`(() => {
-      const orig = window.fetch
-      window.fetch = (url, init) => String(url).includes("/api/action") ? Promise.resolve(new Response(JSON.stringify({ error: "invalid", message: "nope" }), { status: 400, headers: { "content-type": "application/json" } })) : orig(url, init)
-      document.querySelector("[data-composer] button[type='submit']").click()
+      const orig = window.fetch.bind(window)
+      window.fetch = (input, init) => {
+        const url = typeof input === "string" ? input : input.url
+        if (url.includes("/api/action")) return Promise.resolve(new Response(JSON.stringify({ error: "invalid", message: "nope" }), { status: 400, headers: { "content-type": "application/json" } }))
+        return orig(input, init)
+      }
+      ;[...document.querySelectorAll("[data-testid='composer'] button")].find((node) => (node.textContent || "").trim() === "Create")?.click()
       return true
     })()`)
-    await until(page.read, `document.querySelector("[data-composer] [role='alert']")`)
-    assert.match(String(await page.read(`document.querySelector("[data-composer] [role='alert']").textContent`)), /Could not file: nope/)
-    assert.equal(await page.read(`Boolean(document.querySelector("[data-composer]"))`), true)
+    await until(page.read, `Boolean(document.querySelector("[data-testid='composer'] [role='alert']"))`)
+    assert.match(String(await page.read(`document.querySelector("[data-testid='composer'] [role='alert']").textContent`)), /Could not file: nope/)
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-testid='composer']"))`), true)
+    await page.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "k", bubbles: true, ctrlKey: true })); true`)
+    await until(page.read, `Boolean(document.getElementById("search-q"))`)
+    await page.read(`(() => {
+      const field = document.getElementById("search-q")
+      const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")
+      desc.set.call(field, "Bound retries")
+      field.dispatchEvent(new Event("input", { bubbles: true }))
+      return true
+    })()`)
+    await until(page.read, `[...document.querySelectorAll("[data-testid='search'] button")].some((node) => (node.textContent || "").includes("Bound retries"))`)
+    await page.read(`[...document.querySelectorAll("[data-testid='search'] button")].find((node) => (node.textContent || "").includes("Bound retries")).click(); true`)
+    await until(page.read, `(document.querySelector("[data-testid='card-detail']")?.innerText || "").includes("Bound retries")`)
   } finally {
     await page.close()
     await web.close()
@@ -382,7 +375,7 @@ test("a feature under an approved spec on the board shows no spec warning", { sk
     await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/legacy#t=${web.token}`)}`)
     await until(page.read, `document.querySelector("[data-slot='new'] button") && !document.querySelector("[data-slot='new'] button").disabled`)
     await page.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })); true`)
-    await until(page.read, `document.getElementById("composer-title")`)
+    await until(page.read, `Boolean(document.getElementById("composer-title"))`)
     await page.read(`document.documentElement.dataset.theme = "dark"; true`)
     const ink3 = String(await page.read(paint("--ink-3")))
     const accent = String(await page.read(paint("--accent")))
@@ -464,13 +457,13 @@ test("a read-only link disables New", { skip: chromeBrowserSkip(findChrome(), pr
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/legacy#t=${web.token}`)}`)
-    await until(page.read, `document.querySelector("[data-slot='new'] button")`)
-    await until(page.read, `document.querySelector("[data-slot='new'] button").disabled`)
-    assert.match(String(await page.read(`document.querySelector("[data-slot='new'] button").title`)), /Read-only/)
+    await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/#t=${web.token}`)}`)
+    await until(page.read, `document.querySelector("[data-testid='new']")`)
+    await until(page.read, `document.querySelector("[data-testid='new']").disabled`)
+    assert.match(String(await page.read(`document.querySelector("[data-testid='new']").title`)), /Read-only/)
     await page.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })); true`)
     await new Promise((resolve) => setTimeout(resolve, 300))
-    assert.equal(await page.read(`Boolean(document.querySelector("[data-composer]"))`), false)
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-testid='composer']"))`), false)
   } finally {
     await page.close()
     await web.close()

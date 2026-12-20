@@ -187,21 +187,21 @@ test("needs me, search and composer fit 1280, 820 and 390", async (t) => {
         assert.equal(probe.bottom, width < 600, `${theme} ${width}`)
       }
     }
-    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=needs` })
-    assert.equal(await waitForMounted(browser, 'Boolean(document.querySelector("[data-needs-title]"))', { timeout: 30_000 }), true)
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=needs` })
+    assert.equal(await waitForMounted(browser, '[...document.querySelectorAll("[role=\'heading\']")].some((node) => (node.textContent || "").includes("Needs me"))', { timeout: 30_000 }), true)
     await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })); true`)
     let search = ""
     await waitFor(async () => {
-      search = String(await browser.read(`document.querySelector("[data-search]")?.textContent ?? ""`) ?? "")
+      search = String(await browser.read(`document.querySelector("[data-testid='search']")?.textContent ?? ""`) ?? "")
       return /Searching/.test(search)
     }, { timeout: 20_000, interval: 50 })
     assert.match(search, /Searching/)
     await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
-    await waitFor(async () => !(await browser.read(`Boolean(document.querySelector("[data-search]"))`)), { timeout: 10_000, interval: 50 })
-    assert.equal(await browser.read(`Boolean(document.querySelector("[data-search]"))`), false)
+    await waitFor(async () => !(await browser.read(`Boolean(document.querySelector("[data-testid='search']"))`)), { timeout: 10_000, interval: 50 })
+    assert.equal(await browser.read(`Boolean(document.querySelector("[data-testid='search']"))`), false)
     await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })); true`)
-    assert.equal(await browser.read(`Boolean(document.querySelector("[data-composer]"))`), false)
-    assert.equal(await browser.read(`document.querySelector("[data-slot='new'] button")?.disabled`), true)
+    assert.equal(await browser.read(`Boolean(document.querySelector("[data-testid='composer']"))`), false)
+    assert.equal(await browser.read(`document.querySelector("[data-testid='new']")?.disabled`), true)
   } finally {
     await browser.close()
     await web.close()
@@ -279,12 +279,17 @@ test("needs me count matches the shell badge and skips a queued action", async (
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=needs` })
     assert.equal(await waitForMounted(browser, 'document.querySelectorAll("[data-testid^=need-]").length >= 2', { timeout: 30_000 }), true)
-    const probe = await browser.read(`(() => ({
-      count: (document.body.innerText.match(/(\\d+) waiting/) || [])[1] || "",
-      listed: document.querySelectorAll("[data-testid^=need-]").length,
-    }))()`) as { count: string; listed: number }
+    const probe = await browser.read(`(() => {
+      const tab = [...document.querySelectorAll("[role='tab']")].find((el) => ((el.getAttribute("aria-label") || "") + (el.textContent || "")).includes("Needs me"))
+      return {
+        count: (document.body.innerText.match(/(\\d+) waiting/) || [])[1] || "",
+        listed: document.querySelectorAll("[data-testid^=need-]").length,
+        badge: ((tab && tab.textContent) || "").replace(/\\s+/g, " ").trim(),
+      }
+    })()`) as { count: string; listed: number; badge: string }
     assert.ok(probe.listed >= 2, `listed ${probe.listed}`)
     assert.equal(probe.count, String(probe.listed - 1))
+    assert.equal(probe.badge, `Needs me ${probe.count}`)
   } finally {
     await browser.close()
     await web.close()

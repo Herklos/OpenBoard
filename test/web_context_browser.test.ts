@@ -517,18 +517,20 @@ test("save keeps the context version in step with the server", { skip: chromeBro
     await page.read(`(() => { const node = document.querySelector(${JSON.stringify(id)}); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
   }
   try {
-    await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "dark")
-    await loadedContextText(page)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
+    assert.equal(await waitFor(async () => Boolean(await page.read(`Boolean(document.querySelector("#pitch")) && document.body.innerText.includes("OB1")`)), { timeout: 30_000, interval: 50 }), true)
     await page.read(`(() => {
       const orig = window.fetch.bind(window)
       window.__saves = []
       window.fetch = async (input, init) => {
         const res = await orig(input, init)
-        if (String(input).includes("/api/action") && init && init.body) window.__saves.push({ body: JSON.parse(String(init.body)), status: res.status })
+        const url = typeof input === "string" ? input : input.url
+        if (url.includes("/api/action") && init && init.body) window.__saves.push({ body: JSON.parse(String(init.body)), status: res.status })
         return res
       }
       return true
     })()`)
+    assert.equal(await waitFor(async () => (await page.read(`document.querySelector('[aria-label="Save"]').disabled`)) === false, { timeout: 10_000, interval: 50 }), true)
     await type("#pitch", "First pitch")
     await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
     assert.equal(await waitFor(async () => ((await page.read(`window.__saves.length`) ?? 0) as number) >= 1, { timeout: 10_000, interval: 50 }), true)

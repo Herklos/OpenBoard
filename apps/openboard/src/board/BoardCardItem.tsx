@@ -56,10 +56,10 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false }: {
           </View>
         </View>
       </Pressable>
-      {act || card.attention?.moreOptions ? (
+      {action || card.attention?.moreOptions ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
-          {act ? (
-            <Button size="sm" variant="accent" disabled={busy} onPress={() => onAct?.(buildOneTapPayload(card.id, action))}>
+          {action ? (
+            <Button size="sm" variant="accent" disabled={busy} onPress={() => { if (act) onAct?.(buildOneTapPayload(card.id, action)); else onSelect(card.id) }}>
               {action.label}
             </Button>
           ) : null}

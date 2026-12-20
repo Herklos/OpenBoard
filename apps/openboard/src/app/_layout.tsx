@@ -18,12 +18,8 @@ function BootRedirect() {
   useEffect(() => {
     try { document.title = "OpenBoard" } catch { /* document */ }
     const go = () => {
-      const hash = window.location.hash
-      window.setTimeout(() => {
-        if (window.location.hash !== hash) return
-        const path = scrubLocationHash()
-        if (path) router.replace(path)
-      }, 0)
+      const path = scrubLocationHash()
+      if (path) router.replace(path)
     }
     window.addEventListener("hashchange", go)
     return () => window.removeEventListener("hashchange", go)
