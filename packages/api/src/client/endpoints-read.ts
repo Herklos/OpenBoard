@@ -1,4 +1,4 @@
-import type { Agents, BoardPayload, BoardQuery, CardEvents, Health, Inbox, Pulse, Query, RoadmapPayload, Snapshot } from "../contract/types.ts"
+import type { ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, Health, Inbox, Pulse, Query, RoadmapPayload, SessionLogPage, SessionLogQuery, Snapshot } from "../contract/types.ts"
 import type { Transport } from "./request.ts"
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -34,8 +34,22 @@ export function readEndpoints(transport: Transport) {
       const path = `/api/cards/${encodeURIComponent(id)}/events${query({ after: init?.after, limit: init?.limit })}`
       return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
     },
-    getActivity(init?: Query): Promise<unknown> {
-      return transport.request("GET", "/api/activity", init)
+    getActivity(init?: ActivityQuery & Query): Promise<ActivityPayload> {
+      const path = `/api/activity${query({
+        range: init?.range || "24h",
+        filter: init?.filter || "all",
+        q: init?.q || undefined,
+        cursor: init?.cursor || undefined,
+      })}`
+      return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
+    },
+    getSessionLog(session: string, init?: SessionLogQuery & Query): Promise<SessionLogPage> {
+      const path = `/api/session/${encodeURIComponent(session)}/log${query({
+        after: init?.after,
+        gen: init?.gen,
+        fb: init?.fb,
+      })}`
+      return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
     },
     getSettings(init?: Query): Promise<unknown> {
       return transport.request("GET", "/api/settings", init)

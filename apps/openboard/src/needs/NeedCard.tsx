@@ -1,0 +1,165 @@
+import { useState } from "react"
+import { Pressable, Text, TextInput, View } from "react-native"
+import type { InboxItem, NeedItem } from "@openboard/api"
+import { Button, Card, Pill } from "../components/ui"
+import { useTheme } from "../theme"
+import { buildAnswerPayload, buildApprovePayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, classifyNeedSection, formatAge, isBulkApprovable, needMeta, needTitle, resolveNeedActions, sectionLabel } from "./model"
+
+const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
+
+export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen, onAction, onCancel }: {
+  item: NeedItem
+  queued: InboxItem | null
+  writeMode: boolean
+  picked: boolean
+  busy: boolean
+  onPick: (id: string) => void
+  onOpen: (id: string) => void
+  onAction: (key: string, payload: Record<string, unknown>) => void
+  onCancel: (requestId: string) => void
+}) {
+  const { theme } = useTheme()
+  const [note, setNote] = useState("")
+  const [noteFor, setNoteFor] = useState("")
+  const [answer, setAnswer] = useState("")
+  const [localError, setLocalError] = useState("")
+  const section = classifyNeedSection(item)
+  const actions = resolveNeedActions(item)
+  const meta = needMeta(item)
+  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
+  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
+  const goal = item.goal?.trim() ?? ""
+  const acceptance = (item.acceptance ?? []).map((row) => row.text?.trim() ?? "").filter(Boolean)
+  const options = item.options ?? []
+  const blockers = item.blockers ?? []
+  const openable = !/^(provider|runner|login|breaker):/.test(item.id)
+
+  const send = (key: string, payload: Record<string, unknown> | null, needsNote: boolean) => {
+    if (needsNote && !payload) {
+      setLocalError("Write a note.")
+      return
+    }
+    if (!payload) return
+    setLocalError("")
+    onAction(key, payload)
+  }
+
+  return (
+    <Card testID={`need-${item.id}`}>
+      <Pressable accessibilityRole="button" disabled={!openable} onPress={() => { if (openable) onOpen(item.id) }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2], flexWrap: "wrap" }}>
+          {writeMode && isBulkApprovable(item) ? (
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityLabel={`Select ${item.id}`}
+              accessibilityState={{ checked: picked }}
+              onPress={() => onPick(item.id)}
+              style={{ width: 22, height: 22, borderRadius: 4, borderWidth: 1, borderColor: theme.colors.borderStrong, backgroundColor: picked ? theme.colors.accent : theme.colors.surface1, alignItems: "center", justifyContent: "center" }}
+            >
+              {picked ? <Text style={{ color: theme.colors.accentInk, fontSize: 14 }}>✓</Text> : null}
+            </Pressable>
+          ) : null}
+          <Pill tone="neutral">{item.id}</Pill>
+          <Pill tone={TONE[section]}>{sectionLabel(section)}</Pill>
+          {typeof item.ageSeconds === "number" ? <Text style={muted}>{formatAge(item.ageSeconds)}</Text> : null}
+        </View>
+        <Text style={{ ...ink, fontSize: theme.typography.card.fontSize, lineHeight: theme.typography.card.lineHeight, fontWeight: "700", marginTop: theme.space[2] }}>{needTitle(item)}</Text>
+        {item.summary ? <Text style={{ ...muted, marginTop: 4 }}>{item.summary}</Text> : null}
+        {meta ? <Text style={{ ...muted, marginTop: 4 }}>{meta}</Text> : null}
+      </Pressable>
+      {goal || acceptance.length ? (
+        <View style={{ marginTop: theme.space[2], gap: 4 }}>
+          {goal ? <Text style={ink}>Goal: {goal}</Text> : null}
+          {acceptance.map((text) => <Text key={text} style={muted}>• {text}</Text>)}
+        </View>
+      ) : null}
+      {options.length ? (
+        <View style={{ marginTop: theme.space[2], gap: 4 }}>
+          {options.map((option) => (
+            <Text key={option.id} style={ink}>{option.recommended ? "Recommended · " : ""}{option.label}</Text>
+          ))}
+        </View>
+      ) : null}
+      {blockers.length ? (
+        <View style={{ marginTop: theme.space[2], gap: 4 }}>
+          {blockers.map((row, index) => (
+            <Text key={`${row.kind ?? "blocker"}-${index}`} style={muted}>{row.kind ?? "blocker"} · {row.cause ?? ""}</Text>
+          ))}
+        </View>
+      ) : null}
+      {item.question ? (
+        <View style={{ marginTop: theme.space[3], gap: theme.space[2] }}>
+          <Text style={ink}>{item.question.text}</Text>
+          {item.question.why ? <Text style={muted}>{item.question.why}</Text> : null}
+          {writeMode ? (
+            <TextInput
+              value={answer}
+              onChangeText={setAnswer}
+              placeholder="Your answer"
+              accessibilityLabel={`Answer ${item.id}`}
+              placeholderTextColor={theme.colors.ink3}
+              style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, color: theme.colors.ink, padding: theme.space[2], fontFamily: theme.fonts.sans }}
+            />
+          ) : null}
+          {writeMode ? (
+            <Button size="sm" disabled={busy || !answer.trim()} onPress={() => send(`answer:${item.id}`, buildAnswerPayload(item, answer), true)}>Answer</Button>
+          ) : null}
+        </View>
+      ) : null}
+      {writeMode && actions.length ? (
+        <View style={{ marginTop: theme.space[3], gap: theme.space[2] }}>
+          {noteFor ? (
+            <TextInput
+              value={note}
+              onChangeText={setNote}
+              placeholder="Note"
+              accessibilityLabel={`Note for ${item.id}`}
+              placeholderTextColor={theme.colors.ink3}
+              style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, color: theme.colors.ink, padding: theme.space[2], fontFamily: theme.fonts.sans }}
+            />
+          ) : null}
+          {localError ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{localError}</Text> : null}
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
+            {actions.map((action) => {
+              const option = options.find((row) => row.id === action.option)
+              const key = `${action.verb}:${item.id}:${action.option ?? ""}`
+              return (
+                <Button
+                  key={key}
+                  size="sm"
+                  variant={action.verb === "reject" ? "danger" : action.verb === "approve" || action.verb === "choose" ? "accent" : "secondary"}
+                  disabled={busy}
+                  onPress={() => {
+                    if (action.needsNote && noteFor !== key) {
+                      setNoteFor(key)
+                      setLocalError("")
+                      return
+                    }
+                    const payload = action.verb === "approve"
+                      ? buildApprovePayload(item)
+                      : action.verb === "reject"
+                        ? buildRejectPayload(item, note)
+                        : action.verb === "requeue"
+                          ? buildRequeuePayload(item)
+                          : buildChoosePayload(item, option ?? { id: action.option ?? "", label: action.label }, note)
+                    send(key, payload, action.needsNote)
+                  }}
+                >
+                  {action.label}
+                </Button>
+              )
+            })}
+          </View>
+        </View>
+      ) : null}
+      {!writeMode ? <Text style={{ ...muted, marginTop: theme.space[2] }}>Read-only. Actions are unavailable.</Text> : null}
+      {queued?.requestId ? (
+        <View style={{ marginTop: theme.space[2], flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
+          <Pill tone="warn">Pending</Pill>
+          <Button size="sm" variant="ghost" disabled={busy} onPress={() => onCancel(String(queued.requestId))}>Cancel</Button>
+        </View>
+      ) : null}
+    </Card>
+  )
+}
+

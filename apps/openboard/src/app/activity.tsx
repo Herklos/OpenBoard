@@ -1,5 +1,5 @@
-import { Place } from "../components/shell"
+import { ActivityView } from "../activity"
 
 export default function Activity() {
-  return <Place title="Activity" copy="What changed on this board." />
+  return <ActivityView />
 }

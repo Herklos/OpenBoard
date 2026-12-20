@@ -1,0 +1,192 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ApiError, subscribeLive, type ActivityPayload, type ActivityRow, type SessionLogLine, type SessionLogPage } from "@openboard/api"
+import { useInstances } from "../instances/context"
+import { mergeSessionLogLines, type ActivityQueryState } from "./model"
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : "Request failed"
+}
+
+function ignored(error: unknown): boolean {
+  return error instanceof ApiError && error.kind === "aborted"
+}
+
+export type ActivityData = {
+  page: ActivityPayload | null
+  rows: ActivityRow[]
+  cursor: string | null
+  loading: boolean
+  loadingMore: boolean
+  error: string | null
+  refresh: () => void
+  loadMore: () => void
+}
+
+export function useActivityData(query: ActivityQueryState): ActivityData {
+  const { client, token, active } = useInstances()
+  const [page, setPage] = useState<ActivityPayload | null>(null)
+  const [rows, setRows] = useState<ActivityRow[]>([])
+  const [cursor, setCursor] = useState<string | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const loadRef = useRef<(() => void) | null>(null)
+  const generation = useRef(0)
+  const { range, filter, q } = query
+  const refresh = useCallback(() => { loadRef.current?.() }, [])
+
+  useEffect(() => {
+    let live = true
+    let reqId = 0
+    let inFlight: AbortController | null = null
+    const load = () => {
+      const id = ++reqId
+      generation.current += 1
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      setLoading(true)
+      client.getActivity({ range, filter, q: q || undefined, signal: request.signal }).then((next) => {
+        if (!live || id !== reqId) return
+        setPage(next)
+        setRows(next.rows)
+        setCursor(next.cursor ?? null)
+        setError(null)
+        setLoading(false)
+      }).catch((reason: unknown) => {
+        if (!live || id !== reqId || ignored(reason)) return
+        setError(message(reason))
+        setLoading(false)
+      })
+    }
+    loadRef.current = load
+    load()
+    return () => {
+      live = false
+      loadRef.current = null
+      inFlight?.abort()
+    }
+  }, [client, range, filter, q])
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    void subscribeLive({
+      baseUrl: active.baseUrl,
+      token,
+      signal: ctrl.signal,
+      onEvent: (event) => {
+        if (event.type === "changed" || event.type === "reset" || event.type === "activity") loadRef.current?.()
+      },
+      onPoll: () => { loadRef.current?.() },
+    })
+    return () => { ctrl.abort() }
+  }, [active.baseUrl, token])
+
+  const loadMore = useCallback(() => {
+    if (!cursor || loadingMore) return
+    const stamp = generation.current
+    const request = new AbortController()
+    setLoadingMore(true)
+    client.getActivity({ range, filter, q: q || undefined, cursor, signal: request.signal }).then((next) => {
+      if (stamp !== generation.current) return
+      setRows((prev) => [...prev, ...next.rows])
+      setCursor(next.cursor ?? null)
+      setPage((prev) => prev ? { ...prev, cursor: next.cursor } : next)
+    }).catch((reason: unknown) => {
+      if (stamp !== generation.current || ignored(reason)) return
+      setError(message(reason))
+    }).finally(() => {
+      if (stamp === generation.current) setLoadingMore(false)
+    })
+  }, [client, cursor, filter, loadingMore, q, range])
+
+  return { page, rows, cursor, loading, loadingMore, error, refresh, loadMore }
+}
+
+export type SessionLogData = {
+  page: SessionLogPage | null
+  lines: SessionLogLine[]
+  status: "idle" | "loading" | "ready" | "missing" | "error"
+  error: string | null
+  more: boolean
+  refresh: () => void
+  loadMore: () => void
+}
+
+export function useSessionLog(sessionId: string | null): SessionLogData {
+  const { client } = useInstances()
+  const [page, setPage] = useState<SessionLogPage | null>(null)
+  const [lines, setLines] = useState<SessionLogLine[]>([])
+  const [status, setStatus] = useState<SessionLogData["status"]>(sessionId ? "loading" : "idle")
+  const [error, setError] = useState<string | null>(null)
+  const [more, setMore] = useState(false)
+  const cursorRef = useRef(0)
+  const genRef = useRef<string | undefined>(undefined)
+  const fbRef = useRef<number | undefined>(undefined)
+  const reqRef = useRef(0)
+  const seenRef = useRef(sessionId)
+  if (seenRef.current !== sessionId) {
+    seenRef.current = sessionId
+    setPage(null)
+    setLines([])
+    setError(null)
+    setMore(false)
+    setStatus(sessionId ? "loading" : "idle")
+  }
+
+  const pull = useCallback((session: string, mode: "replace" | "more") => {
+    const id = ++reqRef.current
+    const request = new AbortController()
+    if (mode === "replace") {
+      cursorRef.current = 0
+      genRef.current = undefined
+      fbRef.current = undefined
+      setStatus("loading")
+    }
+    client.getSessionLog(session, {
+      after: mode === "more" ? cursorRef.current : undefined,
+      gen: genRef.current,
+      fb: fbRef.current,
+      signal: request.signal,
+    }).then((next) => {
+      if (id !== reqRef.current) return
+      const reset = next.reset === true
+      setLines((prev) => mergeSessionLogLines(mode === "replace" || reset ? [] : prev, next.lines, reset || mode === "replace"))
+      cursorRef.current = next.next
+      genRef.current = next.gen
+      fbRef.current = next.fb
+      setPage(next)
+      setMore(next.more === true)
+      setError(null)
+      setStatus("ready")
+    }).catch((reason: unknown) => {
+      if (id !== reqRef.current || ignored(reason)) return
+      if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
+        setStatus("missing")
+        setPage(null)
+        setLines([])
+        setMore(false)
+        setError(null)
+        return
+      }
+      setError(message(reason))
+      setStatus((prev) => (prev === "ready" ? prev : "error"))
+    })
+    return () => { request.abort() }
+  }, [client])
+
+  useEffect(() => {
+    if (!sessionId) return
+    return pull(sessionId, "replace")
+  }, [pull, sessionId])
+
+  const refresh = useCallback(() => {
+    if (sessionId) pull(sessionId, "replace")
+  }, [pull, sessionId])
+
+  const loadMore = useCallback(() => {
+    if (sessionId && more) pull(sessionId, "more")
+  }, [more, pull, sessionId])
+
+  return { page, lines, status, error, more, refresh, loadMore }
+}

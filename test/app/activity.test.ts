@@ -1,0 +1,155 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createApiClient, type ActivityPayload, type ActivityRow, type FetchLike, type SessionLogLine, type SessionLogPage } from "../../packages/api/src/index.ts"
+import {
+  formatActivitySentence,
+  formatCostUsd,
+  formatDayHeading,
+  formatDurationMs,
+  groupActivityByDay,
+  mergeSessionLogLines,
+  parseActivityQuery,
+  parseSessionLogEntries,
+  serializeActivityParams,
+} from "../../apps/openboard/src/activity/model.ts"
+
+const mockJson = (payload: unknown, status = 200): Response =>
+  new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } })
+
+test("api client getActivity and getSessionLog serialize query parameters accurately", async () => {
+  const urls: string[] = []
+  const activityPayload: ActivityPayload = {
+    range: "7d",
+    filter: "problems",
+    summary: { sessions: 3, cardsDone: 2, mostActiveRole: "builder", perHour: [0, 1], costUsd: 0.42 },
+    problems: 1,
+    days: [{ day: "2026-12-20", items: 1, costUsd: 0.42 }],
+    rows: [],
+  }
+  const logPayload: SessionLogPage = {
+    id: "sess/1",
+    head: { role: "builder", model: "grok-4.7", state: "done", steps: 2, cost: 0.15 },
+    gates: { text: true, reasoning: true, output: true },
+    readOnly: false,
+    lines: [],
+    next: 10,
+    legacy: false,
+    capped: false,
+    size: 128,
+    more: false,
+  }
+  const fetchFn: FetchLike = async (url) => {
+    urls.push(url)
+    if (url.includes("/api/activity")) return mockJson(activityPayload)
+    return mockJson(logPayload)
+  }
+  const client = createApiClient({ baseUrl: "http://127.0.0.1:4100", token: "tok", fetch: fetchFn })
+
+  await client.getActivity()
+  await client.getActivity({ range: "7d", filter: "problems", q: "builder TASK-1", cursor: "c-2" })
+  const page = await client.getSessionLog("sess/1", { after: 5, gen: "g1", fb: 2 })
+
+  assert.equal(page.id, "sess/1")
+  assert.deepEqual(urls, [
+    "http://127.0.0.1:4100/api/activity?range=24h&filter=all",
+    "http://127.0.0.1:4100/api/activity?range=7d&filter=problems&q=builder+TASK-1&cursor=c-2",
+    "http://127.0.0.1:4100/api/session/sess%2F1/log?after=5&gen=g1&fb=2",
+  ])
+})
+
+test("activity query parsing and serialization", () => {
+  assert.deepEqual(parseActivityQuery({ range: "30d", filter: "agents", q: "SPEC-2" }), {
+    range: "30d",
+    filter: "agents",
+    q: "SPEC-2",
+  })
+  assert.deepEqual(parseActivityQuery({ range: "bad", filter: "unknown" }), {
+    range: "24h",
+    filter: "all",
+    q: "",
+  })
+  assert.deepEqual(serializeActivityParams({ range: "24h", filter: "all", q: "" }, null, null), {})
+  assert.deepEqual(serializeActivityParams({ range: "7d", filter: "you", q: "auth" }, "s-1", "TASK-4"), {
+    range: "7d",
+    filter: "you",
+    q: "auth",
+    session: "s-1",
+    card: "TASK-4",
+  })
+})
+
+test("groupActivityByDay filters tool-only rows and aggregates day stats", () => {
+  const rows: ActivityRow[] = [
+    { ts: "2026-12-20T04:00:00Z", day: "2026-12-20", clock: "04:00", kind: "card", card: "TASK-1", title: "Ship A7", actor: "builder", summary: "moved card", eventCount: 1, costUsd: 0.12 },
+    { ts: "2026-12-20T03:59:00Z", day: "2026-12-20", clock: "03:59", kind: "tool", card: "TASK-1", actor: "builder", summary: "builder used a tool", eventCount: 1 },
+    { ts: "2026-12-19T18:00:00Z", day: "2026-12-19", clock: "18:00", kind: "runner", card: null, actor: "runner", summary: "Runner restarted", eventCount: 3, costUsd: 0.05 },
+  ]
+  const groups = groupActivityByDay(rows, [{ day: "2026-12-20", items: 4, costUsd: 0.5 }])
+  assert.equal(groups.length, 2)
+  assert.equal(groups[0]?.day, "2026-12-20")
+  assert.equal(groups[0]?.rows.length, 1)
+  assert.equal(groups[0]?.items, 4)
+  assert.equal(groups[0]?.costUsd, 0.5)
+  assert.equal(groups[1]?.day, "2026-12-19")
+  assert.equal(groups[1]?.items, 1)
+  assert.equal(groups[1]?.costUsd, 0.05)
+})
+
+test("activity sentence and formatting helpers", () => {
+  assert.equal(
+    formatActivitySentence({ ts: "", day: "", clock: "", kind: "signal", card: "TASK-9", signal: "SIG-1", actor: "planner", summary: "", eventCount: 1 }),
+    "planner created TASK-9 from signal SIG-1",
+  )
+  assert.equal(
+    formatActivitySentence({ ts: "", day: "", clock: "", kind: "runner", card: null, actor: "runner", summary: "Runner paused", eventCount: 2 }),
+    "Runner paused ×2",
+  )
+  assert.equal(
+    formatActivitySentence({ ts: "", day: "", clock: "", kind: "card", card: "TASK-2", verb: "approved", actor: "you", who: { kind: "you", name: "You" }, summary: "", eventCount: 1 }),
+    "You approved TASK-2",
+  )
+  assert.equal(formatCostUsd(0), "$0.00")
+  assert.equal(formatCostUsd(1.234), "$1.23")
+  assert.equal(formatDurationMs(450), "450 ms")
+  assert.equal(formatDurationMs(2300), "2.3 s")
+  assert.equal(formatDayHeading("2026-12-20", "2026-12-20"), "Today")
+  assert.equal(formatDayHeading("2026-12-19", "2026-12-20"), "Yesterday")
+  assert.equal(formatDayHeading("2026-12-10", "2026-12-20"), "2026-12-10")
+})
+
+test("session log merging and entry parsing handles streaming chunks, tools, steps, and cap", () => {
+  const initial: SessionLogLine[] = [
+    { ts: "2026-12-20T04:00:00Z", id: "r1", type: "reasoning", add: "Checking ", start: true },
+    { ts: "2026-12-20T04:00:01Z", id: "r1", type: "reasoning", add: "files.", end: true, ms: 1200 },
+    { ts: "2026-12-20T04:00:02Z", id: "t1", type: "tool", tool: "shell", status: "running", target: "npm test" },
+  ]
+  const incoming: SessionLogLine[] = [
+    { ts: "2026-12-20T04:00:03Z", id: "t1", type: "tool", tool: "shell", status: "completed", target: "npm test", ms: 900, exit: 0, output: "ok" },
+    { ts: "2026-12-20T04:00:04Z", id: "m1", type: "text", add: "All green.", end: true },
+    { ts: "2026-12-20T04:00:05Z", id: "s1", type: "step", n: 1, tokens: { input: 1000, output: 200 }, cost: 0.04 },
+    { ts: "2026-12-20T04:00:06Z", id: "c1", type: "cap" },
+  ]
+  const merged = mergeSessionLogLines(initial, incoming, false)
+  const entries = parseSessionLogEntries(merged)
+
+  assert.equal(entries.length, 5)
+  assert.equal(entries[0]?.kind, "reasoning")
+  if (entries[0]?.kind === "reasoning") {
+    assert.equal(entries[0].text, "Checking files.")
+    assert.equal(entries[0].ms, 1200)
+  }
+  assert.equal(entries[1]?.kind, "tool")
+  if (entries[1]?.kind === "tool") {
+    assert.equal(entries[1].status, "completed")
+    assert.equal(entries[1].exit, 0)
+    assert.equal(entries[1].output, "ok")
+  }
+  assert.equal(entries[2]?.kind, "text")
+  if (entries[2]?.kind === "text") assert.equal(entries[2].text, "All green.")
+  assert.equal(entries[3]?.kind, "step")
+  assert.equal(entries[4]?.kind, "cap")
+
+  const reset = mergeSessionLogLines(merged, [{ ts: "2026-12-20T04:01:00Z", id: "m2", type: "text", add: "Fresh" }], true)
+  assert.equal(reset.length, 1)
+  assert.equal(reset[0]?.id, "m2")
+})

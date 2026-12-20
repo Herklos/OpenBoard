@@ -1,0 +1,202 @@
+import type { Inbox, InboxItem, NeedItem, NeedOption, NeedsView, SettledRow, Snapshot } from "@openboard/api"
+
+export type NeedSection = "stuck" | "approval" | "blocked" | "question"
+
+export type NeedAction = {
+  verb: "approve" | "reject" | "choose" | "requeue"
+  label: string
+  needsNote: boolean
+  option?: string
+}
+
+export type NeedFilter = { id: string; label: string; count: number }
+
+export type RefusedItem = {
+  id: string
+  action: string
+  target: string
+  message: string
+  next: string
+  code: string
+  path: string
+  ageMs: number
+}
+
+const SECTION_LABEL: Record<NeedSection, string> = {
+  stuck: "Stuck now",
+  approval: "Approvals",
+  blocked: "Blocked",
+  question: "Questions",
+}
+
+const SECTION_ORDER: NeedSection[] = ["stuck", "approval", "blocked", "question"]
+
+const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Anthropic", google: "Google", xai: "xAI" }
+
+export function classifyNeedSection(item: NeedItem): NeedSection {
+  const parked = item.parked
+  const id = String(item.id ?? "")
+  if (id.startsWith("runner:") || (parked && typeof parked === "object" && parked.reason === "loop_guard")) return "stuck"
+  if (item.gate === true) return "approval"
+  if (item.seen && item.seen.phase !== "held" && item.requeueable === true) return "question"
+  if (item.requeueable === true || typeof item.blocked === "string") return "blocked"
+  if (item.seen) return "approval"
+  return "question"
+}
+
+export function extractNeedsView(snapshot: Snapshot): NeedsView {
+  const raw = snapshot.views?.needs
+  if (!raw || typeof raw !== "object") return {}
+  return raw as NeedsView
+}
+
+export function extractQueuedItems(inbox: Inbox): InboxItem[] {
+  return inbox.items.filter((item) => item.state === "queued" && item.requestId)
+}
+
+export function extractRefusedItems(inbox: Inbox): RefusedItem[] {
+  return inbox.items.filter((item) => item.state === "refused" && item.requestId).map((item) => ({
+    id: String(item.requestId),
+    action: item.action ?? "",
+    target: item.targetId ?? "",
+    message: item.error?.message ?? "",
+    next: item.error?.next ?? "",
+    code: item.error?.code ?? "",
+    path: item.path ?? (item.file ? `.board/inbox/rejected/${item.file}` : ""),
+    ageMs: item.ageMs ?? 0,
+  }))
+}
+
+export function activeNeedsCount(view: NeedsView): number {
+  return view.items?.length ?? 0
+}
+
+export function buildNeedFilters(items: NeedItem[], settledCount: number): NeedFilter[] {
+  const counts: Record<NeedSection, number> = { stuck: 0, approval: 0, blocked: 0, question: 0 }
+  for (const item of items) counts[classifyNeedSection(item)] += 1
+  const kinds = SECTION_ORDER.filter((id) => counts[id] > 0).map((id) => ({ id, label: SECTION_LABEL[id], count: counts[id] }))
+  const settled = settledCount > 0 ? [{ id: "settled", label: "Handled without you", count: settledCount }] : []
+  const body = [...kinds, ...settled]
+  if (body.length <= 1) return body
+  return [{ id: "all", label: "All", count: items.length + settledCount }, ...body]
+}
+
+export function resolveNeedActions(item: NeedItem): NeedAction[] {
+  const options = item.options ?? []
+  if (options.length) {
+    return options.slice(0, 3).map((option) => ({
+      verb: "choose",
+      label: option.label || option.id,
+      option: option.id,
+      needsNote: option.needs_note === true,
+    }))
+  }
+  const out: NeedAction[] = []
+  if (item.gate === true) {
+    out.push({ verb: "approve", label: "Approve", needsNote: false })
+    out.push({ verb: "reject", label: "Reject", needsNote: true })
+  }
+  if (item.requeueable === true && out.length < 3) out.push({ verb: "requeue", label: "Requeue", needsNote: false })
+  return out
+}
+
+export function isBulkApprovable(item: NeedItem): boolean {
+  return item.gate === true && !!item.seen
+}
+
+function seenBody(item: NeedItem): Record<string, unknown> {
+  return {
+    ...(item.seen ? { seen: item.seen } : {}),
+    ...(typeof item.version === "number" ? { baseVersion: item.version } : {}),
+  }
+}
+
+export function buildApprovePayload(item: NeedItem): Record<string, unknown> {
+  return { action: "approve", id: item.id, ...seenBody(item) }
+}
+
+export function buildRejectPayload(item: NeedItem, note: string): Record<string, unknown> | null {
+  const text = note.trim()
+  if (!text) return null
+  return { action: "reject", id: item.id, note: text, ...seenBody(item) }
+}
+
+export function buildChoosePayload(item: NeedItem, option: NeedOption, note: string): Record<string, unknown> | null {
+  const text = note.trim()
+  if (option.needs_note === true && !text) return null
+  return {
+    action: "choose",
+    id: item.id,
+    option: option.id,
+    ...(text ? { note: text } : {}),
+    ...seenBody(item),
+  }
+}
+
+export function buildRequeuePayload(item: NeedItem): Record<string, unknown> {
+  return { action: "requeue", id: item.id }
+}
+
+export function buildAnswerPayload(item: NeedItem, text: string): Record<string, unknown> | null {
+  const answer = text.trim()
+  if (!answer || typeof item.question?.ref !== "number") return null
+  return { action: "answer", id: item.id, ref: item.question.ref, text: answer }
+}
+
+export function buildSettledAckPayload(seq: number): Record<string, unknown> {
+  return { action: "settled_ack", seq }
+}
+
+export function buildOverrulePayload(row: SettledRow, text: string, sendBack: boolean): Record<string, unknown> | null {
+  const answer = text.trim()
+  if (!answer) return null
+  return {
+    action: "overrule",
+    seq: row.seq,
+    id: row.id,
+    ...(typeof row.ref === "number" ? { ref: row.ref } : {}),
+    text: answer,
+    ...(sendBack ? { sendBack: true } : {}),
+  }
+}
+
+export function formatAge(seconds: number): string {
+  const value = Math.max(0, Math.floor(seconds))
+  if (value < 60) return "<1m"
+  if (value < 3600) return `${Math.floor(value / 60)}m`
+  if (value < 86400) return `${Math.floor(value / 3600)}h`
+  return `${Math.floor(value / 86400)}d`
+}
+
+export function needTitle(item: NeedItem): string {
+  const id = item.id
+  if (id.startsWith("provider:")) {
+    const key = id.slice("provider:".length).toLowerCase()
+    const name = PROVIDERS[key] ?? (key ? key.charAt(0).toUpperCase() + key.slice(1) : "Provider")
+    return `${name} requests are failing`
+  }
+  const title = item.title?.trim() ?? ""
+  if (title && title !== id) return title
+  return title || id
+}
+
+export function needMeta(item: NeedItem): string {
+  const acceptance = item.acceptance?.length ?? 0
+  const blockers = item.blockers?.length ?? 0
+  return [
+    item.domain,
+    item.owner_role ?? item.role,
+    acceptance ? `${acceptance} criteria` : "",
+    blockers ? `${blockers} blockers` : "",
+  ].filter(Boolean).join(" · ")
+}
+
+export function sectionLabel(id: NeedSection): string {
+  return SECTION_LABEL[id]
+}
+
+export function oldestAgeSeconds(items: NeedItem[]): number | null {
+  let max = -1
+  for (const item of items) if (typeof item.ageSeconds === "number" && item.ageSeconds > max) max = item.ageSeconds
+  return max >= 0 ? max : null
+}

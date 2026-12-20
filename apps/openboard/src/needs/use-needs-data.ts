@@ -1,0 +1,131 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ApiError, subscribeLive, type InboxItem, type NeedItem, type NeedsSuggestions, type SettledView } from "@openboard/api"
+import { actionErrorMessage } from "../board/card-model"
+import { useInstances } from "../instances/context"
+import { extractNeedsView, extractQueuedItems, extractRefusedItems, type RefusedItem } from "./model"
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : "Request failed"
+}
+
+function ignored(error: unknown): boolean {
+  return error instanceof ApiError && error.kind === "aborted"
+}
+
+export type NeedsData = {
+  writeMode: boolean
+  loading: boolean
+  error: string | null
+  busyKey: string | null
+  actionError: string | null
+  items: NeedItem[]
+  suggestions: NeedsSuggestions | null
+  settled: SettledView | null
+  queued: InboxItem[]
+  refused: RefusedItem[]
+  refresh: () => void
+  runAction: (key: string, payload: Record<string, unknown>) => Promise<boolean>
+  retryRejected: (id: string) => Promise<void>
+  dismissRejected: (id: string) => Promise<void>
+  cancelQueued: (id: string) => Promise<void>
+}
+
+export function useNeedsData(): NeedsData {
+  const { client, token, active } = useInstances()
+  const [writeMode, setWriteMode] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [busyKey, setBusyKey] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [items, setItems] = useState<NeedItem[]>([])
+  const [suggestions, setSuggestions] = useState<NeedsSuggestions | null>(null)
+  const [settled, setSettled] = useState<SettledView | null>(null)
+  const [queued, setQueued] = useState<InboxItem[]>([])
+  const [refused, setRefused] = useState<RefusedItem[]>([])
+  const loadRef = useRef<(() => void) | null>(null)
+  const refresh = useCallback(() => { loadRef.current?.() }, [])
+
+  useEffect(() => {
+    let live = true
+    let reqId = 0
+    let inFlight: AbortController | null = null
+    const load = () => {
+      const id = ++reqId
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      Promise.all([
+        client.getSnapshot({ signal: request.signal }),
+        client.getInbox({ signal: request.signal }),
+      ]).then(([snapshot, inbox]) => {
+        if (!live || id !== reqId) return
+        const view = extractNeedsView(snapshot)
+        setWriteMode(snapshot.write === true)
+        setItems(view.items ?? [])
+        setSuggestions(view.suggestions ?? null)
+        setSettled(view.settled ?? null)
+        setQueued(extractQueuedItems(inbox))
+        setRefused(extractRefusedItems(inbox))
+        setError(null)
+        setLoading(false)
+      }).catch((reason: unknown) => {
+        if (!live || id !== reqId || ignored(reason)) return
+        setError(message(reason))
+        setLoading(false)
+      })
+    }
+    loadRef.current = load
+    load()
+    return () => {
+      live = false
+      loadRef.current = null
+      inFlight?.abort()
+    }
+  }, [client])
+
+  useEffect(() => {
+    const ctrl = new AbortController()
+    void subscribeLive({
+      baseUrl: active.baseUrl,
+      token,
+      signal: ctrl.signal,
+      onEvent: (event) => {
+        if (event.type === "changed" || event.type === "reset" || event.type === "inbox") loadRef.current?.()
+      },
+      onPoll: () => { loadRef.current?.() },
+    })
+    return () => { ctrl.abort() }
+  }, [active.baseUrl, token])
+
+  const run = useCallback(async (key: string, work: () => Promise<unknown>): Promise<boolean> => {
+    setBusyKey(key)
+    setActionError(null)
+    try {
+      const result = await work()
+      if (result && typeof result === "object" && "status" in result) {
+        const failed = actionErrorMessage(result as { status: number; sentence?: string; outcome: string })
+        if (failed) {
+          setActionError(failed)
+          return false
+        }
+      }
+      loadRef.current?.()
+      return true
+    } catch (reason) {
+      if (!ignored(reason)) setActionError(message(reason))
+      return false
+    } finally {
+      setBusyKey(null)
+    }
+  }, [])
+
+  const runAction = useCallback((key: string, payload: Record<string, unknown>) => run(key, () => client.postAction(payload)), [client, run])
+  const retryRejected = useCallback(async (id: string) => { await run(`retry:${id}`, () => client.retryRejected(id)) }, [client, run])
+  const dismissRejected = useCallback(async (id: string) => { await run(`dismiss:${id}`, () => client.dismissRejected(id)) }, [client, run])
+  const cancelQueued = useCallback(async (id: string) => { await run(`cancel:${id}`, () => client.cancelQueued(id)) }, [client, run])
+
+  return {
+    writeMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
+    refresh, runAction, retryRejected, dismissRejected, cancelQueued,
+  }
+}
