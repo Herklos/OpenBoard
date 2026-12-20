@@ -133,25 +133,65 @@ export function untilClock(until: string | null | undefined): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
 }
 
-const RUNNER_ID = /^runner_[a-z0-9_]+$/
-
-function runnerSentence(verb: string, spoken: string): string {
-  const id = !spoken || spoken === verb || RUNNER_ID.test(spoken) ? (spoken && spoken !== verb ? spoken : verb) : ""
-  if (!id) return spoken
-  if (id === "runner_tool") return "Agent used a tool"
-  const words = id.replace(/_/g, " ").trim()
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : spoken
+const STOP_REASON: Record<string, string> = {
+  claim_none: "nothing to claim",
+  idle: "went idle",
+  step_limit: "hit its step limit",
+  lease_expired: "lease expired",
 }
 
-export function formatRunnerEvents(events: { verb?: string; t?: string; sentence?: string; detail?: string }[]): RunnerEventLine[] {
-  return events.filter((row) => (row.verb ?? "").startsWith("runner_")).map((row) => {
+const SNAKE = /[a-z]_[a-z0-9_]/
+const STOP_TAIL = /(?:^|·\s*)(claim_none|idle|step_limit|lease_expired)\s*$/
+
+type RunnerEventInput = { verb?: string; t?: string; sentence?: string; detail?: string; reason?: string; role?: string; provider?: string; causeKind?: string }
+
+function titleType(type: string): string {
+  const words = type.replace(/_/g, " ").trim()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : ""
+}
+
+function eventSentence(row: RunnerEventInput, sentence: string): string {
+  const type = (row.verb ?? "").trim()
+  if (type === "runner_tool" || sentence === "runner_tool") return "Agent used a tool"
+  if (type === "runner_suspended" && row.causeKind === "quota" && !(row.reason ?? "").startsWith("Needs you:")) {
+    const role = (row.role ?? "").trim()
+    const who = role && !/^(runner|unknown)$/i.test(role) ? role.charAt(0).toUpperCase() + role.slice(1) : ""
+    const provider = (row.provider ?? "").trim()
+    return `${who ? `${who} paused` : "Paused"}: ${provider ? `${provider} quota` : "quota"}`
+  }
+  const direct = (row.reason ?? "").trim()
+  const key = STOP_REASON[direct] ? direct : (STOP_TAIL.exec(sentence)?.[1] ?? direct)
+  const stop = STOP_REASON[key]
+  if (stop && (type === "runner_stopped" || /Runner done\b/.test(sentence) || !!STOP_REASON[sentence])) return `Session ended: ${stop}`
+  if (sentence && !SNAKE.test(sentence)) return sentence
+  if (type && SNAKE.test(type)) return titleType(type)
+  if (sentence && SNAKE.test(sentence)) return titleType(sentence.split(/\s+/)[0] ?? sentence)
+  return sentence || titleType(type)
+}
+
+export function formatRunnerEvents(events: RunnerEventInput[]): RunnerEventLine[] {
+  const groups: { verb: string; t?: string; text: string; count: number }[] = []
+  for (const row of events) {
     const verb = row.verb ?? ""
-    return {
-      verb,
-      ...(row.t ? { t: row.t } : {}),
-      text: runnerSentence(verb, (row.sentence || row.detail || "").trim()),
+    if (!verb.startsWith("runner_")) continue
+    const sentence = (row.sentence || row.detail || "").trim()
+    const text = eventSentence(row, sentence)
+    if (!text) continue
+    const prev = groups.at(-1)
+    if (prev && prev.text === text) {
+      prev.count++
+      prev.verb = verb
+      if (row.t) prev.t = row.t
+      else delete prev.t
+    } else {
+      groups.push({ verb, text, count: 1, ...(row.t ? { t: row.t } : {}) })
     }
-  })
+  }
+  return groups.reverse().map((row) => ({
+    verb: row.verb,
+    ...(row.t ? { t: row.t } : {}),
+    text: row.count > 1 ? `${row.text} ×${row.count}` : row.text,
+  }))
 }
 
 export function recentEvents(events: AgentRecentEvent[] | undefined): AgentRecentEvent[] {

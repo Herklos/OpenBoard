@@ -47,7 +47,8 @@ export function useAgentsData() {
         }))
         setFallbacks(fallbackCountsFor(settings, models))
         setOverrides(snap.shellStatus?.overrides ?? models?.overrides ?? [])
-        setRunnerEvents(formatRunnerEvents((snap.views.activity?.events ?? []).map((row) => ({ verb: row.verb, t: row.t || row.ts, sentence: row.sentence, detail: row.detail }))).slice(-8))
+        const activity = (snap.views.activity?.events ?? []).filter((row) => (row.verb ?? "").startsWith("runner_")).slice(-8)
+        setRunnerEvents(formatRunnerEvents(activity.map((row) => ({ verb: row.verb, t: row.t || row.ts, sentence: row.sentence, detail: row.detail }))))
         setError(null)
         setLoading(false)
       }).catch((reason: unknown) => {

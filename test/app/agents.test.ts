@@ -1,6 +1,8 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createApiClient, type FetchLike, type LiveAgent } from "../../packages/api/src/index.ts"
+import { activityLines } from "../../src/web/event-label.ts"
+import { journalSentence } from "../../src/web/feed.ts"
 import {
   computeFallbackCounts,
   extractAgentsSummary,
@@ -75,14 +77,45 @@ test("agents model computes lease meter, elapsed time, fallback counts, and over
     { verb: "runner_started" },
   ])
   assert.equal(runnerLines.length, 5)
-  assert.equal(runnerLines[0]?.text, "Runner start")
-  assert.equal(runnerLines[1]?.text, "Runner stopped")
+  assert.equal(runnerLines[0]?.text, "Runner started")
+  assert.equal(runnerLines[1]?.text, "Runner resumed")
   assert.equal(runnerLines[2]?.text, "Paused for quota")
-  assert.equal(runnerLines[3]?.text, "Runner resumed")
-  assert.equal(runnerLines[4]?.text, "Runner started")
+  assert.equal(runnerLines[3]?.text, "Runner stopped")
+  assert.equal(runnerLines[4]?.text, "Runner start")
+  assert.equal(runnerLines[4]?.t, "2026-12-20T06:00:00Z")
   assert.equal(runnerLines.some((line) => line.text.includes("runner_")), false)
   const spoken = ["runner_tool", "runner_start", "runner_paused"].map((verb) => formatRunnerEvents([{ verb, sentence: verb }])[0]?.text)
   assert.deepEqual(spoken, ["Agent used a tool", "Runner start", "Runner paused"])
+})
+
+test("formatRunnerEvents matches Preact activity lines for journal sentences", () => {
+  const ts = "2026-06-02T12:00:00.000Z"
+  const specs = [
+    { verb: "runner_paused", detail: "quota" },
+    { verb: "runner_tool", detail: "12ms" },
+    { verb: "runner_tool", detail: "12ms" },
+    { verb: "runner_stopped", detail: "idle" },
+    { verb: "runner_stopped", detail: "claim_none" },
+  ]
+  const rows = specs.map((row) => ({
+    verb: row.verb,
+    t: ts,
+    sentence: journalSentence({ ts, verb: row.verb, actor: "Runner", detail: row.detail }),
+  }))
+  rows.push({ verb: "runner_stopped", t: ts, sentence: "Runner done · idle" })
+  assert.equal(rows[0]?.sentence, "runner_paused · quota")
+  assert.equal(rows[1]?.sentence, "runner_tool · 12ms")
+  assert.equal(rows[3]?.sentence, "✗ Runner timed out: no activity · idle")
+  assert.equal(rows[4]?.sentence, "Runner done · claim_none")
+  const texts = formatRunnerEvents(rows).map((line) => line.text)
+  assert.deepEqual(texts, activityLines(rows.map((row) => ({ verb: row.verb, sentence: row.sentence }))))
+  assert.deepEqual(texts, [
+    "Session ended: went idle",
+    "Session ended: nothing to claim",
+    "Session ended: went idle",
+    "Agent used a tool ×2",
+    "Runner paused",
+  ])
 })
 
 test("api client exposes typed getAgents, getSettings, getModels, and getAttachmentStorage", async () => {
