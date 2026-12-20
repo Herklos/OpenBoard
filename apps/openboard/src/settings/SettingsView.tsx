@@ -1,11 +1,11 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { Card, Pill } from "../components/ui"
 import { statusBadge } from "../instances/store"
 import { useInstances } from "../instances/context"
 import { useTheme, type SchemePreference } from "../theme"
-import { parseSettingsFocus } from "./model"
+import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, SCHEME_STORAGE_KEY, storedDensity, writeWebPref } from "./model"
 import { useSettingsData } from "./use-settings-data"
 
 const THEMES: SchemePreference[] = ["system", "light", "dark"]
@@ -17,7 +17,8 @@ export function SettingsView() {
   const router = useRouter()
   const focus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
   const data = useSettingsData()
-  const [density, setDensity] = useState<(typeof DENSITY)[number]>("comfortable")
+  const [density, setDensity] = useState<(typeof DENSITY)[number]>(() => storedDensity(readWebPref(DENSITY_STORAGE_KEY)))
+  useEffect(() => { applyWebDensity(density) }, [density])
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize }
   const hi = { borderWidth: 2, borderColor: theme.colors.accent }
@@ -36,9 +37,9 @@ export function SettingsView() {
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Appearance</Text>
           <Text style={muted}>Theme</Text>
-          <View accessibilityLabel="Theme" style={{ flexDirection: "row", gap: theme.space[2] }}>{THEMES.map((id) => choice(preference === id, id[0]!.toUpperCase() + id.slice(1), () => setPreference(id)))}</View>
+          <View accessibilityLabel="Theme" style={{ flexDirection: "row", gap: theme.space[2] }}>{THEMES.map((id) => choice(preference === id, id[0]!.toUpperCase() + id.slice(1), () => { setPreference(id); writeWebPref(SCHEME_STORAGE_KEY, id) }))}</View>
           <Text style={muted}>Density</Text>
-          <View accessibilityLabel="Density" style={{ flexDirection: "row", gap: theme.space[2] }}>{DENSITY.map((id) => choice(density === id, id[0]!.toUpperCase() + id.slice(1), () => setDensity(id)))}</View>
+          <View accessibilityLabel="Density" style={{ flexDirection: "row", gap: theme.space[2] }}>{DENSITY.map((id) => choice(density === id, id[0]!.toUpperCase() + id.slice(1), () => { setDensity(id); writeWebPref(DENSITY_STORAGE_KEY, id); applyWebDensity(id) }))}</View>
         </Card>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Instance</Text>
@@ -49,12 +50,12 @@ export function SettingsView() {
           <Text style={{ ...ink, fontWeight: "700" }}>Question routing</Text>
           <Text style={ink}>{data.routing.label}</Text>
           {data.routing.mode ? <Text style={muted}>{data.routing.mode}</Text> : null}
-          {data.routing.threshold !== null ? <Text style={muted}>{`Overrule ${data.routing.threshold}`}</Text> : null}
+          {data.routing.threshold !== null ? <Text style={muted}>{`${data.routing.threshold} min`}</Text> : null}
         </Card>
         <Card style={focus.focus === "daily-limit" ? hi : undefined}>
           <Text style={{ ...ink, fontWeight: "700" }}>Runner & daily limit</Text>
           <Text style={ink}>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</Text>
-          <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}`}</Text>
+          <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}</Text>
         </Card>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Model & provider fallbacks</Text>

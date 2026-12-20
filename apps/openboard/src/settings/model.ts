@@ -11,6 +11,7 @@ export type RoutingSummary = {
 
 export type RunnerLimitSummary = {
   dailyLimit: number | null
+  cost: number | null
   startsToday: number
   paused: boolean
 }
@@ -33,28 +34,72 @@ const ROUTING_LABEL: Record<string, string> = {
   owner: "Owner",
 }
 
+function readSetting(values: Record<string, unknown> | undefined, defaults: Record<string, unknown> | undefined, key: string): unknown {
+  if (values && Object.prototype.hasOwnProperty.call(values, key) && values[key] !== undefined) return values[key]
+  return defaults?.[key]
+}
+
 export function buildRoutingSummary(settings: SettingsPayload): RoutingSummary {
-  const raw = settings.values?.["questions.routing"]
+  const raw = readSetting(settings.values, settings.defaults, "routing.questions")
   const mode = typeof raw === "string" ? raw : ""
-  const thresholdRaw = settings.values?.["questions.overrule_threshold"]
+  const minutes = readSetting(settings.values, settings.defaults, "routing.timeout_minutes")
   return {
     mode,
     label: ROUTING_LABEL[mode] ?? (mode || "Not set"),
-    threshold: typeof thresholdRaw === "number" ? thresholdRaw : null,
+    threshold: typeof minutes === "number" ? minutes : null,
   }
+}
+
+export function runnerIsPaused(
+  settings: { stop?: { paused?: boolean } } | null | undefined,
+  runner?: { state?: string; why?: string } | null,
+): boolean {
+  if (settings?.stop?.paused === true) return true
+  return runner?.state === "off" && /stop file/i.test(runner.why ?? "")
 }
 
 export function buildRunnerLimitSummary(input: {
   values?: Record<string, unknown>
+  defaults?: Record<string, unknown>
   paused?: boolean
   startsToday?: number
 }): RunnerLimitSummary {
-  const raw = input.values?.["runner.daily_limit"]
+  const raw = readSetting(input.values, input.defaults, "runner.max_sessions_per_day")
+  const cost = readSetting(input.values, input.defaults, "usage.stop.cost")
   return {
     dailyLimit: typeof raw === "number" ? raw : null,
+    cost: typeof cost === "number" ? cost : null,
     startsToday: input.startsToday ?? 0,
     paused: input.paused === true,
   }
+}
+
+export const SCHEME_STORAGE_KEY = "openboard-scheme"
+export const DENSITY_STORAGE_KEY = "openboard-density"
+
+export function readWebPref(key: string): string | null {
+  try {
+    if (typeof window === "undefined") return null
+    return window.localStorage.getItem(key)
+  } catch { return null }
+}
+
+export function writeWebPref(key: string, value: string): void {
+  try {
+    if (typeof window === "undefined") return
+    window.localStorage.setItem(key, value)
+  } catch { /* private mode */ }
+}
+
+export function applyWebDensity(mode: string): void {
+  try {
+    if (typeof document === "undefined") return
+    document.documentElement.dataset.density = mode
+  } catch { /* no document */ }
+}
+
+export function storedDensity(raw: string | null): "comfortable" | "compact" {
+  return raw === "compact" ? "compact" : "comfortable"
 }
 
 function stringList(value: unknown): string[] | null {

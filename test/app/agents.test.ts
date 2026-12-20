@@ -23,8 +23,10 @@ test("agents model partitions active vs idle agents and summarizes runner metric
     { role: "planner", state: "idle", why: "No work ready" },
   ]
   const { active, idle } = partitionAgents(rows)
-  assert.deepEqual(active.map((a) => a.role), ["builder"])
-  assert.deepEqual(idle.map((a) => a.role), ["reviewer", "planner"])
+  assert.deepEqual(active.map((a) => a.role), ["builder", "reviewer"])
+  assert.deepEqual(idle.map((a) => a.role), ["planner"])
+  assert.ok(active.some((agent) => (agent.why ?? "").startsWith("Waiting for you")))
+  assert.ok(!idle.some((agent) => (agent.why ?? "").startsWith("Waiting for you")))
 
   const summary = extractAgentsSummary({
     live: rows,
@@ -36,6 +38,7 @@ test("agents model partitions active vs idle agents and summarizes runner metric
   assert.equal(summary.runningCount, 1)
   assert.equal(summary.waitingCount, 1)
   assert.equal(summary.failedToday, 2)
+  assert.equal(extractAgentsSummary({ live: rows }).failedToday, null)
   assert.equal(summary.runnerOn, true)
   assert.equal(summary.capText, "50-session cap · 12 used")
 })

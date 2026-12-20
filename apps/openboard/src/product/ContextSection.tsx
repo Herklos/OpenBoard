@@ -4,10 +4,12 @@ import { Button, Card } from "../components/ui"
 import { useTheme } from "../theme"
 import { suggestionSummary } from "./model"
 
-export function ContextSection({ context, rules, writeMode, onDecide }: {
+export function ContextSection({ context, rules, writeMode, busyId, actionError, onDecide }: {
   context: ContextPayload | null
   rules: RuleItem[]
   writeMode: boolean
+  busyId?: string | null
+  actionError?: string | null
   onDecide: (id: string, action: "suggestion.approve" | "suggestion.refuse") => void
 }) {
   const { theme } = useTheme()
@@ -25,12 +27,16 @@ export function ContextSection({ context, rules, writeMode, onDecide }: {
       </Card>
       <Card>
         <Text style={{ ...ink, fontWeight: "700" }}>Pending suggestions</Text>
-        {pending.map((row) => (
-          <View key={row.id}>
-            <Text style={ink}>{suggestionSummary(row)}</Text>
-            {writeMode ? <View style={{ flexDirection: "row", gap: 8 }}><Button size="sm" onPress={() => onDecide(row.id, "suggestion.approve")}>Accept</Button><Button size="sm" variant="secondary" onPress={() => onDecide(row.id, "suggestion.refuse")}>Refuse</Button></View> : <Text style={muted}>Read-only.</Text>}
-          </View>
-        ))}
+        {actionError ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{actionError}</Text> : null}
+        {pending.map((row) => {
+          const busy = Boolean(busyId)
+          return (
+            <View key={row.id}>
+              <Text style={ink}>{suggestionSummary(row)}</Text>
+              {writeMode ? <View style={{ flexDirection: "row", gap: 8 }}><Button size="sm" disabled={busy} onPress={() => { if (!busy) onDecide(row.id, "suggestion.approve") }}>Accept</Button><Button size="sm" variant="secondary" disabled={busy} onPress={() => { if (!busy) onDecide(row.id, "suggestion.refuse") }}>Refuse</Button></View> : <Text style={muted}>Read-only.</Text>}
+            </View>
+          )
+        })}
         {pending.length ? null : <Text style={muted}>No pending suggestions.</Text>}
       </Card>
       {(context?.refused ?? []).length ? <Card><Text style={{ ...ink, fontWeight: "700" }}>Refused</Text>{context?.refused?.map((row) => <Text key={row.id} style={muted}>{suggestionSummary(row)}</Text>)}</Card> : null}

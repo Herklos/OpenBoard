@@ -39,13 +39,13 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
         </View>
         {data.loading && !data.signals.length && !data.decisions.length && !data.context ? <Text style={muted}>Loading…</Text> : null}
         {screen === "signals" ? (
-          <SignalsSection status={signalStatus} counts={data.signalCounts} items={data.signals} onStatus={setSignalStatus} onOpen={setCardId} />
+          <SignalsSection status={signalStatus} counts={data.signalCounts} items={data.signals} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} onStatus={setSignalStatus} onOpen={setCardId} onPost={(id, body) => { void data.postSignal(id, body) }} />
         ) : null}
         {screen === "decisions" ? (
           <DecisionsSection status={decisionStatus} counts={data.decisionCounts} items={data.decisions} onStatus={setDecisionStatus} onOpen={setCardId} />
         ) : null}
         {screen === "context" ? (
-          <ContextSection context={data.context} rules={data.rules} writeMode={data.writeMode} onDecide={(id, action) => { void data.decide(id, action) }} />
+          <ContextSection context={data.context} rules={data.rules} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} onDecide={(id, action) => { void data.decide(id, action) }} />
         ) : null}
       </ScrollView>
       <CardDetailSheet cardId={cardId} onClose={() => setCardId(null)} />

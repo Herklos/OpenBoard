@@ -180,6 +180,17 @@ function modelRow(name: string, row: StatsUsageRow, maxCost: number): StatsModel
   }
 }
 
+export const DECLINE_REASONS = ["Not planned", "Out of scope", "Won't fix"] as const
+
+export function createSpecPayload(item: { id: string; title: string }): Record<string, unknown> {
+  return { action: "file", kind: "spec_row", title: item.title, body: "", refs: [item.id] }
+}
+
+export function declineSignalPayload(id: string, reason: string, note?: string): Record<string, unknown> {
+  const text = note?.trim() ?? ""
+  return { action: "cancel", id, note: text ? `${reason}: ${text}` : reason }
+}
+
 export function signalTone(item: SignalItem): "info" | "warn" | "ok" | "neutral" {
   if (item.status === "progress") return "warn"
   if (item.status === "shipped") return "ok"

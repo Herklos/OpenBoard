@@ -9,6 +9,8 @@ import {
   signalStatusLabel,
   decisionStatusLabel,
   summarizeContextRules,
+  createSpecPayload,
+  declineSignalPayload,
 } from "../../apps/openboard/src/product/model.ts"
 
 const mockJson = (payload: unknown, status = 200): Response =>
@@ -32,6 +34,14 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
   assert.equal(summary.pendingSuggestionCount, 1)
   assert.equal(summary.ruleCount, 1)
   assert.equal(summary.hasContext, true)
+})
+
+test("signal triage payloads match create-spec file and decline cancel", () => {
+  assert.deepEqual(createSpecPayload({ id: "SIG-1", title: "Faster board" }), {
+    action: "file", kind: "spec_row", title: "Faster board", body: "", refs: ["SIG-1"],
+  })
+  assert.deepEqual(declineSignalPayload("SIG-1", "Out of scope"), { action: "cancel", id: "SIG-1", note: "Out of scope" })
+  assert.deepEqual(declineSignalPayload("SIG-1", "Won't fix", " later "), { action: "cancel", id: "SIG-1", note: "Won't fix: later" })
 })
 
 test("product model computes stats KPIs, throughput peak, time breakdown, and model shares", () => {

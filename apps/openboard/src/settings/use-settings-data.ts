@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type ModelsPayload, type SettingsPayload, type StoragePayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { buildFallbackRoleRows, buildRoutingSummary, buildRunnerLimitSummary, buildStorageSummary, type FallbackRoleRow, type RoutingSummary, type RunnerLimitSummary, type StorageSummary } from "./model"
+import { buildFallbackRoleRows, buildRoutingSummary, buildRunnerLimitSummary, buildStorageSummary, runnerIsPaused, type FallbackRoleRow, type RoutingSummary, type RunnerLimitSummary, type StorageSummary } from "./model"
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "Request failed"
@@ -23,7 +23,7 @@ export type SettingsData = {
 }
 
 const EMPTY_ROUTING: RoutingSummary = { mode: "", label: "Not set", threshold: null }
-const EMPTY_LIMIT: RunnerLimitSummary = { dailyLimit: null, startsToday: 0, paused: false }
+const EMPTY_LIMIT: RunnerLimitSummary = { dailyLimit: null, cost: null, startsToday: 0, paused: false }
 
 export function useSettingsData(): SettingsData {
   const { client } = useInstances()
@@ -59,7 +59,8 @@ export function useSettingsData(): SettingsData {
         setRouting(buildRoutingSummary(settings))
         setLimit(buildRunnerLimitSummary({
           values: settings.values,
-          paused: settings.paused === true || snapshot.runner?.state === "paused",
+          defaults: settings.defaults,
+          paused: runnerIsPaused(settings, snapshot.runner),
           startsToday: typeof facts?.sessions === "number" ? facts.sessions : 0,
         }))
         setChains(buildFallbackRoleRows(settings, models))

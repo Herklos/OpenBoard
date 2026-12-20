@@ -22,8 +22,11 @@ export type ProductData = {
   context: ContextPayload | null
   rules: RuleItem[]
   pendingCount: number
+  busyId: string | null
+  actionError: string | null
   refresh: () => void
   decide: (id: string, action: "suggestion.approve" | "suggestion.refuse") => Promise<void>
+  postSignal: (id: string, body: Record<string, unknown>) => Promise<void>
 }
 
 export function useProductData(screen: ProductScreen, signalStatus: string, decisionStatus: string): ProductData {
@@ -38,7 +41,10 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
   const [context, setContext] = useState<ContextPayload | null>(null)
   const [rules, setRules] = useState<RuleItem[]>([])
   const [pendingCount, setPendingCount] = useState(0)
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
   const loadRef = useRef<(() => void) | null>(null)
+  const busyRef = useRef<string | null>(null)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -101,12 +107,27 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     }
   }, [client, screen, signalStatus, decisionStatus])
 
-  const decide = useCallback(async (id: string, action: "suggestion.approve" | "suggestion.refuse") => {
-    await client.postAction({ action, id })
-    loadRef.current?.()
+  const postBody = useCallback(async (id: string, body: Record<string, unknown>) => {
+    if (busyRef.current) return
+    busyRef.current = id
+    setBusyId(id)
+    setActionError(null)
+    try {
+      await client.postAction(body)
+      loadRef.current?.()
+    } catch (reason: unknown) {
+      setActionError(message(reason))
+    } finally {
+      busyRef.current = null
+      setBusyId(null)
+    }
   }, [client])
 
-  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, pendingCount, refresh, decide }
+  const decide = useCallback(async (id: string, action: "suggestion.approve" | "suggestion.refuse") => {
+    await postBody(id, { action, id })
+  }, [postBody])
+
+  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, pendingCount, busyId, actionError, refresh, decide, postSignal: postBody }
 }
 
 export type StatsData = {

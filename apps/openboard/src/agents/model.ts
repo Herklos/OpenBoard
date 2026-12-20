@@ -11,7 +11,7 @@ export type AgentsSummaryInput = {
 export type AgentsSummary = {
   runningCount: number
   waitingCount: number
-  failedToday: number
+  failedToday: number | null
   runnerOn: boolean
   capText: string
   failureNote: string
@@ -23,10 +23,14 @@ export type LeaseView = { left: string; ratio: number; warn: boolean }
 
 export type RunnerEventLine = { verb: string; t?: string; text: string }
 
+export function agentIsActive(agent: { state?: string; why?: string }): boolean {
+  return agent.state === "running" || (agent.why ?? "").startsWith("Waiting for you")
+}
+
 export function partitionAgents(rows: LiveAgent[]): { active: LiveAgent[]; idle: LiveAgent[] } {
   return {
-    active: rows.filter((agent) => agent.state === "running"),
-    idle: rows.filter((agent) => agent.state !== "running"),
+    active: rows.filter((agent) => agentIsActive(agent)),
+    idle: rows.filter((agent) => !agentIsActive(agent)),
   }
 }
 
@@ -43,7 +47,7 @@ export function extractAgentsSummary(input: AgentsSummaryInput): AgentsSummary {
   return {
     runningCount: running.length,
     waitingCount: waiting.length,
-    failedToday: input.failuresToday ?? 0,
+    failedToday: input.failuresToday == null ? null : input.failuresToday,
     runnerOn: input.runner?.state === "on",
     capText,
     failureNote: input.failureNote ?? "",

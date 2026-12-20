@@ -24,4 +24,8 @@ test("resolveActiveTab strips /x base path and matches active tab", () => {
   assert.equal(resolveActiveTab("/settings"), "settings")
   assert.equal(resolveActiveTab("/"), "board")
   assert.equal(resolveActiveTab("/x/"), "board")
+  assert.equal(resolveActiveTab("/product/signals"), null)
+  assert.equal(resolveActiveTab("/x/product/context"), null)
+  assert.equal(resolveActiveTab("/stats"), null)
+  assert.equal(resolveActiveTab("/x/stats"), null)
 })

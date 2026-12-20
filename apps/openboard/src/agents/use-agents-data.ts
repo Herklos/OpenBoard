@@ -3,7 +3,7 @@ import { ApiError, subscribeLive, type LiveAgent, type Snapshot } from "@openboa
 import { useInstances } from "../instances/context"
 import { extractAgentsSummary, fallbackCountsFor, formatRunnerEvents, type AgentsSummary, type RunnerEventLine } from "./model"
 
-const EMPTY: AgentsSummary = { runningCount: 0, waitingCount: 0, failedToday: 0, runnerOn: false, capText: "n/a", failureNote: "", runningRoles: [], waitingRoles: [] }
+const EMPTY: AgentsSummary = { runningCount: 0, waitingCount: 0, failedToday: null, runnerOn: false, capText: "n/a", failureNote: "", runningRoles: [], waitingRoles: [] }
 
 export function useAgentsData() {
   const { client, token, active } = useInstances()

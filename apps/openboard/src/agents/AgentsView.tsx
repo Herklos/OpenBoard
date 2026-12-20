@@ -28,7 +28,7 @@ export function AgentsView() {
   const metrics = [
     ["Running", summary.runningCount, summary.runningRoles.join(" · ") || "none"],
     ["Waiting for you", summary.waitingCount, summary.waitingRoles.join(" · ") || "none"],
-    ["Failed today", summary.failedToday, summary.failureNote],
+    ["Failed today", summary.failedToday == null ? "n/a" : summary.failedToday, summary.failureNote],
     ["Runner", summary.runnerOn ? "On" : "Off", summary.capText],
   ] as const
   return (
@@ -41,7 +41,7 @@ export function AgentsView() {
           {metrics.map(([label, value, note]) => (
             <Card key={label} padding="compact" style={{ minWidth: 140, flexGrow: 1 }}>
               <Text style={muted}>{label}</Text>
-              <Text style={{ ...ink, fontSize: 22, fontWeight: "700", color: label === "Failed today" && summary.failedToday > 0 || label === "Waiting for you" && summary.waitingCount > 0 ? theme.colors.danger : label === "Runner" && summary.runnerOn ? theme.colors.ok : theme.colors.ink }}>{String(value)}</Text>
+              <Text style={{ ...ink, fontSize: 22, fontWeight: "700", color: (label === "Failed today" && (summary.failedToday ?? 0) > 0) || (label === "Waiting for you" && summary.waitingCount > 0) ? theme.colors.danger : label === "Runner" && summary.runnerOn ? theme.colors.ok : theme.colors.ink }}>{String(value)}</Text>
               {note ? <Text style={muted}>{note}</Text> : null}
             </Card>
           ))}
@@ -52,14 +52,17 @@ export function AgentsView() {
           {idle.length ? idle.map((agent) => {
             const until = resolveOverrideUntil(data.overrides, agent.role)
             const ago = agent.lastEventAt ? formatAgentElapsed(Math.max(0, now - Date.parse(agent.lastEventAt))) : ""
+            const openFallback = () => router.push({ pathname: "/settings", params: { focus: "fallbacks", role: agent.role } })
             return (
-              <Pressable key={agent.role} accessibilityRole="button" accessibilityLabel={`Open ${agent.role} activity`} onPress={() => go(agent.role)}>
-                <Text style={ink}>{`${agent.role} — ${agent.why ?? ""}`}</Text>
-                <Text style={muted}>{`${ago ? `last run ${ago} ago` : ""}${until ? ` until ${untilClock(until)}` : ""}`}</Text>
-                {data.fallbacks ? <Text style={{ color: theme.colors.accent }} onPress={() => router.push({ pathname: "/settings", params: { focus: "fallbacks", role: agent.role } })}>{formatFallbackLink(data.fallbacks[agent.role] ?? 0)}</Text> : null}
-              </Pressable>
+              <View key={agent.role} style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
+                <Pressable accessibilityRole="button" accessibilityLabel={`Open ${agent.role} activity`} onPress={() => go(agent.role)} style={{ flex: 1 }}>
+                  <Text style={ink}>{`${agent.role} — ${agent.why ?? ""}`}</Text>
+                  <Text style={muted}>{`${ago ? `last run ${ago} ago` : ""}${until ? ` until ${untilClock(until)}` : ""}`}</Text>
+                </Pressable>
+                {data.fallbacks ? <Pressable accessibilityRole="link" accessibilityLabel={`${agent.role} fallbacks`} onPress={openFallback}><Text style={{ color: theme.colors.accent }}>{formatFallbackLink(data.fallbacks[agent.role] ?? 0)}</Text></Pressable> : null}
+              </View>
             )
-          }) : <Text style={muted}>None</Text>}
+          }) : <Text style={muted}>Every role is active.</Text>}
         </Card>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Runner events</Text>

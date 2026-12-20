@@ -26,9 +26,10 @@ export function getNavItems(mode: NavMode, platform: string): NavItem[] {
   ]
 }
 
-export function resolveActiveTab(pathname: string): NavKey {
+export function resolveActiveTab(pathname: string): NavKey | null {
   const stripped = pathname.replace(/^\/x(?=\/|$)/, "") || "/"
   const head = stripped.split("/").filter(Boolean)[0]
+  if (head === "product" || head === "stats") return null
   if (head === "needs" || head === "activity" || head === "agents" || head === "settings") return head
   return "board"
 }

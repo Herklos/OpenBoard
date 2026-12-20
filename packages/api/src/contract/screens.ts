@@ -38,6 +38,7 @@ export type SettingsPayload = {
   path?: string
   write?: boolean
   paused?: boolean
+  stop?: { paused?: boolean }
   values?: Record<string, unknown>
   defaults?: Record<string, unknown>
   models?: Record<string, unknown>

@@ -6,6 +6,7 @@
     "userInterfaceStyle": "automatic",
     "web": { "output": "static" },
     "plugins": ["expo-router"],
+    "extra": { "router": { "sitemap": false } },
     "experiments": { "baseUrl": "/x" }
   }
 }
