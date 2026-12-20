@@ -38,9 +38,28 @@ const PHASE_STAGE: Record<string, string> = {
   queued: "ready",
 }
 
+const BOARD_STAGE = new Set(["draft", "ready", "running", "review", "needs_you", "done", "failed", "cancelled"])
+
+const COLUMN_STAGE: Record<string, string> = {
+  draft: "draft",
+  queued: "ready",
+  ready: "ready",
+  in_progress: "running",
+  running: "running",
+  in_review: "review",
+  review: "review",
+  needs_you: "needs_you",
+  held: "needs_you",
+  failed: "needs_you",
+  done: "done",
+  cancelled: "cancelled",
+}
+
 export function cardStatusStage(record: Record<string, unknown>): string {
-  if (typeof record.column === "string" && record.column) return record.column
-  if (typeof record.stageNow === "string" && record.stageNow) return record.stageNow
+  const stageNow = typeof record.stageNow === "string" ? record.stageNow : ""
+  if (BOARD_STAGE.has(stageNow)) return stageNow
+  const column = typeof record.column === "string" ? record.column : ""
+  if (COLUMN_STAGE[column]) return COLUMN_STAGE[column]
   const phase = typeof record.phase === "string" ? record.phase : ""
   return PHASE_STAGE[phase] ?? phase
 }

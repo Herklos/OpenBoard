@@ -16,6 +16,7 @@ import {
   roadmapStageCounts,
   serializeBoardParams,
   stageLabel,
+  cardStatusStage,
 } from "../../apps/openboard/src/board/model.ts"
 import {
   actionErrorMessage,
@@ -66,6 +67,15 @@ test("board query parsing, stage labels, filter chips, and card jump", () => {
   assert.equal(stageLabel("failed"), "Failed")
   assert.equal(stageLabel("cancelled"), "Cancelled")
   assert.equal(stageLabel("running"), "Running")
+  assert.equal(cardStatusStage({ stageNow: "review", column: "in_progress" }), "review")
+  assert.equal(cardStatusStage({ column: "queued" }), "ready")
+  assert.equal(cardStatusStage({ column: "in_progress" }), "running")
+  assert.equal(cardStatusStage({ column: "in_review" }), "review")
+  assert.equal(cardStatusStage({ column: "held" }), "needs_you")
+  assert.equal(cardStatusStage({ column: "needs_you" }), "needs_you")
+  assert.equal(cardStatusStage({ column: "failed" }), "needs_you")
+  assert.equal(cardStatusStage({ column: "done" }), "done")
+  assert.equal(cardStatusStage({ phase: "awaiting_approval" }), "needs_you")
 
   const parsed = parseBoardQuery({ scope: "features", q: "auth", epic: "E-1,none", blocked: "1", done: "30d" })
   assert.deepEqual(parsed, { scope: "features", q: "auth", epic: "E-1,none", agent: "", type: "", blocked: true, done: "30d" })
@@ -253,5 +263,7 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   assert.deepEqual(actions.map((a) => a.verb), ["approve", "reject"])
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "failed" }).map((a) => a.verb), ["requeue"])
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "leased", column: "in_progress" }).map((a) => a.verb), ["cancel"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "leased lease expired (not yet recorded)" }).map((a) => a.verb), ["cancel"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", column: "in_review" }).map((a) => a.verb), ["cancel"])
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "done", phase: "done" }), [])
 })

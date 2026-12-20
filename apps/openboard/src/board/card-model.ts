@@ -136,7 +136,7 @@ export function resolveCardActions(record: Record<string, unknown>): CardAction[
       { verb: "reject", label: "Reject", tone: "danger", seen },
     ]
   }
-  if (phase === "leased" || status === "running" || column === "in_progress" || column === "running") {
+  if (phase.startsWith("leased") || status === "running" || column === "in_progress" || column === "in_review") {
     return [{ verb: "cancel", label: "Cancel", tone: "secondary", ...(seen ? { seen } : {}) }]
   }
   const requeue = record.requeueable === true || phase === "held" || phase === "failed" || status === "failed" || status === "blocked" || column === "held" || column === "failed"
