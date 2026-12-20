@@ -123,19 +123,22 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
     }).catch(() => {})
     return () => { stop = true }
   }, [])
+  const boardSearch = boardQueryString(query)
   useEffect(() => {
     if (!live) return
-    let stop = false
-    const params = new URLSearchParams({ scope: query.scope })
-    if (query.q) params.set("q", query.q)
-    if (query.epic) params.set("epic", query.epic)
-    if (query.agent) params.set("agent", query.agent)
-    if (query.type) params.set("type", query.type)
-    if (query.blocked) params.set("blocked", "1")
-    if (query.done !== "7d") params.set("done", query.done)
-    void getJson(`/api/board?${params}`).then((body) => { if (!stop) setPayload(body as Payload) }).catch(() => { if (!stop) setPayload(null) })
-    return () => { stop = true }
-  }, [routeKey.value, live, tick, query.scope, query.q, query.epic, query.agent, query.type, query.blocked, query.done])
+    const ac = new AbortController()
+    let retryTimer: ReturnType<typeof setTimeout> | 0 = 0
+    const load = (n: number) => {
+      getJson(`/api/board?${boardSearch}`, { signal: ac.signal }).then((body) => {
+        if (!ac.signal.aborted) setPayload(body as Payload)
+      }).catch(() => {
+        if (ac.signal.aborted || n >= 3) return
+        retryTimer = setTimeout(() => load(n + 1), 150 << n)
+      })
+    }
+    load(0)
+    return () => { ac.abort(); clearTimeout(retryTimer) }
+  }, [routeKey.value, live, tick, boardSearch])
   useEffect(() => {
     const id = jump(query.q)
     const cards = payload ? [...payload.columns, ...payload.offscreen.columns].flatMap((column) => column.cards) : []
@@ -151,7 +154,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   const columns = payload?.columns ?? []
   const selected = picked ?? columns.find((column) => column.cards.length)?.stage ?? STAGES[0][0]
   const shown = columns.reduce((sum, column) => sum + column.cards.length, 0)
-  const filtered = query.q.trim().length > 0 || query.epic.length > 0 || query.agent.length > 0 || query.type.length > 0 || query.blocked
+  const filtered = !!(query.q.trim() || query.epic || query.agent || query.type || query.blocked)
   const options = payload?.options
   const epicOptions: PickOption[] = [
     ...(options?.epics ?? []).map((epic) => ({ id: epic.id, label: `${epic.id} ${epic.title}`, meta: epic.draft ? undefined : `${epic.done} of ${epic.total}`, draft: epic.draft, progress: epic.total ? epic.done / epic.total : 0 })),
@@ -162,7 +165,7 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   const epicTitle = new Map((options?.epics ?? []).map((epic) => [epic.id, epic.title]))
   const chips = filterChips(query, epicTitle)
   const hidden = payload?.offscreen
-  const parts = [["Failed", hidden?.failed ?? 0], ["Cancelled", hidden?.cancelled ?? 0]].filter(([, count]) => Number(count) > 0)
+  const parts = ([["Failed", hidden?.failed ?? 0], ["Cancelled", hidden?.cancelled ?? 0]] as [string, number][]).filter(([, count]) => count > 0)
   const offText = parts.length ? `Off screen: ${parts.map(([name, count]) => `${name} ${count}`).join(", ")}` : ""
   const visible = [...columns, ...(off ? hidden?.columns ?? [] : [])]
   return (
@@ -229,6 +232,16 @@ export function BoardScreen({ title = "Board", menu = true }: { title?: string; 
   )
 }
 
+function boardQueryString(query: BoardQuery): string {
+  const params = new URLSearchParams({ scope: query.scope })
+  for (const [key, value] of [["q", query.q], ["epic", query.epic], ["agent", query.agent], ["type", query.type]] as const) {
+    if (value) params.set(key, value)
+  }
+  if (query.blocked) params.set("blocked", "1")
+  if (query.done !== "7d") params.set("done", query.done)
+  return params.toString()
+}
+
 function splitList(value: string): string[] {
   return value.split(",").map((item) => item.trim()).filter(Boolean)
 }
@@ -242,13 +255,16 @@ function menuLabel(name: string, value: string): string {
 
 function filterChips(query: BoardQuery, titles: Map<string, string>): { key: string; label: string; clear: Partial<BoardQuery> }[] {
   const chips: { key: string; label: string; clear: Partial<BoardQuery> }[] = []
-  for (const id of splitList(query.epic)) {
-    const label = id === "none" ? "Epic: No epic" : `Epic: ${id}${titles.get(id) ? ` ${titles.get(id)}` : ""}`
-    chips.push({ key: `epic:${id}`, label, clear: { epic: splitList(query.epic).filter((item) => item !== id).join(",") } })
+  const epics = splitList(query.epic)
+  const agents = splitList(query.agent)
+  const types = splitList(query.type)
+  for (const id of epics) {
+    const title = titles.get(id)
+    chips.push({ key: `epic:${id}`, label: id === "none" ? "Epic: No epic" : `Epic: ${id}${title ? ` ${title}` : ""}`, clear: { epic: epics.filter((item) => item !== id).join(",") } })
   }
-  for (const role of splitList(query.agent)) chips.push({ key: `agent:${role}`, label: `Agent: ${role}`, clear: { agent: splitList(query.agent).filter((item) => item !== role).join(",") } })
+  for (const role of agents) chips.push({ key: `agent:${role}`, label: `Agent: ${role}`, clear: { agent: agents.filter((item) => item !== role).join(",") } })
   if (query.blocked) chips.push({ key: "blocked", label: "Blocked", clear: { blocked: false } })
-  for (const type of splitList(query.type)) chips.push({ key: `type:${type}`, label: type, clear: { type: splitList(query.type).filter((item) => item !== type).join(",") } })
+  for (const type of types) chips.push({ key: `type:${type}`, label: type, clear: { type: types.filter((item) => item !== type).join(",") } })
   return chips
 }
 
@@ -264,17 +280,18 @@ function FilterSheet(props: {
   const [agent, setAgent] = useState(splitList(props.query.agent))
   const [type, setType] = useState(splitList(props.query.type))
   const [blocked, setBlocked] = useState(props.query.blocked)
+  const apply = (patch: Partial<BoardQuery>) => props.onApply({ epic: epic.join(","), agent: agent.join(","), type: type.join(","), blocked, ...patch })
   return (
     <Drawer title="Filters" onClose={props.onClose}>
       <div class="filter-sheet" data-filter-sheet>
         <h2>Filters</h2>
         <section>
           <h3>Epic</h3>
-          <PickList name="sheet-epic" search="Search epics" options={props.epics} draft={epic} onDraft={setEpic} onClear={() => setEpic([])} onApply={(ids) => props.onApply({ epic: ids.join(","), agent: agent.join(","), type: type.join(","), blocked })} />
+          <PickList name="sheet-epic" search="Search epics" options={props.epics} draft={epic} onDraft={setEpic} onClear={() => setEpic([])} onApply={(ids) => apply({ epic: ids.join(",") })} />
         </section>
         <section>
           <h3>Agent</h3>
-          <PickList name="sheet-agent" options={props.agents} draft={agent} onDraft={setAgent} onClear={() => setAgent([])} onApply={(ids) => props.onApply({ epic: epic.join(","), agent: ids.join(","), type: type.join(","), blocked })} />
+          <PickList name="sheet-agent" options={props.agents} draft={agent} onDraft={setAgent} onClear={() => setAgent([])} onApply={(ids) => apply({ agent: ids.join(",") })} />
         </section>
         <section>
           <h3>Blocked</h3>
@@ -282,7 +299,7 @@ function FilterSheet(props: {
         </section>
         <section>
           <h3>Type</h3>
-          <PickList name="sheet-type" options={props.types} draft={type} onDraft={setType} onClear={() => setType([])} onApply={(ids) => props.onApply({ epic: epic.join(","), agent: agent.join(","), type: ids.join(","), blocked })} />
+          <PickList name="sheet-type" options={props.types} draft={type} onDraft={setType} onClear={() => setType([])} onApply={(ids) => apply({ type: ids.join(",") })} />
         </section>
       </div>
     </Drawer>

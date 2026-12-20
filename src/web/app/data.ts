@@ -94,7 +94,8 @@ export const statusText = signal("Offline")
 export const statusShort = signal("Offline")
 export const statusKind = signal("offline")
 export const statusTone = signal("muted")
-export const shellStatus = signal<StatusInput>({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
+const offlineShell: StatusInput = { connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }
+export const shellStatus = signal<StatusInput>(offlineShell)
 export const newLabel = signal("New task")
 export const connected = signal(false)
 export const revision = signal(0)
@@ -126,6 +127,7 @@ export const liveEvents = signal<{ card?: string; seq: number; t: string; sessio
 export let token = ""
 let seq = 0
 let timer = 0
+let retryTimer = 0, retryMs = 0
 
 function readToken(): string {
   const taken = takeHashToken(location.hash)
@@ -162,7 +164,8 @@ export async function cancelQueued(requestId: string): Promise<void> {
 async function rejectedGesture(requestId: string, method: string, suffix: string): Promise<void> {
   const headers = new Headers()
   if (token) headers.set("Authorization", `Bearer ${token}`)
-  await fetch(`/api/inbox/rejected/${encodeURIComponent(requestId)}${suffix}`, { method, headers })
+  const url = `/api/inbox/rejected/${encodeURIComponent(requestId)}${suffix}`
+  try { await fetch(url, { method, headers }) } catch { await new Promise((resolve) => setTimeout(resolve, 150)); await fetch(url, { method, headers }) }
   void refresh()
 }
 
@@ -238,7 +241,7 @@ function statusFrom(snap: { journal?: string; runner?: { state?: string; why?: s
 function failRefresh(error: unknown): void {
   const status = Number((error as Error).message)
   if (status === 401) {
-    bootState.value = "expired"
+    bootState.value = "expired"; clearTimeout(retryTimer); retryMs = 0
     connected.value = false
     skeletonOn.value = false
     return
@@ -253,16 +256,18 @@ function failRefresh(error: unknown): void {
   }
   offline.value = true
   connected.value = false
-  shellStatus.value = { connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }
+  shellStatus.value = offlineShell
   const offlinePill = statusPill(shellStatus.value)
   statusText.value = offlinePill.text
   statusShort.value = offlinePill.short
   statusKind.value = offlinePill.kind
   statusTone.value = "muted"
+  clearTimeout(retryTimer); retryMs = retryMs ? Math.min(4000, retryMs * 2) : 400; retryTimer = window.setTimeout(() => { void refresh() }, retryMs)
 }
 
 export async function refresh(): Promise<void> {
-  if (!token) { bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; statusShort.value = "Offline"; statusKind.value = "offline"; shellStatus.value = { connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }; skeletonOn.value = false; return }
+  if (!token) { clearTimeout(retryTimer); retryMs = 0; bootState.value = "expired"; connected.value = false; statusText.value = "Offline"; statusShort.value = "Offline"; statusKind.value = "offline"; shellStatus.value = offlineShell; skeletonOn.value = false; return }
+  clearTimeout(retryTimer)
   try {
     const [snap, inboxView, pulse, agentBody] = await Promise.all([
       getJson("/api/snapshot") as Promise<{ seq?: number; journal?: string; runner?: { state?: string; why?: string }; views?: Record<string, unknown> }>,
@@ -272,7 +277,7 @@ export async function refresh(): Promise<void> {
     ])
     if ((snap as { error?: string }).error) throw new Error("500")
     connected.value = true
-    offline.value = false
+    offline.value = false; clearTimeout(retryTimer); retryMs = 0
     restarted.value = false
     hadSnapshot.value = true
     bootState.value = "ready"
@@ -340,23 +345,15 @@ export async function refresh(): Promise<void> {
     const activity = view.activity as { events?: { record?: string; title?: string; sentence?: string; verb?: string; actor?: string; ts?: string }[]; feed?: { key?: string; sentence?: string; card?: string; verb?: string; role?: string; ts?: string }[] } | undefined
     const fromFeed = activity?.feed ?? []
     const raw = (fromFeed.length ? fromFeed : (activity?.events ?? [])).slice(0, 80)
-    const hits: EventHit[] = []
-    raw.forEach((row, index) => {
-      const verb = String(("verb" in row && row.verb) || "")
-      const sentence = String(("sentence" in row && row.sentence) || ("title" in row && row.title) || verb || "Event")
-      const record = String(("card" in row && row.card) || ("record" in row && row.record) || "")
-      const role = String(("role" in row && row.role) || ("actor" in row && row.actor) || "")
-      const at = String(("ts" in row && row.ts) || "")
-      hits.push({
-        id: String(("key" in row && row.key) || record || index),
-        title: record ? `${record} · ${sentence}` : sentence,
-        group: "events",
-        ...(record ? { record } : {}),
-        ...(role ? { role } : {}),
-        ...(at ? { at } : {}),
-      })
+    eventHits.value = raw.map((row, index) => {
+      const rec = row as Record<string, string | undefined>
+      const verb = rec.verb || ""
+      const sentence = rec.sentence || rec.title || verb || "Event"
+      const record = rec.card || rec.record || ""
+      const role = rec.role || rec.actor || ""
+      const at = rec.ts || ""
+      return { id: String(rec.key || record || index), title: record ? `${record} · ${sentence}` : sentence, group: "events" as const, ...(record ? { record } : {}), ...(role ? { role } : {}), ...(at ? { at } : {}) }
     })
-    eventHits.value = hits
     inboxItems.value = inboxView.items ?? []
     writerAlive.value = inboxView.writer?.alive === true
     inboxRefused.value = refusedRows(inboxView.items ?? [])

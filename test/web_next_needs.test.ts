@@ -6,7 +6,7 @@ import { loadConfig } from "../src/config.ts"
 import { deposit } from "../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { A, approvedSpecAndTask, attachChromePage, tmpProject, waitFor, openChromeSession } from "./helpers.ts"
+import { A, approvedSpecAndTask, attachChromePage, tmpProject, waitFor, waitForMounted, themeReadySource, openChromeSession } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const WIDTHS = [1280, 820, 390] as const
@@ -32,13 +32,7 @@ test("needs me shows a single empty state", async (t) => {
   const browser = await openChrome(chrome)
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
-    const readyAt = Date.now()
-    let title = ""
-    while (Date.now() - readyAt < 30_000) {
-      title = String(await browser.read(`document.querySelector("[data-needs-title]")?.textContent ?? ""`) ?? "")
-      if (title.includes("Needs me")) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+    assert.equal(await waitForMounted(browser, '(document.querySelector("[data-needs-title]")?.textContent ?? "").includes("Needs me")', { timeout: 30_000 }), true)
     const probe = await browser.read(`(() => ({
       empty: document.querySelectorAll("[data-empty='needs']").length,
       stray: [...document.querySelectorAll("[data-needs-page] p")].filter((node) => (node.textContent || "").trim() === "Nothing needs you." && !node.closest("[data-empty]")).length,
@@ -121,14 +115,7 @@ test("dialogs trap focus, show a ring, and return focus on escape", async (t) =>
   }
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
-    const readyAt = Date.now()
-    let link = false
-    while (Date.now() - readyAt < 30_000) {
-      link = Boolean(await browser.read(`Boolean(document.querySelector("article.need"))`))
-      if (link) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-    assert.equal(link, true)
+    assert.equal(await waitForMounted(browser, 'Boolean(document.querySelector("article.need"))', { timeout: 30_000 }), true)
     await cycle("[data-slot='new'] button")
     await cycle("[data-slot='search'] button")
     await browser.read(`(() => { const row = document.querySelector("article.need"); row?.focus(); row?.click(); return true })()`)
@@ -174,17 +161,20 @@ test("needs me, search and composer fit 1280, 820 and 390", async (t) => {
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome)
   try {
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: WIDTHS[0], height: 900, deviceScaleFactor: 1, mobile: WIDTHS[0] < 480 })
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
+    assert.equal(await waitForMounted(browser, '(document.querySelector("[data-needs-title]")?.textContent ?? "").includes("Needs me")', { timeout: 60_000 }), true)
     for (const theme of ["dark", "light"] as const) {
       for (const width of WIDTHS) {
         await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
-        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
+        await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
         let title = ""
         await waitFor(async () => {
-          title = String(await browser.read(`document.querySelector("[data-needs-title]")?.textContent ?? ""`) ?? "")
-          return title.includes("Needs me")
+          const ready = Boolean(await browser.read(`window.innerWidth === ${width} && (${themeReadySource(theme)}) && (document.querySelector("[data-needs-title]")?.textContent ?? "").includes("Needs me")`))
+          if (ready) title = String(await browser.read(`document.querySelector("[data-needs-title]")?.textContent ?? ""`) ?? "")
+          return ready
         }, { timeout: 60_000, interval: 50 })
         assert.match(title, /Needs me/, `${theme} ${width}`)
-        await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
         const probe = await browser.read(`(() => {
           const unnamed = [...document.querySelectorAll("button, a")].filter((el) => {
             const text = (el.textContent || "").replace(/\\s+/g, " ").trim()
@@ -242,13 +232,8 @@ test("the card drawer loads the record title from the live server", async (t) =>
   const browser = await openChrome(chrome)
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&record=${card.id}` })
-    const readyAt = Date.now()
-    let title = ""
-    while (Date.now() - readyAt < 30_000) {
-      title = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? ""`) ?? "")
-      if (title.includes("Ledger drawer title")) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+    assert.equal(await waitForMounted(browser, '(document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? "").includes("Ledger drawer title")', { timeout: 30_000 }), true)
+    const title = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? ""`) ?? "")
     assert.equal(title, "Ledger drawer title")
     const history = await browser.read(`(() => {
       const drawer = document.querySelector(".drawer")
@@ -298,13 +283,7 @@ test("needs me count matches the shell badge and skips a queued action", async (
   const browser = await openChrome(chrome)
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
-    const readyAt = Date.now()
-    let listed = 0
-    while (Date.now() - readyAt < 30_000) {
-      listed = Number(await browser.read(`document.querySelectorAll("article.need").length`) ?? 0)
-      if (listed >= 2) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+    assert.equal(await waitForMounted(browser, 'document.querySelectorAll("article.need").length >= 2', { timeout: 30_000 }), true)
     const probe = await browser.read(`(() => ({
       count: (document.querySelector("[data-needs-count]")?.textContent || "").trim(),
       badge: (document.querySelector(".needs-badge")?.textContent || "").trim(),
@@ -341,13 +320,7 @@ test("needs me omits empty spec sections, shows a question reason once, and sepa
   try {
     await browser.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
-    const readyAt = Date.now()
-    let specText = ""
-    while (Date.now() - readyAt < 30_000) {
-      specText = String(await browser.read(`document.body.innerText`) ?? "")
-      if (specText.includes(spec.id) && specText.includes("T-4")) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+    assert.equal(await waitForMounted(browser, `document.body.innerText.includes(${JSON.stringify(spec.id)}) && document.body.innerText.includes("T-4")`, { timeout: 30_000 }), true)
     const probe = await browser.read(`(() => {
       const card = (id) => [...document.querySelectorAll("article.need")].find((el) => (el.textContent || "").includes(id))
       const specCard = card(${JSON.stringify(spec.id)})
@@ -377,32 +350,21 @@ test("needs me omits empty spec sections, shows a question reason once, and sepa
     assert.ok(countGap >= 0 && countGap < 24, `needs count gap ${countGap}`)
     await browser.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=home` })
-    const homeAt = Date.now()
-    let homePills: string[] = []
-    let homeLeft = -1
-    while (Date.now() - homeAt < 30_000) {
-      const home = await browser.read(`(() => {
-        const row = [...document.querySelectorAll("[data-needs-you] li")].find((el) => (el.textContent || "").includes("T-4"))
-        const screen = document.querySelector("main.screen")
-        return {
-          pills: row ? [...row.querySelectorAll(".pill")].map((el) => (el.textContent || "").trim()) : [],
-          left: screen ? screen.getBoundingClientRect().left : -1,
-        }
-      })()`) as { pills: string[]; left: number } | undefined
-      homePills = home?.pills ?? []
-      homeLeft = home?.left ?? -1
-      if (homePills.length) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+    assert.equal(await waitForMounted(browser, 'Boolean([...document.querySelectorAll("[data-needs-you] li")].find((el) => (el.textContent || "").includes("T-4")))', { timeout: 30_000 }), true)
+    const home = await browser.read(`(() => {
+      const row = [...document.querySelectorAll("[data-needs-you] li")].find((el) => (el.textContent || "").includes("T-4"))
+      const screen = document.querySelector("main.screen")
+      return {
+        pills: row ? [...row.querySelectorAll(".pill")].map((el) => (el.textContent || "").trim()) : [],
+        left: screen ? screen.getBoundingClientRect().left : -1,
+      }
+    })()`) as { pills: string[]; left: number }
+    const homePills = home.pills
+    const homeLeft = home.left
     assert.deepEqual(homePills, ["Waiting"])
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&domain=engineering&dscreen=board` })
-    const boardAt = Date.now()
-    let boardLeft = -1
-    while (Date.now() - boardAt < 30_000) {
-      const left = Number(await browser.read(`document.body.innerText.includes("T-4") ? document.querySelector("main.screen")?.getBoundingClientRect().left ?? -1 : -1`))
-      if (left >= 0) { boardLeft = left; break }
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
+    assert.equal(await waitForMounted(browser, 'document.body.innerText.includes("T-4") && (document.querySelector("main.screen")?.getBoundingClientRect().left ?? -1) >= 0', { timeout: 30_000 }), true)
+    const boardLeft = Number(await browser.read(`document.body.innerText.includes("T-4") ? document.querySelector("main.screen")?.getBoundingClientRect().left ?? -1 : -1`))
     assert.ok(Math.abs(homeLeft - boardLeft) <= 1, `column left home ${homeLeft} board ${boardLeft}`)
   } finally {
     await browser.close()
@@ -427,14 +389,7 @@ test("clicking Open spec opens the cited spec drawer", async (t) => {
   const browser = await openChrome(chrome)
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=needs` })
-    const readyAt = Date.now()
-    let link = false
-    while (Date.now() - readyAt < 30_000) {
-      link = Boolean(await browser.read(`Boolean([...document.querySelectorAll("a")].find((el) => (el.textContent || "").trim() === "Open spec"))`))
-      if (link) break
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-    assert.equal(link, true)
+    assert.equal(await waitForMounted(browser, 'Boolean([...document.querySelectorAll("a")].find((el) => (el.textContent || "").trim() === "Open spec"))', { timeout: 30_000 }), true)
     assert.equal(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? ""`), "")
     await browser.read(`[...document.querySelectorAll("a")].find((el) => (el.textContent || "").trim() === "Open spec")?.click(); true`)
     const openedAt = Date.now()
