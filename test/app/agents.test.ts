@@ -81,6 +81,8 @@ test("agents model computes lease meter, elapsed time, fallback counts, and over
   assert.equal(runnerLines[3]?.text, "Runner resumed")
   assert.equal(runnerLines[4]?.text, "Runner started")
   assert.equal(runnerLines.some((line) => line.text.includes("runner_")), false)
+  const spoken = ["runner_tool", "runner_start", "runner_paused"].map((verb) => formatRunnerEvents([{ verb, sentence: verb }])[0]?.text)
+  assert.deepEqual(spoken, ["Agent used a tool", "Runner start", "Runner paused"])
 })
 
 test("api client exposes typed getAgents, getSettings, getModels, and getAttachmentStorage", async () => {

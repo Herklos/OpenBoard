@@ -133,20 +133,23 @@ export function untilClock(until: string | null | undefined): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
 }
 
-function humanizeRunnerVerb(verb: string): string {
-  const words = verb.replace(/_/g, " ").trim()
-  if (!words) return ""
-  return words.charAt(0).toUpperCase() + words.slice(1)
+const RUNNER_ID = /^runner_[a-z0-9_]+$/
+
+function runnerSentence(verb: string, spoken: string): string {
+  const id = !spoken || spoken === verb || RUNNER_ID.test(spoken) ? (spoken && spoken !== verb ? spoken : verb) : ""
+  if (!id) return spoken
+  if (id === "runner_tool") return "Agent used a tool"
+  const words = id.replace(/_/g, " ").trim()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : spoken
 }
 
 export function formatRunnerEvents(events: { verb?: string; t?: string; sentence?: string; detail?: string }[]): RunnerEventLine[] {
   return events.filter((row) => (row.verb ?? "").startsWith("runner_")).map((row) => {
     const verb = row.verb ?? ""
-    const spoken = (row.sentence || row.detail || "").trim()
     return {
       verb,
       ...(row.t ? { t: row.t } : {}),
-      text: spoken || humanizeRunnerVerb(verb),
+      text: runnerSentence(verb, (row.sentence || row.detail || "").trim()),
     }
   })
 }

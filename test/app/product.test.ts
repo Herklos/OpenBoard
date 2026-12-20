@@ -57,11 +57,14 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
   assert.equal(ruleStatusMark(undefined), "Standard")
 })
 
-test("actionResultError accepts 200 and 202 and otherwise prefers sentence, then code", () => {
+test("actionResultError accepts 200 and 202 and otherwise prefers sentence, then outcome, then code", () => {
   assert.equal(actionResultError({ status: 200, sentence: "done" }), null)
   assert.equal(actionResultError({ status: 202, sentence: "queued" }), null)
   assert.equal(actionResultError({ status: 409, sentence: "Stale card", code: "conflict" }), "Stale card")
+  assert.equal(actionResultError({ status: 409, code: "context_stale", outcome: "Context changed since you loaded it." }), "Context changed since you loaded it.")
+  assert.equal(actionResultError({ status: 409, code: "context_stale", outcome: "context_stale" }), "context_stale")
   assert.equal(actionResultError({ status: 403, sentence: "", code: "forbidden" }), "forbidden")
+  assert.equal(actionResultError({ status: 500, outcome: "500" }), "Request failed (500)")
   assert.equal(actionResultError({ status: 500 }), "Request failed (500)")
 })
 

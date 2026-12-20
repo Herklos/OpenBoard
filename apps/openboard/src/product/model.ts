@@ -1,9 +1,17 @@
 import type { ContextPayload, ContextSuggestion, DecisionItem, RulesPayload, SignalItem, StatsPayload, StatsUsageRow } from "@openboard/api"
+import { actionErrorMessage } from "../board/card-model.ts"
 
-/** Non-2xx action bodies are failures even when the HTTP client resolves. */
-export function actionResultError(result: { status: number; sentence?: string; code?: string }): string | null {
+export function actionResultError(result: { status: number; sentence?: string; code?: string; outcome?: string }): string | null {
   if (result.status === 200 || result.status === 202) return null
-  return result.sentence || result.code || `Request failed (${result.status})`
+  const code = result.code?.trim() ?? ""
+  const outcome = result.outcome?.trim() ?? ""
+  const message = actionErrorMessage({
+    status: result.status,
+    sentence: result.sentence,
+    outcome: outcome && outcome !== code && outcome !== String(result.status) ? outcome : "",
+  })
+  if (message && message !== "Action failed") return message
+  return code || `Request failed (${result.status})`
 }
 
 export type ProductScreen = "signals" | "decisions" | "context"
