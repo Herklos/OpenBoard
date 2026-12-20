@@ -107,7 +107,7 @@ export function buildRunnerResumePayload(item: NeedItem): ActionBody | null {
 }
 
 export function resolveNeedActions(item: NeedItem): NeedAction[] {
-  if (item.id === "runner:daily_limit") return [{ verb: "navigate", label: "Raise limit", route: "/settings", needsNote: false }]
+  if (item.id === "runner:daily_limit") return [{ verb: "navigate", label: "Raise limit", route: "/settings?focus=daily-limit", needsNote: false }]
   if (loopGuard(item)) {
     return [
       { verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true },

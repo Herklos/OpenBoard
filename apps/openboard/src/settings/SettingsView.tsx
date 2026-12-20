@@ -1,0 +1,82 @@
+import { useState } from "react"
+import { Pressable, ScrollView, Text, View } from "react-native"
+import { useLocalSearchParams, useRouter } from "expo-router"
+import { Card, Pill } from "../components/ui"
+import { statusBadge } from "../instances/store"
+import { useInstances } from "../instances/context"
+import { useTheme, type SchemePreference } from "../theme"
+import { parseSettingsFocus } from "./model"
+import { useSettingsData } from "./use-settings-data"
+
+const THEMES: SchemePreference[] = ["system", "light", "dark"]
+const DENSITY = ["comfortable", "compact"] as const
+
+export function SettingsView() {
+  const { theme, preference, setPreference } = useTheme()
+  const { active } = useInstances()
+  const router = useRouter()
+  const focus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
+  const data = useSettingsData()
+  const [density, setDensity] = useState<(typeof DENSITY)[number]>("comfortable")
+  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
+  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize }
+  const hi = { borderWidth: 2, borderColor: theme.colors.accent }
+  const badge = statusBadge(active.status)
+  const go = (href: "/product/signals" | "/product/decisions" | "/product/context" | "/stats") => router.push(href)
+  const choice = (selected: boolean, label: string, onPress: () => void) => (
+    <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}><Pill tone={selected ? "accent" : "neutral"}>{label}</Pill></Pressable>
+  )
+  return (
+    <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+      <ScrollView contentContainerStyle={{ padding: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
+        <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Settings</Text>
+        {data.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
+
+        {!data.writeMode && !data.loading ? <Text style={muted}>Read-only.</Text> : null}
+        <Card>
+          <Text style={{ ...ink, fontWeight: "700" }}>Appearance</Text>
+          <Text style={muted}>Theme</Text>
+          <View accessibilityLabel="Theme" style={{ flexDirection: "row", gap: theme.space[2] }}>{THEMES.map((id) => choice(preference === id, id[0]!.toUpperCase() + id.slice(1), () => setPreference(id)))}</View>
+          <Text style={muted}>Density</Text>
+          <View accessibilityLabel="Density" style={{ flexDirection: "row", gap: theme.space[2] }}>{DENSITY.map((id) => choice(density === id, id[0]!.toUpperCase() + id.slice(1), () => setDensity(id)))}</View>
+        </Card>
+        <Card>
+          <Text style={{ ...ink, fontWeight: "700" }}>Instance</Text>
+          <Text style={ink}>{active.name}</Text>
+          <Pill tone={badge.tone}>{badge.label}</Pill>
+        </Card>
+        <Card>
+          <Text style={{ ...ink, fontWeight: "700" }}>Question routing</Text>
+          <Text style={ink}>{data.routing.label}</Text>
+          {data.routing.mode ? <Text style={muted}>{data.routing.mode}</Text> : null}
+          {data.routing.threshold !== null ? <Text style={muted}>{`Overrule ${data.routing.threshold}`}</Text> : null}
+        </Card>
+        <Card style={focus.focus === "daily-limit" ? hi : undefined}>
+          <Text style={{ ...ink, fontWeight: "700" }}>Runner & daily limit</Text>
+          <Text style={ink}>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</Text>
+          <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}`}</Text>
+        </Card>
+        <Card>
+          <Text style={{ ...ink, fontWeight: "700" }}>Model & provider fallbacks</Text>
+          {data.chains.map((row) => (
+            <View key={row.role} style={focus.focus === "fallbacks" && focus.role === row.role ? hi : undefined}>
+              <Text style={{ ...ink, fontWeight: "700" }}>{row.role}</Text>
+              <Text style={muted}>{row.model || "n/a"}</Text>
+              <Text style={ink}>{row.fallbacks.length ? row.fallbacks.join("\n") : "No fallbacks"}</Text>
+            </View>
+          ))}
+        </Card>
+        <Card>
+          <Text style={{ ...ink, fontWeight: "700" }}>Attachment storage</Text>
+          {data.storage ? <Text style={ink}>{`${data.storage.modeLabel}\n${data.storage.location}\n${data.storage.count} files\n${data.storage.usageText}`}</Text> : null}
+        </Card>
+        <Card>
+          <Text style={{ ...ink, fontWeight: "700" }}>Links</Text>
+          {([["Signals", "/product/signals"], ["Decisions", "/product/decisions"], ["Context", "/product/context"], ["Stats", "/stats"]] as const).map(([label, href]) => (
+            <Pressable key={href} accessibilityRole="link" onPress={() => go(href)}><Text style={{ color: theme.colors.accent, fontFamily: theme.fonts.sans }}>{label}</Text></Pressable>
+          ))}
+        </Card>
+      </ScrollView>
+    </View>
+  )
+}

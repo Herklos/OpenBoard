@@ -1,0 +1,90 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createApiClient, type FetchLike, type LiveAgent } from "../../packages/api/src/index.ts"
+import {
+  computeFallbackCounts,
+  extractAgentsSummary,
+  formatAgentElapsed,
+  formatEventOffset,
+  formatFallbackLink,
+  formatLeaseView,
+  formatRunnerEvents,
+  partitionAgents,
+  resolveOverrideUntil,
+} from "../../apps/openboard/src/agents/model.ts"
+
+const mockJson = (payload: unknown, status = 200): Response =>
+  new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } })
+
+test("agents model partitions active vs idle agents and summarizes runner metrics", () => {
+  const rows: LiveAgent[] = [
+    { role: "builder", state: "running", why: "Implementing A8", model: "grok-4.7", provider: "xai", startedAt: "2026-12-20T06:00:00Z", card: { id: "TASK-1", title: "A8" } },
+    { role: "reviewer", state: "idle", why: "Waiting for you on SPEC-2" },
+    { role: "planner", state: "idle", why: "No work ready" },
+  ]
+  const { active, idle } = partitionAgents(rows)
+  assert.deepEqual(active.map((a) => a.role), ["builder"])
+  assert.deepEqual(idle.map((a) => a.role), ["reviewer", "planner"])
+
+  const summary = extractAgentsSummary({
+    live: rows,
+    runner: { state: "on", why: "ok" },
+    roles: [{ name: "builder", dailyLimit: 50, startsToday: 12 }],
+    failuresToday: 2,
+    failureNote: "1 timeout",
+  })
+  assert.equal(summary.runningCount, 1)
+  assert.equal(summary.waitingCount, 1)
+  assert.equal(summary.failedToday, 2)
+  assert.equal(summary.runnerOn, true)
+  assert.equal(summary.capText, "50-session cap · 12 used")
+})
+
+test("agents model computes lease meter, elapsed time, fallback counts, and overrides", () => {
+  const now = Date.parse("2026-12-20T06:10:00Z")
+  assert.equal(formatAgentElapsed(65_000), "1m 5s")
+  assert.equal(formatEventOffset("2026-12-20T06:01:30Z", "2026-12-20T06:00:00Z"), "+1m 30s")
+
+  const lease = formatLeaseView("2026-12-20T06:00:00Z", "2026-12-20T06:12:00Z", now)
+  assert.equal(lease.warn, true)
+  assert.ok(lease.ratio > 0 && lease.ratio < 0.3)
+
+  const noLease = formatLeaseView(undefined, undefined, now)
+  assert.equal(noLease.left, "no lease")
+
+  const counts = computeFallbackCounts(
+    { values: { providers: ["xai", "openai"], "roles.builder.providers": ["xai"] }, models: { builder: "xai/grok-4.7" } },
+    { roles: { builder: { providers: ["xai"] }, reviewer: { providers: ["xai", "openai"] } } },
+  )
+  assert.deepEqual(counts, { builder: 1, reviewer: 2 })
+  assert.equal(formatFallbackLink(0), "No fallbacks ›")
+  assert.equal(formatFallbackLink(1), "+1 fallback ›")
+  assert.equal(formatFallbackLink(3), "+3 fallbacks ›")
+
+  assert.equal(resolveOverrideUntil([{ role: "builder", until: "2026-12-20T08:00:00Z" }], "builder"), "2026-12-20T08:00:00Z")
+  assert.equal(resolveOverrideUntil([], "builder"), null)
+  assert.deepEqual(formatRunnerEvents([{ verb: "runner_start", t: "2026-12-20T06:00:00Z" }, { verb: "card_moved" }]).length, 1)
+})
+
+test("api client exposes typed getAgents, getSettings, getModels, and getAttachmentStorage", async () => {
+  const seen: string[] = []
+  const fetchImpl: FetchLike = async (input) => {
+    const url = typeof input === "string" ? input : input.toString()
+    seen.push(url)
+    if (url.endsWith("/api/settings")) return mockJson({ values: {}, write: true })
+    if (url.endsWith("/api/models")) return mockJson({ roles: {} })
+    if (url.endsWith("/api/attachments/storage")) return mockJson({ mode: "local", bytes: 0 })
+    return mockJson({ agents: [] })
+  }
+  const client = createApiClient({ baseUrl: "http://127.0.0.1:4311", fetch: fetchImpl })
+  await client.getAgents()
+  await client.getSettings()
+  await client.getModels()
+  await client.getAttachmentStorage()
+  assert.deepEqual(seen, [
+    "http://127.0.0.1:4311/api/agents",
+    "http://127.0.0.1:4311/api/settings",
+    "http://127.0.0.1:4311/api/models",
+    "http://127.0.0.1:4311/api/attachments/storage",
+  ])
+})

@@ -1,0 +1,44 @@
+import { Text, View } from "react-native"
+import type { ContextPayload, RuleItem } from "@openboard/api"
+import { Button, Card } from "../components/ui"
+import { useTheme } from "../theme"
+import { suggestionSummary } from "./model"
+
+export function ContextSection({ context, rules, writeMode, onDecide }: {
+  context: ContextPayload | null
+  rules: RuleItem[]
+  writeMode: boolean
+  onDecide: (id: string, action: "suggestion.approve" | "suggestion.refuse") => void
+}) {
+  const { theme } = useTheme()
+  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
+  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans }
+  const pending = (context?.suggestions ?? []).filter((row) => row.status === "pending" || row.status === "revising")
+  const fields = [["Pitch", context?.pitch], ["Stage", context?.stage], ["Focus", context?.focus], ["Guidance", context?.guidance]] as const
+  return (
+    <View style={{ gap: theme.space[2] }}>
+      <Card>{fields.map(([label, value]) => <Text key={label} style={ink}>{`${label}: ${value || "—"}`}</Text>)}</Card>
+      <Card>
+        <Text style={{ ...ink, fontWeight: "700" }}>Notes</Text>
+        {(context?.notes ?? []).map((note) => <Text key={note.id} style={ink}>{`${note.title} · ${note.author ?? ""} · ${note.date ?? ""}\n${note.text}`}</Text>)}
+        {context?.notes?.length ? null : <Text style={muted}>No notes.</Text>}
+      </Card>
+      <Card>
+        <Text style={{ ...ink, fontWeight: "700" }}>Pending suggestions</Text>
+        {pending.map((row) => (
+          <View key={row.id}>
+            <Text style={ink}>{suggestionSummary(row)}</Text>
+            {writeMode ? <View style={{ flexDirection: "row", gap: 8 }}><Button size="sm" onPress={() => onDecide(row.id, "suggestion.approve")}>Accept</Button><Button size="sm" variant="secondary" onPress={() => onDecide(row.id, "suggestion.refuse")}>Refuse</Button></View> : <Text style={muted}>Read-only.</Text>}
+          </View>
+        ))}
+        {pending.length ? null : <Text style={muted}>No pending suggestions.</Text>}
+      </Card>
+      {(context?.refused ?? []).length ? <Card><Text style={{ ...ink, fontWeight: "700" }}>Refused</Text>{context?.refused?.map((row) => <Text key={row.id} style={muted}>{suggestionSummary(row)}</Text>)}</Card> : null}
+      <Card>
+        <Text style={{ ...ink, fontWeight: "700" }}>Rules</Text>
+        {rules.map((rule) => <Text key={rule.id} style={ink}>{`${rule.id} ${rule.text} ${rule.scope || rule.source || ""}`}</Text>)}
+        {rules.length ? null : <Text style={muted}>No rules.</Text>}
+      </Card>
+    </View>
+  )
+}

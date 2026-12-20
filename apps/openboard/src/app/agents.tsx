@@ -1,5 +1,5 @@
-import { Place } from "../components/shell"
+import { AgentsView } from "../agents/AgentsView"
 
 export default function Agents() {
-  return <Place title="Agents" copy="Runners working this board." />
+  return <AgentsView />
 }

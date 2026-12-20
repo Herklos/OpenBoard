@@ -1,0 +1,194 @@
+import type { ContextPayload, DecisionItem, RulesPayload, SignalItem, StatsPayload, StatsUsageRow } from "@openboard/api"
+
+export type ProductScreen = "signals" | "decisions" | "context"
+export type StatsSince = "7d" | "30d"
+export type DecisionFilter = "all" | "needs" | "decided" | "superseded"
+export type SignalStatus = "new" | "progress" | "shipped" | "closed"
+
+const SCREENS: ProductScreen[] = ["signals", "decisions", "context"]
+
+const SIGNAL_LABEL: Record<string, string> = {
+  new: "New",
+  progress: "In progress",
+  shipped: "Shipped",
+  closed: "Closed",
+}
+
+const DECISION_LABEL: Record<string, string> = {
+  all: "All",
+  needs: "Needs you",
+  decided: "Decided",
+  superseded: "Superseded",
+  open: "Open",
+}
+
+export type ContextRulesSummary = {
+  noteCount: number
+  pendingSuggestionCount: number
+  ruleCount: number
+  hasContext: boolean
+}
+
+export type StatsModelRow = {
+  name: string
+  model: string
+  provider: string
+  tokens: number
+  cost: number
+  sharePct: number
+}
+
+export type StatsSummary = {
+  cardsFinished: number
+  kinds: string
+  cycleText: string
+  tokens: number
+  tokensText: string
+  spend: number
+  spendText: string
+  dayPeak: number
+  days: number[]
+  requeued: number
+  held: number
+  noTime: boolean
+  time: { working: number; you: number; merge: number; held: number }
+  models: StatsModelRow[]
+  occupancy: number[]
+  maxParallel: number
+}
+
+export function normalizeProductScreen(value: string | undefined): ProductScreen {
+  return SCREENS.includes(value as ProductScreen) ? value as ProductScreen : "signals"
+}
+
+export function productTabLabel(tab: ProductScreen, count = 0): string {
+  if (tab === "signals") return "Signals"
+  if (tab === "decisions") return "Decisions"
+  return count > 0 ? `Context ${count}` : "Context"
+}
+
+export function signalStatusLabel(status: string): string {
+  return SIGNAL_LABEL[status] ?? status
+}
+
+export function decisionStatusLabel(status: string): string {
+  return DECISION_LABEL[status] ?? status
+}
+
+export function normalizeStatsSince(value: string | undefined): StatsSince {
+  return value === "30d" ? "30d" : "7d"
+}
+
+export function summarizeContextRules(context: ContextPayload, rules: RulesPayload | null | undefined): ContextRulesSummary {
+  const notes = context.notes ?? []
+  const pending = (context.suggestions ?? []).filter((row) => row.status === "pending" || row.status === "revising")
+  const ruleCount = rules?.rules?.length ?? 0
+  const hasContext = Boolean(context.pitch || context.stage || context.focus || context.guidance || notes.length || pending.length)
+  return { noteCount: notes.length, pendingSuggestionCount: pending.length, ruleCount, hasContext }
+}
+
+export function suggestionSummary(row: { summary?: string; reason?: string; title?: string; to?: string; target?: string }): string {
+  return row.summary || row.reason || row.title || row.to || row.target || "Suggestion"
+}
+
+export function formatSignalAge(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return ""
+  if (seconds < 60) return `${Math.floor(seconds)}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return `${hours}h`
+  return `${Math.floor(hours / 24)}d`
+}
+
+export function formatCount(value: number): string {
+  if (!Number.isFinite(value)) return "0"
+  const abs = Math.abs(value)
+  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
+  if (abs >= 10_000) return `${Math.round(value / 1000)}k`
+  if (abs >= 1000) return `${(value / 1000).toFixed(1)}k`
+  return String(Math.round(value))
+}
+
+export function formatSpend(value: number): string {
+  if (!Number.isFinite(value)) return "n/a"
+  return `$${value.toFixed(2)}`
+}
+
+export function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return "n/a"
+  const total = Math.floor(ms / 1000)
+  const hours = Math.floor(total / 3600)
+  const minutes = Math.floor((total % 3600) / 60)
+  if (hours > 0) return minutes ? `${hours}h ${minutes}m` : `${hours}h`
+  if (minutes > 0) return `${minutes}m`
+  return `${total}s`
+}
+
+function splitModel(name: string): { model: string; provider: string } {
+  const cut = name.indexOf("/")
+  if (cut < 0) return { model: name, provider: "not reported" }
+  return { provider: name.slice(0, cut), model: name.slice(cut + 1) }
+}
+
+export function buildStatsSummary(payload: StatsPayload): StatsSummary {
+  const days = Array.isArray(payload.chart?.days) ? payload.chart.days : []
+  const time = {
+    working: Number(payload.chart?.timeMs?.working) || 0,
+    you: Number(payload.chart?.timeMs?.you) || 0,
+    merge: Number(payload.chart?.timeMs?.merge) || 0,
+    held: Number(payload.chart?.timeMs?.held) || 0,
+  }
+  const usage = payload.usage && typeof payload.usage === "object" ? payload.usage : undefined
+  const entries = Object.entries(usage?.byModel ?? {})
+  const maxCost = Math.max(0, ...entries.map(([, row]) => (typeof row.cost === "number" ? row.cost : 0)))
+  const models = entries.map(([name, row]) => modelRow(name, row, maxCost))
+  const totalTokens = typeof usage?.total?.total === "number" ? usage.total.total : models.reduce((sum, row) => sum + row.tokens, 0)
+  const totalSpend = typeof usage?.total?.cost === "number" ? usage.total.cost : models.reduce((sum, row) => sum + row.cost, 0)
+  const kinds = Object.entries(payload.finished?.byKind ?? {}).map(([kind, count]) => `${count} ${kind}`).join(", ")
+  const median = payload.finished?.medianMs
+  return {
+    cardsFinished: payload.finished?.count ?? 0,
+    kinds,
+    cycleText: typeof median === "number" ? formatDuration(median) : "n/a",
+    tokens: totalTokens,
+    tokensText: formatCount(totalTokens),
+    spend: totalSpend,
+    spendText: typeof usage?.total?.cost === "number" || models.length ? formatSpend(totalSpend) : "n/a",
+    dayPeak: days.length ? Math.max(...days) : 0,
+    days,
+    requeued: payload.requeued ?? 0,
+    held: payload.held ?? 0,
+    noTime: time.working + time.you + time.merge + time.held === 0,
+    time,
+    models,
+    occupancy: Array.isArray(payload.chart?.occupancy) ? payload.chart.occupancy : [],
+    maxParallel: payload.chart?.maxParallel ?? 0,
+  }
+}
+
+function modelRow(name: string, row: StatsUsageRow, maxCost: number): StatsModelRow {
+  const named = splitModel(name)
+  const cost = typeof row.cost === "number" ? row.cost : 0
+  return {
+    name,
+    model: named.model,
+    provider: named.provider,
+    tokens: typeof row.total === "number" ? row.total : 0,
+    cost,
+    sharePct: maxCost > 0 && typeof row.cost === "number" ? Math.round(row.cost / maxCost * 100) : 0,
+  }
+}
+
+export function signalTone(item: SignalItem): "info" | "warn" | "ok" | "neutral" {
+  if (item.status === "progress") return "warn"
+  if (item.status === "shipped") return "ok"
+  if (item.status === "new") return "info"
+  return "neutral"
+}
+
+export function decisionTone(item: DecisionItem): "warn" | "ok" | "neutral" {
+  if (item.status === "needs") return "warn"
+  if (item.status === "decided") return "ok"
+  return "neutral"
+}

@@ -215,7 +215,8 @@ export type PulseDomain = {
 
 export type Pulse = { domains: PulseDomain[] }
 
-export type Agents = { agents: unknown[]; usageToday?: string; version?: number; error?: string }
+export type { Agents, AgentsPayload, AgentLease, AgentRecentEvent, LiveAgent, SettingsPayload, ModelRole, ModelsPayload, StoragePayload, SignalItem, SignalsPayload, DecisionItem, DecisionsPayload, ContextNote, ContextSuggestion, ContextPayload, RuleItem, RulesPayload, StatsUsageRow, StatsPayload } from "./screens.ts"
+
 
 export type CardEvent = {
   seq: number

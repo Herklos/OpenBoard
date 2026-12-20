@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ApiError, type ContextPayload, type DecisionItem, type RuleItem, type RulesPayload, type SignalItem, type StatsPayload } from "@openboard/api"
+import { useInstances } from "../instances/context"
+import { buildStatsSummary, normalizeStatsSince, summarizeContextRules, type ProductScreen, type StatsSince, type StatsSummary } from "./model"
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : "Request failed"
+}
+
+function ignored(error: unknown): boolean {
+  return error instanceof ApiError && error.kind === "aborted"
+}
+
+export type ProductData = {
+  loading: boolean
+  error: string | null
+  writeMode: boolean
+  signals: SignalItem[]
+  signalCounts: Record<string, number>
+  decisions: DecisionItem[]
+  decisionCounts: Record<string, number>
+  context: ContextPayload | null
+  rules: RuleItem[]
+  pendingCount: number
+  refresh: () => void
+  decide: (id: string, action: "suggestion.approve" | "suggestion.refuse") => Promise<void>
+}
+
+export function useProductData(screen: ProductScreen, signalStatus: string, decisionStatus: string): ProductData {
+  const { client } = useInstances()
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [writeMode, setWriteMode] = useState(false)
+  const [signals, setSignals] = useState<SignalItem[]>([])
+  const [signalCounts, setSignalCounts] = useState<Record<string, number>>({})
+  const [decisions, setDecisions] = useState<DecisionItem[]>([])
+  const [decisionCounts, setDecisionCounts] = useState<Record<string, number>>({})
+  const [context, setContext] = useState<ContextPayload | null>(null)
+  const [rules, setRules] = useState<RuleItem[]>([])
+  const [pendingCount, setPendingCount] = useState(0)
+  const loadRef = useRef<(() => void) | null>(null)
+  const refresh = useCallback(() => { loadRef.current?.() }, [])
+
+  useEffect(() => {
+    let live = true
+    let reqId = 0
+    let inFlight: AbortController | null = null
+    const load = () => {
+      const id = ++reqId
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      const signal = request.signal
+      const jobs: Promise<void>[] = [
+        client.getSnapshot({ signal }).then((snapshot) => {
+          if (!live || id !== reqId) return
+          setWriteMode(snapshot.write === true)
+        }),
+        client.getContext({ signal }).then((body) => {
+          if (!live || id !== reqId) return
+          setContext(body)
+          setPendingCount(summarizeContextRules(body, { rules: [] }).pendingSuggestionCount)
+        }).catch(() => undefined),
+      ]
+      if (screen === "signals") {
+        jobs.push(client.getSignals({ status: signalStatus, signal }).then((body) => {
+          if (!live || id !== reqId) return
+          setSignals(body.items ?? [])
+          setSignalCounts(body.counts ?? {})
+        }))
+      }
+      if (screen === "decisions") {
+        jobs.push(client.getDecisions({ status: decisionStatus === "all" ? undefined : decisionStatus, signal }).then((body) => {
+          if (!live || id !== reqId) return
+          setDecisions(body.items ?? [])
+          setDecisionCounts(body.counts ?? {})
+        }))
+      }
+      if (screen === "context") {
+        jobs.push(client.getRules({ signal }).then((body: RulesPayload) => {
+          if (!live || id !== reqId) return
+          setRules(body.rules ?? [])
+        }))
+      }
+      Promise.all(jobs).then(() => {
+        if (!live || id !== reqId) return
+        setError(null)
+        setLoading(false)
+      }).catch((reason: unknown) => {
+        if (!live || id !== reqId || ignored(reason)) return
+        setError(message(reason))
+        setLoading(false)
+      })
+    }
+    loadRef.current = load
+    load()
+    return () => {
+      live = false
+      loadRef.current = null
+      inFlight?.abort()
+    }
+  }, [client, screen, signalStatus, decisionStatus])
+
+  const decide = useCallback(async (id: string, action: "suggestion.approve" | "suggestion.refuse") => {
+    await client.postAction({ action, id })
+    loadRef.current?.()
+  }, [client])
+
+  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, pendingCount, refresh, decide }
+}
+
+export type StatsData = {
+  loading: boolean
+  error: string | null
+  since: StatsSince
+  summary: StatsSummary | null
+}
+
+export function useStatsData(since: StatsSince): StatsData {
+  const { client } = useInstances()
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [summary, setSummary] = useState<StatsSummary | null>(null)
+  const loadRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    let live = true
+    let reqId = 0
+    let inFlight: AbortController | null = null
+    const load = () => {
+      const id = ++reqId
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      client.getStats({ since: normalizeStatsSince(since), signal: request.signal }).then((body: StatsPayload) => {
+        if (!live || id !== reqId) return
+        setSummary(buildStatsSummary(body))
+        setError(null)
+        setLoading(false)
+      }).catch((reason: unknown) => {
+        if (!live || id !== reqId || ignored(reason)) return
+        setError(message(reason))
+        setLoading(false)
+      })
+    }
+    loadRef.current = load
+    load()
+    return () => {
+      live = false
+      loadRef.current = null
+      inFlight?.abort()
+    }
+  }, [client, since])
+
+  return { loading, error, since, summary }
+}

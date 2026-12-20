@@ -1,0 +1,85 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import { ApiError, type ModelsPayload, type SettingsPayload, type StoragePayload } from "@openboard/api"
+import { useInstances } from "../instances/context"
+import { buildFallbackRoleRows, buildRoutingSummary, buildRunnerLimitSummary, buildStorageSummary, type FallbackRoleRow, type RoutingSummary, type RunnerLimitSummary, type StorageSummary } from "./model"
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : "Request failed"
+}
+
+function ignored(error: unknown): boolean {
+  return error instanceof ApiError && error.kind === "aborted"
+}
+
+export type SettingsData = {
+  loading: boolean
+  error: string | null
+  writeMode: boolean
+  routing: RoutingSummary
+  limit: RunnerLimitSummary
+  chains: FallbackRoleRow[]
+  storage: StorageSummary | null
+  refresh: () => void
+}
+
+const EMPTY_ROUTING: RoutingSummary = { mode: "", label: "Not set", threshold: null }
+const EMPTY_LIMIT: RunnerLimitSummary = { dailyLimit: null, startsToday: 0, paused: false }
+
+export function useSettingsData(): SettingsData {
+  const { client } = useInstances()
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [writeMode, setWriteMode] = useState(false)
+  const [routing, setRouting] = useState<RoutingSummary>(EMPTY_ROUTING)
+  const [limit, setLimit] = useState<RunnerLimitSummary>(EMPTY_LIMIT)
+  const [chains, setChains] = useState<FallbackRoleRow[]>([])
+  const [storage, setStorage] = useState<StorageSummary | null>(null)
+  const loadRef = useRef<(() => void) | null>(null)
+  const refresh = useCallback(() => { loadRef.current?.() }, [])
+
+  useEffect(() => {
+    let live = true
+    let reqId = 0
+    let inFlight: AbortController | null = null
+    const load = () => {
+      const id = ++reqId
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      const signal = request.signal
+      Promise.all([
+        client.getSettings({ signal }),
+        client.getModels({ signal }).catch(() => null as ModelsPayload | null),
+        client.getAttachmentStorage({ signal }).catch(() => null as StoragePayload | null),
+        client.getSnapshot({ signal }),
+      ]).then(([settings, models, store, snapshot]) => {
+        if (!live || id !== reqId) return
+        const facts = snapshot.views.todayFacts as { sessions?: number } | undefined
+        setWriteMode(snapshot.write === true || settings.write === true)
+        setRouting(buildRoutingSummary(settings))
+        setLimit(buildRunnerLimitSummary({
+          values: settings.values,
+          paused: settings.paused === true || snapshot.runner?.state === "paused",
+          startsToday: typeof facts?.sessions === "number" ? facts.sessions : 0,
+        }))
+        setChains(buildFallbackRoleRows(settings, models))
+        setStorage(store ? buildStorageSummary({ ...store, mode: store.mode ?? (store.commit ? "git" : "local"), dir: store.dir ?? ".board/attachments" }) : null)
+        setError(null)
+        setLoading(false)
+      }).catch((reason: unknown) => {
+        if (!live || id !== reqId || ignored(reason)) return
+        setError(message(reason))
+        setLoading(false)
+      })
+    }
+    loadRef.current = load
+    load()
+    return () => {
+      live = false
+      loadRef.current = null
+      inFlight?.abort()
+    }
+  }, [client])
+
+  return { loading, error, writeMode, routing, limit, chains, storage, refresh }
+}
