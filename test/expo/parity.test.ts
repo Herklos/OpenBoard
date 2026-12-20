@@ -49,7 +49,7 @@ const ROUTES = [
   { name: "board", expo: "/x/board", preact: "/#/board", shared: ["Dark mode contrast tokens"], expoOnly: ["Roadmap"] },
   { name: "roadmap", expo: "/x/?view=roadmap", preact: "/#/board/roadmap", shared: ["v0.13 Unified App"], expoOnly: [] },
   { name: "needs", expo: "/x/needs", preact: "/#/needs", shared: ["Dark mode contrast tokens", "Offline queue backoff", "Default timeout value?"], expoOnly: [] },
-  { name: "activity", expo: "/x/activity", preact: "/#/activity", shared: ["T-1", "S-1", "View log ·"], expoOnly: ["Today ·"] },
+  { name: "activity", expo: "/x/activity", preact: "/#/activity", shared: ["T-1", "S-1", "View log ·"], expoOnly: [] },
   { name: "agents", expo: "/x/agents", preact: "/#/agents", shared: ["planner", "builder"], expoOnly: ["Agents"] },
   { name: "settings", expo: "/x/settings", preact: "/#/settings", shared: ["Settings", "Appearance", "Runner"], expoOnly: ["Model & provider fallbacks", "20-session cap", "Agents"] },
   { name: "product/signals", expo: "/x/product/signals", preact: "/#/product/signals", shared: ["Mobile users report slow initial load"], expoOnly: [] },
@@ -131,7 +131,7 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
       if (message.method === "Log.entryAdded" && message.params?.entry?.level === "error") {
         const text = message.params.entry.text ?? "log error"
         const url = message.params.entry.url ?? ""
-        if (/\/api\//.test(url) || /401 \(Unauthorized\)/.test(text)) return
+        if (/401 \(Unauthorized\)/.test(text)) return
         cdpErrors.push(text)
       }
     })
@@ -203,6 +203,15 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
           const check = JSON.parse(String(await chrome.read(`JSON.stringify({ scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth, bg: getComputedStyle(document.querySelector('[data-testid="app-shell"]')).backgroundColor })`))) as { scrollW: number; clientW: number; bg: string }
           assert.ok(check.scrollW <= check.clientW + 1, `Expo ${vp.name} ${scheme.name} ${route.name} overflow: ${check.scrollW} > ${check.clientW}`)
           assert.equal(check.bg, scheme.bg, `Expo ${vp.name} ${scheme.name} ${route.name} applies ${scheme.name} theme surface`)
+          if (vp.mobile) {
+            const phoneNav = JSON.parse(String(await chrome.read(`JSON.stringify((() => {
+              const tabs = [...document.querySelectorAll('[role=tab]')].map((e) => (e.getAttribute('aria-label') || '').trim());
+              return { agents: tabs.includes('Agents'), needs: tabs.includes('Needs me'), settings: tabs.includes('Settings'), stage: tabs.some((t) => /^(Needs me|Draft|Ready|Running|Review|Done) \\(\\d+\\)$/.test(t)) };
+            })())`))) as { agents: boolean; needs: boolean; settings: boolean; stage: boolean }
+            assert.equal(phoneNav.agents, false, `Expo ${vp.name} ${scheme.name} ${route.name} phone bottom nav omits Agents`)
+            assert.equal(phoneNav.needs && phoneNav.settings, true, `Expo ${vp.name} ${scheme.name} ${route.name} phone bottom nav present`)
+            if (route.name === "board") assert.equal(phoneNav.stage, true, `Expo ${vp.name} ${scheme.name} board phone stage tabs present`)
+          }
           if (route.name === "board") {
             await clickCenter(chrome, 'document.querySelector(\'[aria-label="Open S-2 Dark mode contrast tokens"]\')')
             assert.equal(await chrome.until('document.querySelector(\'[data-testid="card-detail"]\') && document.querySelector(\'[data-testid="card-detail"]\').innerText.includes("Dark mode contrast tokens")'), true, `Expo ${vp.name} ${scheme.name} card detail opens`)
@@ -220,6 +229,12 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
           }
           const pCheck = JSON.parse(String(await chrome.read(`JSON.stringify({ scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth })`))) as { scrollW: number; clientW: number }
           assert.ok(pCheck.scrollW <= pCheck.clientW + 1, `Preact ${vp.name} ${scheme.name} ${route.name} overflow: ${pCheck.scrollW} > ${pCheck.clientW}`)
+          if (vp.mobile) {
+            assert.equal(await chrome.until('(() => { const nav = document.querySelector("[data-bottom]"); return Boolean(nav && getComputedStyle(nav).display === "flex"); })()'), true, `Preact ${vp.name} ${scheme.name} ${route.name} bottom navigation visible`)
+            if (route.name === "board") {
+              assert.equal(await chrome.until('(() => { const sw = document.querySelector("[data-col-switch]"); return Boolean(sw && getComputedStyle(sw).display === "flex"); })()'), true, `Preact ${vp.name} ${scheme.name} board phone column switch visible`)
+            }
+          }
           if (route.name === "board") {
             await clickCenter(chrome, '[...document.querySelectorAll("a.bcard-title")].find((e) => e.innerText.includes("Dark mode contrast tokens"))')
             assert.equal(await chrome.until('Boolean(document.getElementById("card-title")) && document.getElementById("card-title").innerText.includes("Dark mode contrast tokens") && Boolean(document.querySelector(\'[aria-label^="Close"]\'))'), true, `Preact ${vp.name} ${scheme.name} card detail opens`)
@@ -249,10 +264,23 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
 
     await chrome.send("Page.navigate", { url: `${base}/x/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
+    await clickCenter(chrome, 'document.querySelector(\'input[aria-label="Filter by role, card or tag"]\')')
+    await chrome.read(`(() => {
+      const input = document.querySelector('input[aria-label="Filter by role, card or tag"]');
+      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      set.call(input, "builder");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return input.value;
+    })()`)
+    assert.equal(await chrome.until('location.search.includes("q=builder") && document.querySelector(\'input[aria-label="Filter by role, card or tag"]\')?.value === "builder"'), true, "Expo activity search debounce commits q= to URL")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.includes("View log ·"))')
     assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("npm test -- retry") && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("Step 1")'), true, "Expo SessionLogSheet renders seeded transcript")
+    assert.equal(await chrome.until('location.search.includes("q=builder") && location.search.includes("session=")'), true, "Expo session drawer ack keeps committed search in URL")
+    const activitySearchUrl = String(await chrome.read("location.pathname + location.search"))
     await clickCenter(chrome, 'document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\')')
     assert.equal(await chrome.until('!document.querySelector(\'[data-testid="session-log"]\')'), true, "Expo SessionLogSheet closes")
+    await chrome.send("Page.navigate", { url: `${base}${activitySearchUrl}` })
+    assert.equal(await chrome.until('location.search.includes("q=builder") && document.querySelector(\'input[aria-label="Filter by role, card or tag"]\')?.value === "builder" && document.body.innerText.includes("T-1")'), true, "Expo reload restores committed activity search from URL")
     await assertNoErrors(chrome, "Expo 1440 dark activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/activity` })

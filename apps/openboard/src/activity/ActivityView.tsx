@@ -43,6 +43,11 @@ export function ActivityView() {
     if (step.action === "ack-local") {
       prevIncomingRef.current = incomingRoute
       pendingWriteRef.current = null
+      const follow = nextActivitySyncAction(incomingRoute, incomingRoute, local, draftRef.current, null)
+      if (follow.action === "set-params") {
+        pendingWriteRef.current = local
+        router.setParams(follow.params)
+      }
       return
     }
     if (step.action === "apply-incoming") {

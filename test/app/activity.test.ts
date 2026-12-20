@@ -331,6 +331,22 @@ test("activity search draft round-trip keeps trailing space across local URL ack
   assert.equal(typed, "builder ")
 })
 
+test("drawer ack still writes a search that committed in the same turn", () => {
+  const prev = DEFAULT_ACTIVITY_ROUTE
+  const drawerWrite = { ...DEFAULT_ACTIVITY_ROUTE, session: "s-build-1" }
+  const withSearch = { query: { range: "24h" as const, filter: "all" as const, q: "builder" }, session: "s-build-1", card: null }
+  const echo = nextActivitySyncAction(prev, drawerWrite, withSearch, "builder ", drawerWrite)
+  assert.deepEqual(echo, { action: "ack-local" })
+  const follow = nextActivitySyncAction(drawerWrite, drawerWrite, withSearch, "builder ", null)
+  assert.equal(follow.action, "set-params")
+  if (follow.action === "set-params") {
+    assert.equal(follow.params.q, "builder")
+    assert.equal(follow.params.session, "s-build-1")
+  }
+  const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
+  assert.match(activity, /ack-local[\s\S]*nextActivitySyncAction\(incomingRoute, incomingRoute, local/)
+})
+
 test("filtered navigation applies incoming drawer close over unacked local open", () => {
   const prev = DEFAULT_ACTIVITY_ROUTE
   const localOpen = { ...DEFAULT_ACTIVITY_ROUTE, session: "s-build-1" }
