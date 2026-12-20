@@ -69,6 +69,50 @@ export function formatUsage(record: Record<string, unknown>): string {
 
 type CardEventPage = { events: CardEvent[]; next?: number }
 
+export function mergeCardEvents(prev: CardEvent[], incoming: CardEvent[]): CardEvent[] {
+  const bySeq = new Map(prev.map((event) => [event.seq, event]))
+  for (const event of incoming) bySeq.set(event.seq, event)
+  return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
+}
+
+export function timelineAfterEventsPage(
+  prev: { events: CardEvent[]; truncated: boolean; error: string | null },
+  page: { events: CardEvent[]; truncated?: boolean },
+  initial: boolean,
+): { events: CardEvent[]; truncated: boolean } {
+  const replace = initial || prev.events.length === 0
+  const recover = replace || prev.error !== null
+  return {
+    events: replace ? page.events : mergeCardEvents(prev.events, page.events),
+    truncated: recover ? page.truncated === true : prev.truncated,
+  }
+}
+
+export function createActionGuard(initial: string | null = null) {
+  let locked = false
+  let card: string | null = initial
+  return {
+    align(next: string | null): boolean {
+      if (card === next) return false
+      card = next
+      locked = false
+      return true
+    },
+    start(current: string | null): string | null {
+      if (!current || locked) return null
+      locked = true
+      card = current
+      return current
+    },
+    finish(startedFor: string | null, current: string | null) {
+      if (startedFor !== null && current === startedFor) locked = false
+    },
+    locked(): boolean {
+      return locked
+    },
+  }
+}
+
 export async function fetchOlderCardEvents(
   getPage: (after: number) => Promise<CardEventPage>,
   minSeq: number,

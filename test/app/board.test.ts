@@ -33,6 +33,8 @@ import {
   formatTimelineAt,
   mergeTimelineEvents,
   resolveCardActions,
+  createActionGuard,
+  timelineAfterEventsPage,
 } from "../../apps/openboard/src/board/card-model.ts"
 
 function mockFetch(responseBody: unknown): { fetch: FetchLike; urls: string[] } {
@@ -138,6 +140,8 @@ test("card formatting helpers and one-tap payloads", () => {
 
   assert.equal(formatCardReason("TASK-1", "TASK-1: waiting on review"), "Waiting on review")
   assert.equal(formatCardReason("TASK-1", "Needs approval"), "Needs approval")
+  assert.equal(formatCardReason("T-3", "T-3 can't start: can't start: needs an approved spec"), "Can't start: needs an approved spec")
+  assert.equal(formatCardReason("T-3", "T-30 is a different card"), "T-30 is a different card")
 
   const now = Date.parse("2026-12-19T12:00:00Z")
   assert.equal(
@@ -255,18 +259,55 @@ test("search resync keeps a pending edit and applies an external query when idle
   assert.equal(boardHasNoCards([{ cards: [{}] }], { failed: 0, cancelled: 0 }), false)
 })
 
-test("card detail drops in-flight action state on card change and clears the note after success", () => {
+test("ready events error then a soft retry restores truncation", () => {
+  const readyWithEventsError = { events: [] as { seq: number; verb: string }[], truncated: false, error: "Events failed" }
+  const retried = timelineAfterEventsPage(
+    readyWithEventsError,
+    { events: [{ seq: 4, verb: "edit" }, { seq: 9, verb: "review" }], truncated: true },
+    false,
+  )
+  assert.equal(retried.truncated, true)
+  assert.deepEqual(retried.events.map((event) => event.seq), [4, 9])
+
+  const loadedOlder = timelineAfterEventsPage(
+    { events: [{ seq: 1, verb: "created" }, { seq: 9, verb: "review" }], truncated: false, error: null },
+    { events: [{ seq: 10, verb: "done" }], truncated: true },
+    false,
+  )
+  assert.equal(loadedOlder.truncated, false)
+  assert.deepEqual(loadedOlder.events.map((event) => event.seq), [1, 9, 10])
+
+  const afterEventsErrorWithHistory = timelineAfterEventsPage(
+    { events: [{ seq: 9, verb: "review" }], truncated: false, error: "Events failed" },
+    { events: [{ seq: 9, verb: "review" }], truncated: true },
+    false,
+  )
+  assert.equal(afterEventsErrorWithHistory.truncated, true)
+})
+
+test("action guard drops the lock on card change and ignores a stale finish", () => {
+  const guard = createActionGuard("A")
+  assert.equal(guard.start("A"), "A")
+  assert.equal(guard.start("A"), null)
+  assert.equal(guard.align("B"), true)
+  assert.equal(guard.locked(), false)
+  assert.equal(guard.start("B"), "B")
+  guard.finish("A", "B")
+  assert.equal(guard.locked(), true)
+  guard.finish("B", "B")
+  assert.equal(guard.locked(), false)
+  assert.equal(guard.start(null), null)
+})
+
+test("card detail clears the note after success and keeps the ready error banner", () => {
   const hook = readFileSync(new URL("../../apps/openboard/src/board/use-board-data.ts", import.meta.url), "utf8")
   const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
   const roadmap = readFileSync(new URL("../../apps/openboard/src/board/RoadmapView.tsx", import.meta.url), "utf8")
-  assert.match(hook, /if \(actionCardRef\.current !== cardId\) \{[\s\S]*actionLock\.current = false\s+setBusy\(null\)\s+setActionError\(null\)/)
-  assert.match(hook, /const startedFor = activeCardRef\.current/)
-  assert.match(hook, /if \(!current\(\)\) return false/)
-  assert.match(hook, /if \(current\(\)\) \{\s+actionLock\.current = false\s+setBusy\(null\)\s+\}/)
   assert.match(sheet, /if \(actions\.length === 0\) \{ setNoteFor\(""\); setNote\(""\) \}/)
   assert.match(sheet, /if \(ok\) \{ setNoteFor\(""\); setNote\(""\) \}/)
   assert.match(hook, /if \(seenCardRef\.current !== cardId\) \{[\s\S]*setStatus\(cardId \? "loading" : "idle"\)\s+setRecord\(null\)\s+setEvents\(\[\]\)\s+setTruncated\(false\)\s+setError\(null\)\s+setActionError\(null\)\s+setBusy\(null\)/)
   assert.match(hook, /const settleError = \(\) => \{[\s\S]*setError\(hideEventsError \? recordMsg : recordMsg \?\? eventsMsg\)/)
+  assert.match(hook, /timelineAfterEventsPage\(/)
   assert.doesNotMatch(hook, /setRecord\(nextRecord\)\s+setError\(null\)/)
   assert.match(sheet, /const showing = Boolean\(cardId && record && record\.id === cardId && detail\.status === "ready"\)/)
   assert.match(sheet, /asSheet=\{detailMode === "sheet"\}/)

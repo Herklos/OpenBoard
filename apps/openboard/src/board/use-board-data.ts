@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, subscribeLive, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
-import { actionErrorMessage, fetchOlderCardEvents } from "./card-model"
+import { actionErrorMessage, createActionGuard, fetchOlderCardEvents, mergeCardEvents, timelineAfterEventsPage } from "./card-model"
 import { useInstances } from "../instances/context"
 
 function message(error: unknown): string {
@@ -9,12 +9,6 @@ function message(error: unknown): string {
 
 function ignored(error: unknown): boolean {
   return error instanceof ApiError && error.kind === "aborted"
-}
-
-function mergeBySeq(prev: CardEvent[], incoming: CardEvent[]): CardEvent[] {
-  const bySeq = new Map(prev.map((event) => [event.seq, event]))
-  for (const event of incoming) bySeq.set(event.seq, event)
-  return [...bySeq.values()].sort((a, b) => a.seq - b.seq)
 }
 
 function liveCardEvent(value: unknown, cardId: string): CardEvent | null {
@@ -170,17 +164,19 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const olderAfterRef = useRef(0)
   const olderMinRef = useRef<number | null>(null)
   const eventsRef = useRef(events)
-  const actionLock = useRef(false)
-  const actionCardRef = useRef(cardId)
+  const truncatedRef = useRef(truncated)
+  const errorRef = useRef(error)
+  const actionGuard = useRef(createActionGuard(cardId))
   const activeCardRef = useRef(cardId)
   eventsRef.current = events
+  truncatedRef.current = truncated
+  errorRef.current = error
   const loadRef = useRef<((initial?: boolean) => void) | null>(null)
   activeCardRef.current = cardId
   const seenCardRef = useRef(cardId)
   if (seenCardRef.current !== cardId) {
     seenCardRef.current = cardId
-    actionCardRef.current = cardId
-    actionLock.current = false
+    actionGuard.current.align(cardId)
     setStatus(cardId ? "loading" : "idle")
     setRecord(null)
     setEvents([])
@@ -195,9 +191,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderCtrlRef.current = null
     olderAfterRef.current = 0
     olderMinRef.current = null
-    if (actionCardRef.current !== cardId) {
-      actionCardRef.current = cardId
-      actionLock.current = false
+    if (actionGuard.current.align(cardId)) {
       setBusy(null)
       setActionError(null)
     }
@@ -259,8 +253,13 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       client.getCardEvents(cardId, { signal: reqCtrl.signal }).then((page) => {
         if (!live || id !== reqId) return
         eventsDone = true
-        setEvents((prev) => initial ? page.events : mergeBySeq(prev, page.events))
-        if (initial) setTruncated(page.truncated === true)
+        const nextTimeline = timelineAfterEventsPage(
+          { events: eventsRef.current, truncated: truncatedRef.current, error: errorRef.current },
+          page,
+          Boolean(initial),
+        )
+        setEvents(nextTimeline.events)
+        setTruncated(nextTimeline.truncated)
         settleError()
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || ignored(reason)) return
@@ -280,7 +279,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       onEvent: (event) => {
         if (event.type === "event") {
           const row = liveCardEvent(event.event, cardId)
-          if (row) setEvents((prev) => mergeBySeq(prev, [row]))
+          if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
           return
         }
         if (event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
@@ -311,7 +310,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderCtrlRef.current = ctrl
     void fetchOlderCardEvents((after) => client.getCardEvents(cardId, { after, signal: ctrl.signal }), minSeq, 20, olderAfterRef.current).then((result) => {
       if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
-      setEvents((prev) => mergeBySeq(prev, result.events))
+      setEvents((prev) => mergeCardEvents(prev, result.events))
       setTruncated(result.hasMore)
       olderAfterRef.current = result.nextAfter ?? 0
     }).catch((reason: unknown) => {
@@ -322,9 +321,8 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   }, [client, cardId, truncated])
 
   const runAction = useCallback(async (payload: Record<string, unknown>) => {
-    const startedFor = activeCardRef.current
-    if (!startedFor || actionLock.current) return false
-    actionLock.current = true
+    const startedFor = actionGuard.current.start(activeCardRef.current)
+    if (!startedFor) return false
     setBusy(typeof payload.action === "string" ? payload.action : "action")
     setActionError(null)
     const current = () => activeCardRef.current === startedFor
@@ -343,10 +341,8 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       setActionError(message(reason))
       return false
     } finally {
-      if (current()) {
-        actionLock.current = false
-        setBusy(null)
-      }
+      actionGuard.current.finish(startedFor, activeCardRef.current)
+      if (current()) setBusy(null)
     }
   }, [client])
 

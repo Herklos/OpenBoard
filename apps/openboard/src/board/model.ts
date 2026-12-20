@@ -189,7 +189,8 @@ export function formatCardReason(id: string, text: string): string {
   const token = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
   const lead = new RegExp(`^${token}(?=$|[\\s:])`, "i")
   if (!lead.test(text)) return text
-  const body = text.replace(lead, "").replace(/^\s*:?\s*/, "")
+  let body = text.replace(lead, "").replace(/^\s*:?\s*/, "")
+  body = body.replace(/^(can't start:\s*)(?=can't start:)/i, "")
   if (!body) return text
   return body.charAt(0).toUpperCase() + body.slice(1)
 }
