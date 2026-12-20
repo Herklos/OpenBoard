@@ -36,7 +36,7 @@ export function StatsView() {
           <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Stats</Text>
           <View accessibilityLabel="Stats range" style={{ flexDirection: "row", gap: theme.space[2] }}>
             {WINDOWS.map((row) => (
-              <Pressable key={row.id} accessibilityRole="button" aria-pressed={since === row.id} onPress={() => { setSince(row.id); router.push({ pathname: "/stats", params: { since: row.id } }) }}>
+              <Pressable key={row.id} accessibilityRole="button" aria-pressed={since === row.id} onPress={() => { if (since === row.id) return; setSince(row.id); router.push({ pathname: "/stats", params: { since: row.id } }) }}>
                 <Pill tone={since === row.id ? "accent" : "neutral"}>{row.label}</Pill>
               </Pressable>
             ))}

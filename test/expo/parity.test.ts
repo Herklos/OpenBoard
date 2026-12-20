@@ -188,6 +188,10 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await chrome.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] })
 
+    await chrome.send("Page.navigate", { url: `${base}/x/activity` })
+    assert.equal(await chrome.until('(() => { const text = document.body?.innerText || ""; return text.includes("Expired") && text.includes("This link has expired") && !text.includes("Loading…"); })()'), true, "Direct Expo /x/activity without a stored token reaches a terminal expired state")
+    await assertNoErrors(chrome, "Expo tokenless /x/activity", cdpErrors)
+
     await chrome.send("Page.navigate", { url: `${base}/#/board&t=${web.token}` })
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Preact root boots with token")
     await chrome.read('localStorage.setItem("openboard-scheme", "system")')
@@ -361,6 +365,8 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until(`(() => { if (!(${expoFinishedCardsExpr(2)})) return false; const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()`), true, "Expo Stats starts on 7 days with Cards finished = 2")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')
     assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats switches to 30 days, updates URL, and shows Cards finished = 3")
+    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')
+    assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats re-selecting 30 days stays on 30 days without stacking history")
     await chrome.read("history.back()")
     assert.equal(await chrome.until(`(() => { const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && !location.search.includes("since=30d") && (${expoFinishedCardsExpr(2)})); })()`), true, "Expo Stats Back restores 7 days with Cards finished = 2")
     await assertNoErrors(chrome, "Expo 1440 dark stats", cdpErrors)
@@ -369,6 +375,8 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until('(() => { const b7 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true" && document.querySelector(".kpis p strong")?.textContent?.trim() === "2"); })()'), true, "Preact Stats starts on 7 days with finished cards = 2")
     await clickCenter(chrome, '[...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days")')
     assert.equal(await chrome.until('(() => { const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.hash.includes("since=30d") && document.querySelector(".kpis p strong")?.textContent?.trim() === "3"); })()'), true, "Preact Stats switches to 30 days, updates hash, and shows finished cards = 3")
+    await clickCenter(chrome, '[...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days")')
+    assert.equal(await chrome.until('(() => { const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.hash.includes("since=30d") && document.querySelector(".kpis p strong")?.textContent?.trim() === "3"); })()'), true, "Preact Stats re-selecting 30 days stays on 30 days without stacking history")
     await chrome.read("history.back()")
     assert.equal(await chrome.until('(() => { const b7 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "7 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && !location.hash.includes("since=30d") && document.querySelector(".kpis p strong")?.textContent?.trim() === "2"); })()'), true, "Preact Stats Back restores 7 days with finished cards = 2")
     await assertNoErrors(chrome, "Preact 1440 dark stats", cdpErrors)

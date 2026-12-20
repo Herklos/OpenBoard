@@ -56,7 +56,7 @@ export function createLocalClient(baseUrl: string, token: string): ApiClient {
     return createApiClient({
       baseUrl,
       fetch: async () => {
-        throw new ApiError("aborted", false, "aborted")
+        throw new ApiError("expired", false, "This link has expired")
       },
     })
   }
