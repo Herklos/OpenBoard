@@ -81,7 +81,8 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
     const url = req.url ?? ""
     const q = url.indexOf("?")
     const search = q === -1 ? "" : url.slice(q)
-    const target = path === "/x" || path === "/x/" ? "/" : path.slice(2)
+    const rest = path.slice(2).replace(/^[\/\\]+/, "")
+    const target = path === "/x" || path === "/x/" ? "/" : `/${rest}`
     finish(req, res, 302, {
       Location: `${target}${search}`,
       "Cache-Control": "no-store",

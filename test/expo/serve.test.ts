@@ -100,6 +100,17 @@ test("GET /x and /x/... redirect cleanly to root paths", async () => {
   }
 })
 
+test("GET /x//... redirects to a single-slash same-origin path", async () => {
+  for (const [from, to] of [
+    ["/x//evil.com", "/evil.com"],
+    ["/x//evil.com?a=1", "/evil.com?a=1"],
+  ] as const) {
+    const res = await call(port, from)
+    assert.equal(res.status, 302, from)
+    assert.equal(res.headers.location, to, from)
+  }
+})
+
 test("direct GET to exported Expo routes returns HTTP 200 and /api stays 401", async () => {
   for (const path of ["/board", "/needs", "/activity", "/agents", "/settings", "/stats", "/product/signals", "/product/decisions", "/product/context"]) {
     const res = await call(port, path)

@@ -110,13 +110,16 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     const agent = Date.now() + 8_000
     const expectedIds = [feature, loose].sort()
     let filtered = ""
+    let renderedIds: string[] = []
     while (Date.now() < agent) {
       filtered = String(await page.read(`JSON.stringify({ href: ${hrefOf}, ids: ${idsOf} })`))
-      if (filtered.includes("agent=builder") && expectedIds.every((id) => filtered.includes(id))) break
+      const parsed = JSON.parse(filtered) as { href: string; ids: string }
+      renderedIds = [...new Set(parsed.ids.split(",").filter(Boolean))].sort()
+      if (parsed.href.includes("agent=builder") && renderedIds.join(",") === expectedIds.join(",")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.match(filtered, /agent=builder/)
-    for (const id of expectedIds) assert.ok(filtered.includes(id), id)
+    assert.deepEqual(renderedIds, expectedIds)
     await page.read(`[...document.querySelectorAll("[aria-label]")].find((node) => (node.getAttribute("aria-label") || "").startsWith("Clear Agent"))?.click()`)
     const gone = Date.now() + 8_000
     while (Date.now() < gone && String(await page.read(hrefOf)).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
