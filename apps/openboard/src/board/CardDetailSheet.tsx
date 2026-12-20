@@ -3,7 +3,7 @@ import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
 import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatUsage, mergeTimelineEvents, resolveCardActions } from "./card-model"
-import { buildOneTapPayload, stageLabel } from "./model"
+import { buildOneTapPayload, cardStatusStage, stageLabel } from "./model"
 import { useCardDetail } from "./use-board-data"
 
 const TONE: Record<string, ButtonVariant> = { primary: "accent", danger: "danger", secondary: "secondary" }
@@ -25,7 +25,8 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
   const timeline = mergeTimelineEvents(detail.events, history)
   const parked = record?.parked && typeof record.parked === "object" ? record.parked as { reason?: string; attempts?: number; error?: string; last?: string } : null
   const kind = typeof record?.kind === "string" ? record.kind : typeof record?.type === "string" ? record.type : ""
-  const status = typeof record?.status === "string" ? record.status : ""
+  const stage = record ? cardStatusStage(record) : ""
+  const danger = stage === "failed" || stage === "blocked" || record?.status === "failed" || record?.status === "blocked"
 
   return (
     <Dialog open={cardId !== null} onClose={onClose} title={detail.status === "ready" ? String(record?.id ?? cardId) : "Card"} testID="card-detail">
@@ -51,7 +52,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
               <Pill>{String(record.id ?? cardId)}</Pill>
               {kind ? <Pill tone="info">{kind}</Pill> : null}
-              {status ? <Pill tone={status === "failed" || status === "blocked" ? "danger" : "neutral"}>{stageLabel(status)}</Pill> : null}
+              {stage ? <Pill tone={danger ? "danger" : "neutral"}>{stageLabel(stage)}</Pill> : null}
             </View>
             <Text style={{ ...ink, fontSize: theme.typography.drawer.fontSize, lineHeight: theme.typography.drawer.lineHeight, fontWeight: "700" }}>{title}</Text>
             {summary ? <Text style={{ ...ink, fontSize: theme.typography.body.fontSize, lineHeight: theme.typography.body.lineHeight }}>{summary}</Text> : null}

@@ -248,8 +248,10 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   assert.equal(merged[0]!.label, "created · user")
   assert.equal(merged[1]!.label, "edit · board.tsx")
 
-  const seen = { phase: "review", step: "check", pendingHash: "h99" }
-  const actions = resolveCardActions({ id: "TASK-5", status: "needs_you", seen })
+  const seen = { phase: "awaiting_approval", step: "check", pendingHash: "h99" }
+  const actions = resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", column: "needs_you", seen })
   assert.deepEqual(actions.map((a) => a.verb), ["approve", "reject"])
-  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "done" }), [])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "failed" }).map((a) => a.verb), ["requeue"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "leased", column: "in_progress" }).map((a) => a.verb), ["cancel"])
+  assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "done", phase: "done" }), [])
 })

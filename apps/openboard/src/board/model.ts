@@ -28,6 +28,23 @@ export function stageLabel(stage: string): string {
   return STAGE_LABEL.get(stage) ?? stage
 }
 
+const PHASE_STAGE: Record<string, string> = {
+  awaiting_approval: "needs_you",
+  leased: "running",
+  held: "needs_you",
+  failed: "failed",
+  done: "done",
+  cancelled: "cancelled",
+  queued: "ready",
+}
+
+export function cardStatusStage(record: Record<string, unknown>): string {
+  if (typeof record.column === "string" && record.column) return record.column
+  if (typeof record.stageNow === "string" && record.stageNow) return record.stageNow
+  const phase = typeof record.phase === "string" ? record.phase : ""
+  return PHASE_STAGE[phase] ?? phase
+}
+
 function first(value: string | string[] | undefined): string {
   if (Array.isArray(value)) return value[0] ?? ""
   return value ?? ""

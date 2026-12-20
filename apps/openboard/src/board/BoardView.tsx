@@ -52,6 +52,8 @@ export function BoardView({ query, onQuery, onSelect }: {
   const [busyCard, setBusyCard] = useState<string | null>(null)
   const [picker, setPicker] = useState<Picker | null>(null)
   const busyRef = useRef<string | null>(null)
+  const onQueryRef = useRef(onQuery)
+  onQueryRef.current = onQuery
 
   useEffect(() => { setText(query.q) }, [query.q])
 
@@ -59,10 +61,10 @@ export function BoardView({ query, onQuery, onSelect }: {
     const handle = setTimeout(() => {
       const trimmed = text.trim()
       if (trimmed === query.q) return
-      onQuery({ ...query, q: trimmed })
+      onQueryRef.current({ ...query, q: trimmed })
     }, 250)
     return () => clearTimeout(handle)
-  }, [text, query, onQuery])
+  }, [text, query])
 
   const columns = useMemo(() => {
     if (!data) return [] as BoardColumn[]
@@ -76,6 +78,7 @@ export function BoardView({ query, onQuery, onSelect }: {
   const titles = useMemo(() => new Map((data?.options?.epics ?? []).map((epic) => [epic.id, epic.title])), [data])
   const chips = buildFilterChips(query, titles)
   const active = columns.find((column) => column.stage === stage) ?? columns[0]
+  const boardEmpty = Boolean(data) && columns.every((column) => column.cards.length === 0)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const meta = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
 
@@ -207,10 +210,10 @@ export function BoardView({ query, onQuery, onSelect }: {
           </View>
         </Card>
       ) : null}
-      {!loading && data && columns.every((column) => column.cards.length === 0) ? (
+      {!loading && boardEmpty ? (
         <Text style={meta}>No cards match these filters.</Text>
       ) : null}
-      {data && !isPhone ? (
+      {data && !isPhone && !boardEmpty ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[3], alignItems: "stretch" }}>
           {columns.map((column) => (
             <View key={column.stage} style={{ width: 290, flexShrink: 0, gap: theme.space[2] }}>
@@ -224,7 +227,7 @@ export function BoardView({ query, onQuery, onSelect }: {
           ))}
         </ScrollView>
       ) : null}
-      {data && isPhone && active ? (
+      {data && isPhone && active && !boardEmpty ? (
         <View style={{ gap: theme.space[2], flex: 1 }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }}>
             {columns.map((column) => (

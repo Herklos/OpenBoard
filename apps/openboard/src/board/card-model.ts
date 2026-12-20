@@ -121,16 +121,25 @@ function readSeen(value: unknown): BoardSeen | undefined {
 
 export type CardAction = { verb: "approve" | "reject" | "requeue" | "cancel"; label: string; tone: "primary" | "danger" | "secondary"; seen?: BoardSeen }
 
+function text(record: Record<string, unknown>, key: string): string {
+  return typeof record[key] === "string" ? record[key] : ""
+}
+
 export function resolveCardActions(record: Record<string, unknown>): CardAction[] {
-  const status = typeof record.status === "string" ? record.status : ""
+  const phase = text(record, "phase")
+  const column = text(record, "column")
+  const status = text(record, "status")
   const seen = readSeen(record.seen)
-  if ((status === "needs_you" || status === "review") && seen) {
+  if (seen && (phase === "awaiting_approval" || column === "needs_you" || column === "review")) {
     return [
       { verb: "approve", label: "Approve", tone: "primary", seen },
       { verb: "reject", label: "Reject", tone: "danger", seen },
     ]
   }
-  if (status === "failed" || status === "blocked") return [{ verb: "requeue", label: "Requeue", tone: "secondary", ...(seen ? { seen } : {}) }]
-  if (status === "running" || status === "ready") return [{ verb: "cancel", label: "Cancel", tone: "secondary", ...(seen ? { seen } : {}) }]
+  if (phase === "leased" || status === "running" || column === "in_progress" || column === "running") {
+    return [{ verb: "cancel", label: "Cancel", tone: "secondary", ...(seen ? { seen } : {}) }]
+  }
+  const requeue = record.requeueable === true || phase === "held" || phase === "failed" || status === "failed" || status === "blocked" || column === "held" || column === "failed"
+  if (requeue) return [{ verb: "requeue", label: "Requeue", tone: "secondary", ...(seen ? { seen } : {}) }]
   return []
 }
