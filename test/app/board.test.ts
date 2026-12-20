@@ -420,10 +420,12 @@ test("saved view norm keeps ampersands in q and persists roadmap as tab", () => 
 })
 
 test("share refusal keeps the local browser-only view until the board list confirms it", () => {
-  assert.equal(shouldDropLocalAfterShare("Mine", [{ name: "Other", query: "scope=bugs" }]), false)
-  assert.equal(shouldDropLocalAfterShare("Mine", [{ name: "Mine", query: "scope=bugs" }]), true)
+  const mine = { name: "Mine", query: "scope=bugs" }
+  assert.equal(shouldDropLocalAfterShare(mine, [{ name: "Other", query: "scope=bugs" }]), false)
+  assert.equal(shouldDropLocalAfterShare(mine, [{ name: "Mine", query: "scope=bugs" }]), true)
+  assert.equal(shouldDropLocalAfterShare(mine, [{ name: "Mine", query: "scope=ops" }]), false)
   const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
-  assert.match(source, /shouldDropLocalAfterShare\(row\.name, synced\.list\)/)
+  assert.match(source, /shouldDropLocalAfterShare\(row, synced\.list\)/)
   assert.match(source, /setViewError\(failed\)/)
   assert.match(source, /Share is still waiting on the server/)
   assert.match(source, /await load\(row\.name\)/)

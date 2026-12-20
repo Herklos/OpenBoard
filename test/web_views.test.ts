@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
+import { drainInbox } from "../src/inbox.ts"
 import { Board } from "../src/store.ts"
 import { findChrome, readyTask, tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
@@ -438,7 +439,12 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.match(post, /Mine only/)
-    const dropped = Date.now() + 4_000
+    // shareLocal keeps the browser copy until the board confirms the saved view.
+    assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine only/)
+    const boardDir = join(project.dir, ".board")
+    const applying = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try { await drainInbox(applying, boardDir) } finally { applying.close() }
+    const dropped = Date.now() + 8_000
     while (Date.now() < dropped && String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
     assert.equal(String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only"), false)
     const line = String(await page.read(`document.querySelector("[data-done-line]")?.textContent || ""`))

@@ -40,7 +40,11 @@ export function useShellMeta(): { needs: number; write: boolean } {
           if (!live || id !== reqId) return
           const queued = new Set(extractQueuedItems(inbox).map((row) => row.targetId).filter((id): id is string => Boolean(id)))
           const items = extractNeedsView(snapshot).items ?? []
+          const itemIds = new Set(items.map((item) => item.id))
           setNeeds(items.filter((item) => !queued.has(item.id) && !skippedNeeds.has(item.id)).length)
+          for (const id of [...skippedNeeds]) {
+            if (queued.has(id) || !itemIds.has(id) || !queued.has(id)) skippedNeeds.delete(id)
+          }
         })
       }).catch(() => {
         if (!live || id !== reqId) return

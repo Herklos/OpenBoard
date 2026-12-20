@@ -61,8 +61,8 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
 
 test("PitchEditor keeps the edit base when a live refresh arrives while dirty", () => {
   const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
-  assert.match(source, /reconcilePitchLive/)
-  assert.match(source, /reconcilePitchSave/)
+  assert.match(source, /context_edit|contextEditPayload/)
+  assert.match(source, /fieldsMatch/)
   const model = readFileSync(new URL("../../apps/openboard/src/product/pitch-model.ts", import.meta.url), "utf8")
   assert.match(model, /Context changed since you loaded it\./)
 })

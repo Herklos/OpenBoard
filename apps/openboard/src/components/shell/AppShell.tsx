@@ -125,6 +125,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       shellKeys.write = () => false
     }
   }, [])
+  useLayoutEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined" || document.querySelector('link[href="/app.css"]')) return
+    const link = document.createElement("link"); link.rel = "stylesheet"; link.href = "/app.css"; document.head.appendChild(link)
+  }, [])
   useEffect(() => bindNewOpen(() => setPanel("new")), [])
   const badge = statusBadge(status)
   useEffect(() => {
@@ -274,8 +278,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     </View>
   )
 
-  return (
-    <View key={theme.scheme} testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+  const chrome = (
+    <>
       <View
         style={{
           paddingTop: insets.top,
@@ -349,29 +353,19 @@ export function AppShell({ children }: { children: ReactNode }) {
       <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
       <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
       <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
-      {phone ? (
-        <View
-          {...{ dataSet: { bottom: "1" } }}
-          style={{
-            paddingBottom: Math.max(insets.bottom, theme.space[2]),
-            paddingTop: theme.space[1],
-            paddingHorizontal: theme.space[2],
-            borderTopWidth: 1,
-            borderTopColor: theme.colors.border,
-            backgroundColor: theme.colors.surface1,
-          }}
-        >
+      {phone ? (Platform.OS === "web" ? (
+        <div data-bottom style={{ paddingBottom: Math.max(insets.bottom, theme.space[2]), paddingTop: theme.space[1], paddingLeft: theme.space[2], paddingRight: theme.space[2], borderTopWidth: 1, borderTopStyle: "solid", borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>
           {tabRow(true)}
-          {Platform.OS === "web" ? <button type="button" aria-label="More" onClick={() => setMore((value) => !value)}>More</button> : null}
-          {more ? (
-            <div role="menu">
-              {(["Activity", "Stats", "Settings"] as const).map((label) => (
-                <button key={label} type="button" role="menuitemradio" onClick={() => { setMore(false); router.push(label === "Activity" ? "/activity" : label === "Stats" ? "/stats" : "/settings") }}>{label}</button>
-              ))}
-            </div>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
+          <button type="button" aria-label="More" onClick={() => setMore((value) => !value)}>More</button>
+          {more ? <div role="menu">{(["Activity", "Stats", "Settings"] as const).map((label) => <button key={label} type="button" role="menuitemradio" onClick={() => { setMore(false); router.push(label === "Activity" ? "/activity" : label === "Stats" ? "/stats" : "/settings") }}>{label}</button>)}</div> : null}
+        </div>
+      ) : (
+        <View style={{ paddingBottom: Math.max(insets.bottom, theme.space[2]), paddingTop: theme.space[1], paddingHorizontal: theme.space[2], borderTopWidth: 1, borderTopColor: theme.colors.border, backgroundColor: theme.colors.surface1 }}>{tabRow(true)}</View>
+      )) : null}
+    </>
   )
+  if (Platform.OS === "web") {
+    return <div key={theme.scheme} {...(hydrated ? { "data-testid": "app-shell" } : {})} className="shell" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: "100%", backgroundColor: theme.colors.bg }}>{chrome}</div>
+  }
+  return <View key={theme.scheme} testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: theme.colors.bg }}>{chrome}</View>
 }

@@ -129,8 +129,8 @@ test("the expo shell holds at 1440, 820 and 390", async (t) => {
           tabs: nav,
           bottom,
           overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
-          product: Boolean([...document.querySelectorAll("[role='link'],[role='button']")].find((el) => (el.getAttribute("aria-label") || el.textContent || "").trim() === "Product")),
-          brand: Boolean([...document.querySelectorAll("[role='button']")].find((el) => (el.getAttribute("aria-label") || "").trim() === "OpenBoard")),
+          product: Boolean([...document.querySelectorAll("a, button, [role='link'], [role='button']")].find((el) => (el.getAttribute("aria-label") || el.textContent || "").trim() === "Product")),
+          brand: Boolean([...document.querySelectorAll("button, [role='button']")].find((el) => (el.getAttribute("aria-label") || "").trim() === "OpenBoard")),
         }
       })()`) as { tabs: string[]; bottom: boolean; overflow: boolean; product: boolean; brand: boolean }
       assert.equal(probe.overflow, false, String(width))

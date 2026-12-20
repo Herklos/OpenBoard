@@ -430,20 +430,22 @@ test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", {
   const boardDir = join(project.dir, ".board")
   const reset = () => { rmSync(join(boardDir, "chat/primary.ndjson"), { force: true }); return new ChatStore(boardDir) }
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
-    assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='app-shell']")) && (document.body?.innerText || "").includes("Board")`), true)
     await page.read(`document.querySelector(".ask-bar")?.click(); true`)
     assert.equal(await page.until(`document.activeElement?.tagName === "TEXTAREA"`), true)
     await page.read(`document.querySelector("[data-slot='search'] button")?.click(); true`)
-    assert.equal(await page.until(`document.querySelector("[role='dialog'] input, [role='dialog'] textarea")`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[role='dialog'] input, [role='dialog'] textarea"))`), true)
     await page.read(`(() => { document.querySelector("[role='dialog'] input, [role='dialog'] textarea")?.focus(); window.dispatchEvent(new KeyboardEvent("keydown", { key: "j", ctrlKey: true, bubbles: true })); return true })()`)
-    assert.equal(await page.until(`document.querySelector("[data-orchestrator]") && document.activeElement?.tagName === "TEXTAREA"`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-orchestrator]")) && document.activeElement?.tagName === "TEXTAREA"`), true)
     const hit = await page.read(`(() => {
-      const close = document.querySelector(".drawer [aria-label='Close (Esc)']")
-      const bar = document.querySelector("header.shell")
+      const close = document.querySelector("[data-testid='orchestrator'] [aria-label='Close'], .drawer [aria-label='Close']")
+      const bar = document.querySelector("[data-testid='app-shell'], header.shell")
+      const drawer = document.querySelector("[data-testid='orchestrator'], .drawer")
+      const stack = (node) => { let z = 0; for (let cur = node; cur && cur !== document.body; cur = cur.parentElement) { const value = Number(getComputedStyle(cur).zIndex); if (Number.isFinite(value) && value > z) z = value } return z }
       const rect = close.getBoundingClientRect()
       const top = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
-      return { hit: close.contains(top) || top === close, bar: bar ? Number(getComputedStyle(bar).zIndex) : 0, drawer: Number(getComputedStyle(document.querySelector(".drawer")).zIndex) }
+      return { hit: close.contains(top) || top === close, bar: stack(bar), drawer: stack(drawer) }
     })()`) as { hit: boolean; bar: number; drawer: number }
     assert.equal(hit.hit, true)
     assert.ok(hit.drawer > hit.bar)

@@ -54,12 +54,13 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const load = (want?: string, gone?: string) => {
     if (!token) return Promise.resolve({ rev: "", list: [] as Row[] })
     const pull = async () => {
-      for (let i = 0; i < 40; i++) {
+      const rounds = want || gone ? 100 : 40
+      for (let i = 0; i < rounds; i++) {
         try {
           const body = await fetch("/api/views", { headers: { Authorization: `Bearer ${token}` } }).then((res) => res.json()) as { saved?: Row[]; rev?: string }
           const list = body.saved ?? []
-          const ready = want ? shouldDropLocalAfterShare(want, list) : gone ? shouldConfirmBoardDelete(gone, list) : true
-          if (ready || i === 39) {
+          const ready = want ? list.some((item) => item.name === want) : gone ? shouldConfirmBoardDelete(gone, list) : true
+          if (ready || i === rounds - 1) {
             setSaved(list)
             setRev(body.rev ?? "")
             setLoaded(true)
@@ -95,14 +96,13 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     void client.postAction({ action: "save_view", name: row.name, query: row.query, base: rev }).then(async (result) => {
       const failed = actionErrorMessage(result)
       if (failed) { setViewError(failed); return }
-      // Drop the browser copy as soon as the write is accepted so the menu and
-      // localStorage match the share intent while the board list catches up.
-      const next = readLocal().filter((item) => item.name !== row.name)
-      localStorage.setItem(LOCAL, JSON.stringify(next))
-      setMine(next)
-      setMore("")
       const synced = await load(row.name)
-      if (!shouldDropLocalAfterShare(row.name, synced.list)) {
+      if (shouldDropLocalAfterShare(row, synced.list)) {
+        const next = readLocal().filter((item) => item.name !== row.name)
+        localStorage.setItem(LOCAL, JSON.stringify(next))
+        setMine(next)
+        setMore("")
+      } else {
         setViewError("Share is still waiting on the server")
       }
     })

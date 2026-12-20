@@ -165,6 +165,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const shotKey = shots.map((file) => file.sha256).join("|")
   const previewRef = useRef(previews)
   previewRef.current = previews
+  const localUrlsRef = useRef<string[]>([])
   useEffect(() => {
     liveRef.current = true
     return () => {
@@ -193,6 +194,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
         .then((blob) => {
           if (!blob || stop) return
           const url = URL.createObjectURL(blob)
+          localUrlsRef.current.push(url)
           setPreviews((prev) => prev[sha] ? prev : { ...prev, [sha]: url })
         })
         .catch(() => {})
@@ -200,7 +202,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
     return () => { stop = true }
   }, [shotKey, token])
   useEffect(() => () => {
-    for (const url of Object.values(previewRef.current)) URL.revokeObjectURL(url)
+    for (const url of localUrlsRef.current) URL.revokeObjectURL(url)
   }, [])
   useEffect(() => {
     lightboxOpen = light !== null

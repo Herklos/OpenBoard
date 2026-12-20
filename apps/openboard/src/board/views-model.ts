@@ -40,8 +40,8 @@ export function mergeViewQuery(currentSearch: string, viewQuery: string): string
   return current.toString()
 }
 
-export function shouldDropLocalAfterShare(localName: string, boardRows: ViewRow[]): boolean {
-  return boardRows.some((row) => row.name === localName)
+export function shouldDropLocalAfterShare(row: ViewRow, boardRows: ViewRow[]): boolean {
+  return boardRows.some((item) => item.name === row.name && norm(item.query) === norm(row.query))
 }
 
 export function shouldConfirmBoardDelete(goneName: string, boardRows: ViewRow[]): boolean {

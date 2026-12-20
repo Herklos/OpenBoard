@@ -34,11 +34,25 @@ async function loadedContextText(page: Awaited<ReturnType<typeof openChrome>>) {
   return text
 }
 
+function withNonce(url: string, nonce: string): string {
+  const search = `?v=${nonce}`
+  if (url.includes("/legacy#")) return url.replace("/legacy#", `/legacy${search}#`)
+  if (url.includes("/product/context#")) return url.replace("/product/context#", `/product/context${search}#`)
+  if (/\/product\/context(\?|$)/.test(url) && !url.includes("?v=")) {
+    return url.replace("/product/context", `/product/context${search}`)
+  }
+  if (url.includes("/#")) return url.replace("/#", `/${search}#`)
+  return url
+}
+
 async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, theme: "dark" | "light", nonce = "1", allowRetry = true) {
   const search = `?v=${nonce}`
-  await page.send("Page.navigate", { url: url.replace("/legacy#", `/legacy${search}#`) })
-  const check = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return document.querySelector("h1")?.textContent === "Product" && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && Boolean(document.querySelector("[data-context]")) && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
-  assert.equal(await waitForMounted(page, check, { search, timeout: 20_000, interval: 80, allowRetry }), true, `context ${theme}`)
+  const legacy = url.includes("/legacy")
+  await page.send("Page.navigate", { url: withNonce(url, nonce) })
+  // Expo hash-boot rewrites /#t=…&dscreen=context to /product/context?domain=…&v=…, so only
+  // legacy pages keep an exact ?v= nonce search for waitForMounted.
+  const check = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return document.querySelector("h1")?.textContent === "Product" && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && Boolean(document.querySelector("[data-context]")) && document.querySelector("main")?.getAttribute("data-dim") !== "true"${legacy ? "" : ` && location.pathname === "/product/context"`} })()`
+  assert.equal(await waitForMounted(page, check, { ...(legacy ? { search } : {}), timeout: 20_000, interval: 80, allowRetry }), true, `context ${theme}`)
   await page.read(stylesReadySource)
   assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `context ${theme} theme`)
 }
@@ -55,7 +69,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     await page.read(axeSource)
     return await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
   }
-  const url = `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`
+  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
   try {
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
@@ -64,7 +78,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
         const text = await loadedContextText(page)
         assert.match(text, /No context yet/)
         assert.match(text, /Not saved yet/)
-        assert.equal(await page.read(`document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none"`), width < 480)
+        assert.equal(await page.read(`Boolean(document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none")`), width < 480)
         assert.deepEqual(await axe(), [], `${theme} ${width} empty`)
       }
     }
@@ -202,13 +216,7 @@ test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChr
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-        await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
-        await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
-        assert.equal(await waitFor(async () => {
-          const title = String(await page.read(`document.querySelector("h1")?.textContent || ""`))
-          const ctx = Boolean(await page.read(`Boolean(document.querySelector("[data-context]"))`))
-          return title === "Product" && ctx
-        }, { timeout: 20_000, interval: 80 }), true)
+        await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, theme, `ro-${theme}-${width}`)
         const text = await loadedContextText(page)
         assert.match(text, /Read-only link: this page was opened with --read-only\./)
         assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']") == null`), true)
@@ -257,8 +265,8 @@ test("save stays disabled until the first context load finishes", { skip: chrome
       }
     })()` })
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "dark", "1", false)
-    assert.equal(await waitFor(async () => Number(await page.read(`window.__contextHeld || 0`)) === 1 && Boolean(await page.read(`document.querySelector('[aria-label="Save"]')`)), { timeout: 20_000, interval: 50 }), true)
+    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark", "1", false)
+    assert.equal(await waitFor(async () => Number(await page.read(`window.__contextHeld || 0`)) === 1 && Boolean(await page.read(`Boolean(document.querySelector('[aria-label="Save"]'))`)), { timeout: 20_000, interval: 50 }), true)
     const held = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
     assert.doesNotMatch(held, /No context yet/)
     assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), true)
@@ -296,7 +304,7 @@ test("empty context generates, a ready draft saves the checked fields, and a sta
     await page.read(axeSource)
     return await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
   }
-  const url = `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`
+  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
   const boardDir = join(project.dir, ".board")
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })

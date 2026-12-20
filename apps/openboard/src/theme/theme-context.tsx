@@ -43,7 +43,7 @@ export function ThemeProvider({
   const [hydrated, setHydrated] = useState(Platform.OS !== "web")
   const [stored, setStored] = useState<SchemePreference>(initialPreference)
   const [webSystem, setWebSystem] = useState<Scheme | null>(null)
-  const painting = useRef(false)
+  const lastPaintedScheme = useRef<Scheme | null>(null)
   useLayoutEffect(() => {
     if (preference || Platform.OS !== "web" || typeof document === "undefined") {
       setHydrated(true)
@@ -56,14 +56,10 @@ export function ThemeProvider({
     const pull = (fromDom = false) => {
       const dom = domScheme()
       const saved = readStoredScheme()
-      // External data-theme writes (browser tests) win immediately; ignore our own paints.
       if (fromDom) {
-        if (painting.current) return
         if (!dom) return
-        if (dom === saved) {
-          setStored((prev) => (prev === dom ? prev : dom))
-          return
-        }
+        if (dom === lastPaintedScheme.current) return
+        lastPaintedScheme.current = dom
         writeStoredScheme(dom)
         flushSync(() => setStored(dom))
         return
@@ -117,13 +113,12 @@ export function ThemeProvider({
   useLayoutEffect(() => {
     if (Platform.OS !== "web" || typeof document === "undefined") return
     const root = document.documentElement
-    painting.current = true
-    root.dataset.theme = scheme
+    if (root.dataset.theme !== scheme) root.dataset.theme = scheme
+    lastPaintedScheme.current = scheme
     root.style.colorScheme = scheme
     root.style.backgroundColor = theme.colors.bg
     document.body.style.backgroundColor = theme.colors.bg
     document.body.style.color = theme.colors.ink
-    painting.current = false
   }, [scheme, theme])
   useEffect(() => {
     // CSP style-src is hash-only; style-src-attr allows focus outlines via the style attribute.

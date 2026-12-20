@@ -72,9 +72,12 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
   const closeRef = useRef(onClose)
   closeRef.current = onClose
   // Capture the opener before children mount/autoFocus replace document.activeElement.
+  // Ignore focus already inside a dialog (Strict Mode remount / focusSelector).
   if (open && !wasOpen.current && Platform.OS === "web" && typeof document !== "undefined") {
-    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const active = document.activeElement
+    openerRef.current = active instanceof HTMLElement && !active.closest("[role='dialog']") ? active : openerRef.current
   }
+  if (!open && wasOpen.current) { /* keep openerRef for the close effect */ }
   wasOpen.current = open
   useEffect(() => {
     if (!open || Platform.OS !== "web") return
@@ -86,6 +89,7 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
     }
     const nodes = () => [...(root()?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])]
       .filter((node) => !node.hasAttribute("disabled") && node.getAttribute("aria-hidden") !== "true")
+      .filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden], [inert]"))
     const focusFirst = () => {
       const preferred = focusSelector ? root()?.querySelector<HTMLElement>(focusSelector) : null
       if (focusSelector && !preferred) return false
@@ -158,10 +162,19 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
       ? { marginHorizontal: 0, flex: 1, alignSelf: "stretch" as const, borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: 16 + insets.bottom }
       : { marginHorizontal: 0, paddingBottom: 16 + insets.bottom }
     : { marginHorizontal: 16, ...(top ? { marginTop: 80 } : {}) }
+  const isDrawer = (className || "").split(/\s+/).includes("drawer")
+  // Web-only fixed layers (RN ViewStyle has no "fixed"); cast for DOM hit-testing above .shell.
+  const webLayer = (Platform.OS === "web"
+    ? (isDrawer
+      ? { position: "fixed", top: 0, right: 0, bottom: 0, width: 480, maxWidth: "100%", zIndex: 41, marginHorizontal: 0, alignSelf: "flex-end", paddingVertical: 0, paddingHorizontal: 0, borderRadius: 0, borderWidth: 0 }
+      : sheetLayout
+        ? { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 41, marginHorizontal: 0, alignSelf: "stretch" }
+        : { position: "fixed", top: top ? 80 : "12vh", left: "50%", transform: "translateX(-50%)", zIndex: 41, width: "min(600px, calc(100% - 32px))", maxWidth: 600, marginHorizontal: 0 })
+    : null) as object | null
   const panel = (
     <View style={{ flex: 1, justifyContent: justify }}>
       {Platform.OS === "web" ? (
-        <div className="dialog-back" aria-hidden="true" onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)" }} />
+        <div className="dialog-back" aria-hidden="true" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(0,0,0,0.45)" }} />
       ) : (
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onClose} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.45)" }} />
       )}
@@ -170,20 +183,24 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
         accessibilityLabel={name}
         ref={domClass(className || "dialog")}
         {...webAttrs({ role: "dialog", "aria-modal": "true", "aria-label": name, tabIndex: -1 })}
-        style={[sheet, panelStyle]}
+        style={[sheet, panelStyle, webLayer as never]}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: title ? 12 : 0 }}>
-          {title ? (
-            <Text accessibilityRole="header" style={{ flex: 1, color: theme.colors.ink, fontSize: theme.typography.card.fontSize, lineHeight: theme.typography.card.lineHeight }}>
-              {title}
-            </Text>
-          ) : (
-            <View style={{ flex: 1 }} />
-          )}
-          <Button variant="ghost" size="sm" accessibilityLabel="Close" onPress={onClose}>
-            Close
-          </Button>
-        </View>
+        {isDrawer ? null : (
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: title ? 12 : 0 }}>
+            {title ? (
+              <Text accessibilityRole="header" style={{ flex: 1, color: theme.colors.ink, fontSize: theme.typography.card.fontSize, lineHeight: theme.typography.card.lineHeight }}>
+                {title}
+              </Text>
+            ) : (
+              <View style={{ flex: 1 }} />
+            )}
+            {Platform.OS === "web" ? (
+              <button type="button" aria-label="Close" onClick={onClose} className="btn btn-ghost btn-sm">Close</button>
+            ) : (
+              <Button variant="ghost" size="sm" accessibilityLabel="Close" onPress={onClose}>Close</Button>
+            )}
+          </View>
+        )}
         {children}
       </View>
     </View>
