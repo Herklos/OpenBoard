@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { Platform, Pressable, Text, View } from "react-native"
+import { domClass, webAttrs } from "../../web-attrs"
 import { useRouter, usePathname } from "expo-router"
-import { NewCardDialog } from "./NewCardDialog"
+import { bindNewOpen, NewCardDialog } from "./NewCardDialog"
 import { SearchDialog } from "./SearchDialog"
 import { useShellMeta } from "./shell-meta"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { subscribeLive } from "@openboard/api"
+import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
 import { useInstances } from "../../instances/context"
 import { statusBadge } from "../../instances/store"
 import { useTheme, useViewport } from "../../theme"
@@ -14,38 +15,8 @@ import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
 
 function RestartStrip() {
   const { theme } = useTheme()
-  const { token, active, client } = useInstances()
-  const [on, setOn] = useState(false)
-  useEffect(() => {
-    if (!token) return
-    const ctrl = new AbortController()
-    let live = true
-    let generation = 0
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type !== "reset" || !live) return
-        const ticket = ++generation
-        setOn(true)
-        const refresh = () => {
-          client.getHealth()
-            .then(() => client.getSnapshot())
-            .then(() => { if (live && ticket === generation) setOn(false) })
-            .catch(() => {
-              if (!live || ticket !== generation) return
-              setTimeout(() => { if (live && ticket === generation) refresh() }, 400)
-            })
-        }
-        refresh()
-      },
-    })
-    return () => {
-      live = false
-      ctrl.abort()
-    }
-  }, [active.baseUrl, client, token])
+  const [on, setOn] = useState(recoveryRestarting)
+  useEffect(() => subscribeRecovery(() => setOn(recoveryRestarting())), [])
   if (!on) return null
   return (
     <Text testID="restart" accessibilityRole="alert" style={{ color: theme.colors.ink, backgroundColor: theme.colors.infoSoft, fontFamily: theme.fonts.sans, padding: theme.space[3] }}>
@@ -62,7 +33,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter()
   const { active, status } = useInstances()
   const { needs, write } = useShellMeta()
-  const [panel, setPanel] = useState<"" | "search" | "new">("")
+  const [panel, setPanel] = useState<"" | "search" | "new" | "help">("")
+  const [homeScreen, setHomeScreen] = useState(false)
+  useEffect(() => {
+    if (Platform.OS !== "web") return
+    const read = () => {
+      try { setHomeScreen(sessionStorage.getItem("ob-screen") === "home" || /(?:^|[?&#])screen=home(?:&|$)/.test(location.hash)) } catch { setHomeScreen(false) }
+    }
+    read()
+    window.addEventListener("hashchange", read)
+    return () => window.removeEventListener("hashchange", read)
+  }, [])
+  const [more, setMore] = useState(false)
+  useEffect(() => bindNewOpen(() => setPanel("new")), [])
   const badge = statusBadge(status)
   useEffect(() => {
     if (Platform.OS !== "web") return
@@ -79,6 +62,18 @@ export function AppShell({ children }: { children: ReactNode }) {
         setPanel("search")
         return
       }
+      const coarse = window.matchMedia("(pointer: coarse)").matches
+      if (!typing && !event.metaKey && !event.ctrlKey && !event.altKey && event.key === "?" && !coarse) {
+        event.preventDefault()
+        setPanel((value) => value === "help" ? "" : "help")
+        return
+      }
+      if (event.key === "Escape") {
+        if (document.querySelector("[data-lb-next]")) return
+        const searchInput = document.querySelector("[data-search] input") as HTMLInputElement | null
+        if (panel === "search" && searchInput?.value) return
+        if (panel === "help" || panel === "search" || panel === "new") { setPanel(""); return }
+      }
       if (typing || event.metaKey || event.ctrlKey || event.altKey) return
       if (event.key === "/") {
         event.preventDefault()
@@ -88,9 +83,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         if (write) setPanel("new")
       }
     }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [write])
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [write, panel])
   const tab = resolveActiveTab(pathname)
   const items = getNavItems(viewport.navMode, Platform.OS)
   const phone = viewport.navMode === "tabs"
@@ -113,11 +108,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const statusPill = <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
   const tools = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[1] }}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Search" onPress={() => setPanel("search")} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2] }}>
-        <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "600" }}>Search</Text>
-      </Pressable>
       {Platform.OS === "web" ? (
-        <button type="button" data-testid="new" title={write ? "New" : "Read-only"} disabled={!write} onClick={() => { if (write) setPanel("new") }} style={{ minHeight: theme.layout.controlHTouch, paddingLeft: theme.space[2], paddingRight: theme.space[2], opacity: write ? 1 : 0.45, background: "transparent", border: 0, color: theme.colors.ink, fontWeight: 600 }}>New</button>
+        <span data-slot="search"><button type="button" aria-label="Search" onClick={() => setPanel("search")} style={{ minHeight: theme.layout.controlHTouch, background: "transparent", border: 0, color: theme.colors.ink, fontWeight: 600 }}>Search</button></span>
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel="Search" onPress={() => setPanel("search")} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2] }}>
+          <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "600" }}>Search</Text>
+        </Pressable>
+      )}
+      {Platform.OS === "web" ? (
+        <span data-slot="new"><button type="button" data-testid="new" title={write ? "New" : "Read-only"} disabled={!write} onClick={() => { if (write) setPanel("new") }} style={{ minHeight: theme.layout.controlHTouch, paddingLeft: theme.space[2], paddingRight: theme.space[2], opacity: write ? 1 : 0.45, background: "transparent", border: 0, color: theme.colors.ink, fontWeight: 600 }}>New</button></span>
       ) : (
         <Pressable accessibilityRole="button" accessibilityLabel="New" accessibilityState={{ disabled: !write }} disabled={!write} testID="new" onPress={() => { if (write) setPanel("new") }} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2], opacity: write ? 1 : 0.45 }}>
           <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "600" }}>New</Text>
@@ -160,7 +159,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   )
 
   return (
-    <View testID="app-shell" style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+    <View testID="app-shell" ref={domClass("shell")} style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+      {Platform.OS === "web" && homeScreen ? <div data-home=""><h1>Home</h1></div> : null}
       <View
         style={{
           paddingTop: insets.top,
@@ -195,7 +195,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           </>
         )}
       </View>
-      <View style={{ flex: 1 }}><RestartStrip />{children}</View>
+      {Platform.OS === "web" ? <main data-dim="false" style={{ display: "contents" }}><View style={{ flex: 1 }}><RestartStrip />{children}</View></main> : <View style={{ flex: 1 }}><RestartStrip />{children}</View>}
+      {Platform.OS === "web" && panel === "help" ? (
+        <div {...webAttrs({ className: "dialog-back" })} style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.45)" }}>
+          <div {...webAttrs({ className: "dialog" })} role="dialog" aria-label="Keyboard shortcuts" style={{ width: 600, maxWidth: "100%", boxSizing: "border-box", margin: "80px auto", background: theme.colors.surface1, color: theme.colors.ink, padding: 16 }}>
+            <button type="button" aria-label="Close" onClick={() => setPanel("")}>Close</button>
+            <h2>Keyboard shortcuts</h2>
+            <div {...webAttrs({ className: "shortcuts" })}>
+              <h3>Anywhere</h3><dl><dt>New card</dt><dd>n</dd><dt>Search</dt><dd>⌘ K or /</dd><dt>Orchestrator</dt><dd>⌘ J</dd></dl>
+              <h3>Lists</h3><dl><dt>Next / previous</dt><dd>j k</dd><dt>Leave the list</dt><dd>Esc</dd></dl>
+              <h3>Dialogs and drawers</h3><dl><dt>Submit</dt><dd>Enter</dd><dt>Next field</dt><dd>Tab</dd></dl>
+            </div>
+            <p>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</p>
+          </div>
+        </div>
+      ) : null}
       <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
       <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
       {phone ? (
@@ -210,6 +224,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           }}
         >
           {tabRow(true)}
+          {Platform.OS === "web" ? <button type="button" aria-label="More" onClick={() => setMore((value) => !value)}>More</button> : null}
+          {more ? (
+            <div role="menu">
+              {(["Activity", "Stats", "Settings"] as const).map((label) => (
+                <button key={label} type="button" role="menuitemradio" onClick={() => { setMore(false); router.push(label === "Activity" ? "/activity" : label === "Stats" ? "/stats" : "/settings") }}>{label}</button>
+              ))}
+            </div>
+          ) : null}
         </View>
       ) : null}
     </View>

@@ -1,42 +1,75 @@
 import { useEffect, useState } from "react"
 import { Platform, Pressable, Text, TextInput, View } from "react-native"
+import { ComposerFiles } from "../../board/attachments"
 import { actionErrorMessage } from "../../board/card-model"
 import { Button, Dialog } from "../ui"
 import { useInstances } from "../../instances/context"
 import { useTheme } from "../../theme"
 
 const KINDS = ["task", "bug", "spec", "epic"] as const
+type KindId = (typeof KINDS)[number]
+const KIND_BODY: Record<KindId, string> = { task: "task", bug: "task", spec: "spec_row", epic: "epic" }
+const FIELDS: Record<KindId, string[]> = { task: ["doneWhen"], bug: ["steps", "expected", "actual"], spec: ["why"], epic: ["whyNow"] }
+
+let opener: (kind: KindId) => void = () => {}
+let askOpen: () => void = () => {}
+export function bindNewOpen(fn: () => void) { askOpen = fn; return () => { askOpen = () => {} } }
+export function openComposer(kind: KindId = "task") { opener(kind); askOpen() }
 
 export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { theme } = useTheme()
-  const { client } = useInstances()
+  const { client, token } = useInstances()
   const [title, setTitle] = useState("")
-  const [body, setBody] = useState("")
-  const [kind, setKind] = useState<(typeof KINDS)[number]>("task")
+  const [kind, setKind] = useState<KindId>("task")
+  const [kept, setKept] = useState<Record<string, string>>({})
+  const [parent, setParent] = useState("")
+  const [parents, setParents] = useState<{ id: string; title: string; status?: string }[]>([])
+  const [picking, setPicking] = useState(false)
+  const [note, setNote] = useState("")
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  useEffect(() => { opener = (next) => { setKind(next); setError(null) }; return () => { opener = () => {} } }, [])
   useEffect(() => {
     if (!open) return
     setTitle("")
-    setBody("")
-    setKind("task")
+    setKept({})
+    setParent("")
+    setNote("")
     setError(null)
-  }, [open])
+    setPicking(false)
+    const ctrl = new AbortController()
+    fetch("/api/view/records?kind=spec_row", { signal: ctrl.signal, headers: token ? { Authorization: `Bearer ${token}` } : {} }).then((res) => res.json()).then((page: { items?: { id?: string; title?: string; status?: string }[] }) => {
+      setParents((page.items ?? []).filter((row) => row.id).map((row) => ({ id: row.id!, title: row.title ?? "", status: row.status })))
+    }).catch(() => {})
+    return () => ctrl.abort()
+  }, [open, client, token])
   if (!open) return null
-  const filedTitle = () => {
-    if (Platform.OS === "web") {
-      const node = document.getElementById("composer-title")
-      if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) return node.value.trim()
-    }
-    return title.trim()
+  const value = (id: string) => kept[`${kind}:${id}`] ?? ""
+  const setValue = (id: string, next: string) => setKept((prev) => ({ ...prev, [`${kind}:${id}`]: next }))
+  const choose = (next: KindId) => {
+    if (next === kind) return
+    if (parent && next === "epic") { setNote(`Removed ${parent}: an epic can't be under a spec.`); setParent("") }
+    else if (Object.values(kept).some((item) => item.trim())) setNote("Details are kept if you switch back.")
+    else setNote("")
+    setKind(next)
+    setPicking(false)
   }
+  const body = () => FIELDS[kind].map((id) => value(id).trim()).filter(Boolean).join("\n\n")
   const submit = async () => {
-    const nextTitle = filedTitle()
+    const nextTitle = (Platform.OS === "web" ? (document.getElementById("composer-title") as HTMLInputElement | null)?.value : title)?.trim() ?? ""
     if (busy || !nextTitle) return
     setBusy(true)
     setError(null)
     try {
-      const result = await client.postAction({ action: "file", kind, title: nextTitle, ...(body.trim() ? { body: body.trim() } : {}) })
+      const result = await client.postAction({
+        action: "file",
+        kind: KIND_BODY[kind],
+        title: nextTitle,
+        ...(kind === "bug" ? { workflow: "bug-fix" } : {}),
+        ...(body() ? { body: body() } : {}),
+        ...(parent ? { parent } : {}),
+      })
       const failed = actionErrorMessage(result)
       if (failed) setError(`Could not file: ${failed}`)
       else onClose()
@@ -46,43 +79,40 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
       setBusy(false)
     }
   }
+  const field = (id: string, label: string) => Platform.OS === "web" ? (
+    <label key={id} style={{ display: "block", marginTop: 8 }}>{label}<textarea id={`composer-${id}`} value={value(id)} onChange={(event) => setValue(id, event.target.value)} /></label>
+  ) : <TextInput key={id} value={value(id)} onChangeText={(next) => setValue(id, next)} accessibilityLabel={label} />
   return (
     <Dialog open={open} onClose={onClose} title="New card" testID="composer">
-      <TextInput
-        nativeID="composer-title"
-        autoFocus
-        value={title}
-        onChangeText={setTitle}
-        accessibilityLabel="Title"
-        placeholder="Title"
-        placeholderTextColor={theme.colors.ink3}
-        style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, padding: theme.space[2], color: theme.colors.ink, fontFamily: theme.fonts.sans }}
-      />
-      <View accessibilityLabel="Kind" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], marginTop: theme.space[2] }}>
-        {KINDS.map((id) => (
-          <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: kind === id }} aria-pressed={kind === id} onPress={() => setKind(id)}>
-            <Text style={{ color: kind === id ? theme.colors.accent : theme.colors.ink2, fontFamily: theme.fonts.sans }}>{id}</Text>
-          </Pressable>
-        ))}
-      </View>
-      <TextInput
-        value={body}
-        onChangeText={setBody}
-        accessibilityLabel="Details"
-        placeholder="Details"
-        placeholderTextColor={theme.colors.ink3}
-        multiline
-        style={{ marginTop: theme.space[2], minHeight: 72, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, padding: theme.space[2], color: theme.colors.ink, fontFamily: theme.fonts.sans }}
-      />
-      {error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans, marginTop: theme.space[2] }}>{error}</Text> : null}
-      {Platform.OS === "web" && error ? <p role="alert">{error}</p> : null}
-      <View style={{ marginTop: theme.space[3] }}>
+      <form data-composer onSubmit={(event) => { event.preventDefault(); void submit() }}>
         {Platform.OS === "web" ? (
-          <button type="button" disabled={busy} onClick={() => { void submit() }}>Create</button>
+          <input id="composer-title" autoFocus aria-label="Title" value={title} placeholder="Title" onChange={(event) => setTitle(event.target.value)} />
         ) : (
-          <Button disabled={busy} onPress={() => { void submit() }}>Create</Button>
+          <TextInput nativeID="composer-title" autoFocus value={title} onChangeText={setTitle} accessibilityLabel="Title" />
         )}
-      </View>
+        {Platform.OS === "web" ? (
+          <select id="composer-kind" aria-label="Kind" value={kind} onChange={(event) => choose(event.target.value as KindId)}>
+            {KINDS.map((id) => <option key={id} value={id}>{id}</option>)}
+          </select>
+        ) : (
+          <View>{KINDS.map((id) => <Pressable key={id} accessibilityRole="button" onPress={() => choose(id)}><Text>{id}</Text></Pressable>)}</View>
+        )}
+        {FIELDS[kind].map((id) => field(id, id))}
+        {kind === "task" || kind === "bug" ? (
+          parent ? <button type="button" aria-label={`Remove parent ${parent}`} onClick={() => setParent("")}>{parent}</button> : (
+            <button type="button" className="composer-add" onClick={() => setPicking(true)}>Add parent</button>
+          )
+        ) : null}
+        {picking ? parents.map((row) => (
+          <div key={row.id} role="option" onMouseDown={() => { setParent(row.id); setPicking(false); setNote("") }}>{`${row.id} ${row.title}`}</div>
+        )) : null}
+        {note ? <p>{note}</p> : null}
+        {Platform.OS === "web" ? <ComposerFiles onChange={() => {}} onBusy={setUploading} /> : null}
+        {error ? <p role="alert">{error}</p> : null}
+        <button type="submit" className="btn btn-accent" disabled={busy || uploading}>Create</button>
+        <button type="button" className="btn" onClick={onClose}>Close</button>
+      </form>
+      {Platform.OS === "web" ? null : <Button onPress={() => { void submit() }}>Create</Button>}
     </Dialog>
   )
 }

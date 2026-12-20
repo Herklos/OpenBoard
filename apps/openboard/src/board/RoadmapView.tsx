@@ -28,7 +28,7 @@ export function RoadmapView({ release, released, onChange }: { release: string; 
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: released }} aria-checked={released} onPress={() => onChange({ release, released: !released })}>
           <Pill tone={released ? "accent" : "neutral"}>{`Show released (${filtered.releasedCount})`}</Pill>
         </Pressable>
-        <View accessibilityRole="radiogroup" accessibilityLabel="Releases" style={{ flexDirection: "row", gap: theme.space[2], alignItems: "center" }}>
+        <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: theme.space[2], alignItems: "center" }}>
           <Pressable accessibilityRole="radio" accessibilityState={{ checked: filtered.picked === "" }} aria-checked={filtered.picked === ""} onPress={() => onChange({ release: "", released })}>
             <Pill tone={filtered.picked === "" ? "accent" : "neutral"}>All</Pill>
           </Pressable>
@@ -55,7 +55,7 @@ export function RoadmapView({ release, released, onChange }: { release: string; 
           const total = stages.reduce((sum, stage) => sum + stage.count, 0) || 1
           return (
             <Card key={row.id}>
-              <View style={{ gap: theme.space[2] }}>
+              <View {...{ dataSet: { releaseCard: row.id } }} style={{ gap: theme.space[2] }}>
                 <View style={{ flexDirection: "row", justifyContent: "space-between", gap: theme.space[2], alignItems: "center" }}>
                   <Text style={{ ...ink, fontSize: theme.typography.card.fontSize, fontWeight: "700", flex: 1 }}>{row.title}</Text>
                   {row.released ? <Pill tone="ok">Released</Pill> : <Pill tone="info">{`${row.toGo} to go`}</Pill>}

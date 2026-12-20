@@ -89,7 +89,7 @@ test("roadmap stage bar, to go, picker and show released", { skip: chromeBrowser
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     assert.match(text, /Now/)
-    assert.match(text, /Later/)
+    assert.match(String(await page.read(`[...document.querySelectorAll("[data-release-card]")].map((node) => node.innerText).join("\\n")`)), /Later/)
     assert.doesNotMatch(text, /Shipped/)
     assert.match(text, /5 to go/)
     assert.match(text, /Done 1/)
@@ -123,7 +123,17 @@ test("roadmap stage bar, to go, picker and show released", { skip: chromeBrowser
     assert.doesNotMatch(filtered, /Needs card/)
     await page.read(axeSource)
     for (const theme of ["dark", "light"] as const) {
-      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
+      const paint = theme === "dark" ? "rgb(13, 17, 23)" : "rgb(246, 247, 249)"
+      const ink = theme === "dark" ? "rgb(230, 237, 243)" : "rgb(20, 24, 31)"
+      const paintedAt = Date.now() + 3_000
+      let painted = false
+      while (Date.now() < paintedAt) {
+        painted = Boolean(await page.read(`getComputedStyle(document.body).backgroundColor === ${JSON.stringify(paint)} && getComputedStyle(document.body).color === ${JSON.stringify(ink)}`))
+        if (painted) break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      assert.equal(painted, true, `${theme} rendered`)
       for (const width of [1440, 820, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
         await new Promise((resolve) => setTimeout(resolve, 40))

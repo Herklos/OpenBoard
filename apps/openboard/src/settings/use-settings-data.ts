@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type ModelsPayload, type SettingsPayload, type StoragePayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
+import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { buildFallbackRoleRows, buildRoutingSummary, buildRunnerLimitSummary, buildStorageSummary, runnerIsPaused, type FallbackRoleRow, type RoutingSummary, type RunnerLimitSummary, type StorageSummary } from "./model"
 
 function message(error: unknown): string {
@@ -34,7 +35,7 @@ export function useSettingsData(): SettingsData {
   const [limit, setLimit] = useState<RunnerLimitSummary>(EMPTY_LIMIT)
   const [chains, setChains] = useState<FallbackRoleRow[]>([])
   const [storage, setStorage] = useState<StorageSummary | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<(() => Promise<unknown> | undefined) | null>(null)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -48,7 +49,7 @@ export function useSettingsData(): SettingsData {
       const request = new AbortController()
       inFlight = request
       const signal = request.signal
-      Promise.all([
+      return Promise.all([
         client.getSettings({ signal }),
         client.getModels({ signal }).catch(() => null as ModelsPayload | null),
         client.getAttachmentStorage({ signal }).catch(() => null as StoragePayload | null),
@@ -72,14 +73,21 @@ export function useSettingsData(): SettingsData {
         if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
+        throw reason
       })
     }
     loadRef.current = load
-    load()
+    void load()
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "reset" || event.type === "poll") void loadRef.current?.()
+    })
+    const job = registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve())
     return () => {
       live = false
       loadRef.current = null
       inFlight?.abort()
+      off()
+      job()
     }
   }, [client, booted])
 

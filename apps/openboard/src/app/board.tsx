@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState } from "react"
-import { Pressable, Text, View } from "react-native"
+import { Platform, Pressable, Text, View } from "react-native"
+import { domClass, webAttrs } from "../web-attrs"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { BoardView, CardDetailSheet, RoadmapView } from "../board"
 import { parseBoardQuery, serializeBoardParams } from "../board/model"
+import { SetupCard } from "../board/SetupCard"
+import { ViewsMenu } from "../board/ViewsMenu"
+import { useShellMeta } from "../components/shell/shell-meta"
 import { useTheme } from "../theme"
 
 function one(value: string | string[] | undefined): string {
@@ -13,6 +17,7 @@ export default function BoardScreen() {
   const params = useLocalSearchParams()
   const router = useRouter()
   const { theme } = useTheme()
+  const { write } = useShellMeta()
   const paramQuery = parseBoardQuery({
     scope: one(params.scope),
     q: one(params.q),
@@ -31,7 +36,9 @@ export default function BoardScreen() {
   const defaultFilterKey = JSON.stringify(serializeBoardParams(defaultQuery, "board", null))
   const [query, setQuery] = useState(defaultQuery)
   const [view, setView] = useState<"board" | "roadmap">("board")
-  const [cardId, setCardId] = useState<string | null>(null)
+  const [cardId, setCardId] = useState<string | null>(paramCard || null)
+  const [heading, setHeading] = useState(false)
+  useEffect(() => { setHeading(true) }, [])
   const [roadmap, setRoadmap] = useState({ release: "", released: false })
   const prevParamFilterKeyRef = useRef(defaultFilterKey)
   const prevRoadmapKeyRef = useRef("|0")
@@ -56,7 +63,7 @@ export default function BoardScreen() {
   }, [paramView])
 
   useEffect(() => {
-    setCardId(paramCard)
+    setCardId(paramCard || null)
   }, [paramCard])
 
   const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query, nextRoadmap: typeof roadmap = roadmap) => {
@@ -78,9 +85,35 @@ export default function BoardScreen() {
     syncRoute(id, cardId, query)
   }
 
+  const applyView = (queryText: string) => {
+    const params = new URLSearchParams(queryText)
+    const nextView = params.get("view") === "roadmap" || params.get("tab") === "roadmap" ? "roadmap" : "board"
+    params.delete("view")
+    params.delete("tab")
+    const nextQuery = parseBoardQuery({
+      scope: params.get("scope") ?? "",
+      q: params.get("q") ?? "",
+      epic: params.get("epic") ?? "",
+      agent: params.get("agent") ?? "",
+      type: params.get("type") ?? "",
+      blocked: params.get("blocked") ?? "",
+      done: params.get("done") ?? "",
+    })
+    setView(nextView)
+    setQuery(nextQuery)
+    syncRoute(nextView, cardId, nextQuery)
+  }
+
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.bg, paddingHorizontal: theme.layout.pagePadX, paddingTop: theme.layout.pagePadY, gap: theme.space[3] }}>
-      <View accessibilityRole="tablist" accessibilityLabel="Board view" style={{ flexDirection: "row", gap: theme.space[4], borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
+    <View ref={domClass("surface")} style={{ flex: 1, backgroundColor: theme.colors.bg, paddingHorizontal: theme.layout.pagePadX, paddingTop: theme.layout.pagePadY, gap: theme.space[3] }}>
+      {Platform.OS === "web" ? (
+        <header {...webAttrs({ className: "page-head" })} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          {heading ? <h1 style={{ color: theme.colors.ink, fontSize: 28, margin: 0 }}>{view === "roadmap" ? "Roadmap" : "Board"}</h1> : <span style={{ color: theme.colors.ink, fontSize: 28 }}>{view === "roadmap" ? "Roadmap" : "Board"}</span>}
+          <ViewsMenu write={write} onApply={applyView} />
+        </header>
+      ) : null}
+      <SetupCard write={write} />
+      <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: theme.space[4], borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
         {(["board", "roadmap"] as const).map((id) => {
           const on = view === id
           return (

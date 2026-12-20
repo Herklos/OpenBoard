@@ -32,7 +32,12 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       return { type: "sourceFile", filePath: sitemapStub }
     }
   }
-  return context.resolveRequest(context, moduleName, platform)
+  const resolved = context.resolveRequest(context, moduleName, platform)
+  const filePath = resolved && resolved.filePath ? resolved.filePath.replaceAll("\\", "/") : ""
+  if (platform === "web" && /react-native(-web)?\/.*\/(VirtualizedList|VirtualizedSectionList|FlatList|SectionList|FillRateHelper)(\/|$)/.test(filePath)) {
+    return { type: "sourceFile", filePath: sitemapStub }
+  }
+  return resolved
 }
 
 module.exports = config

@@ -93,7 +93,7 @@ async function openChrome(browser: string) {
   const until = async (expression: string) => {
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
-      if (await read(expression)) return true
+      if (await read(`Boolean(${expression})`)) return true
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     return false
@@ -138,7 +138,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
   const page = await openChrome(browser)
   const release = async () => { const row = await page.paused(); await page.send("Fetch.continueRequest", { requestId: row.requestId }) }
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("h1")`), true)
     await page.read(`location.hash = ${JSON.stringify(`#/board&card=${withFile}`)}; true`)
     assert.equal(await page.until(`document.body.innerText.includes("Has shots")`), true)
@@ -220,7 +220,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     let left = 2
     while (Date.now() < deadline) {
       left = Number(await page.read(`document.querySelectorAll(".att-th").length`) ?? 2)
-      if (left === 1 && !(await page.read(`document.querySelector("[data-toast-undo]")`))) break
+      if (left === 1 && !(await page.read(`Boolean(document.querySelector("[data-toast-undo]"))`))) break
       await new Promise((resolve) => setTimeout(resolve, 200))
     }
     assert.equal(left, 1)
@@ -254,7 +254,7 @@ test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("h1")`), true)
     await page.read(`location.hash = ${JSON.stringify(`#/board&card=${id}`)}; true`)
     assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 1`), true)

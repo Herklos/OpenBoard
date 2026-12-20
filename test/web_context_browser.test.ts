@@ -202,10 +202,16 @@ test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChr
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-        await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, theme)
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
+        await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
+        assert.equal(await waitFor(async () => {
+          const title = String(await page.read(`document.querySelector("h1")?.textContent || ""`))
+          const ctx = Boolean(await page.read(`Boolean(document.querySelector("[data-context]"))`))
+          return title === "Product" && ctx
+        }, { timeout: 20_000, interval: 80 }), true)
         const text = await loadedContextText(page)
         assert.match(text, /Read-only link: this page was opened with --read-only\./)
-        assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']")`), null)
+        assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']") == null`), true)
         await page.read(stylesReadySource)
         await page.read(axeSource)
         const violations = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]

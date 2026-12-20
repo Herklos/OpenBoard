@@ -160,11 +160,12 @@ export function activityVerb(verb: string | undefined): string {
 }
 
 export function formatActivitySentence(row: ActivityRow): string {
-  const name = row.who?.name || row.actor
+  const name = row.who?.name || row.actor || "Someone"
   if (row.signal && row.card) return `${name} created ${row.card} from signal ${row.signal}`
   if (row.kind === "runner" && row.eventCount > 1) return `${row.summary} ×${row.eventCount}`
   if (row.card) return `${name} ${activityVerb(row.verb)} ${row.title ? `${row.card} ${row.title}` : row.card}`
-  return row.summary.startsWith(name) ? row.summary : `${name} ${row.summary}`
+  const summary = row.summary || "updated the board"
+  return summary.startsWith(name) ? summary : `${name} ${summary}`
 }
 
 export function formatCostUsd(value: number): string {

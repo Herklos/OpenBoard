@@ -127,9 +127,10 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
     nav += 1
     const search = `?nav=${nav}`
     await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy${search}#t=${web.token}&screen=home` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&screen=home` })
     const home = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return (document.querySelector("h1")?.textContent || "").includes("Home") && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
-    assert.equal(await waitForMounted(page, home, { search, timeout: 20_000, interval: 80 }), true, `${theme} ${width}`)
+    const homeOk = await waitForMounted(page, home, { search, timeout: 20_000, interval: 80 })
+    assert.equal(homeOk, true, `${theme} ${width}`)
     await page.read(stylesReadySource)
     assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `${theme} ${width} theme`)
     await page.read(`document.querySelector("[data-slot='search'] button")?.click()`)

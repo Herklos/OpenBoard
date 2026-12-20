@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type ContextPayload, type ContextSuggestion, type DecisionItem, type RuleItem, type RulesPayload, type SignalItem, type StatsPayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
+import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { actionResultError, buildStatsSummary, normalizeStatsSince, summarizeContextRules, type ProductScreen, type StatsSince, type StatsSummary } from "./model"
 
 function message(error: unknown): string {
@@ -47,7 +48,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
   const [pendingCount, setPendingCount] = useState(0)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<(() => Promise<unknown> | undefined) | null>(null)
   const busyRef = useRef<string | null>(null)
   const contextHold = useRef<ContextPayload | null>(null)
   const rulesHold = useRef<RulesPayload | null>(null)
@@ -112,7 +113,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
           setPendingCount(summarizeContextRules(contextHold.current ?? {}, body).pendingSuggestionCount)
         }))
       }
-      Promise.all(jobs).then(() => {
+      return Promise.all(jobs).then(() => {
         if (!live || id !== reqId) return
         setError(null)
         setLoading(false)
@@ -120,14 +121,21 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
+        throw reason
       })
     }
     loadRef.current = load
-    load()
+    void load()
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "reset" || event.type === "poll" || event.type === "inbox") void loadRef.current?.()
+    })
+    const job = registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve())
     return () => {
       live = false
       loadRef.current = null
       inFlight?.abort()
+      off()
+      job()
     }
   }, [client, booted, screen, signalStatus, decisionStatus])
 

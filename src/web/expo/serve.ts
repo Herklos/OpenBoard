@@ -83,7 +83,11 @@ export function serveLegacy(res: ServerResponse, path: string, pageAssets: Recor
     return true
   }
   if (path === "/legacy" || path === "/legacy/") return serveKey("/")
-  if (path.startsWith("/legacy/") && Object.hasOwn(pageAssets, path.slice("/legacy".length))) return serveKey(path.slice("/legacy".length))
+  if (path.startsWith("/legacy/")) {
+    const key = path.slice("/legacy".length)
+    if (Object.hasOwn(pageAssets, key)) return serveKey(key)
+    return serveKey("/")
+  }
   if (path !== "/" && Object.hasOwn(pageAssets, path)) return serveKey(path)
   return false
 }
@@ -128,14 +132,16 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
   }
   const asset = bundle.assets[found.key]!
   const raw = Buffer.from(asset.body, asset.encoding)
-  const eligible = compressible(asset.type) && raw.length > 1024
+  const canCompress = compressible(asset.type)
   const encoding = req.headers["accept-encoding"]
-  const picked = !eligible ? "" : negotiateEncoding(encoding)
-  if (picked === "none") {
+  const text = (Array.isArray(encoding) ? encoding.join(",") : encoding ?? "").toLowerCase()
+  const picked = negotiateEncoding(encoding)
+  const identityRejected = text.length > 0 && codingQ(text, "identity") === 0
+  if (picked === "none" || (picked && !canCompress) || (!picked && identityRejected && !canCompress)) {
     plain(req, res, 406, "Not acceptable")
     return true
   }
-  const coded = picked
+  const coded = canCompress ? picked : ""
   const payload = payloadFor(bundle, found.key, raw, coded)
   finish(req, res, found.status, {
     "Content-Type": asset.type,
@@ -143,7 +149,7 @@ export function serveExpo(req: IncomingMessage, res: ServerResponse, path: strin
     "Content-Security-Policy": buildExpoCsp(bundle.csp),
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    ...(eligible ? { Vary: "Accept-Encoding" } : {}),
+    ...(canCompress ? { Vary: "Accept-Encoding" } : {}),
     ...(coded ? { "Content-Encoding": coded } : {}),
   }, payload)
   return true

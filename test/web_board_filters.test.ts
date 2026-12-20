@@ -121,6 +121,7 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     }
     assert.match(filtered, /agent=builder/)
     assert.deepEqual(renderedIds, expectedIds)
+    assert.equal(String(await page.read(`(document.querySelector("[data-board-count]")?.textContent || "").trim()`)), `2 of ${expectedTotal} cards`)
     await page.read(`[...document.querySelectorAll("[aria-label]")].find((node) => (node.getAttribute("aria-label") || "").startsWith("Clear Agent"))?.click()`)
     const gone = Date.now() + 8_000
     while (Date.now() < gone && String(await page.read(hrefOf)).includes("agent=")) await new Promise((resolve) => setTimeout(resolve, 50))
@@ -133,6 +134,7 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal([...new Set(restoredIds.split(",").filter(Boolean))].sort().join(","), expectedOpenIds)
+    assert.equal(String(await page.read(`(document.querySelector("[data-board-count]")?.textContent || "").trim()`)), `${expectedTotal} cards`)
     assert.match(String(await page.read(`document.body.innerText`)), /Done 7d/)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
     await new Promise((resolve) => setTimeout(resolve, 80))
@@ -145,6 +147,11 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
       inner: window.innerWidth,
     }))()`) as { epic: boolean; agent: boolean; type: boolean; blocked: boolean; page: number; inner: number }
     assert.equal(phone.epic && phone.agent && phone.type && phone.blocked, true)
+    const sheet = String(await page.read(`document.querySelector("[data-filter-sheet]")?.innerText || ""`))
+    assert.match(sheet, /Epic/)
+    assert.match(sheet, /Agent/)
+    assert.match(sheet, /Type/)
+    assert.match(sheet, /Blocked/)
     assert.ok(phone.page <= phone.inner + 1, `overflow ${phone.page}`)
     assert.match(await openMenu("Epic"), new RegExp(epic.id))
     assert.equal(await page.read(clickNamed(epic.id)), true)

@@ -6,7 +6,9 @@ import { ApiError } from "../../packages/api/src/index.ts"
 import { bootWebSession, consumeRedirect, hashToAppPath, takeHashToken } from "../../apps/openboard/src/auth/hash-boot.ts"
 import { createLocalClient, createLocalInstance, mapStatusFromError, statusBadge } from "../../apps/openboard/src/instances/store.ts"
 import { attachChromePage, findChrome, openChromeSession, tmpProject, waitFor } from "../helpers.ts"
+import { loadConfig } from "../../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
+import { Board } from "../../src/store.ts"
 
 test("takeHashToken extracts and strips #t= and #token= while preserving path and params", () => {
   assert.deepEqual(takeHashToken("#t=secret123"), { token: "secret123", hash: "" })
@@ -226,6 +228,34 @@ test("a legacy #/log/<session> link opens the transcript on /", { skip: process.
       const search = String(await read("location.pathname + location.search"))
       const text = String(await read(`document.querySelector("[data-testid='session-log']")?.innerText || ""`))
       return search.startsWith("/activity") && search.includes("session=s-a10") && text.includes("transcript-marker-a10")
+    }, { timeout: 30_000, interval: 50 }), true)
+  } finally {
+    ws.close()
+    await page.close()
+    await web.close()
+  }
+})
+
+test("legacy card links open the drawer on Needs me and Product", { skip: process.env[SB_PROFILE] || process.env[SB_ARGS] || !findChrome() ? "no Chrome" : false }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const card = board.file({ kind: "task", title: "Drawer from hash" }, "owner")
+  board.close()
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await attachChromePage(browser, "expo-card-hash")
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
+  try {
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/needs&card=${card.id}&t=${web.token}` })
+    assert.equal(await waitFor(async () => String(await read(`document.querySelector("[data-testid='card-detail']")?.innerText || ""`)).includes("Drawer from hash"), { timeout: 30_000, interval: 50 }), true)
+    await read(`location.hash = ${JSON.stringify(`#/product/context&record=${card.id}`)}; true`)
+    assert.equal(await waitFor(async () => {
+      const where = String(await read("location.pathname"))
+      const text = String(await read(`document.querySelector("[data-testid='card-detail']")?.innerText || ""`))
+      return where.includes("/product/context") && text.includes("Drawer from hash")
     }, { timeout: 30_000, interval: 50 }), true)
   } finally {
     ws.close()

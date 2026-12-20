@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, subscribeLive, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
+import { ApiError, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
+import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { actionErrorMessage, createActionGuard, fetchOlderCardEvents, mergeCardEvents, timelineAfterEventsPage } from "./card-model"
 import { useInstances } from "../instances/context"
 
@@ -19,7 +20,7 @@ function liveCardEvent(value: unknown, cardId: string): CardEvent | null {
 }
 
 export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload | null; loading: boolean; error: string | null; refresh: () => void } {
-  const { client, token, active, booted } = useInstances()
+  const { client, token, booted } = useInstances()
   const [data, setData] = useState<BoardPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -55,7 +56,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      client.getBoard({ scope, q, epic, agent, type, blocked, done, signal: request.signal }).then((next) => {
+      return client.getBoard({ scope, q, epic, agent, type, blocked, done, signal: request.signal }).then((next) => {
         if (!live || id !== reqId) return
         setData(next)
         setError(null)
@@ -64,6 +65,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
         if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
+        throw reason
       })
     }
     loadRef.current = load
@@ -75,24 +77,10 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
     }
   }, [client, token, booted, scope, q, epic, agent, type, blocked, done, key])
 
-  useEffect(() => {
-    if (!token) return
-    const ctrl = new AbortController()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset") loadRef.current?.()
-      },
-      onPoll: () => {
-        loadRef.current?.()
-      },
-    })
-    return () => {
-      ctrl.abort()
-    }
-  }, [active.baseUrl, token])
+  useEffect(() => subscribeBoardLive((event) => {
+    if (event.type === "changed" || event.type === "reset" || event.type === "poll") void loadRef.current?.()
+  }), [])
+  useEffect(() => registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve()), [])
 
   return { data, loading, error, refresh }
 }
@@ -134,7 +122,7 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      client.getRoadmap({ signal: request.signal }).then((next) => {
+      return client.getRoadmap({ signal: request.signal }).then((next) => {
         if (!live || id !== reqId) return
         setData(next)
         setError(null)
@@ -143,28 +131,24 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
         if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
+        throw reason
       })
     }
     loadRef.current = load
     load()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset") load()
-      },
-      onPoll: () => {
-        load()
-      },
+    const offLive = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "reset" || event.type === "poll") void load()
     })
+    const offJob = registerRecoveryJob(() => loadRef.current?.() ?? Promise.resolve())
     return () => {
       live = false
       loadRef.current = null
       ctrl.abort()
       inFlight?.abort()
+      offLive()
+      offJob()
     }
-  }, [client, token, booted, active.baseUrl])
+  }, [client, token, booted])
 
   return { data, loading, error, refresh }
 }
@@ -183,7 +167,7 @@ export type CardDetailModel = {
 }
 
 export function useCardDetail(cardId: string | null): CardDetailModel {
-  const { client, token, active } = useInstances()
+  const { client, token } = useInstances()
   const [status, setStatus] = useState<CardDetailModel["status"]>(cardId ? "loading" : "idle")
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [events, setEvents] = useState<CardEvent[]>([])
@@ -280,6 +264,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         setError(recordMsg)
         if (initial) setStatus((prev) => (prev === "ready" ? prev : "error"))
         settleError()
+        if (initial && live && id === reqId) window.setTimeout(() => { if (live && id === reqId) load(false) }, 250)
       })
       client.getCardEvents(cardId, { signal: reqCtrl.signal }).then((page) => {
         if (!live || id !== reqId) return
@@ -303,30 +288,25 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     }
     loadRef.current = load
     load(true)
-    if (token) {
-      void subscribeLive({
-        baseUrl: active.baseUrl,
-        token,
-        signal: ctrl.signal,
-        onEvent: (event) => {
-          if (event.type === "event") {
-            const row = liveCardEvent(event.event, cardId)
-            if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
-            return
-          }
-          if (event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
-        },
-        onPoll: () => { load(false) },
-      })
-    }
+    const offLive = token ? subscribeBoardLive((event) => {
+      if (event.type === "event") {
+        const row = liveCardEvent(event.event, cardId)
+        if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
+        return
+      }
+      if (event.type === "poll" || event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
+    }) : () => {}
+    const offJob = token ? registerRecoveryJob(() => loadRef.current?.(false) ?? Promise.resolve()) : () => {}
     return () => {
       live = false
       loadRef.current = null
       ctrl.abort()
       inFlight?.abort()
       olderCtrlRef.current?.abort()
+      offLive()
+      offJob()
     }
-  }, [client, token, active.baseUrl, cardId])
+  }, [client, token, cardId])
 
   const refresh = useCallback(() => { loadRef.current?.(status !== "ready") }, [status])
 

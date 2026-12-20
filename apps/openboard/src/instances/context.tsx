@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react"
-import { ApiError } from "@openboard/api"
+import { ApiError, subscribeLive } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
+import { noteRecoveryToken, noteStreamReset, publishLive } from "./recovery"
 import { createLocalClient, createLocalInstance, mapStatusFromError, type BoardInstance, type InstanceStatus } from "./store"
 
 export type InstancesValue = {
@@ -34,12 +35,17 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }), [])
 
   useEffect(() => {
+    noteRecoveryToken(boot.token)
     if (!boot.token) return
     const ctrl = new AbortController()
     let live = true
     const apply = (status: InstanceStatus, error?: string) => {
       if (!live) return
       setActive((prev) => ({ ...prev, status, ...(error ? { error } : { error: undefined }) }))
+    }
+    const stopAuth = (error: unknown) => {
+      if (!(error instanceof ApiError)) return false
+      return error.status === 401 || error.status === 403 || error.kind === "unauthorized" || error.kind === "forbidden" || error.kind === "expired" || error.kind === "revoked"
     }
     client
       .getHealth({ signal: ctrl.signal })
@@ -50,11 +56,22 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         if (error instanceof ApiError && error.kind === "aborted") return
         apply(mapStatusFromError(error), error instanceof Error ? error.message : undefined)
       })
+    void subscribeLive({
+      baseUrl: active.baseUrl,
+      token: boot.token,
+      signal: ctrl.signal,
+      onEvent: (event) => {
+        if (event.type === "reset") noteStreamReset()
+        publishLive(event)
+      },
+      onPoll: () => { publishLive({ type: "poll" }) },
+      onError: (error) => { if (stopAuth(error)) ctrl.abort() },
+    })
     return () => {
       live = false
       ctrl.abort()
     }
-  }, [client, boot.token])
+  }, [client, boot.token, active.baseUrl])
 
   const value = useMemo<InstancesValue>(
     () => ({ active, status: active.status, client, token: boot.token, booted, redirectPath: boot.redirectPath }),

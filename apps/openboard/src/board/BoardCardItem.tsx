@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from "react-native"
+import { Platform, Pressable, Text, View } from "react-native"
+import { domClass, webAttrs } from "../web-attrs"
 import type { BoardCard, BoardCardAttention } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import type { PillTone } from "../components/ui"
@@ -12,11 +13,12 @@ const ATTENTION: Record<BoardCardAttention["tone"], PillTone> = {
   warn: "warn",
 }
 
-export function BoardCardItem({ card, onSelect, onAct, busy = false }: {
+export function BoardCardItem({ card, onSelect, onAct, busy = false, current = false }: {
   card: BoardCard
   onSelect: (id: string) => void
   onAct?: (payload: Record<string, unknown>) => void
   busy?: boolean
+  current?: boolean
 }) {
   const { theme } = useTheme()
   const cost = formatCardCost(card.cost)
@@ -30,15 +32,15 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false }: {
 
   return (
     <Card padding="compact">
-      <View style={{ gap: theme.space[2] }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${card.id} ${card.title}`} onPress={() => onSelect(card.id)}>
+      <View ref={domClass("bcard")} aria-current={current ? "true" : undefined} style={{ gap: theme.space[2], outlineWidth: current ? 2 : 0, outlineStyle: "solid", outlineOffset: 2, outlineColor: theme.colors.accent }}>
+      {Platform.OS === "web" ? <a {...webAttrs({ className: "st" })} aria-label={`Open ${card.id} ${card.title}`} href={`?card=${card.id}`} onClick={(event) => { event.preventDefault(); onSelect(card.id) }} style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>{card.id}</a> : null}
+      <Pressable accessibilityRole="button" onPress={() => onSelect(card.id)}>
         <View style={{ gap: theme.space[2] }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
-            <Text style={{ ...meta, fontFamily: theme.fonts.mono, color: theme.colors.ink2 }}>{card.id}</Text>
-            <Pill>{card.type}</Pill>
-            {card.repeat ? <Pill tone="neutral">{card.repeat.cadence}</Pill> : null}
-          </View>
-          <Text style={{ ...ink, fontWeight: "600" }}>{card.title}</Text>
+          <Text ref={domClass("bcard-id")} style={{ ...meta, fontFamily: theme.fonts.mono, color: theme.colors.ink2 }}>{card.id}</Text>
+          <Text ref={domClass("bcard-title")} style={{ ...ink, fontWeight: "600" }}>{card.title}</Text>
+        </View>
+      </Pressable>
+      <View style={{ gap: theme.space[2] }}>
           {context ? <Text style={meta}>{context}</Text> : null}
           {card.attention ? (
             <View style={{ gap: theme.space[2], padding: theme.space[2], borderRadius: theme.radius.chip, backgroundColor: theme.colors.surface2 }}>
@@ -48,14 +50,13 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false }: {
               </View>
             </View>
           ) : null}
-          {card.attachments ? <Text style={meta}>{`${card.attachments} attachment${card.attachments === 1 ? "" : "s"}`}</Text> : null}
+          {card.attachments ? <Text ref={domClass("bcard-att")} style={meta}>{`${card.attachments}`}{card.attachments === 1 ? " attachment" : " attachments"}</Text> : null}
           {progress ? <Text style={meta}>{progress}</Text> : null}
           <View style={{ flexDirection: "row", justifyContent: "space-between", gap: theme.space[2] }}>
             <Text style={{ ...meta, flex: 1 }}>{footer}</Text>
             {cost.show ? <Text style={{ ...meta, color: cost.warn ? theme.colors.warn : theme.colors.ink2 }}>{cost.text}</Text> : null}
           </View>
         </View>
-      </Pressable>
       {action || card.attention?.moreOptions ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
           {action ? (

@@ -284,6 +284,12 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.doesNotMatch(probe.text, /Most active role/)
         assert.doesNotMatch(probe.text, /Problems 0/)
         assert.doesNotMatch(probe.text, /Agent used a tool/)
+        assert.ok(Number(await browser.read(`document.querySelectorAll(".feed-row").length`)) > 0, "feed rows")
+        assert.equal(Number(await browser.read(`document.querySelectorAll("[data-activity-chart] [data-hour]").length`)), 24)
+        assert.equal(await browser.read(`[...document.querySelectorAll("[data-activity-chart] ~ * , [data-activity-chart]")].some(() => false) || [...document.body.querySelectorAll("*")].some((el) => getComputedStyle(el).position === "sticky")`), true)
+        await browser.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
+        const paint = theme === "dark" ? "rgb(13, 17, 23)" : "rgb(246, 247, 249)"
+        assert.equal(await waitFor(async () => String(await browser.read(`getComputedStyle(document.body).backgroundColor`)) === paint, { timeout: 4_000, interval: 40 }), true, `${theme} surface`)
         assert.equal(await browser.read(`document.body.innerText.includes("Sessions") && document.body.innerText.includes("Cards advanced")`), true)
         const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
         await browser.read(axeSource)
@@ -441,7 +447,7 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
       const orig = window.fetch.bind(window)
       window.fetch = (input, init) => {
         const url = String(input instanceof Request ? input.url : input)
-        if (window.__holdSnap && url.includes("/api/snapshot")) {
+        if (window.__holdSnap && url.includes("/api/board")) {
           return new Promise((resolve, reject) => { window.__snapGate.push(() => orig(input, init).then(resolve, reject)) })
         }
         return orig(input, init)
@@ -465,7 +471,7 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
     await browser.read(`(() => { window.__holdSnap = false; const queued = window.__snapGate.splice(0); queued.forEach((release) => release()); return true })()`)
     let gone = false
     await waitFor(async () => {
-      gone = Boolean(await browser.read(`window.__restartSeen === true && !document.querySelector("[data-testid='restart']")`))
+      gone = Boolean(await browser.read(`window.__restartSeen === true && !document.querySelector("[data-testid='restart']") && (document.body.innerText.includes("Board") || document.body.innerText.includes("No cards"))`))
       return gone
     }, { timeout: 60_000, interval: 30 })
     assert.equal(gone, true)

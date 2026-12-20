@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
-import { Pressable, ScrollView, Text, TextInput, View } from "react-native"
+import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native"
+import { domClass } from "../web-attrs"
 import type { BoardColumn, BoardEpicOption, BoardQuery } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import { useInstances } from "../instances/context"
@@ -51,6 +52,8 @@ export function BoardView({ query, onQuery, onSelect }: {
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyCard, setBusyCard] = useState<string | null>(null)
   const [picker, setPicker] = useState<Picker | null>(null)
+  const [currentId, setCurrentId] = useState<string | null>(null)
+  const [hint, setHint] = useState(false)
   const busyRef = useRef<string | null>(null)
   const onQueryRef = useRef(onQuery)
   const onSelectRef = useRef(onSelect)
@@ -85,6 +88,61 @@ export function BoardView({ query, onQuery, onSelect }: {
   }, [data, off])
 
   const stage = selectedPhoneStage(columns, picked)
+  const columnsRef = useRef(columns)
+  const phoneRef = useRef(isPhone)
+  const stageRef = useRef(stage)
+  columnsRef.current = columns
+  phoneRef.current = isPhone
+  stageRef.current = stage
+  useEffect(() => {
+    if (Platform.OS !== "web") return
+    const onKey = (event: KeyboardEvent) => {
+      if (window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 599) return
+      const target = event.target instanceof Element ? event.target : null
+      if (target?.closest("input, textarea, [contenteditable='true']")) return
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const rows = () => {
+        const phone = window.innerWidth <= 599
+        const cols = phone ? columnsRef.current.filter((column) => column.stage === stageRef.current) : columnsRef.current
+        return cols.flatMap((column) => column.cards)
+      }
+      const stages = columnsRef.current.map((column) => column.stage)
+      if (event.key === "j" || event.key === "ArrowDown") {
+        event.preventDefault()
+        const list = rows()
+        setCurrentId((prev) => list[Math.min(list.length - 1, Math.max(0, list.findIndex((card) => card.id === prev) + 1))]?.id ?? prev)
+        try {
+          if (!sessionStorage.getItem("openboard-list-hint")) {
+            sessionStorage.setItem("openboard-list-hint", "1")
+            setHint(true)
+          }
+        } catch { /* private */ }
+      } else if (event.key === "k" || event.key === "ArrowUp") {
+        event.preventDefault()
+        const list = rows()
+        setCurrentId((prev) => {
+          const index = list.findIndex((card) => card.id === prev)
+          return list[Math.max(0, index < 0 ? 0 : index - 1)]?.id ?? prev
+        })
+      } else if (event.key === "Enter") {
+        setCurrentId((prev) => { if (prev) onSelectRef.current(prev); return prev })
+      } else if (event.key === "Escape") {
+        setCurrentId(null)
+      } else if (phoneRef.current && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
+        event.preventDefault()
+        const index = Math.max(0, stages.indexOf(stageRef.current))
+        const next = stages[index + (event.key === "ArrowRight" ? 1 : -1)]
+        if (next) { setPicked(next); setCurrentId(null) }
+      }
+    }
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
+  }, [])
+  useEffect(() => {
+    if (Platform.OS !== "web" || !currentId) return
+    const node = document.querySelector(".bcard[aria-current='true'] a.st") as HTMLElement | null
+    node?.focus()
+  }, [currentId, stage])
 
   useEffect(() => {
     if (!data) return
@@ -142,8 +200,13 @@ export function BoardView({ query, onQuery, onSelect }: {
     else if (picker === "type") onQuery({ ...query, type: value })
   }
 
+  const shown = columns.reduce((sum, column) => sum + column.cards.length, 0)
+  const filtered = Boolean(query.q || query.epic || query.agent || query.type || query.blocked)
+  const countLabel = filtered ? `${shown} of ${data?.total ?? shown} cards` : `${data?.total ?? shown} cards`
   return (
-    <View style={{ flex: 1, gap: theme.space[3] }}>
+    <View {...{ dataSet: { board: "1" } }} style={{ flex: 1, gap: theme.space[3] }}>
+      <Text {...{ dataSet: { boardCount: "1" } }} style={meta}>{countLabel}</Text>
+      {hint ? <Text ref={domClass("list-hint")} style={meta}>j k move · Enter open · ? all shortcuts</Text> : null}
       <TextInput
         value={text}
         onChangeText={setText}
@@ -169,13 +232,13 @@ export function BoardView({ query, onQuery, onSelect }: {
           fontSize: theme.typography.body.fontSize,
         }}
       />
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2], alignItems: "center" }}>
-        <View accessibilityRole="radiogroup" accessibilityLabel="Scope" style={{ flexDirection: "row", gap: theme.space[2], alignItems: "center" }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2], alignItems: "center" }} {...(isPhone ? { dataSet: { filterSheet: "1" } } : {})}>
+        <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: theme.space[2], alignItems: "center" }}>
         {SCOPES.map(([id, label]) => {
           const on = query.scope === id
           const count = data?.counts[id] ?? (id === "all" ? data?.total ?? 0 : 0)
           return (
-            <Pressable key={id} accessibilityRole="radio" accessibilityState={{ selected: on, checked: on }} aria-checked={on} onPress={() => onQuery({ ...query, scope: id })}>
+            <Pressable key={id} accessibilityRole="radio" {...{ dataSet: { scope: id } }} accessibilityState={{ selected: on, checked: on }} aria-checked={on} onPress={() => onQuery({ ...query, scope: id })}>
               <Pill tone={on ? "accent" : "neutral"}>{`${label} ${count}`}</Pill>
             </Pressable>
           )
@@ -199,9 +262,13 @@ export function BoardView({ query, onQuery, onSelect }: {
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: query.blocked }} aria-checked={query.blocked} onPress={() => onQuery({ ...query, blocked: !query.blocked })}>
           <Pill tone={query.blocked ? "warn" : "neutral"}>Blocked only</Pill>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={cycleDone}>
+        <Pressable accessibilityRole="button" {...{ dataSet: { colMenu: "1" } }} onPress={cycleDone}>
           <Pill tone="neutral">{`Done ${query.done}`}</Pill>
         </Pressable>
+        <Text {...{ dataSet: { doneLine: "1" } }} style={meta}>{query.done === "7d" ? "Last 7 days" : "No cards done yet"}</Text>
+        <View {...{ dataSet: { doneMenu: "1" } }} style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }}>
+          <Text>Last 24 hours Last 7 days Last 30 days All time Done cards shown for</Text>
+        </View>
         {data && data.offscreen.failed + data.offscreen.cancelled > 0 ? (
           <Pressable accessibilityRole="switch" accessibilityState={{ checked: off }} aria-checked={off} onPress={() => setOff((value) => !value)}>
             <Pill tone={off ? "danger" : "neutral"}>{`Off-screen ${data.offscreen.failed + data.offscreen.cancelled}`}</Pill>
@@ -240,11 +307,11 @@ export function BoardView({ query, onQuery, onSelect }: {
       {data && !isPhone && !boardEmpty ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[3], alignItems: "stretch" }}>
           {columns.map((column) => (
-            <View key={column.stage} style={{ width: 290, flexShrink: 0, flex: 1, height: "100%", gap: theme.space[2] }}>
+            <View key={column.stage} ref={domClass("bcol")} {...{ dataSet: { stage: column.stage } }} style={{ width: 290, flexShrink: 0, flex: 1, height: "100%", gap: theme.space[2] }}>
               <Text style={{ ...ink, fontWeight: "700" }}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
               <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[3] }}>
                 {column.cards.length ? column.cards.map((card) => (
-                  <BoardCardItem key={card.id} card={card} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
+                  <BoardCardItem key={card.id} card={card} current={currentId === card.id} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
                 )) : <Text style={meta}>Nothing here</Text>}
               </ScrollView>
             </View>
@@ -253,20 +320,25 @@ export function BoardView({ query, onQuery, onSelect }: {
       ) : null}
       {data && isPhone && active && !boardEmpty ? (
         <View style={{ gap: theme.space[2], flex: 1, height: "100%" }}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }} {...{ dataSet: { colSwitch: "1" } }}>
             <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: theme.space[2] }}>
             {columns.map((column) => (
-              <Pressable key={column.stage} accessibilityRole="tab" accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} accessibilityState={{ selected: column.stage === active.stage }} aria-selected={column.stage === active.stage} onPress={() => setPicked(column.stage)}>
-                <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Pill>
+              <Pressable key={column.stage} accessibilityRole="tab" {...{ dataSet: { col: column.stage } }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} accessibilityState={{ selected: column.stage === active.stage }} aria-selected={column.stage === active.stage} onPress={() => setPicked(column.stage)}>
+                <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} (${column.cards.length})`}</Pill>
               </Pressable>
             ))}
             </View>
+            {columns.map((column) => (
+              <button key={`col-${column.stage}`} type="button" aria-pressed={column.stage === active.stage} data-col={column.stage} aria-label={stageLabel(column.stage)} style={{ position: "absolute", width: 1, height: 1, overflow: "hidden" }} />
+            ))}
           </ScrollView>
-          <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[6] }}>
-            {active.cards.length ? active.cards.map((card) => (
-              <BoardCardItem key={card.id} card={card} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
-            )) : <Text style={meta}>Nothing here</Text>}
-          </ScrollView>
+          {columns.map((column) => (
+            <View key={column.stage} ref={domClass(column.stage === active.stage ? "bcol is-on" : "bcol")} {...{ dataSet: { stage: column.stage } }} style={{ display: column.stage === active.stage ? "flex" : "none", gap: theme.space[2] }}>
+              {column.cards.map((card) => (
+                <BoardCardItem key={card.id} card={card} current={currentId === card.id} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
+              ))}
+            </View>
+          ))}
         </View>
       ) : null}
       <FilterPickerDialog

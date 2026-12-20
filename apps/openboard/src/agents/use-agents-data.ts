@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, subscribeLive, type LiveAgent, type Snapshot } from "@openboard/api"
+import { ApiError, type LiveAgent, type Snapshot } from "@openboard/api"
+import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { extractAgentsSummary, fallbackCountsFor, formatRunnerEvents, type AgentsSummary, type RunnerEventLine } from "./model"
 
 const EMPTY: AgentsSummary = { runningCount: 0, waitingCount: 0, failedToday: null, runnerOn: false, capText: "n/a", failureNote: "", runningRoles: [], waitingRoles: [] }
 
 export function useAgentsData() {
-  const { client, token, active, booted } = useInstances()
+  const { client, booted } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [agents, setAgents] = useState<LiveAgent[]>([])
@@ -64,17 +65,12 @@ export function useAgentsData() {
   }, [client, booted])
 
   useEffect(() => {
-    if (!token) return
-    const ctrl = new AbortController()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => { if (event.type === "changed" || event.type === "reset" || event.type === "activity") loadRef.current?.() },
-      onPoll: () => { loadRef.current?.() },
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "reset" || event.type === "activity" || event.type === "poll") loadRef.current?.()
     })
-    return () => { ctrl.abort() }
-  }, [active.baseUrl, token])
+    const job = registerRecoveryJob(() => Promise.resolve(loadRef.current?.()))
+    return () => { off(); job() }
+  }, [])
 
   return { loading, error, agents, summary, fallbacks, overrides, runnerEvents, refresh }
 }

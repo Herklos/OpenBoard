@@ -1,12 +1,31 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
+import { createPortal } from "react-dom"
 import { Platform, Pressable, Text, TextInput, View } from "react-native"
 import { useRouter } from "expo-router"
-import type { BoardCard } from "@openboard/api"
-import { Dialog } from "../ui"
 import { useInstances } from "../../instances/context"
 import { useTheme } from "../../theme"
 
-type Hit = { id: string; title: string; href: string }
+type Hit = { group: "cards" | "agents" | "events" | "notes"; id: string; title: string; meta: string; text: string; href: string }
+
+const LABELS = { cards: "Cards", agents: "Agents", events: "Events and handoffs", notes: "Notes" } as const
+
+function parts(text: string, query: string): { text: string; mark: boolean }[] {
+  const q = query.trim()
+  const source = text.replace(/\s+/g, " ").trim()
+  if (!q || !source) return []
+  const at = source.toLowerCase().indexOf(q.toLowerCase())
+  if (at < 0) return []
+  const start = Math.max(0, at - 24)
+  const end = Math.min(source.length, at + q.length + 24)
+  const out: { text: string; mark: boolean }[] = []
+  const lead = source.slice(start, at)
+  if (start > 0) out.push({ text: `…${lead}`, mark: false })
+  else if (lead) out.push({ text: lead, mark: false })
+  out.push({ text: source.slice(at, at + q.length), mark: true })
+  const tail = source.slice(at + q.length, end)
+  if (tail) out.push({ text: `${tail}${end < source.length ? "…" : ""}`, mark: false })
+  return out
+}
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { theme } = useTheme()
@@ -15,91 +34,109 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   const [q, setQ] = useState("")
   const [hits, setHits] = useState<Hit[]>([])
   const [loaded, setLoaded] = useState(0)
+  const [picked, setPicked] = useState("all")
+  const [narrow, setNarrow] = useState(false)
   useEffect(() => {
-    if (!open || Platform.OS !== "web") return
-    const node = document.getElementById("search-q")
-    if (!(node instanceof HTMLInputElement)) return
-    const sync = () => setQ(node.value)
-    node.addEventListener("input", sync)
-    return () => node.removeEventListener("input", sync)
+    if (!open) { setQ(""); setPicked("all"); return }
+    if (Platform.OS !== "web") return
+    const media = window.matchMedia("(max-width: 479px)")
+    const apply = () => setNarrow(media.matches)
+    apply()
+    media.addEventListener("change", apply)
+    return () => media.removeEventListener("change", apply)
   }, [open])
   useEffect(() => {
     if (!open) return
-    let live = true
-    const load = () => {
-      const ctrl = new AbortController()
-      Promise.all([
-        client.getBoard({ signal: ctrl.signal }),
-        client.getContext({ signal: ctrl.signal }).catch(() => null),
-      ]).then(([board, context]) => {
-        if (!live) return
-        const cards = [...board.columns, ...board.offscreen.columns].flatMap((column) => column.cards)
-        const notes = context?.notes ?? []
-        const rows: Hit[] = [
-          ...cards.map((card: BoardCard) => ({ id: card.id, title: card.title, href: `/board?card=${encodeURIComponent(card.id)}` })),
-          ...notes.map((note) => ({ id: note.id, title: note.title, href: "/product/context" })),
-        ]
-        setHits(rows)
-        setLoaded(rows.length)
-      }).catch(() => {})
-      return ctrl
-    }
-    let ctrl = load()
-    const timer = setInterval(() => {
-      ctrl.abort()
-      ctrl = load()
-    }, 700)
-    return () => {
-      live = false
-      ctrl.abort()
-      clearInterval(timer)
-    }
+    const ctrl = new AbortController()
+    Promise.all([
+      client.getBoard({ signal: ctrl.signal }).catch(() => null),
+      client.getContext({ signal: ctrl.signal }).catch(() => null),
+      client.getAgents({ signal: ctrl.signal }).catch(() => null),
+      client.getActivity({ signal: ctrl.signal, range: "7d", filter: "all" }).catch(() => null),
+      client.getSnapshot({ signal: ctrl.signal }).catch(() => null),
+    ]).then(([board, context, agents, activity, snapshot]) => {
+      if (ctrl.signal.aborted) return
+      const cards = board ? [...board.columns, ...board.offscreen.columns].flatMap((column) => column.cards) : []
+      const notes = context?.notes ?? []
+      const agentRows = agents?.agents ?? []
+      const events = activity?.rows ?? []
+      const needs = snapshot?.views?.needs as { latestHandoff?: { id?: string; text?: string; role?: string; at?: string } } | undefined
+      const handoff = needs?.latestHandoff
+      const rows: Hit[] = [
+        ...cards.map((card) => ({ group: "cards" as const, id: card.id, title: card.title, meta: card.type || "Task", text: card.title, href: `/board?card=${encodeURIComponent(card.id)}` })),
+        ...agentRows.map((agent) => ({ group: "agents" as const, id: agent.role, title: agent.role, meta: agent.state || "Agent", text: agent.why || "", href: "/agents" })),
+        ...events.map((row, index) => ({ group: "events" as const, id: row.card || String(index), title: row.summary || row.kind || "Event", meta: "Event", text: row.summary || "", href: row.card ? `/board?card=${encodeURIComponent(row.card)}` : "/activity" })),
+        ...(handoff?.id ? [{ group: "events" as const, id: handoff.id, title: `Handoff on ${handoff.id}`, meta: `Handoff · ${handoff.role ?? ""} · `, text: handoff.text || "", href: `/board?card=${encodeURIComponent(handoff.id)}` }] : []),
+        ...notes.map((note) => ({ group: "notes" as const, id: note.id, title: note.title, meta: `Note · ${note.author ?? ""} · ${note.date ?? ""}`.replace(/ · $/, ""), text: note.text, href: `/product/context?note=${encodeURIComponent(note.id)}` })),
+      ]
+      setHits(rows)
+      setLoaded(cards.length + agentRows.length + events.length + notes.length + (handoff ? 1 : 0))
+    }).catch(() => {})
+    return () => ctrl.abort()
   }, [client, open])
   const needle = q.trim().toLowerCase()
-  const shown = needle ? hits.filter((hit) => `${hit.id} ${hit.title}`.toLowerCase().includes(needle)) : hits.slice(0, 20)
-  const go = (href: string) => {
-    onClose()
-    router.push(href)
+  const matched = needle ? hits.filter((hit) => `${hit.id} ${hit.title} ${hit.meta} ${hit.text}`.toLowerCase().includes(needle)) : hits.slice(0, 24)
+  const tabs = useMemo(() => {
+    const counts = { cards: 0, agents: 0, events: 0, notes: 0 }
+    for (const hit of matched) counts[hit.group] += 1
+    const list = [{ id: "all", label: "All" }]
+    for (const id of ["cards", "agents", "events", "notes"] as const) if (counts[id]) list.push({ id, label: `${LABELS[id]} ${counts[id]}` })
+    return matched.length ? list : []
+  }, [matched])
+  const group = tabs.some((tab) => tab.id === picked) ? picked : (tabs[0]?.id ?? "all")
+  const shown = group === "all" ? matched : matched.filter((hit) => hit.group === group)
+  const go = (href: string) => { onClose(); router.push(href) }
+  const onKey = (event: { key: string; shiftKey?: boolean; preventDefault: () => void; stopPropagation: () => void }) => {
+    if (event.key === "Escape") {
+      event.stopPropagation()
+      event.preventDefault()
+      if (q) setQ("")
+      else onClose()
+      return
+    }
+    if (event.key !== "Tab" || !tabs.length) return
+    event.preventDefault()
+    const index = Math.max(0, tabs.findIndex((tab) => tab.id === group))
+    const next = tabs[(index + (event.shiftKey ? tabs.length - 1 : 1)) % tabs.length]!
+    setPicked(next.id)
   }
   if (!open) return null
-  return (
-    <Dialog open={open} onClose={onClose} title="Search" testID="search">
-      {Platform.OS === "web" ? (
-        <input
-          id="search-q"
-          aria-label="Search cards"
-          placeholder="Search cards"
-          autoFocus
-          value={q}
-          onInput={(event) => setQ((event.target as HTMLInputElement).value)}
-          style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, padding: theme.space[2], color: theme.colors.ink, fontFamily: theme.fonts.sans }}
-        />
-      ) : (
-        <TextInput
-          nativeID="search-q"
-          autoFocus
-          value={q}
-          onChangeText={setQ}
-          accessibilityLabel="Search cards"
-          placeholder="Search cards"
-          placeholderTextColor={theme.colors.ink3}
-          style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, padding: theme.space[2], color: theme.colors.ink, fontFamily: theme.fonts.sans }}
-        />
-      )}
-      <Text style={{ color: theme.colors.ink2, fontFamily: theme.fonts.sans, marginTop: theme.space[2] }}>{`Searching ${loaded} loaded items`}</Text>
-      <View style={{ marginTop: theme.space[2], gap: theme.space[1] }}>
-        {shown.map((hit) => (
-          Platform.OS === "web" ? (
-            <button key={`${hit.href}:${hit.id}`} type="button" aria-label={`Open ${hit.id} ${hit.title}`} onClick={() => go(hit.href)} style={{ textAlign: "left", background: "transparent", border: 0, color: theme.colors.ink, fontFamily: theme.fonts.sans }}>
-              {`${hit.id} ${hit.title}`}
+  const ink = theme.colors.ink
+  const panel = (
+    <div data-search className="search-panel" style={{ color: ink, fontFamily: theme.fonts.sans }}>
+      <input id="search-q" aria-label="Search" placeholder="Search" autoFocus value={q} onInput={(event) => setQ((event.target as HTMLInputElement).value)} onKeyDown={onKey} style={{ width: "100%", color: ink, background: theme.colors.surface1, border: `1px solid ${theme.colors.border}`, borderRadius: 8, padding: 8 }} />
+      <div role="tablist">{tabs.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === group} onClick={() => setPicked(tab.id)} style={{ color: ink, background: tab.id === group ? theme.colors.accentSoft : "transparent", border: "none", font: "inherit", cursor: "pointer" }}>{tab.label}</button>)}</div>
+      <div role="listbox" aria-label="Search results">
+        {shown.map((hit) => {
+          const snip = parts(hit.text, q)
+          return (
+            <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" onClick={() => go(hit.href)} style={{ display: "block", textAlign: "left", background: "transparent", color: ink, border: 0, font: "inherit", cursor: "pointer" }}>
+              <span style={{ color: ink }}>{`${hit.id} ${hit.title}`}</span>
+              {hit.meta ? <span className="search-meta" style={{ color: theme.colors.ink2 }}>{` ${hit.meta}`}</span> : null}
+              {snip.length ? <span style={{ color: ink }}> {snip.map((part, index) => part.mark ? <mark key={index} style={{ color: ink, background: theme.colors.accentSoft }}>{part.text}</mark> : <span key={index} style={{ color: ink }}>{part.text}</span>)}</span> : null}
             </button>
-          ) : (
-            <Pressable key={`${hit.href}:${hit.id}`} accessibilityRole="button" accessibilityLabel={`Open ${hit.id} ${hit.title}`} onPress={() => go(hit.href)}>
-              <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans }}>{`${hit.id} ${hit.title}`}</Text>
-            </Pressable>
           )
-        ))}
+        })}
+      </div>
+      <p style={{ color: theme.colors.ink2 }}>{`Searching ${loaded} loaded items`}</p>
+    </div>
+  )
+  if (Platform.OS !== "web") {
+    return (
+      <View>
+        <TextInput nativeID="search-q" value={q} onChangeText={setQ} accessibilityLabel="Search cards" />
+        {shown.map((hit) => <Pressable key={hit.id} onPress={() => go(hit.href)}><Text>{hit.title}</Text></Pressable>)}
       </View>
-    </Dialog>
+    )
+  }
+  return createPortal(
+    <div className="dialog-back" style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(0,0,0,0.45)" }} onClick={onClose}>
+      <div className="dialog" role="dialog" aria-label="Search" data-testid="search" onClick={(event) => event.stopPropagation()} style={{ position: "fixed", top: narrow ? 0 : 80, left: narrow ? 0 : "50%", transform: narrow ? undefined : "translateX(-50%)", width: narrow ? "100%" : 600, maxWidth: "100%", boxSizing: "border-box", background: theme.colors.surface1, color: ink, padding: 16, borderRadius: narrow ? 0 : 12, zIndex: 41 }}>
+        {narrow ? <button type="button" aria-label="Close" onClick={onClose} style={{ width: 44, height: 44, color: ink, background: "transparent", border: "none", font: "inherit", cursor: "pointer" }}>Close</button> : null}
+        {narrow ? <h2 style={{ color: ink }}>Search</h2> : null}
+        {panel}
+      </div>
+    </div>,
+    document.body,
   )
 }

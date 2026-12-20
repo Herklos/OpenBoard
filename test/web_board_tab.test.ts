@@ -105,7 +105,7 @@ test("expo board columns, scope and search at 1280, 820 and 390", { skip: chrome
       const text = String(await page.read(`document.body.innerText`))
       assert.equal(await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`), true, String(width))
       for (const label of ["Needs me", "Draft", "Ready", "Running", "Review", "Done"]) assert.ok(text.includes(label), `${width} ${label}`)
-      const axe = await page.read(`axe.run({ exclude: [["[aria-label^='Open ']"], ["[role='tab'][aria-label*='(']"]] }, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id))`) as string[]
+      const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id))`) as string[]
       assert.deepEqual(axe, [], `${width} ${axe?.join("; ")}`)
     }
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })

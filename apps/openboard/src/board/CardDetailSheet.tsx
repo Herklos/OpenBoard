@@ -3,6 +3,7 @@ import { ScrollView, Text, TextInput, View } from "react-native"
 import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
+import { AttachmentList } from "./attachments"
 import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatTimelineAt, formatUsage, mergeTimelineEvents, resolveCardActions } from "./card-model"
 import { buildOneTapPayload, cardStatusStage, stageLabel } from "./model"
 import { useCardDetail } from "./use-board-data"
@@ -37,7 +38,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
   const noteRequired = (action: { verb: string; option?: string; needsNote: boolean }) => action.needsNote && (action.verb === "reject" || action.option === "reject")
 
   return (
-    <Dialog open={cardId !== null} asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? String(record.id) : "Card"} testID="card-detail">
+    <Dialog open={cardId !== null} className="drawer" asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? String(record.id) : "Card"} testID="card-detail">
       <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ gap: theme.space[3], paddingBottom: theme.space[4] }}>
         {detail.status === "loading" ? <Text style={ink}>Loading card…</Text> : null}
         {detail.status === "missing" ? <Text style={ink}>This card was not found.</Text> : null}
@@ -55,6 +56,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
             </View>
           </Card>
         ) : null}
+        {showing && record && cardId ? <AttachmentList id={cardId} files={Array.isArray(record.attachments) ? record.attachments as { sha256: string; name: string; type?: string; bytes?: number }[] : []} /> : null}
         {showing && record ? (
           <View style={{ gap: theme.space[3] }}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>

@@ -5,7 +5,7 @@ import { useTheme } from "../theme"
 import { PitchEditor } from "./PitchEditor"
 import { ruleStatusMark, suggestionSummary } from "./model"
 
-export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, onDecide }: {
+export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, onDecide, onSaved }: {
   context: ContextPayload | null
   rules: RuleItem[]
   ruleSuggestions?: ContextSuggestion[]
@@ -14,6 +14,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
   busyId?: string | null
   actionError?: string | null
   onDecide: (id: string, action: "suggestion.approve" | "suggestion.refuse") => void
+  onSaved?: () => void
 }) {
   const { theme } = useTheme()
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
@@ -21,8 +22,9 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
   const pending = (context?.suggestions ?? []).filter((row) => row.status === "pending" || row.status === "revising")
   const fields = [["Pitch", context?.pitch], ["Stage", context?.stage], ["Focus", context?.focus], ["Guidance", context?.guidance]] as const
   return (
-    <View style={{ gap: theme.space[2] }}>
-      <Card><PitchEditor context={context} writeMode={writeMode} /></Card>
+    <View style={{ gap: theme.space[2] }} {...{ dataSet: { context: "1" } }}>
+      {writeMode ? null : <Text style={muted}>Read-only link: this page was opened with --read-only.</Text>}
+      <Card><PitchEditor context={context} writeMode={writeMode} onSaved={() => onSaved?.()} /></Card>
       <Card>{fields.map(([label, value]) => <Text key={label} style={ink}>{`${label}: ${value || "—"}`}</Text>)}</Card>
       <Card>
         <Text style={{ ...ink, fontWeight: "700" }}>Notes</Text>

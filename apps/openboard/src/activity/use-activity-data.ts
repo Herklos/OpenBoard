@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, subscribeLive, type ActivityPayload, type ActivityRow, type BoardSessionLog, type SessionLogLine, type SessionLogPage } from "@openboard/api"
+import { ApiError, type ActivityPayload, type ActivityRow, type BoardSessionLog, type SessionLogLine, type SessionLogPage } from "@openboard/api"
+import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { beginLoad, beginLoadMore, createActivityLoadState, finishLoadMore, mergeFetchedSessionLog, mergeSessionLogLines, type ActivityQueryState } from "./model"
 
@@ -82,19 +83,12 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
   }, [client, booted, range, filter, q])
 
   useEffect(() => {
-    if (!token) return
-    const ctrl = new AbortController()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset" || event.type === "activity") loadRef.current?.()
-      },
-      onPoll: () => { loadRef.current?.() },
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "reset" || event.type === "activity" || event.type === "poll") loadRef.current?.()
     })
-    return () => { ctrl.abort() }
-  }, [active.baseUrl, token])
+    const job = registerRecoveryJob(() => Promise.resolve(loadRef.current?.()))
+    return () => { off(); job() }
+  }, [])
 
   const loadMore = useCallback(() => {
     if (!cursor || loading || loadingMore) return
@@ -277,13 +271,14 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
 
   useEffect(() => {
     if (!sessionId || !token) return
-    const ctrl = new AbortController()
     const session = sessionId
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
+    const off = subscribeBoardLive((event) => {
+        if (event.type === "poll") {
+          const state = pageRef.current?.head.state
+          const ended = Boolean(state && state !== "running")
+          if (pageRef.current && !ended) pull(session, "more")
+          return
+        }
         if (event.type !== "log" || event.session !== session) return
         if (event.gen && genRef.current && event.gen !== genRef.current) {
           refresh()
@@ -301,15 +296,9 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
           return
         }
         pull(session, "more")
-      },
-      onPoll: () => {
-        const state = pageRef.current?.head.state
-        const ended = Boolean(state && state !== "running")
-        if (pageRef.current && !ended) pull(session, "more")
-      },
     })
-    return () => { ctrl.abort() }
-  }, [active.baseUrl, pull, refresh, sessionId, token])
+    return () => { off() }
+  }, [pull, refresh, sessionId, token])
 
   const loadMore = useCallback(() => {
     if (!sessionId || !more || loading || loadingMore) return

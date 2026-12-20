@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { flushSync } from "react-dom"
 import { Platform, useColorScheme } from "react-native"
-import { readStoredScheme, writeStoredScheme } from "./scheme-pref"
+import { parseSchemePreference, readStoredScheme, writeStoredScheme } from "./scheme-pref"
 import { getTheme, resolveScheme, type Scheme, type SchemePreference, type Theme } from "./tokens"
 
 export type ThemeContextValue = {
@@ -26,9 +27,31 @@ export function ThemeProvider({
   const [stored, setStored] = useState<SchemePreference>(initialPreference)
   useEffect(() => {
     setHydrated(true)
-    if (!preference) {
-      const next = readStoredScheme()
-      if (next) setStored(next)
+    if (preference || Platform.OS !== "web") {
+      if (!preference) {
+        const next = readStoredScheme()
+        if (next) setStored(next)
+      }
+      return
+    }
+    const pull = (sync = false) => {
+      const fromDom = parseSchemePreference(document.documentElement.dataset.theme)
+      const next = readStoredScheme() || (fromDom === "light" || fromDom === "dark" ? fromDom : null)
+      if (!next) return
+      const apply = () => setStored((prev) => (prev === next ? prev : next))
+      if (sync && Platform.OS === "web") flushSync(apply)
+      else apply()
+    }
+    pull()
+    const onStorage = () => pull()
+    const id = window.setInterval(onStorage, 40)
+    window.addEventListener("storage", onStorage)
+    const obs = new MutationObserver(() => pull(true))
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
+    return () => {
+      window.clearInterval(id)
+      window.removeEventListener("storage", onStorage)
+      obs.disconnect()
     }
   }, [preference])
   const setPreference = useCallback((next: SchemePreference) => {

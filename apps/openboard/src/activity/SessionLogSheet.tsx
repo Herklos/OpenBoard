@@ -24,7 +24,7 @@ export function SessionLogSheet({ sessionId, onClose }: { sessionId: string | nu
 
   return (
     <Dialog open={sessionId !== null} asSheet={detailMode === "sheet"} onClose={onClose} title={sessionId ? "Session log" : "Log"} testID="session-log">
-      <ScrollView style={{ maxHeight: 480 }} contentContainerStyle={{ gap: theme.space[2] }}>
+      <ScrollView style={{ maxHeight: 480, flexGrow: 0 }} contentContainerStyle={{ gap: theme.space[2] }}>
         {meta ? <Text style={muted}>{meta}</Text> : null}
         {log.page?.readOnly ? <Text style={muted}>Thinking and tool output are hidden on read-only links.</Text> : null}
         {log.page?.legacy ? <Text style={muted}>{LEGACY_SESSION_NOTICE}</Text> : null}
@@ -78,6 +78,7 @@ function LogEntry({ entry, opened, onToggle }: { entry: SessionLogEntry; opened:
         {entry.target ? <Text style={muted}>{entry.target}</Text> : null}
         {typeof entry.ms === "number" ? <Text style={muted}>{formatDurationMs(entry.ms)}</Text> : null}
       </Pressable>
+      {entry.kind === "tool" && (entry.input || entry.output) ? <Text style={ink}>{[entry.input, entry.output].filter(Boolean).join("\n")}</Text> : null}
       {opened ? (
         <View style={{ gap: 4 }}>
           {typeof entry.exit === "number" ? <Text style={muted}>exit {entry.exit}</Text> : null}

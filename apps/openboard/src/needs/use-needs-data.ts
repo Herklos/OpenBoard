@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, subscribeLive, type InboxItem, type NeedItem, type NeedsSuggestions, type SettledView } from "@openboard/api"
+import { ApiError, type InboxItem, type NeedItem, type NeedsSuggestions, type SettledView } from "@openboard/api"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
+import { refreshShellMeta, subscribeBoardLive } from "../instances/recovery"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
 
 function message(error: unknown): string {
@@ -32,7 +33,7 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { client, token, active, booted } = useInstances()
+  const { client, booted } = useInstances()
   const [writeMode, setWriteMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -87,20 +88,9 @@ export function useNeedsData(): NeedsData {
     }
   }, [client, booted])
 
-  useEffect(() => {
-    if (!token) return
-    const ctrl = new AbortController()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset" || event.type === "inbox") loadRef.current?.()
-      },
-      onPoll: () => { loadRef.current?.() },
-    })
-    return () => { ctrl.abort() }
-  }, [active.baseUrl, token])
+  useEffect(() => subscribeBoardLive((event) => {
+    if (event.type === "changed" || event.type === "reset" || event.type === "inbox" || event.type === "poll") loadRef.current?.()
+  }), [])
 
   const run = useCallback(async (key: string, work: () => Promise<unknown>): Promise<boolean> => {
     const started = guard.current.start(key)
@@ -117,6 +107,7 @@ export function useNeedsData(): NeedsData {
         }
       }
       loadRef.current?.()
+      refreshShellMeta()
       return true
     } catch (reason) {
       if (!ignored(reason)) setActionError(message(reason))

@@ -49,7 +49,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
       if (await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`)) break
@@ -106,7 +106,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     const hashed = Date.now() + 8_000
     let href = ""
     while (Date.now() < hashed) {
-      href = String(await page.read("location.hash") ?? "")
+      href = String(await page.read("location.hash + location.search") ?? "")
       const gone = await page.read(`!(document.body?.textContent || "").includes("Ship the ledger")`)
       if (href.includes("scope=ops") && href.includes("q=deploy") && gone) break
       await new Promise((resolve) => setTimeout(resolve, 80))
@@ -145,16 +145,17 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     await page.read(`document.querySelector("[data-save-current]")?.click()`)
     await page.read(`(() => { const input = document.querySelector("#field-name"); input.value = "Mine"; input.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-view-who='browser']")?.click(); return true })()`)
     await page.read(`document.querySelector("[data-view-save]")?.click()`)
+    assert.equal(await page.read(`Boolean((() => { try { return JSON.parse(localStorage.getItem("openboard.views") || "[]").some((row) => row && row.name === "Mine") } catch { return false } })())`), true)
     await page.send("Page.reload", { ignoreCache: true })
     const again = Date.now() + 30_000
     while (Date.now() < again) {
-      if (await page.read(`document.querySelector("[data-marker='views']")`)) break
+      if (await page.read(`Boolean(document.querySelector("[data-marker='views']"))`)) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    await page.read(`document.querySelector("[data-marker='views']")?.click()`)
     let local = ""
     const localUntil = Date.now() + 8_000
     while (Date.now() < localUntil) {
+      await page.read(`document.querySelector("[data-marker='views']")?.click()`)
       local = String(await page.read(`document.querySelector("[role='menu']")?.textContent || ""`))
       if (local.includes("Mine")) break
       await new Promise((resolve) => setTimeout(resolve, 80))
@@ -181,7 +182,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
   let locked: Awaited<ReturnType<typeof openChrome>> | undefined
   try {
     locked = await openChrome(browser)
-    await locked.send("Page.navigate", { url: `${readOnly.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
+    await locked.send("Page.navigate", { url: `${readOnly.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
       if (await locked.read(`document.querySelector("[data-marker='views']")`)) break
@@ -190,14 +191,19 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     await locked.read(`document.querySelector("[data-marker='views']")?.click()`)
     const deleteUntil = Date.now() + 8_000
     while (Date.now() < deleteUntil) {
-      if (await locked.read(`document.querySelector("[data-view-more='Ops']")`)) break
+      if (await locked.read(`Boolean(document.querySelector("[data-view-more='Ops']"))`)) break
+      await locked.read(`document.querySelector("[data-marker='views']")?.click()`)
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
     const saveDisabled = await locked.read(`document.querySelector("[data-save-current]")?.disabled === true`)
     assert.equal(saveDisabled, false)
     await locked.read(`document.querySelector("[data-save-current]")?.click()`)
     const dialog = Date.now() + 4_000
-    while (Date.now() < dialog && !await locked.read(`document.querySelector("#field-name")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    while (Date.now() < dialog && !await locked.read(`Boolean(document.querySelector("#field-name") && document.querySelector("[data-view-who='board']"))`)) {
+      await locked.read(`document.querySelector("[data-marker='views']")?.click()`)
+      await locked.read(`document.querySelector("[data-save-current]")?.click()`)
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
     const boardRadio = await locked.read(`document.querySelector("[data-view-who='board']")?.disabled === true`)
     const boardReason = String(await locked.read(`document.querySelector("[data-view-who='board']")?.getAttribute("title") || ""`))
     assert.equal(boardRadio, true)
@@ -216,7 +222,7 @@ test("saved views apply, save, stay in this browser, and lock when read-only", {
     assert.equal(String(await locked.read(`(window.__posts || []).join("\\n")`)).includes("save_view"), false)
     await locked.read(`document.querySelector("[data-marker='views']")?.click()`)
     const again = Date.now() + 4_000
-    while (Date.now() < again && !await locked.read(`document.querySelector("[data-view-more='Ops']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    while (Date.now() < again && !await locked.read(`Boolean(document.querySelector("[data-view-more='Ops']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
     await locked.read(`document.querySelector("[data-view-more='Ops']")?.click()`)
     const deleteTitle = String(await locked.read(`document.querySelector("[aria-label='Delete view Ops']")?.getAttribute("title") || ""`))
     assert.match(deleteTitle, /Read-only link/)
@@ -240,10 +246,10 @@ test("a saved default view filters the board unless the URL already has a query"
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
-      if (await page.read(`document.querySelector("[data-marker='views']")`)) break
+      if (await page.read(`Boolean(document.querySelector("[data-marker='views']"))`)) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=bugs" }, { name: "Ops", query: "scope=bugs" }])); localStorage.setItem("openboard.view.default", "Mine")`)
@@ -251,39 +257,39 @@ test("a saved default view filters the board unless the URL already has a query"
     const applied = Date.now() + 8_000
     let href = ""
     while (Date.now() < applied) {
-      href = String(await page.read("location.hash") ?? "")
+      href = String(await page.read("location.hash + location.search") ?? "")
       if (href.includes("scope=bugs")) break
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
     assert.match(href, /scope=bugs/)
-    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board&scope=features` })
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board&scope=features` })
     const explicit = Date.now() + 8_000
     while (Date.now() < explicit) {
-      href = String(await page.read("location.hash") ?? "")
+      href = String(await page.read("location.hash + location.search") ?? "")
       const ready = await page.read(`document.querySelector("[data-scope='features']")?.getAttribute("aria-checked") === "true"`)
       if (ready && href.includes("scope=features")) break
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
     await new Promise((resolve) => setTimeout(resolve, 400))
-    href = String(await page.read("location.hash") ?? "")
+    href = String(await page.read("location.hash + location.search") ?? "")
     assert.match(href, /scope=features/)
     assert.equal(href.includes("scope=bugs"), false)
     await page.read(`document.querySelector("[data-marker='views']")?.click()`)
     const listed = Date.now() + 8_000
-    while (Date.now() < listed && !await page.read(`document.querySelector("[data-view-more='Ops']")`)) {
+    while (Date.now() < listed && !await page.read(`Boolean(document.querySelector("[data-view-more='Ops']"))`)) {
       await page.read(`document.querySelector("[data-marker='views']")?.click()`)
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
     await page.read(`document.querySelectorAll("[data-view-more='Ops']")[0]?.click()`)
     const def = Date.now() + 4_000
-    while (Date.now() < def && !await page.read(`document.querySelector("[data-view-default='Ops']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    while (Date.now() < def && !await page.read(`Boolean(document.querySelector("[data-view-default='Ops']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
     const sharedDefault = String(await page.read(`(() => { const rows = [...document.querySelectorAll("[data-view-actions]")]; const shared = rows.find((row) => (row.textContent || "").includes("Keep only in this browser")); shared?.querySelector("[data-view-default='Ops']")?.click(); return localStorage.getItem("openboard.view.default") || "" })()`))
     assert.equal(sharedDefault, "board:Ops")
     await page.read(`location.hash = "#/board"`)
     await page.send("Page.reload", { ignoreCache: true })
     const shared = Date.now() + 8_000
     while (Date.now() < shared) {
-      href = String(await page.read("location.hash") ?? "")
+      href = String(await page.read("location.hash + location.search") ?? "")
       if (href.includes("scope=ops") && href.includes("q=deploy")) break
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
@@ -310,7 +316,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
   const page = await openChrome(browser)
   try {
     const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
-    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until) {
       if (await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`)) break
@@ -319,7 +325,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=ops" }]))`)
     await page.send("Page.reload", { ignoreCache: true })
     while (Date.now() < until) {
-      if (await page.read(`document.querySelector("[data-marker='views']")`)) break
+      if (await page.read(`Boolean(document.querySelector("[data-marker='views']"))`)) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     await page.read(`document.querySelector("[data-marker='views']")?.click()`)
@@ -336,7 +342,7 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     assert.equal(await page.read(`!document.querySelector("[data-view-hint]")`), true)
     await page.read(`document.querySelector("[data-view='Build review']")?.click()`)
     const hashed = Date.now() + 8_000
-    while (Date.now() < hashed && !String(await page.read("location.hash")).includes("scope=bugs")) await new Promise((resolve) => setTimeout(resolve, 50))
+    while (Date.now() < hashed && !String(await page.read("location.hash + location.search")).includes("scope=bugs")) await new Promise((resolve) => setTimeout(resolve, 50))
     await page.read(`document.querySelector("[data-scope='all']")?.click()`)
     const edited = Date.now() + 8_000
     let banner = ""
@@ -350,8 +356,8 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     assert.match(banner, /filter/)
     await page.read(`document.querySelector("[data-view-reset]")?.click()`)
     const reset = Date.now() + 8_000
-    while (Date.now() < reset && String(await page.read("location.hash")).includes("scope=")) await new Promise((resolve) => setTimeout(resolve, 50))
-    assert.match(String(await page.read("location.hash")), /scope=bugs/)
+    while (Date.now() < reset && String(await page.read("location.hash + location.search")).includes("scope=")) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.match(String(await page.read("location.hash + location.search")), /scope=bugs/)
     await page.read(`document.querySelector("[data-marker='views']")?.click()`)
     await page.read(`document.querySelector("[data-view-more='Mine']")?.click()`)
     const actionsUntil = Date.now() + 8_000
@@ -378,12 +384,12 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     assert.match(link, /scope=ops/)
     await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
     const def = Date.now() + 3_000
-    while (Date.now() < def && !await page.read(`document.querySelector("[data-view-default='Mine']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    while (Date.now() < def && !await page.read(`Boolean(document.querySelector("[data-view-default='Mine']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
     await page.read(`document.querySelector("[data-view-default='Mine']")?.click()`)
     assert.equal(await page.read(`localStorage.getItem("openboard.view.default")`), "Mine")
     await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
     const renameWait = Date.now() + 3_000
-    while (Date.now() < renameWait && !await page.read(`document.querySelector("[data-view-rename-start='Mine']")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    while (Date.now() < renameWait && !await page.read(`Boolean(document.querySelector("[data-view-rename-start='Mine']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
     await page.read(`document.querySelector("[data-view-rename-start='Mine']")?.click()`)
     const inputWait = Date.now() + 3_000
     while (Date.now() < inputWait && !await page.read(`document.querySelector("[data-view-rename='Mine']")`)) await new Promise((resolve) => setTimeout(resolve, 40))

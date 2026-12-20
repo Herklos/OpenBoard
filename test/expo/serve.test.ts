@@ -192,6 +192,32 @@ test("a missing bundle is 503 and q=0 encodings stay uncompressed", async () => 
   }
 })
 
+test("GET /legacy/board serves the Preact page and a tiny asset refuses identity", async () => {
+  const { serveLegacy } = await import("../../src/web/expo/serve.ts")
+  const { pageAssets } = await import("../../src/web/generated.ts")
+  const chunks: Buffer[] = []
+  let status = 0
+  const res = {
+    writeHead(code: number) { status = code },
+    end(body?: Buffer | string) { if (body) chunks.push(Buffer.isBuffer(body) ? body : Buffer.from(body)) },
+  }
+  assert.equal(serveLegacy(res as never, "/legacy/board", pageAssets, (_res, code, body) => { status = code; chunks.push(Buffer.from(body)) }), true)
+  assert.equal(status, 200)
+  assert.match(Buffer.concat(chunks).toString("utf8"), /src="\/app\.js"/)
+  const tiny = "x".repeat(40)
+  const bundle: ExpoBundle = { inputHash: "tiny", csp: { scriptHashes: [], styleHashes: [] }, assets: { "/tiny.js": { type: "text/javascript; charset=utf-8", encoding: "utf8", body: tiny } } }
+  const served = await listen(() => bundle)
+  try {
+    const rejected = await call(served.port, "/tiny.js", "GET", { "accept-encoding": "identity;q=0" })
+    assert.equal(rejected.status, 406)
+    const gzipped = await call(served.port, "/tiny.js", "GET", { "accept-encoding": "gzip, identity;q=0" })
+    assert.equal(gzipped.status, 200)
+    assert.equal(gzipped.headers["content-encoding"], "gzip")
+  } finally {
+    await served.close()
+  }
+})
+
 test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or CSP errors", { skip: findChrome() ? false : "no Chrome" }, async () => {
   const browser = findChrome()
   assert.ok(browser)

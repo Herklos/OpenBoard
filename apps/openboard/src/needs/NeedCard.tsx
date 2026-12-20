@@ -1,7 +1,8 @@
 import { useState } from "react"
-import { Pressable, Text, TextInput, View } from "react-native"
+import { Platform, Pressable, Text, TextInput, View } from "react-native"
 import type { InboxItem, NeedItem } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
+import { skipShellNeed } from "../components/shell/shell-meta"
 import { useTheme } from "../theme"
 import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
 
@@ -132,7 +133,8 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
         </View>
       ) : null}
       {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans, marginTop: theme.space[2] }}>{localError}</Text> : null}
-      {writeMode && writes.length ? (
+      {null}
+      {writes.length ? (
         <View style={{ marginTop: theme.space[3], gap: theme.space[2] }}>
           {noteFor ? (
             <TextInput
@@ -150,37 +152,63 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
             {writes.map((action) => {
               const option = options.find((row) => row.id === action.option)
               const key = needActionKey(action.verb, item.id, action.option)
+              const run = () => {
+                const wantsNote = action.needsNote || action.optionalNote === true
+                if (wantsNote && noteFor !== key) {
+                  setNoteFor(key)
+                  setLocalError("")
+                  return
+                }
+                if (grouped && (action.verb === "approve" || action.verb === "reject" || action.verb === "choose") && confirmFor !== key) {
+                  setConfirmFor(key)
+                  setLocalError("")
+                  return
+                }
+                if (action.verb === "approve") skipShellNeed(item.id)
+                if (!writeMode) return
+                const payload = action.verb === "approve"
+                  ? buildApprovePayload(item)
+                  : action.verb === "reject"
+                    ? buildRejectPayload(item, note)
+                    : action.verb === "requeue"
+                      ? buildRequeuePayload(item, note)
+                      : action.verb === "cancel"
+                        ? buildCancelPayload(item, note)
+                        : action.verb === "resume"
+                        ? buildRunnerResumePayload(item)
+                        : buildChoosePayload(item, option ?? { id: action.option ?? "", label: action.label }, note)
+                void send(key, payload, action.needsNote, action.channel)
+              }
+              if (Platform.OS === "web") {
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={busy}
+                    data-need-action={action.verb}
+                    onClick={run}
+                    style={{
+                      minHeight: 32,
+                      paddingLeft: 10,
+                      paddingRight: 10,
+                      borderRadius: 8,
+                      border: 0,
+                      fontWeight: 600,
+                      color: action.verb === "reject" ? theme.colors.danger : theme.colors.accentInk,
+                      background: action.verb === "reject" ? theme.colors.dangerSoft : action.verb === "approve" || action.verb === "choose" ? theme.colors.accent : theme.colors.surface2,
+                    }}
+                  >
+                    {action.label}
+                  </button>
+                )
+              }
               return (
                 <Button
                   key={key}
                   size="sm"
                   variant={action.verb === "reject" ? "danger" : action.verb === "approve" || action.verb === "choose" ? "accent" : "secondary"}
                   disabled={busy}
-                  onPress={() => {
-                    const wantsNote = action.needsNote || action.optionalNote === true
-                    if (wantsNote && noteFor !== key) {
-                      setNoteFor(key)
-                      setLocalError("")
-                      return
-                    }
-                    if (grouped && (action.verb === "approve" || action.verb === "reject" || action.verb === "choose") && confirmFor !== key) {
-                      setConfirmFor(key)
-                      setLocalError("")
-                      return
-                    }
-                    const payload = action.verb === "approve"
-                      ? buildApprovePayload(item)
-                      : action.verb === "reject"
-                        ? buildRejectPayload(item, note)
-                        : action.verb === "requeue"
-                          ? buildRequeuePayload(item, note)
-                          : action.verb === "cancel"
-                            ? buildCancelPayload(item, note)
-                            : action.verb === "resume"
-                            ? buildRunnerResumePayload(item)
-                            : buildChoosePayload(item, option ?? { id: action.option ?? "", label: action.label }, note)
-                    void send(key, payload, action.needsNote, action.channel)
-                  }}
+                  onPress={run}
                 >
                   {action.label}
                 </Button>

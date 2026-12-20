@@ -27,6 +27,7 @@ function Rows({ options, selected, onApply, onClose }: {
               accessibilityState={{ checked }}
               accessibilityLabel={option.label}
               aria-checked={checked}
+              {...{ dataSet: { option: option.id } }}
               onPress={() => setDraft(checked ? draft.filter((id) => id !== option.id) : [...draft, option.id])}
               style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingVertical: theme.space[2], gap: theme.space[2] }}
             >
@@ -39,7 +40,7 @@ function Rows({ options, selected, onApply, onClose }: {
       </ScrollView>
       <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: theme.space[2] }}>
         <Button variant="secondary" size="sm" onPress={() => setDraft([])}>Clear</Button>
-        <Button size="sm" onPress={() => { onApply(draft); onClose() }}>Apply</Button>
+        <Pressable accessibilityRole="button" {...{ dataSet: { apply: "1" } }} onPress={() => { onApply(draft); onClose() }}><Text style={ink}>Apply</Text></Pressable>
       </View>
     </View>
   )
