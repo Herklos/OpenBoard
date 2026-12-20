@@ -8,7 +8,7 @@ import { useTheme, useViewport } from "../theme"
 import { NeedCard } from "./NeedCard"
 import { RejectedSection } from "./RejectedSection"
 import { SettledSection } from "./SettledSection"
-import { buildApprovePayload, buildNeedFilters, classifyNeedSection, formatAge, isBulkApprovable, oldestAgeSeconds, runBulkApprove, sectionLabel, type NeedSection } from "./model"
+import { buildApprovePayload, buildNeedFilters, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, oldestAgeSeconds, runBulkApprove, sectionLabel, type NeedSection } from "./model"
 import { useNeedsData } from "./use-needs-data"
 
 const SECTIONS: NeedSection[] = ["stuck", "approval", "blocked", "question"]
@@ -39,7 +39,7 @@ export function NeedsView() {
 
   const approveSelected = () => {
     const batch = selected
-    void runBulkApprove(batch.map((item) => item.id), batch, (item) => data.runAction(`approve:${item.id}`, buildApprovePayload(item)))
+    void runBulkApprove(batch.map((item) => item.id), batch, (item) => data.runAction(needActionKey("approve", item.id), buildApprovePayload(item)))
       .then(({ failed }) => setPicked(failed))
   }
 

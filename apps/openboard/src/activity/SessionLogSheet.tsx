@@ -18,7 +18,12 @@ export function SessionLogSheet({ sessionId, onClose }: { sessionId: string | nu
   const { theme } = useTheme()
   const { detailMode } = useViewport()
   const log = useSessionLog(sessionId)
+  const [openFor, setOpenFor] = useState(sessionId)
   const [open, setOpen] = useState<Record<string, boolean>>({})
+  if (openFor !== sessionId) {
+    setOpenFor(sessionId)
+    setOpen({})
+  }
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
   const head = log.page?.head

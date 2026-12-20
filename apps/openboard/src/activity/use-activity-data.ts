@@ -155,6 +155,9 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   const seenRef = useRef(sessionId)
   if (seenRef.current !== sessionId) {
     seenRef.current = sessionId
+    reqRef.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
     pageRef.current = null
     linesRef.current = []
     pendingRef.current = []
@@ -252,7 +255,13 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
 
   useEffect(() => {
     if (!sessionId) return
-    return pull(sessionId, "replace")
+    const stop = pull(sessionId, "replace")
+    return () => {
+      reqRef.current += 1
+      abortRef.current?.abort()
+      abortRef.current = null
+      stop()
+    }
   }, [pull, sessionId])
 
   const refresh = useCallback(() => {

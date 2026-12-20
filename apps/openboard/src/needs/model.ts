@@ -200,6 +200,10 @@ export function buildCancelPayload(item: NeedItem, note?: string): ActionBody | 
   return { action: "cancel", id: item.id, note: trimmed }
 }
 
+export function needActionKey(verb: string, id: string, option?: string): string {
+  return option ? `${verb}:${id}:${option}` : `${verb}:${id}`
+}
+
 export function shouldKeepClickId(errorOrStatus: unknown): boolean {
   if (typeof errorOrStatus === "number") return false
   if (errorOrStatus instanceof ApiError) return typeof errorOrStatus.status !== "number"

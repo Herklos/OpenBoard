@@ -14,6 +14,7 @@ import {
   buildRunnerResumePayload,
   buildSettledAckPayload,
   classifyNeedSection,
+  needActionKey,
   shouldKeepClickId,
   extractNeedsView,
   extractQueuedItems,
@@ -197,6 +198,20 @@ test("breaker roles resume like runners and loop-parked cards can be archived", 
   assert.equal(buildCancelPayload(parked), null)
   assert.equal(buildCancelPayload(parked, "   "), null)
   assert.deepEqual(buildCancelPayload(parked, "  stuck  "), { action: "cancel", id: "TASK-1", note: "stuck" })
+})
+
+test("card and bulk approve share one clickId key", () => {
+  const card = needActionKey("approve", "SPEC-1")
+  const bulk = needActionKey("approve", "SPEC-1", undefined)
+  const empty = needActionKey("approve", "SPEC-1", "")
+  assert.equal(card, "approve:SPEC-1")
+  assert.equal(bulk, card)
+  assert.equal(empty, card)
+  assert.equal(needActionKey("choose", "SPEC-1", "keep"), "choose:SPEC-1:keep")
+  const clickIds = new Map<string, string>()
+  clickIds.set(card, "cid-1")
+  assert.equal(clickIds.get(bulk), "cid-1")
+  assert.equal(clickIds.get(needActionKey("approve", "SPEC-1")), "cid-1")
 })
 
 test("clickId is kept only when the server may not have answered", () => {

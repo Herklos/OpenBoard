@@ -3,7 +3,7 @@ import { Pressable, Text, TextInput, View } from "react-native"
 import type { InboxItem, NeedItem } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
-import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
+import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
@@ -120,7 +120,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
             />
           ) : null}
           {writeMode ? (
-            <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(`answer:${item.id}`, buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button>
+            <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(needActionKey("answer", item.id), buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button>
           ) : null}
         </View>
       ) : null}
@@ -149,7 +149,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
             {writes.map((action) => {
               const option = options.find((row) => row.id === action.option)
-              const key = `${action.verb}:${item.id}:${action.option ?? ""}`
+              const key = needActionKey(action.verb, item.id, action.option)
               return (
                 <Button
                   key={key}
