@@ -40,7 +40,7 @@ export function seedParityProject() {
 
   board.file({ kind: "feedback", title: "Mobile users report slow initial load", fields: { source: "support", theme: "performance" } }, "owner")
   board.file({ kind: "decision", title: "Adopt Expo Router static export", fields: { status: "decided", rationale: "Single codebase for web and mobile" } }, "owner")
-  board.file({ kind: "roadmap_phase", title: "Unified mobile + web app", fields: { horizon: "now", status: "active" } }, "owner")
+  board.file({ kind: "release", title: "v0.13 Unified App" }, "owner")
 
   writeFileSync(join(boardDir, "context.yaml"), [
     "version: 1",
@@ -51,5 +51,5 @@ export function seedParityProject() {
     "notes: Parity fixture context notes.",
   ].join("\n") + "\n", "utf8")
 
-  return { project, ids: { s1: s1.id, s2: s2.id, t1: t1.id, t2: t2.id } }
+  return { project, board, boardDir, ids: { s1: s1.id, s2: s2.id, t1: t1.id, t2: t2.id } }
 }

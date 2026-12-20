@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
@@ -29,13 +29,18 @@ export function ActivityView() {
   const tokens = query.q.split(/\s+/).filter(Boolean)
   const today = todayStamp()
 
+  const incomingRoute = readActivityRoute(params)
+  const incomingKey = JSON.stringify(incomingRoute)
+  const prevIncomingKeyRef = useRef(incomingKey)
+
   useEffect(() => {
-    const incoming = readActivityRoute(params)
-    setQuery((prev) => prev.range === incoming.query.range && prev.filter === incoming.query.filter && prev.q === incoming.query.q ? prev : incoming.query)
-    setText((prev) => prev === incoming.query.q ? prev : incoming.query.q)
-    setSessionId((prev) => prev === incoming.session ? prev : incoming.session)
-    setCardId((prev) => prev === incoming.card ? prev : incoming.card)
-  }, [params])
+    if (prevIncomingKeyRef.current === incomingKey) return
+    prevIncomingKeyRef.current = incomingKey
+    setQuery(incomingRoute.query)
+    setText(incomingRoute.query.q)
+    setSessionId(incomingRoute.session)
+    setCardId(incomingRoute.card)
+  }, [incomingKey])
 
   useEffect(() => {
     const next = activityRouteParams(query, sessionId, cardId)

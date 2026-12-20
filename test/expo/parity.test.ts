@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { drainInbox } from "../../src/inbox.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
 import { built, findChrome } from "../helpers.ts"
 import { openChrome } from "../ui/chrome-page.ts"
@@ -23,15 +24,15 @@ const COLLECTOR = `
 `
 
 const ROUTES = [
-  { name: "board", expo: "/x/board", expect: ["Implement bounded retry helper", "Add retry unit tests"] },
-  { name: "needs", expo: "/x/needs", expect: ["Dark mode contrast tokens", "Default timeout value?"] },
-  { name: "activity", expo: "/x/activity", expect: ["Activity", "Sessions"] },
-  { name: "agents", expo: "/x/agents", expect: ["Agents", "planner"] },
-  { name: "settings", expo: "/x/settings", expect: ["Settings", "Model & provider fallbacks", "Agents"] },
-  { name: "product/signals", expo: "/x/product/signals", expect: ["Mobile users report slow initial load"] },
-  { name: "product/decisions", expo: "/x/product/decisions", expect: ["Adopt Expo Router static export"] },
-  { name: "product/context", expo: "/x/product/context", expect: ["OpenBoard is a local-first board", "Unified Expo web and mobile app"] },
-  { name: "stats", expo: "/x/stats", expect: ["Stats"] },
+  { name: "board", expo: "/x/board", preact: "/#/board", shared: ["Dark mode contrast tokens"], expoOnly: ["Roadmap"] },
+  { name: "needs", expo: "/x/needs", preact: "/#/needs", shared: ["Dark mode contrast tokens", "Default timeout value?"], expoOnly: [] },
+  { name: "activity", expo: "/x/activity", preact: "/#/activity", shared: ["T-1", "S-1"], expoOnly: ["Today ·", "View log ·"] },
+  { name: "agents", expo: "/x/agents", preact: "/#/agents", shared: ["planner", "builder"], expoOnly: ["Agents"] },
+  { name: "settings", expo: "/x/settings", preact: "/#/settings", shared: ["Settings", "Appearance", "Runner"], expoOnly: ["Model & provider fallbacks", "20-session cap", "Agents"] },
+  { name: "product/signals", expo: "/x/product/signals", preact: "/#/product/signals", shared: ["Mobile users report slow initial load"], expoOnly: [] },
+  { name: "product/decisions", expo: "/x/product/decisions", preact: "/#/product/decisions", shared: ["Adopt Expo Router static export"], expoOnly: [] },
+  { name: "product/context", expo: "/x/product/context", preact: "/#/product/context", shared: ["OpenBoard is a local-first board", "Unified Expo web and mobile app"], expoOnly: [] },
+  { name: "stats", expo: "/x/stats", preact: "/#/stats", shared: ["Stats", "2", "Throughput", "Occupancy"], expoOnly: ["Cards finished", "0 requeued · 0 held"] },
 ] as const
 
 const VIEWPORTS = [
@@ -40,13 +41,16 @@ const VIEWPORTS = [
   { name: "390", width: 390, height: 844, mobile: true },
 ] as const
 
-const SCHEMES = ["dark", "light"] as const
+const SCHEMES = [
+  { name: "dark", bg: "rgb(13, 17, 23)" },
+  { name: "light", bg: "rgb(246, 247, 249)" },
+] as const
 
 async function clickCenter(chrome: Awaited<ReturnType<typeof openChrome>>, selectorExpr: string) {
   const raw = await chrome.read(`(() => {
     const el = ${selectorExpr};
     if (!el) return null;
-    el.scrollIntoView({ block: "center" });
+    el.scrollIntoView({ block: "center", inline: "center" });
     const r = el.getBoundingClientRect();
     return JSON.stringify({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
   })()`)
@@ -56,12 +60,12 @@ async function clickCenter(chrome: Awaited<ReturnType<typeof openChrome>>, selec
   await chrome.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 })
 }
 
-test("Expo /x/ renders all ported screens cleanly across 1440/820/390 dark+light with Preact parity", { skip: chromeSkip(findChrome(), process.env), timeout: 180_000 }, async () => {
+test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+light, and interactive flows", { skip: chromeSkip(findChrome(), process.env), timeout: 240_000 }, async () => {
   built()
   const browser = findChrome()
   assert.ok(browser)
-  const { project } = seedParityProject()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const { project, board, boardDir } = seedParityProject()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
   const chrome = await openChrome(browser, "expo-parity")
   try {
     await chrome.send("Page.enable")
@@ -72,9 +76,11 @@ test("Expo /x/ renders all ported screens cleanly across 1440/820/390 dark+light
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     await chrome.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] })
 
+    await chrome.send("Page.navigate", { url: `${base}/#/board&t=${web.token}` })
+    assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Preact root boots with token")
+
     await chrome.send("Page.navigate", { url: `${base}/x/#t=${web.token}` })
-    const booted = await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")')
-    assert.equal(booted, true, "root /x/#t=<token> renders live Board cards")
+    assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Expo root /x/#t=<token> renders live Board cards")
     const rootState = JSON.parse(String(await chrome.read('JSON.stringify({ href: location.href, errors: window.__parityErrors })'))) as { href: string; errors: string[] }
     assert.equal(rootState.href.includes(web.token), false, "token is dropped from URL")
     assert.deepEqual(rootState.errors, [], "root /x/ has no console, hydration, rejection, or CSP errors")
@@ -82,24 +88,30 @@ test("Expo /x/ renders all ported screens cleanly across 1440/820/390 dark+light
     await chrome.send("Page.navigate", { url: "about:blank" })
     await chrome.until('location.href === "about:blank"')
     await chrome.send("Page.navigate", { url: `${base}/x/#/product/context&t=${web.token}` })
-    const ctxBooted = await chrome.until('location.pathname === "/x/product/context" && document.body.innerText.includes("OpenBoard is a local-first board")')
-    assert.equal(ctxBooted, true, "hash-boot deep link #/product/context navigates to /x/product/context")
+    assert.equal(await chrome.until('location.pathname === "/x/product/context" && document.body.innerText.includes("OpenBoard is a local-first board")'), true, "hash-boot deep link #/product/context navigates to /x/product/context")
 
     for (const vp of VIEWPORTS) {
       await chrome.send("Emulation.setDeviceMetricsOverride", { width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: vp.mobile })
       for (const scheme of SCHEMES) {
-        await chrome.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] })
+        await chrome.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme.name }] })
         for (const route of ROUTES) {
+          const expoNeed = [...route.shared, ...route.expoOnly]
           await chrome.send("Page.navigate", { url: `${base}${route.expo}` })
-          const ready = await chrome.until(`document.body && ${route.expect.map((s) => `document.body.innerText.includes(${JSON.stringify(s)})`).join(" && ")}`)
-          assert.equal(ready, true, `${vp.name} ${scheme} ${route.name} renders expected content`)
-          const check = JSON.parse(String(await chrome.read('JSON.stringify({ scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth, errors: window.__parityErrors })'))) as {
-            scrollW: number
-            clientW: number
-            errors: string[]
-          }
-          assert.ok(check.scrollW <= check.clientW + 1, `${vp.name} ${scheme} ${route.name} has horizontal overflow: ${check.scrollW} > ${check.clientW}`)
-          assert.deepEqual(check.errors, [], `${vp.name} ${scheme} ${route.name} errors: ${check.errors.join("; ")}`)
+          const expoReady = await chrome.until(`document.body && document.querySelector('[data-testid="app-shell"]') && getComputedStyle(document.querySelector('[data-testid="app-shell"]')).backgroundColor === ${JSON.stringify(scheme.bg)} && ${expoNeed.map((s) => `document.body.innerText.includes(${JSON.stringify(s)})`).join(" && ")}`)
+          assert.equal(expoReady, true, `Expo ${vp.name} ${scheme.name} ${route.name} renders live fixture content`)
+          const check = JSON.parse(String(await chrome.read(`JSON.stringify({
+            scrollW: document.documentElement.scrollWidth,
+            clientW: document.documentElement.clientWidth,
+            bg: document.querySelector('[data-testid="app-shell"]') ? getComputedStyle(document.querySelector('[data-testid="app-shell"]')).backgroundColor : "",
+            errors: window.__parityErrors
+          })`))) as { scrollW: number; clientW: number; bg: string; errors: string[] }
+          assert.ok(check.scrollW <= check.clientW + 1, `Expo ${vp.name} ${scheme.name} ${route.name} overflow: ${check.scrollW} > ${check.clientW}`)
+          assert.equal(check.bg, scheme.bg, `Expo ${vp.name} ${scheme.name} ${route.name} applies ${scheme.name} theme surface`)
+          assert.deepEqual(check.errors, [], `Expo ${vp.name} ${scheme.name} ${route.name} errors: ${check.errors.join("; ")}`)
+
+          await chrome.send("Page.navigate", { url: `${base}${route.preact}` })
+          const preactReady = await chrome.until(`(() => { if (!document.body) return false; const all = document.body.innerText + " " + [...document.querySelectorAll("input,textarea")].map((e) => e.value).join(" "); return ${route.shared.map((s) => `all.includes(${JSON.stringify(s)})`).join(" && ")}; })()`)
+          assert.equal(preactReady, true, `Preact ${vp.name} ${scheme.name} ${route.name} renders matching fixture content`)
         }
       }
     }
@@ -108,39 +120,39 @@ test("Expo /x/ renders all ported screens cleanly across 1440/820/390 dark+light
     await chrome.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] })
 
     await chrome.send("Page.navigate", { url: `${base}/x/board` })
-    await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")')
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.includes("Implement bounded retry helper"))')
-    const detailOpened = await chrome.until('document.body.innerText.includes("Close") && document.body.innerText.includes("Retry policy bounds")')
-    assert.equal(detailOpened, true, "clicking a board card opens CardDetailSheet")
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "Close")')
+    await chrome.until('document.querySelector(\'[aria-label="Open S-2 Dark mode contrast tokens"]\') && getComputedStyle(document.querySelector(\'[data-testid="app-shell"]\')).backgroundColor === "rgb(13, 17, 23)"')
+    await clickCenter(chrome, 'document.querySelector(\'[aria-label="Open S-2 Dark mode contrast tokens"]\')')
+    assert.equal(await chrome.until('document.querySelector(\'[data-testid="card-detail"]\') && document.querySelector(\'[data-testid="card-detail"]\').innerText.includes("Dark mode contrast tokens") && Boolean(document.querySelector(\'[aria-label="Close"]\'))'), true, "clicking a board card opens CardDetailSheet")
+    await clickCenter(chrome, 'document.querySelector(\'[aria-label="Close"]\')')
+    assert.equal(await chrome.until('!document.querySelector(\'[data-testid="card-detail"]\')'), true, "Close dismisses CardDetailSheet")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=tab]")].find((e) => e.innerText.trim() === "Roadmap")')
-    const roadmapOpened = await chrome.until('document.body.innerText.includes("Unified mobile + web app")')
-    assert.equal(roadmapOpened, true, "Roadmap tab displays seeded roadmap phase")
+    assert.equal(await chrome.until('document.body.innerText.includes("v0.13 Unified App")'), true, "Roadmap tab displays seeded release")
+
+    await chrome.send("Page.navigate", { url: `${base}/x/activity` })
+    await chrome.until('document.body && document.body.innerText.includes("View log ·")')
+    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.includes("View log ·"))')
+    assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("Session log") && Boolean(document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\'))'), true, "Activity View log opens SessionLogSheet")
+    await clickCenter(chrome, 'document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\')')
+    assert.equal(await chrome.until('!document.querySelector(\'[data-testid="session-log"]\')'), true, "Close dismisses SessionLogSheet")
 
     await chrome.send("Page.navigate", { url: `${base}/x/settings` })
-    await chrome.until('document.body && document.body.innerText.includes("Appearance")')
+    await chrome.until('document.body && document.body.innerText.includes("20-session cap")')
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "Light")')
-    const lightBg = await chrome.until('getComputedStyle(document.querySelector("#root > div > div > div")).backgroundColor === "rgb(246, 247, 249)"')
-    assert.equal(lightBg, true, "Light theme preference updates shell surface")
+    assert.equal(await chrome.until('getComputedStyle(document.querySelector(\'[data-testid="app-shell"]\')).backgroundColor === "rgb(246, 247, 249)"'), true, "Light theme preference updates shell surface")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "Dark")')
-    const darkBg = await chrome.until('getComputedStyle(document.querySelector("#root > div > div > div")).backgroundColor === "rgb(13, 17, 23)"')
-    assert.equal(darkBg, true, "Dark theme preference updates shell surface")
+    assert.equal(await chrome.until('getComputedStyle(document.querySelector(\'[data-testid="app-shell"]\')).backgroundColor === "rgb(13, 17, 23)"'), true, "Dark theme preference updates shell surface")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=link]")].find((e) => e.innerText.trim() === "Agents")')
-    const agentsReached = await chrome.until('location.pathname === "/x/agents" && document.body.innerText.includes("planner")')
-    assert.equal(agentsReached, true, "Settings Agents link reaches /x/agents")
+    assert.equal(await chrome.until('location.pathname === "/x/agents" && document.body.innerText.includes("planner")'), true, "Settings Agents link reaches /x/agents")
 
     await chrome.send("Page.navigate", { url: `${base}/x/needs` })
-    await chrome.until('document.body && document.body.innerText.includes("Dark mode contrast tokens")')
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "Approve")')
-    const approved = await chrome.until('!document.body.innerText.includes("Dark mode contrast tokens")')
-    assert.equal(approved, true, "Approving S-2 in Needs me clears it from waiting approvals")
-
-    await chrome.send("Page.navigate", { url: `${base}/#t=${web.token}` })
-    const preactBoard = await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")')
-    assert.equal(preactBoard, true, "Preact board renders the same fixture card")
+    await chrome.until('document.body && document.body.innerText.includes("Dark mode contrast tokens") && Boolean([...document.querySelectorAll("button, [role=button]")].find((e) => e.innerText.trim().startsWith("Approve")))')
+    await clickCenter(chrome, '[...document.querySelectorAll("button, [role=button]")].find((e) => e.innerText.trim().startsWith("Approve"))')
+    assert.equal(await chrome.until('document.body.innerText.includes("Pending")'), true, "Approving S-2 queues a Pending inbox action")
+    drainInbox(board, boardDir)
+    await chrome.send("Page.navigate", { url: `${base}/x/needs` })
+    assert.equal(await chrome.until('document.body && document.body.innerText.includes("Default timeout value?") && !document.body.innerText.includes("Dark mode contrast tokens")'), true, "Drained approval clears S-2 from Expo Needs me")
     await chrome.send("Page.navigate", { url: `${base}/#/needs` })
-    const preactNeeds = await chrome.until('document.body && document.body.innerText.includes("Default timeout value?")')
-    assert.equal(preactNeeds, true, "Preact needs reflects the same remaining question after Expo approval")
+    assert.equal(await chrome.until('document.body && document.body.innerText.includes("Default timeout value?") && !document.body.innerText.includes("Dark mode contrast tokens")'), true, "Preact needs reflects the Expo approval")
   } finally {
     await chrome.close()
     await web.close()
