@@ -366,7 +366,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.deepEqual(violations, [], `${label} ${violations?.join("; ")}`)
   }
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     assert.equal(await page.until(`document.querySelector("#stall")`), true)
     await page.read(axeSource)
@@ -538,7 +538,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
 
     await page.read(`document.documentElement.dataset.nav = "old"; true`)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?reload=1#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy?reload=1#t=${web.token}` })
     assert.equal(await page.until(`document.documentElement.dataset.nav !== "old" && document.querySelector("#stall .stall-fallback")`), true)
     const resumeFace = await page.read(`(() => {
       const button = [...document.querySelectorAll("#stall .stall-acts button")].find((node) => node.querySelector(".stall-short"))

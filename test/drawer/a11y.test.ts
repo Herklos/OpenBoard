@@ -15,7 +15,7 @@ test("the orchestrator drawer has one banner and no axe violations", { skip: fin
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser, "uxf-drawer")
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
     assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
     await page.read(`document.querySelector(".ask-bar")?.focus(); document.querySelector(".ask-bar")?.click(); true`)
     assert.equal(await page.until(`document.querySelector("[data-orchestrator]")`), true)

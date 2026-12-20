@@ -94,7 +94,7 @@ export function ActivityView() {
         </View>
         <View accessibilityLabel="Activity time range" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
           {ACTIVITY_RANGES.map((range) => (
-            <Pressable key={range.id} accessibilityRole="button" accessibilityState={{ selected: query.range === range.id }} aria-pressed={query.range === range.id} onPress={() => setQuery((prev) => ({ ...prev, range: range.id }))}>
+            <Pressable key={range.id} accessibilityRole="button" accessibilityLabel={range.label} accessibilityState={{ selected: query.range === range.id }} aria-pressed={query.range === range.id} onPress={() => setQuery((prev) => ({ ...prev, range: range.id }))}>
               <Pill tone={query.range === range.id ? "accent" : "neutral"}>{range.label}</Pill>
             </Pressable>
           ))}

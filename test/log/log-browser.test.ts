@@ -68,7 +68,7 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
     await read(stylesReadySource)
     return await read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id + " " + item.impact + " " + item.help))`) as string[]
   }
-  await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=activity` })
+  await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=activity` })
   assert.equal(await waitFor(async () => Boolean(await read(`document.body.innerText.includes("View log")`))), true)
   await read(`[...document.querySelectorAll("a,button")].find((node) => (node.textContent || "").includes("View log"))?.click()`)
   assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector("[aria-label='Session log']")`))), true)
@@ -278,12 +278,12 @@ test("the session log drawer opens, covers the states and stays axe-clean", { sk
   writeFileSync(join(project.dir, ".board/config.yaml"), readFileSync(join(project.dir, ".board/config.yaml"), "utf8").replace(/show:\s*\[[^\]]*\]/g, "show: []"), "utf8")
   const gated = await startAgain({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
   t.after(() => gated.close())
-  await send("Page.navigate", { url: `http://127.0.0.1:${gated.port}/#t=${gated.token}&screen=activity&session=ses_7f3a` })
+  await send("Page.navigate", { url: `http://127.0.0.1:${gated.port}/legacy#t=${gated.token}&screen=activity&session=ses_7f3a` })
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("Not recorded")), true)
   await paint("gated")
   const quiet = await startAgain({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
   t.after(() => quiet.close())
-  await send("Page.navigate", { url: `http://127.0.0.1:${quiet.port}/#t=${quiet.token}&screen=activity&session=ses_7f3a` })
+  await send("Page.navigate", { url: `http://127.0.0.1:${quiet.port}/legacy#t=${quiet.token}&screen=activity&session=ses_7f3a` })
   assert.equal(await waitFor(async () => String(await read(`document.body.innerText`)).includes("hidden on read-only links")), true)
   await paint("read-only")
 })

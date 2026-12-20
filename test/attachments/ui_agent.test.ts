@@ -163,7 +163,7 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("h1")`), true)
     await page.read(`location.hash = ${JSON.stringify(`#/board&card=${task.id}`)}; true`)
     assert.equal(await page.until(`document.querySelector(".drawer h4")`), true)
