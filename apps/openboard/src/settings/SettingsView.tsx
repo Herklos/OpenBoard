@@ -15,7 +15,10 @@ export function SettingsView() {
   const { theme, preference, setPreference } = useTheme()
   const { active } = useInstances()
   const router = useRouter()
-  const parsedFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
+  const rawFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
+  const rawFocusKey = `${rawFocus.focus ?? ""}:${rawFocus.role ?? ""}`
+  const [parsedFocus, setParsedFocus] = useState<ReturnType<typeof parseSettingsFocus>>({ focus: null, role: null })
+  useEffect(() => { setParsedFocus(rawFocus) }, [rawFocusKey])
   const data = useSettingsData()
   const scrollRef = useRef<ScrollViewInstance>(null)
   const sectionY = useRef<Partial<Record<"daily-limit" | "fallbacks", number>>>({})

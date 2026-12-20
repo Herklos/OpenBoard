@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { Card, Pill } from "../components/ui"
@@ -12,7 +13,9 @@ export function StatsView() {
   const { theme } = useTheme()
   const router = useRouter()
   const params = useLocalSearchParams<{ since?: string }>()
-  const since = normalizeStatsSince(typeof params.since === "string" ? params.since : undefined)
+  const paramSince = normalizeStatsSince(typeof params.since === "string" ? params.since : undefined)
+  const [since, setSince] = useState<StatsSince>("7d")
+  useEffect(() => { setSince(paramSince) }, [paramSince])
   const data = useStatsData(since)
   const summary = data.summary
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
@@ -33,7 +36,7 @@ export function StatsView() {
           <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Stats</Text>
           <View accessibilityLabel="Stats range" style={{ flexDirection: "row", gap: theme.space[2] }}>
             {WINDOWS.map((row) => (
-              <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: since === row.id }} onPress={() => router.setParams({ since: row.id })}>
+              <Pressable key={row.id} accessibilityRole="button" accessibilityState={{ selected: since === row.id }} aria-selected={since === row.id} onPress={() => { setSince(row.id); router.replace({ pathname: "/stats", params: { since: row.id } }) }}>
                 <Pill tone={since === row.id ? "accent" : "neutral"}>{row.label}</Pill>
               </Pressable>
             ))}

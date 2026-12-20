@@ -39,8 +39,8 @@ export function ActivityView() {
     if (step.action === "apply-incoming") {
       prevIncomingRef.current = incomingRoute
       if (step.queryChanged) {
-        setQuery(incomingRoute.query)
-        setText(incomingRoute.query.q)
+        setQuery((prevQuery) => step.qChanged ? incomingRoute.query : { ...prevQuery, range: incomingRoute.query.range, filter: incomingRoute.query.filter })
+        if (step.qChanged) setText(incomingRoute.query.q)
       }
       if (prev.session !== incomingRoute.session) setSessionId(incomingRoute.session)
       if (prev.card !== incomingRoute.card) setCardId(incomingRoute.card)
