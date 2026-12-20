@@ -307,3 +307,78 @@ test("board recovers from a transient /api/board failure on clear filters", { sk
     await web.close()
   }
 })
+
+test("snapshot refresh retries itself after a transient failure on clear filters", { skip: chromeBrowserSkip() }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  assert.equal(project.cli(["domain", "install", "projects"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const epic = board.file({ kind: "epic", title: "Board filtering", fields: { acceptance: "filters" } }, "owner")
+  const feature = readyTask({ board } as never, "Ship the ledger")
+  board.link(feature, { type: "part_of", target: epic.id })
+  readyTask({ board } as never, "Loose card")
+  const expectedTotal = board.list().length
+  board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    assert.equal(await waitForMounted(page, `Boolean(document.querySelector("[data-filter='agent']"))`, { timeout: 30_000 }), true)
+    const menuUntil = Date.now() + 8_000
+    let menu = ""
+    while (Date.now() < menuUntil) {
+      menu = String(await page.read(`(() => { if (!document.querySelector("[data-menu='agent']")) document.querySelector("[data-filter='agent']")?.click(); return document.querySelector("[data-menu='agent']")?.innerText || "" })()`))
+      if (menu.includes("builder")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.match(menu, /builder/)
+    await page.read(`document.querySelector("[data-menu='agent'] [data-option='builder']")?.click()`)
+    await page.read(`document.querySelector("[data-menu='agent'] [data-apply]")?.click()`)
+    const filteredUntil = Date.now() + 8_000
+    let filtered = ""
+    while (Date.now() < filteredUntil) {
+      filtered = String(await page.read(`(document.querySelector("[data-board-count]")?.textContent || "").trim()`))
+      if (filtered === `2 of ${expectedTotal} cards`) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(filtered, `2 of ${expectedTotal} cards`)
+    await page.read(`(() => {
+      const orig = window.fetch
+      window.__snapFailsLeft = 1
+      window.__sawOffline = false
+      const note = () => { if ((document.querySelector("[data-status]")?.textContent || "").includes("Offline · reconnecting")) window.__sawOffline = true }
+      new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true })
+      window.fetch = function(input, init) {
+        const url = String(input instanceof Request ? input.url : input)
+        if (window.__snapFailsLeft > 0 && url.includes("/api/snapshot")) {
+          window.__snapFailsLeft -= 1
+          return Promise.reject(new TypeError("transient"))
+        }
+        return orig.call(this, input, init)
+      }
+      document.querySelector("[data-clear-filters]")?.click()
+      return true
+    })()`)
+    const restored = Date.now() + 8_000
+    let summary = { count: "", offline: false, failsLeft: 1 }
+    while (Date.now() < restored) {
+      summary = await page.read(`({
+        count: (document.querySelector("[data-board-count]")?.textContent || "").trim(),
+        offline: window.__sawOffline === true || (document.querySelector("[data-status]")?.textContent || "").includes("Offline · reconnecting"),
+        failsLeft: window.__snapFailsLeft,
+      })`) as typeof summary
+      if (summary.count === `${expectedTotal} cards` && summary.failsLeft === 0 && summary.offline) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(summary.failsLeft, 0)
+    assert.equal(summary.offline, true)
+    assert.equal(summary.count, `${expectedTotal} cards`)
+    assert.equal(await page.read(`(document.querySelector("[data-status]")?.textContent || "").includes("Offline · reconnecting")`), false)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
