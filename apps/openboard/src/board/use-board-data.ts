@@ -37,6 +37,13 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
       lastKeyRef.current = key
       setData(null)
     }
+    if (!token) {
+      setData(null)
+      setError("This link has expired")
+      setLoading(false)
+      loadRef.current = null
+      return () => { live = false }
+    }
     setLoading(true)
     const load = () => {
       const id = ++reqId
@@ -61,7 +68,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, scope, q, epic, agent, type, blocked, done, key])
+  }, [client, token, scope, q, epic, agent, type, blocked, done, key])
 
   useEffect(() => {
     if (!token) return
@@ -98,6 +105,16 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
+    if (!token) {
+      setData(null)
+      setError("This link has expired")
+      setLoading(false)
+      loadRef.current = null
+      return () => {
+        live = false
+        ctrl.abort()
+      }
+    }
     setLoading(true)
     const load = () => {
       const id = ++reqId
@@ -117,19 +134,17 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
     }
     loadRef.current = load
     load()
-    if (token) {
-      void subscribeLive({
-        baseUrl: active.baseUrl,
-        token,
-        signal: ctrl.signal,
-        onEvent: (event) => {
-          if (event.type === "changed" || event.type === "reset") load()
-        },
-        onPoll: () => {
-          load()
-        },
-      })
-    }
+    void subscribeLive({
+      baseUrl: active.baseUrl,
+      token,
+      signal: ctrl.signal,
+      onEvent: (event) => {
+        if (event.type === "changed" || event.type === "reset") load()
+      },
+      onPoll: () => {
+        load()
+      },
+    })
     return () => {
       live = false
       loadRef.current = null

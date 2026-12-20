@@ -446,7 +446,10 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     await clickCenter(chrome, approveButtonForCardExpr("Offline queue backoff"))
     assert.equal(await chrome.until('document.body.innerText.includes("Pending") || document.body.innerText.includes("Approved")'), true, "Preact approve reaches Pending/Approved for S-3")
     await waitForInboxFile(boardDir)
-    assert.equal(await chrome.until(`window.__snapshotGets > ${preactSnapBeforeApprove} && window.__snapshotInflight === 0 && document.body.innerText.includes("Offline queue backoff")`), true, "Preact approval refresh settled with S-3 still present")
+    assert.equal(await chrome.until(`(() => {
+      const btn = ${approveButtonForCardExpr("Offline queue backoff")};
+      return Boolean(btn && btn.getAttribute("data-phase") === "left") && window.__snapshotGets > ${preactSnapBeforeApprove} && window.__snapshotInflight === 0 && document.body.innerText.includes("Offline queue backoff");
+    })()`), true, "Preact action-triggered refresh settled with S-3 still present")
     const preactBeforeLive = Number(await chrome.read("window.__liveEvents.length"))
     const preactSnapBeforeDrain = Number(await chrome.read("window.__snapshotGets"))
     await drainInbox(board, boardDir)

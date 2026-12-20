@@ -17,11 +17,13 @@ const emptyBoot: WebBoot = { token: "", redirectPath: null }
 
 export function InstanceProvider({ children }: { children: ReactNode }) {
   const [boot, setBoot] = useState<WebBoot>(emptyBoot)
+  const [active, setActive] = useState<BoardInstance>(() => createLocalInstance(""))
   useLayoutEffect(() => {
-    setBoot(bootWebSession())
+    const next = bootWebSession()
+    setBoot(next)
+    if (!next.token) setActive((prev) => ({ ...prev, status: "expired", error: undefined }))
   }, [])
   const client = useMemo(() => createLocalClient("", boot.token), [boot.token])
-  const [active, setActive] = useState<BoardInstance>(() => createLocalInstance(""))
 
   useEffect(() => {
     if (!boot.token) return
