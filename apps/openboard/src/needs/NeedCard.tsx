@@ -3,7 +3,7 @@ import { Pressable, Text, TextInput, View } from "react-native"
 import type { InboxItem, NeedItem } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
-import { buildAnswerPayload, buildApprovePayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
+import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
@@ -159,7 +159,9 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
                         ? buildRejectPayload(item, note)
                         : action.verb === "requeue"
                           ? buildRequeuePayload(item, note)
-                          : action.verb === "resume"
+                          : action.verb === "cancel"
+                            ? buildCancelPayload(item, note)
+                            : action.verb === "resume"
                             ? buildRunnerResumePayload(item)
                             : buildChoosePayload(item, option ?? { id: action.option ?? "", label: action.label }, note)
                     void send(key, payload, action.needsNote, action.channel)

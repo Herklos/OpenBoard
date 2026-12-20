@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native"
+import { useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
@@ -14,6 +15,7 @@ function todayStamp(): string {
 export function ActivityView() {
   const { theme } = useTheme()
   const { isPhone } = useViewport()
+  const router = useRouter()
   const [query, setQuery] = useState<ActivityQueryState>(() => parseActivityQuery({}))
   const [text, setText] = useState("")
   const [cardId, setCardId] = useState<string | null>(null)
@@ -46,7 +48,8 @@ export function ActivityView() {
         <Text accessibilityRole="header" style={{ ...ink, fontSize: theme.typography.section.fontSize + (isPhone ? 4 : 8), fontWeight: "700" }}>Activity</Text>
         <View style={{ flexDirection: isPhone ? "column" : "row", gap: theme.space[3] }}>
           <Stat label="Sessions" value={summary ? String(summary.sessions) : "—"} />
-          <Stat label="Cards done" value={summary ? String(summary.cardsDone) : "—"} />
+          <Stat label="Cards advanced" value={summary ? String(summary.cardsAdvanced ?? summary.cardsDone) : "—"} />
+          <Stat label="Waiting on you" value={summary ? String(summary.waitingOnYou ?? 0) : "—"} onPress={() => router.replace("/needs")} />
           <Stat label="Cost" value={summary ? formatCostUsd(summary.costUsd) : "—"} />
           <Stat label="Problems" value={data.page ? String(data.page.problems) : "—"} />
         </View>
@@ -133,12 +136,14 @@ export function ActivityView() {
   )
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+function Stat({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
   const { theme } = useTheme()
-  return (
+  const body = (
     <Card padding="compact" style={{ flex: 1 }}>
       <Text style={{ color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize }}>{label}</Text>
       <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "700", fontSize: theme.typography.card.fontSize }}>{value}</Text>
     </Card>
   )
+  if (!onPress) return body
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={{ flex: 1 }}>{body}</Pressable>
 }

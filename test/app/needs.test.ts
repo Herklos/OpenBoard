@@ -5,6 +5,7 @@ import {
   activeNeedsCount,
   buildAnswerPayload,
   buildApprovePayload,
+  buildCancelPayload,
   buildChoosePayload,
   buildNeedFilters,
   buildOverrulePayload,
@@ -177,8 +178,23 @@ test("stuck runner actions match pause, runner_resume, and loop requeue", () => 
   assert.deepEqual(resolveNeedActions({ id: "provider:openai" }), [])
 
   const loop = resolveNeedActions({ id: "TASK-1", parked: { reason: "loop_guard" } })
-  assert.deepEqual(loop, [{ verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true }])
+  assert.deepEqual(loop, [
+    { verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true },
+    { verb: "cancel", label: "Archive", needsNote: false, optionalNote: true },
+  ])
   assert.deepEqual(buildRequeuePayload({ id: "TASK-1", parked: { reason: "loop_guard" } }), { action: "requeue", id: "TASK-1" })
+})
+
+test("breaker roles resume like runners and loop-parked cards can be archived", () => {
+  const breaker = resolveNeedActions({ id: "breaker:builder" })
+  assert.equal(breaker[0]?.label, "Resume builder")
+  assert.deepEqual(buildRunnerResumePayload({ id: "breaker:builder" }), { action: "runner_resume", role: "builder" })
+  assert.equal(buildRunnerResumePayload({ id: "breaker:" }), null)
+
+  const parked = { id: "TASK-1", parked: { reason: "loop_guard" as const } }
+  assert.equal(resolveNeedActions(parked).some((action) => action.verb === "cancel" && action.label === "Archive" && action.optionalNote === true), true)
+  assert.deepEqual(buildCancelPayload(parked), { action: "cancel", id: "TASK-1" })
+  assert.deepEqual(buildCancelPayload(parked, "  stuck  "), { action: "cancel", id: "TASK-1", note: "stuck" })
 })
 
 test("needs action payload builders enforce required fields and match server contract", () => {

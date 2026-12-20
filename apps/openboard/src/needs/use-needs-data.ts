@@ -43,6 +43,7 @@ export function useNeedsData(): NeedsData {
   const [queued, setQueued] = useState<InboxItem[]>([])
   const [refused, setRefused] = useState<RefusedItem[]>([])
   const loadRef = useRef<(() => void) | null>(null)
+  const clickIds = useRef<Map<string, string>>(new Map())
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -121,7 +122,20 @@ export function useNeedsData(): NeedsData {
 
   const runAction = useCallback((key: string, payload: Record<string, unknown>, channel?: "pause") => {
     if (channel === "pause") return run(key, () => client.postSettingsPause({ paused: false }))
-    return run(key, () => client.postAction(payload))
+    const action = typeof payload.action === "string" ? payload.action : ""
+    const idempotent = action === "approve" || action === "reject" || action === "choose"
+    return run(key, async () => {
+      let body = payload
+      if (idempotent) {
+        const given = typeof payload.clickId === "string" && payload.clickId ? payload.clickId : ""
+        const clickId = given || clickIds.current.get(key) || (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
+        clickIds.current.set(key, clickId)
+        if (!given) body = { ...payload, clickId }
+      }
+      const result = await client.postAction(body)
+      if (idempotent && !actionErrorMessage(result)) clickIds.current.delete(key)
+      return result
+    })
   }, [client, run])
   const retryRejected = useCallback(async (id: string) => { await run(`retry:${id}`, () => client.retryRejected(id)) }, [client, run])
   const dismissRejected = useCallback(async (id: string) => { await run(`dismiss:${id}`, () => client.dismissRejected(id)) }, [client, run])

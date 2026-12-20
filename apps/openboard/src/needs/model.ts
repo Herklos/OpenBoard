@@ -5,7 +5,7 @@ export type NeedSection = "stuck" | "approval" | "blocked" | "question"
 export type ActionBody = Record<string, unknown>
 
 export type NeedAction = {
-  verb: "approve" | "reject" | "choose" | "requeue" | "resume"
+  verb: "approve" | "reject" | "choose" | "requeue" | "resume" | "cancel"
   label: string
   needsNote: boolean
   optionalNote?: boolean
@@ -99,13 +99,19 @@ export function buildRunnerResumePayload(item: NeedItem): ActionBody | null {
   const id = String(item.id ?? "")
   if (id === "runner:paused") return { paused: false }
   if (id === "runner:usage") return { action: "runner_resume", role: "usage" }
-  if (!id.startsWith("runner:") || id === "runner:daily_limit") return null
-  const role = id.slice("runner:".length)
+  const prefix = id.startsWith("runner:") ? "runner:" : id.startsWith("breaker:") ? "breaker:" : ""
+  if (!prefix || id === "runner:daily_limit") return null
+  const role = id.slice(prefix.length)
   return role ? { action: "runner_resume", role } : null
 }
 
 export function resolveNeedActions(item: NeedItem): NeedAction[] {
-  if (loopGuard(item)) return [{ verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true }]
+  if (loopGuard(item)) {
+    return [
+      { verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true },
+      { verb: "cancel", label: "Archive", needsNote: false, optionalNote: true },
+    ]
+  }
   const resume = buildRunnerResumePayload(item)
   if (resume) {
     if ("paused" in resume) return [{ verb: "resume", label: "Resume runner", needsNote: false, channel: "pause" }]
@@ -184,6 +190,11 @@ export async function runBulkApprove(
 export function buildRequeuePayload(item: NeedItem, note?: string): ActionBody {
   const trimmed = note?.trim() ?? ""
   return { action: "requeue", id: item.id, ...(trimmed ? { note: trimmed } : {}) }
+}
+
+export function buildCancelPayload(item: NeedItem, note?: string): ActionBody {
+  const trimmed = note?.trim() ?? ""
+  return { action: "cancel", id: item.id, ...(trimmed ? { note: trimmed } : {}) }
 }
 
 export function buildAnswerPayload(item: NeedItem, text: string): Record<string, unknown> | null {
