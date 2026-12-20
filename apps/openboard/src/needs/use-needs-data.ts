@@ -24,7 +24,7 @@ export type NeedsData = {
   queued: InboxItem[]
   refused: RefusedItem[]
   refresh: () => void
-  runAction: (key: string, payload: Record<string, unknown>) => Promise<boolean>
+  runAction: (key: string, payload: Record<string, unknown>, channel?: "pause") => Promise<boolean>
   retryRejected: (id: string) => Promise<void>
   dismissRejected: (id: string) => Promise<void>
   cancelQueued: (id: string) => Promise<void>
@@ -119,7 +119,10 @@ export function useNeedsData(): NeedsData {
     }
   }, [])
 
-  const runAction = useCallback((key: string, payload: Record<string, unknown>) => run(key, () => client.postAction(payload)), [client, run])
+  const runAction = useCallback((key: string, payload: Record<string, unknown>, channel?: "pause") => {
+    if (channel === "pause") return run(key, () => client.postSettingsPause({ paused: false }))
+    return run(key, () => client.postAction(payload))
+  }, [client, run])
   const retryRejected = useCallback(async (id: string) => { await run(`retry:${id}`, () => client.retryRejected(id)) }, [client, run])
   const dismissRejected = useCallback(async (id: string) => { await run(`dismiss:${id}`, () => client.dismissRejected(id)) }, [client, run])
   const cancelQueued = useCallback(async (id: string) => { await run(`cancel:${id}`, () => client.cancelQueued(id)) }, [client, run])

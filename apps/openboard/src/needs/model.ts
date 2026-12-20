@@ -5,11 +5,12 @@ export type NeedSection = "stuck" | "approval" | "blocked" | "question"
 export type ActionBody = Record<string, unknown>
 
 export type NeedAction = {
-  verb: "approve" | "reject" | "choose" | "requeue"
+  verb: "approve" | "reject" | "choose" | "requeue" | "resume"
   label: string
   needsNote: boolean
   optionalNote?: boolean
   option?: string
+  channel?: "pause"
 }
 
 export type NeedFilter = { id: string; label: string; count: number }
@@ -39,7 +40,7 @@ const PROVIDERS: Record<string, string> = { openai: "OpenAI", anthropic: "Anthro
 export function classifyNeedSection(item: NeedItem): NeedSection {
   const parked = item.parked
   const id = String(item.id ?? "")
-  if (id.startsWith("runner:") || (parked && typeof parked === "object" && parked.reason === "loop_guard")) return "stuck"
+  if (/^(runner|provider|login|breaker):/.test(id) || (parked && typeof parked === "object" && parked.reason === "loop_guard")) return "stuck"
   if (item.gate === true) return "approval"
   if (item.seen && item.seen.phase !== "held" && item.requeueable === true) return "question"
   if (item.requeueable === true || typeof item.blocked === "string") return "blocked"
@@ -89,7 +90,28 @@ function validSeen(seen: NeedItem["seen"]): NonNullable<NeedItem["seen"]> | null
   return seen
 }
 
+function loopGuard(item: NeedItem): boolean {
+  const parked = item.parked
+  return Boolean(parked && typeof parked === "object" && parked.reason === "loop_guard")
+}
+
+export function buildRunnerResumePayload(item: NeedItem): ActionBody | null {
+  const id = String(item.id ?? "")
+  if (id === "runner:paused") return { paused: false }
+  if (id === "runner:usage") return { action: "runner_resume", role: "usage" }
+  if (!id.startsWith("runner:") || id === "runner:daily_limit") return null
+  const role = id.slice("runner:".length)
+  return role ? { action: "runner_resume", role } : null
+}
+
 export function resolveNeedActions(item: NeedItem): NeedAction[] {
+  if (loopGuard(item)) return [{ verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true }]
+  const resume = buildRunnerResumePayload(item)
+  if (resume) {
+    if ("paused" in resume) return [{ verb: "resume", label: "Resume runner", needsNote: false, channel: "pause" }]
+    const role = String(resume.role ?? "")
+    return [{ verb: "resume", label: role === "usage" ? "Resume until reset" : `Resume ${role}`, needsNote: false }]
+  }
   const options = item.options ?? []
   if (options.length) {
     const hash = item.sameAsHash ?? validSeen(item.seen)?.pendingHash
@@ -111,7 +133,7 @@ export function resolveNeedActions(item: NeedItem): NeedAction[] {
 }
 
 export function isBulkApprovable(item: NeedItem): boolean {
-  return item.gate === true && !!item.seen
+  return item.gate === true && validSeen(item.seen) !== null
 }
 
 function seenBody(item: NeedItem): Record<string, unknown> {

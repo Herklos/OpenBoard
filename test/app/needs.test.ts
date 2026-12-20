@@ -10,6 +10,7 @@ import {
   buildOverrulePayload,
   buildRejectPayload,
   buildRequeuePayload,
+  buildRunnerResumePayload,
   buildSettledAckPayload,
   classifyNeedSection,
   extractNeedsView,
@@ -35,6 +36,9 @@ test("needs model classifies sections accurately across real server item shapes"
   assert.equal(classifyNeedSection({ id: "TASK-4", blocked: "waiting on API key" }), "blocked")
   assert.equal(classifyNeedSection({ id: "DEC-1", seen: { phase: "held", step: "decide", pendingHash: "h3" } }), "approval")
   assert.equal(classifyNeedSection({ id: "TASK-5", question: { ref: 1, text: "Which region?" } }), "question")
+  assert.equal(classifyNeedSection({ id: "provider:openai" }), "stuck")
+  assert.equal(classifyNeedSection({ id: "login:xai" }), "stuck")
+  assert.equal(classifyNeedSection({ id: "breaker:builder" }), "stuck")
 })
 
 test("needs model extracts NeedsView, refused files, and queued inbox items", () => {
@@ -111,6 +115,8 @@ test("resolveNeedActions gates approve/reject on gate===true and supports choose
   assert.deepEqual(gatedActions.map((a) => a.verb), ["approve", "reject"])
   assert.equal(gatedActions[1]?.needsNote, true)
   assert.equal(isBulkApprovable(gated), true)
+  assert.equal(isBulkApprovable({ id: "SPEC-9", gate: true, seen: { phase: "held", step: "review", pendingHash: "" } }), false)
+  assert.equal(isBulkApprovable({ id: "SPEC-8", gate: true, seen: { phase: "held" } as NeedItem["seen"] }), false)
 
   const nonGatedWithSeen: NeedItem = {
     id: "TASK-7",
@@ -151,6 +157,28 @@ test("resolveNeedActions gates approve/reject on gate===true and supports choose
   })
   assert.equal(rejectOption[0]?.needsNote, true)
   assert.deepEqual(resolveNeedActions({ id: "DEC-6", options: [{ id: "keep", label: "Keep" }] }), [])
+})
+
+test("stuck runner actions match pause, runner_resume, and loop requeue", () => {
+  const paused = resolveNeedActions({ id: "runner:paused" })
+  assert.deepEqual(paused, [{ verb: "resume", label: "Resume runner", needsNote: false, channel: "pause" }])
+  assert.deepEqual(buildRunnerResumePayload({ id: "runner:paused" }), { paused: false })
+
+  const usage = resolveNeedActions({ id: "runner:usage" })
+  assert.equal(usage[0]?.label, "Resume until reset")
+  assert.deepEqual(buildRunnerResumePayload({ id: "runner:usage" }), { action: "runner_resume", role: "usage" })
+
+  const role = resolveNeedActions({ id: "runner:builder" })
+  assert.equal(role[0]?.label, "Resume builder")
+  assert.deepEqual(buildRunnerResumePayload({ id: "runner:builder" }), { action: "runner_resume", role: "builder" })
+
+  assert.deepEqual(resolveNeedActions({ id: "runner:daily_limit" }), [])
+  assert.equal(buildRunnerResumePayload({ id: "runner:daily_limit" }), null)
+  assert.deepEqual(resolveNeedActions({ id: "provider:openai" }), [])
+
+  const loop = resolveNeedActions({ id: "TASK-1", parked: { reason: "loop_guard" } })
+  assert.deepEqual(loop, [{ verb: "requeue", label: "Re-queue", needsNote: false, optionalNote: true }])
+  assert.deepEqual(buildRequeuePayload({ id: "TASK-1", parked: { reason: "loop_guard" } }), { action: "requeue", id: "TASK-1" })
 })
 
 test("needs action payload builders enforce required fields and match server contract", () => {

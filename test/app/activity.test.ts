@@ -2,6 +2,10 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { createApiClient, type ActivityPayload, type ActivityRow, type FetchLike, type SessionLogLine, type SessionLogPage } from "../../packages/api/src/index.ts"
 import {
+  beginLoad,
+  beginLoadMore,
+  createActivityLoadState,
+  finishLoadMore,
   formatActivitySentence,
   formatCostUsd,
   formatDayHeading,
@@ -55,6 +59,27 @@ test("api client getActivity and getSessionLog serialize query parameters accura
     "http://127.0.0.1:4100/api/activity?range=7d&filter=problems&q=builder+TASK-1&cursor=c-2",
     "http://127.0.0.1:4100/api/session/sess%2F1/log?after=5&gen=g1&fb=2",
   ])
+})
+
+test("live load supersedes an in-flight loadMore and unblocks the next page", () => {
+  let state = beginLoad(createActivityLoadState())
+  const paging = beginLoadMore(state)
+  assert.ok(paging)
+  assert.equal(paging.loadingMore, true)
+  const token = paging.moreToken
+  assert.equal(typeof token, "number")
+  state = paging
+  state = beginLoad(state)
+  assert.equal(state.loadingMore, false)
+  state = finishLoadMore(state, token!)
+  assert.equal(state.loadingMore, false)
+  const again = beginLoadMore(state)
+  assert.ok(again)
+  assert.equal(again.loadingMore, true)
+  assert.equal(beginLoadMore(again), null)
+  state = finishLoadMore(again, again.moreToken!)
+  assert.equal(state.loadingMore, false)
+  assert.ok(beginLoadMore(state))
 })
 
 test("activity query parsing and serialization", () => {

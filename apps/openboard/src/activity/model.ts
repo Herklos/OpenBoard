@@ -15,6 +15,26 @@ export const ACTIVITY_FILTERS = [
 
 export type ActivityQueryState = { range: ActivityRange; filter: ActivityFilter; q: string }
 
+export type ActivityLoadState = { generation: number; loadingMore: boolean; moreToken: number | null }
+
+export function createActivityLoadState(): ActivityLoadState {
+  return { generation: 0, loadingMore: false, moreToken: null }
+}
+
+export function beginLoad(state: ActivityLoadState): ActivityLoadState {
+  return { generation: state.generation + 1, loadingMore: false, moreToken: null }
+}
+
+export function beginLoadMore(state: ActivityLoadState): ActivityLoadState | null {
+  if (state.loadingMore) return null
+  return { generation: state.generation, loadingMore: true, moreToken: state.generation }
+}
+
+export function finishLoadMore(state: ActivityLoadState, token: number): ActivityLoadState {
+  if (state.moreToken !== null && state.moreToken !== token) return state
+  return { ...state, loadingMore: false, moreToken: state.moreToken === token ? null : state.moreToken }
+}
+
 export type ActivityDayGroup = { day: string; items: number; costUsd: number; rows: ActivityRow[] }
 
 export type SessionLogEntry =

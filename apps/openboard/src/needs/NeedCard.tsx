@@ -3,7 +3,7 @@ import { Pressable, Text, TextInput, View } from "react-native"
 import type { InboxItem, NeedItem } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
-import { buildAnswerPayload, buildApprovePayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, classifyNeedSection, formatAge, isBulkApprovable, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
+import { buildAnswerPayload, buildApprovePayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
@@ -15,7 +15,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   busy: boolean
   onPick: (id: string) => void
   onOpen: (id: string) => void
-  onAction: (key: string, body: ActionBody) => Promise<boolean>
+  onAction: (key: string, body: ActionBody, channel?: "pause") => Promise<boolean>
   onCancel: (requestId: string) => void
 }) {
   const { theme } = useTheme()
@@ -37,14 +37,14 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   const grouped = Array.isArray(item.sameAs) && item.sameAs.length > 0
   const groupSize = grouped ? (item.sameAs?.length ?? 0) + 1 : 0
 
-  const send = async (key: string, payload: ActionBody | null, needsNote: boolean) => {
+  const send = async (key: string, payload: ActionBody | null, needsNote: boolean, channel?: "pause") => {
     if (needsNote && !payload) {
       setLocalError("Write a note.")
       return
     }
     if (!payload) return
     setLocalError("")
-    const ok = await onAction(key, payload)
+    const ok = await onAction(key, payload, channel)
     if (!ok) return
     setNote("")
     setNoteFor("")
@@ -159,8 +159,10 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
                         ? buildRejectPayload(item, note)
                         : action.verb === "requeue"
                           ? buildRequeuePayload(item, note)
-                          : buildChoosePayload(item, option ?? { id: action.option ?? "", label: action.label }, note)
-                    void send(key, payload, action.needsNote)
+                          : action.verb === "resume"
+                            ? buildRunnerResumePayload(item)
+                            : buildChoosePayload(item, option ?? { id: action.option ?? "", label: action.label }, note)
+                    void send(key, payload, action.needsNote, action.channel)
                   }}
                 >
                   {action.label}

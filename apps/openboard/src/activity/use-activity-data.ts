@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, subscribeLive, type ActivityPayload, type ActivityRow, type SessionLogLine, type SessionLogPage } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { mergeSessionLogLines, type ActivityQueryState } from "./model"
+import { beginLoad, beginLoadMore, createActivityLoadState, finishLoadMore, mergeSessionLogLines, type ActivityQueryState } from "./model"
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "Request failed"
@@ -31,7 +31,8 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const loadRef = useRef<(() => void) | null>(null)
-  const generation = useRef(0)
+  const loadState = useRef(createActivityLoadState())
+  const moreAbort = useRef<AbortController | null>(null)
   const lastKeyRef = useRef("")
   const { range, filter, q } = query
   const refresh = useCallback(() => { loadRef.current?.() }, [])
@@ -42,7 +43,10 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
     let inFlight: AbortController | null = null
     const load = () => {
       const id = ++reqId
-      generation.current += 1
+      loadState.current = beginLoad(loadState.current)
+      moreAbort.current?.abort()
+      moreAbort.current = null
+      setLoadingMore(false)
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
@@ -90,22 +94,29 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
   }, [active.baseUrl, token])
 
   const loadMore = useCallback(() => {
-    if (!cursor || loadingMore) return
-    const stamp = generation.current
+    if (!cursor) return
+    const nextState = beginLoadMore(loadState.current)
+    if (!nextState || nextState.moreToken == null) return
+    loadState.current = nextState
+    const token = nextState.moreToken
+    moreAbort.current?.abort()
     const request = new AbortController()
+    moreAbort.current = request
     setLoadingMore(true)
     client.getActivity({ range, filter, q: q || undefined, cursor, signal: request.signal }).then((next) => {
-      if (stamp !== generation.current) return
+      if (token !== loadState.current.generation || loadState.current.moreToken !== token) return
       setRows((prev) => [...prev, ...next.rows])
       setCursor(next.cursor ?? null)
       setPage((prev) => prev ? { ...prev, cursor: next.cursor } : next)
     }).catch((reason: unknown) => {
-      if (stamp !== generation.current || ignored(reason)) return
+      if (token !== loadState.current.generation || loadState.current.moreToken !== token || ignored(reason)) return
       setError(message(reason))
     }).finally(() => {
-      if (stamp === generation.current) setLoadingMore(false)
+      if (moreAbort.current === request) moreAbort.current = null
+      loadState.current = finishLoadMore(loadState.current, token)
+      setLoadingMore(loadState.current.loadingMore)
     })
-  }, [client, cursor, filter, loadingMore, q, range])
+  }, [client, cursor, filter, q, range])
 
   return { page, rows, cursor, loading, loadingMore, error, refresh, loadMore }
 }
