@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
+import { parseSchemePreference, readStoredScheme, SCHEME_STORAGE_KEY, writeStoredScheme } from "../../apps/openboard/src/theme/scheme-pref.ts"
 import { getTheme, resolveScheme } from "../../apps/openboard/src/theme/tokens.ts"
 import { classifyViewport } from "../../apps/openboard/src/theme/viewport.ts"
 
@@ -113,4 +114,36 @@ test("classifyViewport switches at 600, 820, and 1280", () => {
   assert.deepEqual(classifyViewport(1279), desktop)
   assert.deepEqual(classifyViewport(1280), wide)
   assert.deepEqual(classifyViewport(1440), wide)
+})
+
+test("scheme preference reads and validates openboard-scheme", () => {
+  assert.equal(parseSchemePreference("dark"), "dark")
+  assert.equal(parseSchemePreference("light"), "light")
+  assert.equal(parseSchemePreference("system"), "system")
+  assert.equal(parseSchemePreference("neon"), null)
+  assert.equal(parseSchemePreference(""), null)
+  assert.equal(parseSchemePreference(null), null)
+  assert.equal(SCHEME_STORAGE_KEY, "openboard-scheme")
+
+  const memory = new Map<string, string>()
+  const previousWindow = globalThis.window
+  Object.assign(globalThis, {
+    window: {
+      localStorage: {
+        getItem: (key: string) => memory.get(key) ?? null,
+        setItem: (key: string, value: string) => { memory.set(key, value) },
+      },
+    },
+  })
+  try {
+    assert.equal(readStoredScheme(), null)
+    memory.set(SCHEME_STORAGE_KEY, "nope")
+    assert.equal(readStoredScheme(), null)
+    writeStoredScheme("dark")
+    assert.equal(readStoredScheme(), "dark")
+    memory.set(SCHEME_STORAGE_KEY, "light")
+    assert.equal(readStoredScheme(), "light")
+  } finally {
+    Object.assign(globalThis, { window: previousWindow })
+  }
 })

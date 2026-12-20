@@ -8,6 +8,7 @@ import {
   productTabLabel,
   signalStatusLabel,
   decisionStatusLabel,
+  ruleStatusMark,
   summarizeContextRules,
   createSpecPayload,
   declineSignalPayload,
@@ -34,6 +35,25 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
   assert.equal(summary.pendingSuggestionCount, 1)
   assert.equal(summary.ruleCount, 1)
   assert.equal(summary.hasContext, true)
+  assert.deepEqual(summary.ruleSuggestions, [])
+  assert.deepEqual(summary.ruleRefused, [])
+
+  const withRules = summarizeContextRules(
+    { suggestions: [{ id: "S-2", status: "pending", summary: "Pitch" }] },
+    {
+      rules: [{ id: "R-2", text: "Cite the rule", status: "changed", note: "wording" }],
+      suggestions: [{ id: "RS-1", status: "pending", summary: "Add a rule" }],
+      refused: [{ id: "RR-1", status: "refused", summary: "Skip" }],
+    },
+  )
+  assert.equal(withRules.pendingSuggestionCount, 2)
+  assert.equal(withRules.ruleSuggestions[0]?.id, "RS-1")
+  assert.equal(withRules.ruleRefused[0]?.summary, "Skip")
+  assert.equal(ruleStatusMark("standard"), "Standard")
+  assert.equal(ruleStatusMark("changed"), "Changed")
+  assert.equal(ruleStatusMark("declined"), "Declined")
+  assert.equal(ruleStatusMark("added"), "This repo")
+  assert.equal(ruleStatusMark(undefined), "Standard")
 })
 
 test("signal triage payloads match create-spec file and decline cancel", () => {
@@ -68,6 +88,24 @@ test("product model computes stats KPIs, throughput peak, time breakdown, and mo
   assert.equal(stats.models.length, 2)
   assert.equal(stats.models[0]!.sharePct, 100)
   assert.equal(stats.models[1]!.sharePct, 42)
+  assert.equal(stats.requeuedText, "2")
+  assert.equal(stats.heldText, "1")
+  assert.equal(stats.maxParallelText, "2")
+
+  const loggedOut = buildStatsSummary({ usage: "n/a (not logged)", requeued: "n/a (no data)", held: "n/a (no data)" })
+  assert.equal(loggedOut.tokensText, "n/a")
+  assert.notEqual(loggedOut.tokensText, "0")
+  assert.equal(loggedOut.requeuedText, "n/a")
+  assert.equal(loggedOut.heldText, "n/a")
+
+  const missing = buildStatsSummary({ usage: undefined, chart: { timeMs: { working: 400, you: 200, merge: 100, held: 50 } } })
+  assert.equal(missing.tokensText, "n/a")
+  assert.notEqual(missing.tokensText, "0")
+  assert.equal(missing.noTime, true)
+  assert.deepEqual(missing.days, [])
+  assert.deepEqual(missing.occupancy, [])
+  assert.equal(missing.maxParallel, null)
+  assert.equal(missing.maxParallelText, "n/a")
 })
 
 test("api client exposes typed getSignals, getDecisions, getContext, getRules, and getStats", async () => {

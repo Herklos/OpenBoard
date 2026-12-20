@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, type ContextPayload, type DecisionItem, type RuleItem, type RulesPayload, type SignalItem, type StatsPayload } from "@openboard/api"
+import { ApiError, type ContextPayload, type ContextSuggestion, type DecisionItem, type RuleItem, type RulesPayload, type SignalItem, type StatsPayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
 import { buildStatsSummary, normalizeStatsSince, summarizeContextRules, type ProductScreen, type StatsSince, type StatsSummary } from "./model"
 
@@ -21,6 +21,8 @@ export type ProductData = {
   decisionCounts: Record<string, number>
   context: ContextPayload | null
   rules: RuleItem[]
+  ruleSuggestions: ContextSuggestion[]
+  ruleRefused: ContextSuggestion[]
   pendingCount: number
   busyId: string | null
   actionError: string | null
@@ -40,11 +42,15 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
   const [decisionCounts, setDecisionCounts] = useState<Record<string, number>>({})
   const [context, setContext] = useState<ContextPayload | null>(null)
   const [rules, setRules] = useState<RuleItem[]>([])
+  const [ruleSuggestions, setRuleSuggestions] = useState<ContextSuggestion[]>([])
+  const [ruleRefused, setRuleRefused] = useState<ContextSuggestion[]>([])
   const [pendingCount, setPendingCount] = useState(0)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const loadRef = useRef<(() => void) | null>(null)
   const busyRef = useRef<string | null>(null)
+  const contextHold = useRef<ContextPayload | null>(null)
+  const rulesHold = useRef<RulesPayload | null>(null)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -64,8 +70,9 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         }),
         client.getContext({ signal }).then((body) => {
           if (!live || id !== reqId) return
+          contextHold.current = body
           setContext(body)
-          setPendingCount(summarizeContextRules(body, { rules: [] }).pendingSuggestionCount)
+          setPendingCount(summarizeContextRules(body, rulesHold.current).pendingSuggestionCount)
         }).catch(() => undefined),
       ]
       if (screen === "signals") {
@@ -85,7 +92,11 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
       if (screen === "context") {
         jobs.push(client.getRules({ signal }).then((body: RulesPayload) => {
           if (!live || id !== reqId) return
+          rulesHold.current = body
           setRules(body.rules ?? [])
+          setRuleSuggestions(body.suggestions ?? [])
+          setRuleRefused(body.refused ?? [])
+          setPendingCount(summarizeContextRules(contextHold.current ?? {}, body).pendingSuggestionCount)
         }))
       }
       Promise.all(jobs).then(() => {
@@ -127,7 +138,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     await postBody(id, { action, id })
   }, [postBody])
 
-  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, pendingCount, busyId, actionError, refresh, decide, postSignal: postBody }
+  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, pendingCount, busyId, actionError, refresh, decide, postSignal: postBody }
 }
 
 export type StatsData = {

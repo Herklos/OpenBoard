@@ -52,10 +52,12 @@ export function StatsView() {
         </View>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Throughput</Text>
-          <View accessibilityLabel="Cards per day" style={{ flexDirection: "row", alignItems: "flex-end", gap: 4, height: 72 }}>
-            {(summary?.days ?? []).map((count, index) => <View key={index} style={{ flex: 1, height: Math.max(4, Math.round(count / peak * 72)), backgroundColor: theme.colors.accent }} />)}
-          </View>
-          <Text style={muted}>{`${summary?.requeued ?? 0} requeued · ${summary?.held ?? 0} held`}</Text>
+          {(summary?.days.length ?? 0) === 0 ? <Text style={muted}>n/a</Text> : (
+            <View accessibilityLabel="Cards per day" style={{ flexDirection: "row", alignItems: "flex-end", gap: 4, height: 72 }}>
+              {summary?.days.map((count, index) => <View key={index} style={{ flex: 1, height: Math.max(4, Math.round(count / peak * 72)), backgroundColor: theme.colors.accent }} />)}
+            </View>
+          )}
+          <Text style={muted}>{`${summary?.requeuedText ?? "n/a"} requeued · ${summary?.heldText ?? "n/a"} held`}</Text>
         </Card>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Time</Text>
@@ -71,10 +73,12 @@ export function StatsView() {
         </Card>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Occupancy</Text>
-          <View accessibilityLabel="Occupancy" style={{ flexDirection: "row", alignItems: "flex-end", gap: 3, height: 28 }}>
-            {(summary?.occupancy ?? []).map((count, index) => <View key={index} style={{ flex: 1, height: 6 + (count / occMax) * 22, backgroundColor: theme.colors.accent }} />)}
-          </View>
-          <Text style={muted}>{`Max parallel ${summary?.maxParallel ?? 0}`}</Text>
+          {(summary?.occupancy.length ?? 0) === 0 ? <Text style={muted}>n/a</Text> : (
+            <View accessibilityLabel="Occupancy" style={{ flexDirection: "row", alignItems: "flex-end", gap: 3, height: 28 }}>
+              {summary?.occupancy.map((count, index) => <View key={index} style={{ flex: 1, height: 6 + (count / occMax) * 22, backgroundColor: theme.colors.accent }} />)}
+            </View>
+          )}
+          <Text style={muted}>{`Max parallel ${summary?.maxParallelText ?? "n/a"}`}</Text>
         </Card>
       </ScrollView>
     </View>

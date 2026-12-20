@@ -41,7 +41,7 @@ export type SettingsPayload = {
   stop?: { paused?: boolean }
   values?: Record<string, unknown>
   defaults?: Record<string, unknown>
-  models?: Record<string, unknown>
+  models?: Record<string, string | { model?: string; family?: string; version?: string }>
 }
 
 export type ModelRole = {
@@ -64,14 +64,10 @@ export type ModelsPayload = {
 }
 
 export type StoragePayload = {
-  mode?: string
-  dir?: string
-  bytes?: number
-  count?: number
-  files?: number
-  maxBytes?: number
-  limit?: number
   commit?: boolean
+  bytes?: number
+  files?: number
+  limit?: number
   lfs?: boolean
   version?: string
   write?: boolean
@@ -156,7 +152,7 @@ export type StatsPayload = {
     occupancy?: number[]
     maxParallel?: number
   }
-  held?: number
-  requeued?: number
+  held?: number | string
+  requeued?: number | string
   usage?: { byModel?: Record<string, StatsUsageRow>; total?: StatsUsageRow } | string
 }

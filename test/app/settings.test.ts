@@ -55,10 +55,19 @@ test("settings model projects routing, runner limit, fallback chains, and storag
   assert.equal(chains.find((r) => r.role === "builder")?.fallbacks.length, 1)
   assert.equal(chains.find((r) => r.role === "reviewer")?.fallbacks.length, 2)
 
-  const storage = buildStorageSummary({ mode: "local", dir: ".openboard/attachments", bytes: 2048, count: 3, maxBytes: 10_485_760 })
+  const fromObjects = buildFallbackRoleRows(
+    { values: {}, models: { builder: { model: "xai/grok-4.7", family: "grok", version: "abc" }, reviewer: { model: "openai/gpt-6.2-sol", family: "gpt", version: "def" } } },
+    null,
+  )
+  assert.equal(fromObjects.find((row) => row.role === "builder")?.model, "xai/grok-4.7")
+  assert.equal(fromObjects.find((row) => row.role === "reviewer")?.model, "openai/gpt-6.2-sol")
+
+  const storage = buildStorageSummary({ commit: false, bytes: 2048, files: 3, limit: 10_485_760, lfs: false, version: "abc", write: true })
   assert.equal(storage.modeLabel, "Local")
   assert.equal(storage.count, 3)
+  assert.equal(storage.location, ".board/attachments")
   assert.match(storage.usageText, /2.0 KB|2 KB/)
+  assert.equal(buildStorageSummary({ commit: true, bytes: 0, files: 0, limit: 1, write: false }).modeLabel, "Git")
 })
 
 test("settings pause follows stop.paused and a stop-file runner, and appearance prefs persist on web", () => {

@@ -64,7 +64,7 @@ export function useSettingsData(): SettingsData {
           startsToday: typeof facts?.sessions === "number" ? facts.sessions : 0,
         }))
         setChains(buildFallbackRoleRows(settings, models))
-        setStorage(store ? buildStorageSummary({ ...store, mode: store.mode ?? (store.commit ? "git" : "local"), dir: store.dir ?? ".board/attachments" }) : null)
+        setStorage(store ? buildStorageSummary(store) : null)
         setError(null)
         setLoading(false)
       }).catch((reason: unknown) => {

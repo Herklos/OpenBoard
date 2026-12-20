@@ -1,12 +1,14 @@
 import { Text, View } from "react-native"
-import type { ContextPayload, RuleItem } from "@openboard/api"
+import type { ContextPayload, ContextSuggestion, RuleItem } from "@openboard/api"
 import { Button, Card } from "../components/ui"
 import { useTheme } from "../theme"
-import { suggestionSummary } from "./model"
+import { ruleStatusMark, suggestionSummary } from "./model"
 
-export function ContextSection({ context, rules, writeMode, busyId, actionError, onDecide }: {
+export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, onDecide }: {
   context: ContextPayload | null
   rules: RuleItem[]
+  ruleSuggestions?: ContextSuggestion[]
+  ruleRefused?: ContextSuggestion[]
   writeMode: boolean
   busyId?: string | null
   actionError?: string | null
@@ -41,8 +43,24 @@ export function ContextSection({ context, rules, writeMode, busyId, actionError,
       </Card>
       {(context?.refused ?? []).length ? <Card><Text style={{ ...ink, fontWeight: "700" }}>Refused</Text>{context?.refused?.map((row) => <Text key={row.id} style={muted}>{suggestionSummary(row)}</Text>)}</Card> : null}
       <Card>
+        <Text style={{ ...ink, fontWeight: "700" }}>Rule suggestions</Text>
+        {(ruleSuggestions ?? []).map((row) => {
+          const busy = Boolean(busyId)
+          return (
+            <View key={row.id}>
+              <Text style={ink}>{suggestionSummary(row)}</Text>
+              {writeMode ? <View style={{ flexDirection: "row", gap: 8 }}><Button size="sm" disabled={busy} onPress={() => { if (!busy) onDecide(row.id, "suggestion.approve") }}>Accept</Button><Button size="sm" variant="secondary" disabled={busy} onPress={() => { if (!busy) onDecide(row.id, "suggestion.refuse") }}>Refuse</Button></View> : <Text style={muted}>Read-only.</Text>}
+            </View>
+          )
+        })}
+        {(ruleSuggestions ?? []).length ? null : <Text style={muted}>No rule suggestions.</Text>}
+      </Card>
+      {(ruleRefused ?? []).length ? <Card><Text style={{ ...ink, fontWeight: "700" }}>Refused rules</Text>{ruleRefused?.map((row) => <Text key={row.id} style={muted}>{suggestionSummary(row)}</Text>)}</Card> : null}
+      <Card>
         <Text style={{ ...ink, fontWeight: "700" }}>Rules</Text>
-        {rules.map((rule) => <Text key={rule.id} style={ink}>{`${rule.id} ${rule.text} ${rule.scope || rule.source || ""}`}</Text>)}
+        {rules.map((rule) => (
+          <Text key={rule.id} style={ink}>{`${rule.id} ${rule.text} ${ruleStatusMark(rule.status)}${rule.note ? ` · ${rule.note}` : ""}`}</Text>
+        ))}
         {rules.length ? null : <Text style={muted}>No rules.</Text>}
       </Card>
     </View>

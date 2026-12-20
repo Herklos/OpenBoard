@@ -123,7 +123,8 @@ export function buildFallbackRoleRows(settings: SettingsPayload, models: ModelsP
     const fromRole = models?.roles?.[role]?.providers
     const fallbacks = own ?? (Array.isArray(fromRole) ? fromRole : global)
     const configured = settings.models?.[role]
-    const model = typeof configured === "string" ? configured : models?.roles?.[role]?.model ?? ""
+    const named = typeof configured === "string" ? configured : configured?.model
+    const model = named || models?.roles?.[role]?.model || ""
     return { role, model, fallbacks }
   })
 }
@@ -137,13 +138,11 @@ export function formatByteSize(bytes: number): string {
 }
 
 export function buildStorageSummary(input: StoragePayload): StorageSummary {
-  const mode = input.mode ?? (input.commit === false ? "local" : input.commit === true ? "git" : "")
-  const modeLabel = mode ? mode.charAt(0).toUpperCase() + mode.slice(1) : "Unknown"
-  const count = input.count ?? input.files ?? 0
+  const modeLabel = input.commit === true ? "Git" : input.commit === false ? "Local" : "Unknown"
+  const count = input.files ?? 0
   const bytes = input.bytes ?? 0
-  const max = input.maxBytes ?? input.limit
-  const usageText = typeof max === "number" ? `${formatByteSize(bytes)} / ${formatByteSize(max)}` : formatByteSize(bytes)
-  return { modeLabel, count, usageText, location: input.dir ?? "" }
+  const usageText = typeof input.limit === "number" ? `${formatByteSize(bytes)} / ${formatByteSize(input.limit)}` : formatByteSize(bytes)
+  return { modeLabel, count, usageText, location: ".board/attachments" }
 }
 
 export function parseSettingsFocus(params: { focus?: string | string[]; role?: string | string[] }): { focus: SettingsFocus | null; role: string | null } {

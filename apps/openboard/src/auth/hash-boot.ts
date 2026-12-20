@@ -54,7 +54,11 @@ export function hashToAppPath(hash: string): string | null {
   params.delete("t")
   params.delete("token")
   let next = "/board"
-  if (path === "/" || path.startsWith("/board") || path.startsWith("/product")) next = "/board"
+  if (path === "/" || path.startsWith("/board")) next = "/board"
+  else if (path === "/product" || path === "/product/signals") next = "/product/signals"
+  else if (path === "/product/decisions") next = "/product/decisions"
+  else if (path === "/product/context") next = "/product/context"
+  else if (path === "/stats") next = "/stats"
   else if (APP_PATHS.has(path)) next = path
   const query = params.toString()
   return query ? `${next}?${query}` : next

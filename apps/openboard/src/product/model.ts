@@ -1,4 +1,4 @@
-import type { ContextPayload, DecisionItem, RulesPayload, SignalItem, StatsPayload, StatsUsageRow } from "@openboard/api"
+import type { ContextPayload, ContextSuggestion, DecisionItem, RulesPayload, SignalItem, StatsPayload, StatsUsageRow } from "@openboard/api"
 
 export type ProductScreen = "signals" | "decisions" | "context"
 export type StatsSince = "7d" | "30d"
@@ -27,6 +27,8 @@ export type ContextRulesSummary = {
   pendingSuggestionCount: number
   ruleCount: number
   hasContext: boolean
+  ruleSuggestions: ContextSuggestion[]
+  ruleRefused: ContextSuggestion[]
 }
 
 export type StatsModelRow = {
@@ -50,11 +52,14 @@ export type StatsSummary = {
   days: number[]
   requeued: number
   held: number
+  requeuedText: string
+  heldText: string
   noTime: boolean
   time: { working: number; you: number; merge: number; held: number }
   models: StatsModelRow[]
   occupancy: number[]
-  maxParallel: number
+  maxParallel: number | null
+  maxParallelText: string
 }
 
 export function normalizeProductScreen(value: string | undefined): ProductScreen {
@@ -79,12 +84,25 @@ export function normalizeStatsSince(value: string | undefined): StatsSince {
   return value === "30d" ? "30d" : "7d"
 }
 
+function pendingRows(rows: ContextSuggestion[] | undefined): ContextSuggestion[] {
+  return (rows ?? []).filter((row) => row.status === "pending" || row.status === "revising")
+}
+
 export function summarizeContextRules(context: ContextPayload, rules: RulesPayload | null | undefined): ContextRulesSummary {
   const notes = context.notes ?? []
-  const pending = (context.suggestions ?? []).filter((row) => row.status === "pending" || row.status === "revising")
+  const ruleSuggestions = rules?.suggestions ?? []
+  const ruleRefused = rules?.refused ?? []
+  const pending = [...pendingRows(context.suggestions), ...pendingRows(ruleSuggestions)]
   const ruleCount = rules?.rules?.length ?? 0
   const hasContext = Boolean(context.pitch || context.stage || context.focus || context.guidance || notes.length || pending.length)
-  return { noteCount: notes.length, pendingSuggestionCount: pending.length, ruleCount, hasContext }
+  return { noteCount: notes.length, pendingSuggestionCount: pending.length, ruleCount, hasContext, ruleSuggestions, ruleRefused }
+}
+
+export function ruleStatusMark(status?: string): string {
+  if (status === "declined") return "Declined"
+  if (status === "changed") return "Changed"
+  if (status === "added") return "This repo"
+  return "Standard"
 }
 
 export function suggestionSummary(row: { summary?: string; reason?: string; title?: string; to?: string; target?: string }): string {
@@ -131,6 +149,21 @@ function splitModel(name: string): { model: string; provider: string } {
   return { provider: name.slice(0, cut), model: name.slice(cut + 1) }
 }
 
+function finiteStat(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null
+}
+
+export function shownStatText(value: unknown): string {
+  const numeric = finiteStat(value)
+  if (numeric !== null) return formatCount(numeric)
+  if (typeof value === "string") {
+    const hit = /^n\/a(?:\s*\((.*)\))?$/i.exec(value.trim())
+    if (hit) return "n/a"
+    if (value.trim()) return value.trim()
+  }
+  return "n/a"
+}
+
 export function buildStatsSummary(payload: StatsPayload): StatsSummary {
   const days = Array.isArray(payload.chart?.days) ? payload.chart.days : []
   const time = {
@@ -147,23 +180,27 @@ export function buildStatsSummary(payload: StatsPayload): StatsSummary {
   const totalSpend = typeof usage?.total?.cost === "number" ? usage.total.cost : models.reduce((sum, row) => sum + row.cost, 0)
   const kinds = Object.entries(payload.finished?.byKind ?? {}).map(([kind, count]) => `${count} ${kind}`).join(", ")
   const median = payload.finished?.medianMs
+  const maxParallel = finiteStat(payload.chart?.maxParallel)
   return {
     cardsFinished: payload.finished?.count ?? 0,
     kinds,
     cycleText: typeof median === "number" ? formatDuration(median) : "n/a",
-    tokens: totalTokens,
-    tokensText: formatCount(totalTokens),
+    tokens: usage ? totalTokens : 0,
+    tokensText: usage ? formatCount(totalTokens) : "n/a",
     spend: totalSpend,
     spendText: typeof usage?.total?.cost === "number" || models.length ? formatSpend(totalSpend) : "n/a",
     dayPeak: days.length ? Math.max(...days) : 0,
     days,
-    requeued: payload.requeued ?? 0,
-    held: payload.held ?? 0,
-    noTime: time.working + time.you + time.merge + time.held === 0,
+    requeued: finiteStat(payload.requeued) ?? 0,
+    held: finiteStat(payload.held) ?? 0,
+    requeuedText: shownStatText(payload.requeued),
+    heldText: shownStatText(payload.held),
+    noTime: [time.working, time.you, time.merge, time.held].every((part) => part < 1000),
     time,
     models,
     occupancy: Array.isArray(payload.chart?.occupancy) ? payload.chart.occupancy : [],
-    maxParallel: payload.chart?.maxParallel ?? 0,
+    maxParallel,
+    maxParallelText: maxParallel === null ? "n/a" : formatCount(maxParallel),
   }
 }
 

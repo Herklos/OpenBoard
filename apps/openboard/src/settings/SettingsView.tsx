@@ -5,7 +5,7 @@ import { Card, Pill } from "../components/ui"
 import { statusBadge } from "../instances/store"
 import { useInstances } from "../instances/context"
 import { useTheme, type SchemePreference } from "../theme"
-import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, SCHEME_STORAGE_KEY, storedDensity, writeWebPref } from "./model"
+import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, storedDensity, writeWebPref } from "./model"
 import { useSettingsData } from "./use-settings-data"
 
 const THEMES: SchemePreference[] = ["system", "light", "dark"]
@@ -37,7 +37,7 @@ export function SettingsView() {
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Appearance</Text>
           <Text style={muted}>Theme</Text>
-          <View accessibilityLabel="Theme" style={{ flexDirection: "row", gap: theme.space[2] }}>{THEMES.map((id) => choice(preference === id, id[0]!.toUpperCase() + id.slice(1), () => { setPreference(id); writeWebPref(SCHEME_STORAGE_KEY, id) }))}</View>
+          <View accessibilityLabel="Theme" style={{ flexDirection: "row", gap: theme.space[2] }}>{THEMES.map((id) => choice(preference === id, id[0]!.toUpperCase() + id.slice(1), () => setPreference(id)))}</View>
           <Text style={muted}>Density</Text>
           <View accessibilityLabel="Density" style={{ flexDirection: "row", gap: theme.space[2] }}>{DENSITY.map((id) => choice(density === id, id[0]!.toUpperCase() + id.slice(1), () => { setDensity(id); writeWebPref(DENSITY_STORAGE_KEY, id); applyWebDensity(id) }))}</View>
         </Card>

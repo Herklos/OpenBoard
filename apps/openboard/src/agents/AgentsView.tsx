@@ -98,7 +98,7 @@ function AgentCard(props: { agent: LiveAgent; now: number; count: number | null;
         {agent.card?.id ? <Button size="sm" variant="secondary" onPress={props.onCard}>Open card</Button> : null}
         <Button size="sm" variant="ghost" onPress={props.onActivity}>Open activity</Button>
       </View>
-      {count !== null ? <Text style={{ color: theme.colors.accent }} onPress={props.onFallback}>{formatFallbackLink(count)}</Text> : null}
+      {count !== null ? <Pressable accessibilityRole="link" accessibilityLabel={`${agent.role} fallbacks`} onPress={props.onFallback}><Text style={{ color: theme.colors.accent }}>{formatFallbackLink(count)}</Text></Pressable> : null}
     </Card>
   )
 }
