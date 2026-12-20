@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type ContextPayload, type ContextSuggestion, type DecisionItem, type RuleItem, type RulesPayload, type SignalItem, type StatsPayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { buildStatsSummary, normalizeStatsSince, summarizeContextRules, type ProductScreen, type StatsSince, type StatsSummary } from "./model"
+import { actionResultError, buildStatsSummary, normalizeStatsSince, summarizeContextRules, type ProductScreen, type StatsSince, type StatsSummary } from "./model"
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "Request failed"
@@ -68,13 +68,25 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
           if (!live || id !== reqId) return
           setWriteMode(snapshot.write === true)
         }),
-        client.getContext({ signal }).then((body) => {
-          if (!live || id !== reqId) return
-          contextHold.current = body
-          setContext(body)
-          setPendingCount(summarizeContextRules(body, rulesHold.current).pendingSuggestionCount)
-        }).catch(() => undefined),
       ]
+      const contextJob = client.getContext({ signal }).then((body) => {
+        if (!live || id !== reqId) return
+        contextHold.current = body
+        setContext(body)
+        setPendingCount(summarizeContextRules(body, rulesHold.current).pendingSuggestionCount)
+      })
+      if (screen === "context") {
+        jobs.push(contextJob.catch((reason: unknown) => {
+          if (!live || id !== reqId || ignored(reason)) throw reason
+          contextHold.current = null
+          setContext(null)
+          throw reason instanceof Error && reason.message ? reason : new Error("Could not load context.")
+        }))
+      } else {
+        jobs.push(contextJob.catch((reason: unknown) => {
+          if (ignored(reason)) throw reason
+        }))
+      }
       if (screen === "signals") {
         jobs.push(client.getSignals({ status: signalStatus, signal }).then((body) => {
           if (!live || id !== reqId) return
@@ -124,7 +136,12 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     setBusyId(id)
     setActionError(null)
     try {
-      await client.postAction(body)
+      const result = await client.postAction(body)
+      const failed = actionResultError(result)
+      if (failed) {
+        setActionError(failed)
+        return
+      }
       loadRef.current?.()
     } catch (reason: unknown) {
       setActionError(message(reason))

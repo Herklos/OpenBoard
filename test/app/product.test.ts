@@ -10,6 +10,7 @@ import {
   decisionStatusLabel,
   ruleStatusMark,
   summarizeContextRules,
+  actionResultError,
   createSpecPayload,
   declineSignalPayload,
 } from "../../apps/openboard/src/product/model.ts"
@@ -54,6 +55,14 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
   assert.equal(ruleStatusMark("declined"), "Declined")
   assert.equal(ruleStatusMark("added"), "This repo")
   assert.equal(ruleStatusMark(undefined), "Standard")
+})
+
+test("actionResultError accepts 200 and 202 and otherwise prefers sentence, then code", () => {
+  assert.equal(actionResultError({ status: 200, sentence: "done" }), null)
+  assert.equal(actionResultError({ status: 202, sentence: "queued" }), null)
+  assert.equal(actionResultError({ status: 409, sentence: "Stale card", code: "conflict" }), "Stale card")
+  assert.equal(actionResultError({ status: 403, sentence: "", code: "forbidden" }), "forbidden")
+  assert.equal(actionResultError({ status: 500 }), "Request failed (500)")
 })
 
 test("signal triage payloads match create-spec file and decline cancel", () => {

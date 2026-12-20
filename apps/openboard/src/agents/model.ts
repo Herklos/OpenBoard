@@ -133,12 +133,22 @@ export function untilClock(until: string | null | undefined): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
 }
 
+function humanizeRunnerVerb(verb: string): string {
+  const words = verb.replace(/_/g, " ").trim()
+  if (!words) return ""
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
 export function formatRunnerEvents(events: { verb?: string; t?: string; sentence?: string; detail?: string }[]): RunnerEventLine[] {
-  return events.filter((row) => (row.verb ?? "").startsWith("runner_")).map((row) => ({
-    verb: row.verb ?? "",
-    ...(row.t ? { t: row.t } : {}),
-    text: row.sentence || row.detail || row.verb || "",
-  }))
+  return events.filter((row) => (row.verb ?? "").startsWith("runner_")).map((row) => {
+    const verb = row.verb ?? ""
+    const spoken = (row.sentence || row.detail || "").trim()
+    return {
+      verb,
+      ...(row.t ? { t: row.t } : {}),
+      text: spoken || humanizeRunnerVerb(verb),
+    }
+  })
 }
 
 export function recentEvents(events: AgentRecentEvent[] | undefined): AgentRecentEvent[] {

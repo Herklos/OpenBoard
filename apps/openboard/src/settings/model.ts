@@ -148,6 +148,7 @@ export function buildStorageSummary(input: StoragePayload): StorageSummary {
 export function parseSettingsFocus(params: { focus?: string | string[]; role?: string | string[] }): { focus: SettingsFocus | null; role: string | null } {
   const focusRaw = Array.isArray(params.focus) ? params.focus[0] : params.focus
   const roleRaw = Array.isArray(params.role) ? params.role[0] : params.role
-  const focus = focusRaw === "fallbacks" || focusRaw === "daily-limit" ? focusRaw : null
+  const daily = focusRaw === "daily-limit" || focusRaw === "max_sessions_per_day" || focusRaw === "usage" || focusRaw === "usage.stop.cost"
+  const focus = focusRaw === "fallbacks" ? "fallbacks" : daily ? "daily-limit" : null
   return { focus, role: focus === "fallbacks" && roleRaw ? roleRaw : null }
 }

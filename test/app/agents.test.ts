@@ -66,7 +66,21 @@ test("agents model computes lease meter, elapsed time, fallback counts, and over
 
   assert.equal(resolveOverrideUntil([{ role: "builder", until: "2026-12-20T08:00:00Z" }], "builder"), "2026-12-20T08:00:00Z")
   assert.equal(resolveOverrideUntil([], "builder"), null)
-  assert.deepEqual(formatRunnerEvents([{ verb: "runner_start", t: "2026-12-20T06:00:00Z" }, { verb: "card_moved" }]).length, 1)
+  const runnerLines = formatRunnerEvents([
+    { verb: "runner_start", t: "2026-12-20T06:00:00Z" },
+    { verb: "card_moved" },
+    { verb: "runner_stopped" },
+    { verb: "runner_paused", sentence: "Paused for quota" },
+    { verb: "runner_resumed" },
+    { verb: "runner_started" },
+  ])
+  assert.equal(runnerLines.length, 5)
+  assert.equal(runnerLines[0]?.text, "Runner start")
+  assert.equal(runnerLines[1]?.text, "Runner stopped")
+  assert.equal(runnerLines[2]?.text, "Paused for quota")
+  assert.equal(runnerLines[3]?.text, "Runner resumed")
+  assert.equal(runnerLines[4]?.text, "Runner started")
+  assert.equal(runnerLines.some((line) => line.text.includes("runner_")), false)
 })
 
 test("api client exposes typed getAgents, getSettings, getModels, and getAttachmentStorage", async () => {

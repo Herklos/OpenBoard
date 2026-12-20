@@ -1,5 +1,11 @@
 import type { ContextPayload, ContextSuggestion, DecisionItem, RulesPayload, SignalItem, StatsPayload, StatsUsageRow } from "@openboard/api"
 
+/** Non-2xx action bodies are failures even when the HTTP client resolves. */
+export function actionResultError(result: { status: number; sentence?: string; code?: string }): string | null {
+  if (result.status === 200 || result.status === 202) return null
+  return result.sentence || result.code || `Request failed (${result.status})`
+}
+
 export type ProductScreen = "signals" | "decisions" | "context"
 export type StatsSince = "7d" | "30d"
 export type DecisionFilter = "all" | "needs" | "decided" | "superseded"

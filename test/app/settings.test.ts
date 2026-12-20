@@ -102,4 +102,7 @@ test("settings model parses focus and role search params safely", () => {
   assert.deepEqual(parseSettingsFocus({ focus: "fallbacks", role: "builder" }), { focus: "fallbacks", role: "builder" })
   assert.deepEqual(parseSettingsFocus({ focus: "daily-limit" }), { focus: "daily-limit", role: null })
   assert.deepEqual(parseSettingsFocus({ focus: "unknown" }), { focus: null, role: null })
+  assert.deepEqual(parseSettingsFocus({ focus: "max_sessions_per_day" }), { focus: "daily-limit", role: null })
+  assert.deepEqual(parseSettingsFocus({ focus: "usage" }), { focus: "daily-limit", role: null })
+  assert.deepEqual(parseSettingsFocus({ focus: "usage.stop.cost" }), { focus: "daily-limit", role: null })
 })
