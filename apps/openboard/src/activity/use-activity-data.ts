@@ -109,6 +109,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
       setRows((prev) => [...prev, ...next.rows])
       setCursor(next.cursor ?? null)
       setPage((prev) => prev ? { ...prev, cursor: next.cursor } : next)
+      setError(null)
     }).catch((reason: unknown) => {
       if (token !== loadState.current.generation || loadState.current.moreToken !== token || ignored(reason)) return
       setError(message(reason))
@@ -135,7 +136,7 @@ export type SessionLogData = {
 }
 
 export function useSessionLog(sessionId: string | null): SessionLogData {
-  const { client } = useInstances()
+  const { client, token, active } = useInstances()
   const [page, setPage] = useState<SessionLogPage | null>(null)
   const [lines, setLines] = useState<SessionLogLine[]>([])
   const [status, setStatus] = useState<SessionLogData["status"]>(sessionId ? "loading" : "idle")
@@ -143,14 +144,18 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   const [more, setMore] = useState(false)
   const [loading, setLoading] = useState(Boolean(sessionId))
   const [loadingMore, setLoadingMore] = useState(false)
-  const cursorRef = useRef(0)
+  const afterRef = useRef(0)
   const genRef = useRef<string | undefined>(undefined)
+  const pageRef = useRef<SessionLogPage | null>(null)
   const fbRef = useRef<number | undefined>(undefined)
   const reqRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
   const seenRef = useRef(sessionId)
   if (seenRef.current !== sessionId) {
     seenRef.current = sessionId
+    pageRef.current = null
+    afterRef.current = 0
+    genRef.current = undefined
     setPage(null)
     setLines([])
     setError(null)
@@ -166,7 +171,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
     const request = new AbortController()
     abortRef.current = request
     if (mode === "replace") {
-      cursorRef.current = 0
+      afterRef.current = 0
       genRef.current = undefined
       fbRef.current = undefined
       setMore(false)
@@ -177,7 +182,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       setLoadingMore(true)
     }
     client.getSessionLog(session, {
-      after: mode === "more" ? cursorRef.current : undefined,
+      after: mode === "more" ? afterRef.current : undefined,
       gen: genRef.current,
       fb: fbRef.current,
       signal: request.signal,
@@ -185,9 +190,10 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       if (id !== reqRef.current) return
       const reset = next.reset === true
       setLines((prev) => mergeSessionLogLines(mode === "replace" || reset ? [] : prev, next.lines, reset || mode === "replace"))
-      cursorRef.current = next.next
+      afterRef.current = next.next
       genRef.current = next.gen
       fbRef.current = next.fb
+      pageRef.current = next
       setPage(next)
       setMore(next.more === true)
       setError(null)
@@ -200,6 +206,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       setLoadingMore(false)
       if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
         setStatus("missing")
+        pageRef.current = null
         setPage(null)
         setLines([])
         setMore(false)
@@ -225,6 +232,37 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
     setLoadingMore(false)
     if (sessionId) pull(sessionId, "replace")
   }, [pull, sessionId])
+
+  useEffect(() => {
+    if (!sessionId) return
+    const ctrl = new AbortController()
+    const session = sessionId
+    void subscribeLive({
+      baseUrl: active.baseUrl,
+      token,
+      signal: ctrl.signal,
+      onEvent: (event) => {
+        if (event.type !== "log" || event.session !== session) return
+        if (event.gen && genRef.current && event.gen !== genRef.current) {
+          refresh()
+          return
+        }
+        const genOk = !genRef.current || !event.gen || event.gen === genRef.current
+        if (genOk && event.from === afterRef.current && pageRef.current) {
+          setLines((prev) => mergeSessionLogLines(prev, event.lines, false))
+          afterRef.current = event.next
+          return
+        }
+        pull(session, "more")
+      },
+      onPoll: () => {
+        const state = pageRef.current?.head.state
+        const ended = Boolean(state && state !== "running")
+        if (pageRef.current && !ended) pull(session, "more")
+      },
+    })
+    return () => { ctrl.abort() }
+  }, [active.baseUrl, pull, refresh, sessionId, token])
 
   const loadMore = useCallback(() => {
     if (!sessionId || !more || loading || loadingMore) return

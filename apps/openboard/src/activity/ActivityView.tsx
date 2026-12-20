@@ -83,7 +83,7 @@ export function ActivityView() {
           placeholderTextColor={theme.colors.ink3}
           style={{ borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, color: theme.colors.ink, padding: theme.space[2], fontFamily: theme.fonts.sans, backgroundColor: theme.colors.surface1 }}
         />
-        {data.error ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.error}</Text> : null}
+        {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.error}</Text> : null}
         {data.loading && !data.rows.length ? <Text style={muted}>Loading…</Text> : null}
         {groups.map((group) => (
           <View key={group.day} style={{ gap: theme.space[2] }}>
@@ -127,6 +127,7 @@ export function ActivityView() {
           <Card>
             <Text style={{ ...ink, fontWeight: "700" }}>Nothing in this range</Text>
             <Text style={muted}>Sessions, card changes, and problems will show up here.</Text>
+            {query.range === "24h" ? <Button variant="secondary" onPress={() => setQuery((prev) => ({ ...prev, range: "7d" }))}>Show 7 days</Button> : null}
           </Card>
         ) : null}
       </ScrollView>

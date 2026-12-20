@@ -34,7 +34,7 @@ export function SessionLogSheet({ sessionId, onClose }: { sessionId: string | nu
         {notice ? <Text style={muted}>{notice}</Text> : null}
         {log.status === "loading" ? <Text style={muted}>Loading…</Text> : null}
         {log.status === "missing" ? <Text style={ink}>This log is no longer on the board.</Text> : null}
-        {log.error ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{log.error}</Text> : null}
+        {log.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{log.error}</Text> : null}
         {entries.map((entry) => (
           <LogEntry key={`${entry.kind}:${entry.id}`} entry={entry} opened={open[`${entry.kind}:${entry.id}`] === true} onToggle={() => {
             const key = `${entry.kind}:${entry.id}`

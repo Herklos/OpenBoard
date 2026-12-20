@@ -153,7 +153,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
                       setLocalError("")
                       return
                     }
-                    if (action.verb === "choose" && grouped && confirmFor !== key) {
+                    if (grouped && (action.verb === "approve" || action.verb === "reject" || action.verb === "choose") && confirmFor !== key) {
                       setConfirmFor(key)
                       setLocalError("")
                       return

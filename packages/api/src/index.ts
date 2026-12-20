@@ -10,6 +10,7 @@ export type {
   BoardInbox,
   BoardLiveEvent,
   BoardReset,
+  BoardSessionLog,
   CardEvent,
   CardEvents,
   Health,

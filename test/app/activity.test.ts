@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createApiClient, type ActivityPayload, type ActivityRow, type FetchLike, type SessionLogLine, type SessionLogPage } from "../../packages/api/src/index.ts"
+import { createApiClient, decodeBoardEvent, type ActivityPayload, type ActivityRow, type FetchLike, type SessionLogLine, type SessionLogPage } from "../../packages/api/src/index.ts"
 import {
   beginLoad,
   beginLoadMore,
@@ -60,6 +60,15 @@ test("api client getActivity and getSessionLog serialize query parameters accura
     "http://127.0.0.1:4100/api/activity?range=7d&filter=problems&q=builder+TASK-1&cursor=c-2",
     "http://127.0.0.1:4100/api/session/sess%2F1/log?after=5&gen=g1&fb=2",
   ])
+})
+
+test("decodeBoardEvent decodes SSE log frames into BoardSessionLog", () => {
+  const line: SessionLogLine = { ts: "2026-12-20T04:00:00Z", id: "m1", type: "text", add: "hi" }
+  assert.deepEqual(decodeBoardEvent({
+    event: "log",
+    data: JSON.stringify({ session: "sess/1", from: 2, next: 4, lines: [line], gen: "g1" }),
+  }), { type: "log", session: "sess/1", from: 2, next: 4, lines: [line], gen: "g1" })
+  assert.equal(decodeBoardEvent({ event: "log", data: JSON.stringify({ session: "sess/1", from: "2", next: 4, lines: [] }) }), null)
 })
 
 test("live load supersedes an in-flight loadMore and unblocks the next page", () => {

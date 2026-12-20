@@ -262,8 +262,9 @@ export type BoardInbox = { type: "inbox"; payload: unknown }
 export type BoardActivity = { type: "activity"; payload: unknown }
 export type BoardCardEvent = { type: "event"; event: unknown }
 export type BoardErrorEvent = { type: "error"; error: string }
+export type BoardSessionLog = { type: "log"; session: string; from: number; next: number; lines: SessionLogLine[]; gen?: string }
 
-export type BoardLiveEvent = BoardHello | BoardReset | BoardChanged | BoardInbox | BoardActivity | BoardCardEvent | BoardErrorEvent
+export type BoardLiveEvent = BoardHello | BoardReset | BoardChanged | BoardInbox | BoardActivity | BoardCardEvent | BoardErrorEvent | BoardSessionLog
 
 export type LiveState = "open" | "retry" | "closed"
 
