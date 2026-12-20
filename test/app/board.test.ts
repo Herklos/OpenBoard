@@ -16,6 +16,7 @@ import {
   roadmapStageCounts,
   serializeBoardParams,
   phoneStage,
+  selectedPhoneStage,
   stageLabel,
   cardStatusStage,
 } from "../../apps/openboard/src/board/model.ts"
@@ -276,7 +277,20 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   assert.equal(choose[0]?.verb, "choose")
   assert.equal(choose[0]?.option, "ship")
   assert.equal(choose[0]?.hash, "h99")
+  assert.equal(choose[0]?.needsNote, false)
+  assert.equal(choose[1]?.needsNote, false)
+  const noted = resolveCardActions({
+    id: "TASK-5",
+    seen,
+    options: [{ id: "ship", label: "Ship", needs_note: true }, { id: "reject", label: "No" }],
+  })
+  assert.equal(noted[0]?.needsNote, true)
+  assert.equal(noted[1]?.needsNote, true)
+  assert.equal(resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", gate: true, seen }).find((action) => action.verb === "reject")?.needsNote, true)
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "done", phase: "done" }), [])
   assert.equal(phoneStage([{ stage: "needs_you", cards: [] }, { stage: "running", cards: [{}] }], "needs_you"), "running")
   assert.equal(phoneStage([{ stage: "needs_you", cards: [{}] }, { stage: "running", cards: [{}] }], "needs_you"), "needs_you")
+  assert.equal(selectedPhoneStage([{ stage: "draft", cards: [] }, { stage: "running", cards: [{}] }], "draft"), "draft")
+  assert.equal(selectedPhoneStage([{ stage: "draft", cards: [] }, { stage: "running", cards: [{}] }], null), "running")
+  assert.equal(selectedPhoneStage([{ stage: "running", cards: [{}] }], "draft"), "running")
 })

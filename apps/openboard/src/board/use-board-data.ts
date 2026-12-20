@@ -169,7 +169,10 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const olderCtrlRef = useRef<AbortController | null>(null)
   const olderAfterRef = useRef(0)
   const olderMinRef = useRef<number | null>(null)
+  const eventsRef = useRef(events)
+  const actionLock = useRef(false)
   const activeCardRef = useRef(cardId)
+  eventsRef.current = events
   const loadRef = useRef<((initial?: boolean) => void) | null>(null)
   activeCardRef.current = cardId
 
@@ -258,7 +261,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const loadOlder = useCallback(() => {
     if (!cardId || !truncated) return
     if (olderMinRef.current === null) {
-      const minSeq = events.reduce((low, event) => Math.min(low, event.seq), Infinity)
+      const minSeq = eventsRef.current.reduce((low, event) => Math.min(low, event.seq), Infinity)
       if (!Number.isFinite(minSeq)) return
       olderMinRef.current = minSeq
     }
@@ -276,9 +279,11 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       if (ignored(reason)) return
       setActionError(message(reason))
     })
-  }, [client, cardId, truncated, events])
+  }, [client, cardId, truncated])
 
   const runAction = useCallback(async (payload: Record<string, unknown>) => {
+    if (actionLock.current) return
+    actionLock.current = true
     setBusy(typeof payload.action === "string" ? payload.action : "action")
     setActionError(null)
     try {
@@ -292,6 +297,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     } catch (reason) {
       setActionError(message(reason))
     } finally {
+      actionLock.current = false
       setBusy(null)
     }
   }, [client])

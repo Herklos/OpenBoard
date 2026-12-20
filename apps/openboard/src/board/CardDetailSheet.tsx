@@ -28,9 +28,11 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
   const kind = typeof record?.kind === "string" ? record.kind : typeof record?.type === "string" ? record.type : ""
   const stage = record ? cardStatusStage(record) : ""
   const danger = stage === "failed" || stage === "blocked" || record?.status === "failed" || record?.status === "blocked"
-  const [rejectNote, setRejectNote] = useState("")
-  useEffect(() => { setRejectNote("") }, [cardId])
-  const needsRejectNote = actions.some((action) => action.verb === "reject")
+  const [noteFor, setNoteFor] = useState("")
+  const [note, setNote] = useState("")
+  useEffect(() => { setNoteFor(""); setNote("") }, [cardId])
+  const actionKey = (action: { verb: string; option?: string }) => action.option ?? action.verb
+  const noteRequired = (action: { verb: string; option?: string; needsNote: boolean }) => action.needsNote && (action.verb === "reject" || action.option === "reject")
 
   return (
     <Dialog open={cardId !== null} onClose={onClose} title={detail.status === "ready" ? String(record?.id ?? cardId) : "Card"} testID="card-detail">
@@ -69,11 +71,11 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
                 {parked.last ? <Text style={meta}>{parked.last}</Text> : null}
               </Card>
             ) : null}
-            {needsRejectNote ? (
+            {noteFor ? (
               <TextInput
-                value={rejectNote}
-                onChangeText={setRejectNote}
-                accessibilityLabel="Reject note"
+                value={note}
+                onChangeText={setNote}
+                accessibilityLabel="Note"
                 placeholder="Note"
                 placeholderTextColor={theme.colors.ink3}
                 style={{
@@ -97,11 +99,14 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
                     key={action.option ? `${action.verb}:${action.option}` : action.verb}
                     variant={TONE[action.tone] ?? "secondary"}
                     busy={detail.busy === action.verb}
-                    disabled={(detail.busy !== null && detail.busy !== action.verb) || (action.verb === "reject" && !rejectNote.trim())}
+                    disabled={detail.busy !== null || (noteFor === actionKey(action) && noteRequired(action) && !note.trim())}
                     onPress={() => {
-                      if (!cardId) return
-                      const note = action.verb === "reject" ? rejectNote.trim() : undefined
-                      void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(note ? { note } : {}) }))
+                      if (!cardId || detail.busy) return
+                      const key = actionKey(action)
+                      if (action.needsNote && noteFor !== key) { setNoteFor(key); return }
+                      const trimmed = note.trim()
+                      if (noteRequired(action) && !trimmed) return
+                      void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(action.needsNote && trimmed ? { note: trimmed } : {}) }))
                     }}
                   >
                     {action.label}

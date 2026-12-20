@@ -31,6 +31,11 @@ export function phoneStage(columns: { stage: string; cards: readonly unknown[] }
   return columns[0]?.stage ?? selected
 }
 
+export function selectedPhoneStage(columns: { stage: string; cards: readonly unknown[] }[], picked: string | null): string {
+  if (picked && columns.some((column) => column.stage === picked)) return picked
+  return phoneStage(columns, picked ?? "needs_you")
+}
+
 export function stageLabel(stage: string): string {
   if (stage === "failed") return "Failed"
   if (stage === "cancelled") return "Cancelled"

@@ -125,6 +125,7 @@ export type CardAction = {
   verb: "approve" | "reject" | "requeue" | "cancel" | "choose"
   label: string
   tone: "primary" | "danger" | "secondary"
+  needsNote: boolean
   seen?: BoardSeen
   option?: string
   hash?: string
@@ -134,7 +135,7 @@ function text(record: Record<string, unknown>, key: string): string {
   return typeof record[key] === "string" ? record[key] : ""
 }
 
-function reasonOptions(record: Record<string, unknown>): { id: string; label: string; recommended?: boolean }[] {
+function reasonOptions(record: Record<string, unknown>): { id: string; label: string; recommended?: boolean; needs_note?: boolean }[] {
   const pending = record.pending && typeof record.pending === "object" ? record.pending as Record<string, unknown> : null
   const run = record.run && typeof record.run === "object" ? record.run as Record<string, unknown> : null
   const runPending = run?.pending && typeof run.pending === "object" ? run.pending as Record<string, unknown> : null
@@ -150,7 +151,7 @@ function reasonOptions(record: Record<string, unknown>): { id: string; label: st
     const id = typeof row.id === "string" ? row.id : ""
     if (!id) return []
     const label = typeof row.label === "string" && row.label ? row.label : id
-    return [{ id, label, ...(row.recommended === true ? { recommended: true } : {}) }]
+    return [{ id, label, ...(row.recommended === true ? { recommended: true } : {}), ...(row.needs_note === true ? { needs_note: true } : {}) }]
   }).slice(0, 3)
 }
 
@@ -171,6 +172,7 @@ export function resolveCardActions(record: Record<string, unknown>): CardAction[
       verb: "choose",
       label: row.label,
       tone: index === filled ? "primary" : "secondary",
+      needsNote: row.needs_note === true || row.id === "reject",
       option: row.id,
       hash: seen.pendingHash,
       seen,
@@ -178,15 +180,15 @@ export function resolveCardActions(record: Record<string, unknown>): CardAction[
   }
   if (record.gate === true && seen) {
     return [
-      { verb: "approve", label: "Approve", tone: "primary", seen },
-      { verb: "reject", label: "Reject", tone: "danger", seen },
+      { verb: "approve", label: "Approve", tone: "primary", needsNote: false, seen },
+      { verb: "reject", label: "Reject", tone: "danger", needsNote: true, seen },
     ]
   }
   const requeue = record.requeueable === true || phase === "held" || phase === "failed" || status === "failed" || status === "blocked" || column === "held" || column === "failed"
   const expired = /lease expired/i.test(phase)
   const parked = loopParked(record)
   const out: CardAction[] = []
-  if (requeue) out.push({ verb: "requeue", label: "Requeue", tone: "secondary", ...(seen ? { seen } : {}) })
-  if (expired || parked) out.push({ verb: "cancel", label: "Cancel", tone: "secondary", ...(seen ? { seen } : {}) })
+  if (requeue) out.push({ verb: "requeue", label: "Requeue", tone: "secondary", needsNote: true, ...(seen ? { seen } : {}) })
+  if (expired || parked) out.push({ verb: "cancel", label: "Cancel", tone: "secondary", needsNote: false, ...(seen ? { seen } : {}) })
   return out
 }

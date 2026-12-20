@@ -7,7 +7,7 @@ import { useTheme, useViewport } from "../theme"
 import { BoardCardItem } from "./BoardCardItem"
 import { actionErrorMessage } from "./card-model"
 import { FilterPickerDialog } from "./FilterPickerDialog"
-import { buildFilterChips, DONE_PERIODS, extractCardJump, phoneStage, SCOPES, stageLabel } from "./model"
+import { buildFilterChips, DONE_PERIODS, extractCardJump, SCOPES, selectedPhoneStage, stageLabel } from "./model"
 import { useBoardData } from "./use-board-data"
 
 type Picker = "epic" | "agent" | "type"
@@ -47,38 +47,52 @@ export function BoardView({ query, onQuery, onSelect }: {
   const { data, loading, error, refresh } = useBoardData(query)
   const [text, setText] = useState(query.q)
   const [off, setOff] = useState(false)
-  const [stage, setStage] = useState("needs_you")
+  const [picked, setPicked] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [busyCard, setBusyCard] = useState<string | null>(null)
   const [picker, setPicker] = useState<Picker | null>(null)
   const busyRef = useRef<string | null>(null)
   const onQueryRef = useRef(onQuery)
+  const onSelectRef = useRef(onSelect)
+  const queryRef = useRef(query)
+  const jumpedQ = useRef<string | null>(null)
   onQueryRef.current = onQuery
+  onSelectRef.current = onSelect
+  queryRef.current = query
 
   useEffect(() => { setText(query.q) }, [query.q])
 
   useEffect(() => {
     const handle = setTimeout(() => {
       const trimmed = text.trim()
-      if (trimmed === query.q) return
-      onQueryRef.current({ ...query, q: trimmed })
+      const current = queryRef.current
+      if (trimmed === current.q) return
+      onQueryRef.current({ ...current, q: trimmed })
     }, 250)
     return () => clearTimeout(handle)
-  }, [text, query])
+  }, [text])
 
   const columns = useMemo(() => {
     if (!data) return [] as BoardColumn[]
     return off ? [...data.columns, ...data.offscreen.columns] : data.columns
   }, [data, off])
 
-  const preferred = phoneStage(columns, stage)
+  const stage = selectedPhoneStage(columns, picked)
+
   useEffect(() => {
-    if (preferred !== stage) setStage(preferred)
-  }, [preferred, stage])
+    if (!data) return
+    const jump = extractCardJump(query.q)
+    if (!jump || jumpedQ.current === query.q) return
+    const cards = [...data.columns, ...data.offscreen.columns].flatMap((column) => column.cards)
+    const card = cards.find((item) => item.id.toLowerCase() === jump.toLowerCase())
+    if (!card) return
+    jumpedQ.current = query.q
+    onSelectRef.current(card.id)
+  }, [data, query.q])
 
   const titles = useMemo(() => new Map((data?.options?.epics ?? []).map((epic) => [epic.id, epic.title])), [data])
   const chips = buildFilterChips(query, titles)
-  const active = columns.find((column) => column.stage === preferred) ?? columns[0]
+  const active = columns.find((column) => column.stage === stage) ?? columns[0]
   const boardEmpty = Boolean(data) && columns.every((column) => column.cards.length === 0)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const meta = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
@@ -217,9 +231,9 @@ export function BoardView({ query, onQuery, onSelect }: {
       {data && !isPhone && !boardEmpty ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[3], alignItems: "stretch" }}>
           {columns.map((column) => (
-            <View key={column.stage} style={{ width: 290, flexShrink: 0, gap: theme.space[2] }}>
+            <View key={column.stage} style={{ width: 290, flexShrink: 0, flex: 1, height: "100%", gap: theme.space[2] }}>
               <Text style={{ ...ink, fontWeight: "700" }}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
-              <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[3] }}>
+              <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[3] }}>
                 {column.cards.length ? column.cards.map((card) => (
                   <BoardCardItem key={card.id} card={card} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
                 )) : <Text style={meta}>Nothing here</Text>}
@@ -229,15 +243,15 @@ export function BoardView({ query, onQuery, onSelect }: {
         </ScrollView>
       ) : null}
       {data && isPhone && active && !boardEmpty ? (
-        <View style={{ gap: theme.space[2], flex: 1 }}>
+        <View style={{ gap: theme.space[2], flex: 1, height: "100%" }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }}>
             {columns.map((column) => (
-              <Pressable key={column.stage} accessibilityRole="tab" accessibilityState={{ selected: column.stage === active.stage }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} onPress={() => setStage(column.stage)}>
+              <Pressable key={column.stage} accessibilityRole="tab" accessibilityState={{ selected: column.stage === active.stage }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} onPress={() => setPicked(column.stage)}>
                 <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Pill>
               </Pressable>
             ))}
           </ScrollView>
-          <ScrollView contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[6] }}>
+          <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[6] }}>
             {active.cards.length ? active.cards.map((card) => (
               <BoardCardItem key={card.id} card={card} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
             )) : <Text style={meta}>Nothing here</Text>}
