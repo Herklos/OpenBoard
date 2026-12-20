@@ -14,7 +14,7 @@ const DENSITY = ["comfortable", "compact"] as const
 
 export function SettingsView() {
   const { theme, preference, setPreference } = useTheme()
-  const { active } = useInstances()
+  const { active, client } = useInstances()
   const router = useRouter()
   const rawFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
   const rawFocusKey = `${rawFocus.focus ?? ""}:${rawFocus.role ?? ""}`
@@ -47,6 +47,13 @@ export function SettingsView() {
   const hi = { borderWidth: 2, borderColor: theme.colors.accent }
   const badge = statusBadge(active.status)
   const go = (href: "/agents" | "/product/signals" | "/product/decisions" | "/product/context" | "/stats") => router.push(href)
+  const saveLimit = (key: string, raw: string) => {
+    if (!data.writeMode || !data.file) return
+    const value = raw.trim() === "" ? null : Number(raw)
+    if (value !== null && !Number.isFinite(value)) return
+    void client.putSettings({ files: { [data.file.path]: data.file.version }, changes: [{ key, value }] }).then(() => data.refresh()).catch(() => {})
+  }
+  const editLimits = data.writeMode && Platform.OS === "web"
   const choice = (selected: boolean, label: string, onPress: () => void) => (
     <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }} aria-pressed={selected} onPress={onPress}><Pill tone={selected ? "accent" : "neutral"}>{label}</Pill></Pressable>
   )
@@ -78,8 +85,18 @@ export function SettingsView() {
         <View onLayout={trackSection("daily-limit")}>
           <Card testID="settings-daily-limit" style={parsedFocus.focus === "daily-limit" ? hi : undefined}>
             <Text style={{ ...ink, fontWeight: "700" }}>Runner & daily limit</Text>
-            <Text style={ink}>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</Text>
-            <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}</Text>
+            {editLimits ? (
+              <>
+                <label className="field">Sessions per day<input id="max_sessions_per_day" key={`s${data.limit.dailyLimit}`} type="number" min={0} defaultValue={data.limit.dailyLimit ?? ""} onBlur={(e) => saveLimit("runner.max_sessions_per_day", e.currentTarget.value)} /></label>
+                <label className="field">Usage stop<input id="usage.stop.cost" key={`c${data.limit.cost}`} type="number" min={0} step={0.01} defaultValue={data.limit.cost ?? ""} onBlur={(e) => saveLimit("usage.stop.cost", e.currentTarget.value)} /></label>
+                <Text style={muted}>{`${data.limit.startsToday} today · ${data.limit.paused ? "Paused" : "Running"}`}</Text>
+              </>
+            ) : (
+              <>
+                <Text style={ink}>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</Text>
+                <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}</Text>
+              </>
+            )}
           </Card>
         </View>
         <View onLayout={trackSection("fallbacks")} style={parsedFocus.focus === "fallbacks" ? hi : undefined}>

@@ -59,14 +59,16 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const here = () => (web() && typeof location !== "undefined" ? norm(location.search.slice(1)) : "")
   const putMine = (next: Row[]) => { localStorage.setItem(LOCAL, JSON.stringify(next)); setMine(next) }
   const fail = (result: any) => { const failed = actionErrorMessage(result); if (failed) setViewError(failed); return failed }
-  const load = (want?: string, gone?: string) => {
+  const load = (want?: string, gone?: string, wantQuery?: string) => {
     if (!token) return Promise.resolve({ rev: "", list: [] as Row[] })
     return (async () => {
       for (let i = 0, n = want || gone ? 100 : 40; i < n; i++) {
         try {
           const body = await fetch("/api/views", hdr()).then((r) => r.json()) as { saved?: Row[]; rev?: string }
           const list = body.saved ?? []
-          const ready = want ? list.some((x) => x.name === want) : gone ? shouldConfirmBoardDelete(gone, list) : true
+          const ready = want
+            ? wantQuery != null ? shouldDropLocalAfterShare({ name: want, query: wantQuery }, list) : list.some((x) => x.name === want)
+            : gone ? shouldConfirmBoardDelete(gone, list) : true
           if (ready || i === n - 1) {
             setSaved(list); setRev(body.rev ?? ""); setLoaded(true)
             return { rev: body.rev ?? "", list }
@@ -99,7 +101,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     setViewError(null)
     void client.postAction({ action: "save_view", name: row.name, query: row.query, base: rev }).then(async (result) => {
       if (fail(result)) return
-      const synced = await load(row.name)
+      const synced = await load(row.name, undefined, row.query)
       if (shouldDropLocalAfterShare(row, synced.list)) {
         putMine(readLocal().filter((item) => !(item.name === row.name && norm(item.query) === norm(row.query))))
         setMore("")
@@ -290,7 +292,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
           {saved.map((row) => rowBtn(row, "board"))}
           {mine.length ? <li role="none">Only in this browser</li> : null}
           {mine.map((row) => rowBtn(row, "browser"))}
-          {loaded && !saved.length && !mine.length ? <li role="none" data-view-hint>No saved views yet. Set filters on the board, then save them here, for everyone on this board or only in this browser.</li> : null}
+          {loaded && !saved.length && !mine.length ? <li role="none" data-view-hint>No saved views yet. Set board filters, then save here for everyone or only this browser.</li> : null}
           <li role="none">{b({ role: "menuitem", "data-save-current": "", onClick: () => { setOpen(false); setAsk(true); setName(""); setWho(canWrite ? "board" : "browser"); setViewError(null) } }, "Save current view...")}</li>
         </ul>
       ) : null}

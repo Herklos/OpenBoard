@@ -66,8 +66,10 @@ export function PitchEditor({ context, writeMode, onSaved }: {
     version.current = live.version
     if (live.error) setError(live.error)
     if (sent.current && fieldsMatch(context, sent.current)) {
-      sent.current = null; dirty.current = false; synced.current = next
-      setSaving(false); setFields(next); setLoaded(true)
+      const keep = !fieldsMatch(fieldsRef.current, sent.current)
+      synced.current = next; sent.current = null; setSaving(false)
+      if (!keep) { dirty.current = false; setFields(next) }
+      setLoaded(true)
       return
     }
     if (!live.dirty) { synced.current = next; setFields(next) }
@@ -113,10 +115,12 @@ export function PitchEditor({ context, writeMode, onSaved }: {
       for (let t0 = Date.now(); Date.now() - t0 < 12_000;) {
         const fresh = await client.getContext() as Ctx
         if (fieldsMatch(fresh, next)) {
-          sent.current = null; dirty.current = false; setSaving(false)
+          const keep = !fieldsMatch(fieldsRef.current, next)
           version.current = fresh.version ?? version.current
           const landed = fromContext(fresh)
-          synced.current = landed; setFields(landed); onSaved?.(fresh)
+          synced.current = landed; sent.current = null; setSaving(false)
+          if (!keep) { dirty.current = false; setFields(landed) }
+          onSaved?.(fresh)
           return
         }
         await new Promise((r) => setTimeout(r, 200))

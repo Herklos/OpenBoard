@@ -165,8 +165,10 @@ export function buildOneTapPayload(id: string, action: { verb: string; label: st
   }
   const payload: Record<string, unknown> = { action: action.verb, id }
   if (action.seen) payload.seen = action.seen
-  if (action.verb === "reject" || action.verb === "cancel") payload.note = action.note || action.label
-  else if (action.note) payload.note = action.note
+  if (action.verb === "reject" || action.verb === "cancel") {
+    if (action.note) payload.note = action.note
+    else if (!action.label.startsWith("Retry ")) payload.note = action.label
+  } else if (action.note) payload.note = action.note
   return payload
 }
 export function attentionLabel(tone: BoardCardAttention["tone"]): string {

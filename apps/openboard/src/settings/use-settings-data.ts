@@ -16,6 +16,7 @@ export type SettingsData = {
   loading: boolean
   error: string | null
   writeMode: boolean
+  file: { path: string; version: string } | null
   routing: RoutingSummary
   limit: RunnerLimitSummary
   chains: FallbackRoleRow[]
@@ -31,6 +32,7 @@ export function useSettingsData(): SettingsData {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [writeMode, setWriteMode] = useState(false)
+  const [file, setFile] = useState<{ path: string; version: string } | null>(null)
   const [routing, setRouting] = useState<RoutingSummary>(EMPTY_ROUTING)
   const [limit, setLimit] = useState<RunnerLimitSummary>(EMPTY_LIMIT)
   const [chains, setChains] = useState<FallbackRoleRow[]>([])
@@ -58,6 +60,7 @@ export function useSettingsData(): SettingsData {
         if (!live || id !== reqId) return
         const facts = snapshot.views.todayFacts as { sessions?: number } | undefined
         setWriteMode(snapshot.write === true || settings.write === true)
+        setFile(settings.path && settings.version ? { path: settings.path, version: String(settings.version) } : null)
         setRouting(buildRoutingSummary(settings))
         setLimit(buildRunnerLimitSummary({
           values: settings.values,
@@ -92,5 +95,5 @@ export function useSettingsData(): SettingsData {
     }
   }, [client, booted])
 
-  return { loading, error, writeMode, routing, limit, chains, storage, refresh }
+  return { loading, error, writeMode, file, routing, limit, chains, storage, refresh }
 }

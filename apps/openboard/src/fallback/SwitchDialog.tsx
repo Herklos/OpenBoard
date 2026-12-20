@@ -88,7 +88,7 @@ export function SwitchDialog({ client, request, onClose, onDone }: Props) {
         if (!r.ok) return fail(r.reason, r.code)
         if (r.queued) return finish("", true)
         finish(until ? `Resumed on ${shortModel(picked)} until ${until}.` : `${request.role} now uses ${shortModel(picked)}.`)
-      })
+      }).catch((error) => fail((error as Error).message))
       return
     }
     if (!snap) { setBusy(false); return }
@@ -101,7 +101,11 @@ export function SwitchDialog({ client, request, onClose, onDone }: Props) {
         saved = await saveFallback(client, snap, [{ key: `models.${request.role}`, value: picked }, { key: `roles.${request.role}.providers`, value: nextChain }])
         setSnap(saved)
       } catch (error) { return fail((error as Error).message, (error as Error & { code?: string }).code) }
-      const result = await resumeRole(client, request.role, picked)
+      const result = await resumeRole(client, request.role, picked).catch((error: Error) => {
+        fail(error.message)
+        return null
+      })
+      if (!result) return
       if (!result.ok) {
         if (resumeKeepsSettings(result.code)) { setBusy(false); setErr("Saved. Resume is still pending."); return }
         try { setSnap(await saveFallback(client, saved, [{ key: `models.${request.role}`, value: prevModel }, { key: `roles.${request.role}.providers`, value: prevProviders }])) }

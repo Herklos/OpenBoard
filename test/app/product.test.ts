@@ -69,6 +69,14 @@ test("PitchEditor keeps the edit base when a live refresh arrives while dirty", 
   assert.match(model, /Context changed since you loaded it\./)
 })
 
+test("PitchEditor preserves edits typed while a save is pending", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
+  assert.match(source, /fieldsMatch\(fieldsRef\.current, sent\.current\)/)
+  assert.match(source, /fieldsMatch\(fieldsRef\.current, next\)/)
+  assert.match(source, /const keep = !fieldsMatch\(fieldsRef\.current/)
+  assert.equal((source.match(/fieldsMatch\(fieldsRef\.current/g) || []).length >= 2, true)
+})
+
 test("live refresh with the same Context version preserves a dirty Pitch draft", () => {
   const dirty = { version: 3, saved: "Old pitch", draft: "Unsaved draft", dirty: true, error: null }
   const same = reconcilePitchLive(dirty, { version: 3, pitch: "Old pitch" })

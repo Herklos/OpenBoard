@@ -75,3 +75,29 @@ test("HEIC load clears the loading cache entry after a transient fetch failure",
   const source = readFileSync(new URL("../../apps/openboard/src/board/attach/heic.ts", import.meta.url), "utf8")
   assert.match(source, /cache\.delete\(sha\)/)
 })
+
+test("HEIC load retries after two 503 responses instead of caching none", async () => {
+  const heic = await import("../../apps/openboard/src/board/attach/heic.ts")
+  heic.clearHeicCache()
+  const original = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return new Response("down", { status: 503 })
+  }
+  try {
+    const first = await heic.loadHeicView("abc503", "tok")
+    assert.equal(first.state, "none")
+    assert.equal(heic.heicCached("abc503"), undefined)
+    const before = calls
+    const second = await heic.loadHeicView("abc503", "tok")
+    assert.equal(second.state, "none")
+    assert.ok(calls > before)
+    assert.equal(heic.heicCached("abc503"), undefined)
+  } finally {
+    globalThis.fetch = original
+    heic.clearHeicCache()
+  }
+  const source = readFileSync(new URL("../../apps/openboard/src/board/attach/heic.ts", import.meta.url), "utf8")
+  assert.match(source, /s >= 500 \|\| s === 429|status >= 500 \|\| status === 429/)
+})

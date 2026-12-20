@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Platform, ScrollView, Text, TextInput, View } from "react-native"
 import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
@@ -47,24 +47,28 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const gate = useDecision(cardId && showing ? cardId : "", badge)
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
-  useEffect(() => { setNoteFor(""); setNote("") }, [cardId])
+  const lastReject = useRef("")
+  useEffect(() => { setNoteFor(""); setNote(""); lastReject.current = "" }, [cardId])
   useEffect(() => { if (actions.length === 0) { setNoteFor(""); setNote("") } }, [actions.length])
   const openLinked = onOpen ?? (() => {})
   const noteTrim = note.trim()
   const run = (action: Act, asRetry = false) => {
     if (!cardId || detail.busy) return
     const key = keyOf(action)
+    const stored = noteNeed(action) ? noteTrim || (asRetry ? lastReject.current : "") : ""
     if (!asRetry && action.needsNote && noteFor !== key) { setNoteFor(key); return }
-    if (!asRetry && noteNeed(action) && !noteTrim) return
+    if (noteNeed(action) && !stored) { setNoteFor(key); return }
+    if (stored) lastReject.current = stored
     if (action.verb === "approve" || action.verb === "reject" || asRetry) gate.mark(action.verb === "reject" ? "reject" : "approve")
-    void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(action.needsNote && noteTrim ? { note: noteTrim } : {}) })).then((ok) => {
+    void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(stored ? { note: stored } : {}) })).then((ok) => {
       if (!ok) return
       setNoteFor(""); setNote("")
     })
   }
-  const retryAction = gate.retry
-    ? actions.find((a) => a.verb === gate.retry!.id || a.option === gate.retry!.id) ?? { verb: gate.retry.id, label: gate.retry.label, needsNote: false }
+  const retryAction = write && gate.retry
+    ? actions.find((a) => a.verb === gate.retry!.id || a.option === gate.retry!.id) ?? null
     : null
+  const showRetry = Boolean(write && gate.retry && retryAction)
   const locked = (a: Act) => detail.busy !== null || (noteFor === keyOf(a) && noteNeed(a) && !noteTrim)
   const errText = { color: c.danger, fontFamily: f.sans }
   const errBanner = (msg: string, sm?: boolean) => (
@@ -78,10 +82,10 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
     <div className="drawer-foot">
       {gate.hold ? <DecisionHoldView hold={gate.hold} /> : (
         <div className="action-row"><div className="actions">
-          {gate.retry && retryAction ? (
-            <button type="button" className="btn btn-accent" aria-label={gate.retry.label} onClick={() => run({ ...retryAction, label: gate.retry!.label }, true)}>{gate.retry.label}</button>
+          {showRetry ? (
+            <button type="button" className="btn btn-accent" aria-label={gate.retry!.label} onClick={() => run(retryAction!, true)}>{gate.retry!.label}</button>
           ) : null}
-          {!gate.retry && actions.map((a) => (
+          {!showRetry && actions.map((a) => (
             <button key={actKey(a)} type="button" className={a.tone === "primary" ? "btn btn-accent" : a.tone === "danger" ? "btn btn-danger" : "btn btn-ghost"} aria-label={a.label} disabled={locked(a)} onClick={() => run(a)}>{detail.busy === a.verb ? "…" : a.label}</button>
           ))}
         </div></div>

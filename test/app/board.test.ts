@@ -428,8 +428,19 @@ test("share refusal keeps the local browser-only view until the board list confi
   assert.match(source, /shouldDropLocalAfterShare\(row, synced\.list\)/)
   assert.match(source, /setViewError\(failed\)/)
   assert.match(source, /Share is still waiting on the server/)
-  assert.match(source, /await load\(row\.name\)/)
+  assert.match(source, /await load\(row\.name, undefined, row\.query\)/)
   assert.match(source, /item\.name === row\.name && norm\(item\.query\) === norm\(row\.query\)/)
+})
+
+test("share polling waits for matching name and normalized query", () => {
+  const stale = [{ name: "Bugs", query: "scope=ops" }]
+  const updated = [{ name: "Bugs", query: "scope=bugs" }]
+  assert.equal(shouldDropLocalAfterShare({ name: "Bugs", query: "scope=bugs" }, stale), false)
+  assert.equal(shouldDropLocalAfterShare({ name: "Bugs", query: "scope=bugs" }, updated), true)
+  assert.equal(stale.some((x) => x.name === "Bugs"), true)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /shouldDropLocalAfterShare\(\{ name: want, query: wantQuery \}, list\)/)
+  assert.match(source, /load\(row\.name, undefined, row\.query\)/)
 })
 
 test("shareLocal preserves a newer browser copy with the same name and a different query", () => {
