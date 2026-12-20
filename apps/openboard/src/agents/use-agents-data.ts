@@ -15,21 +15,21 @@ export function useAgentsData() {
   const [fallbacks, setFallbacks] = useState<Record<string, number> | null>(null)
   const [overrides, setOverrides] = useState<{ role: string; until?: string }[]>([])
   const [runnerEvents, setRunnerEvents] = useState<RunnerEventLine[]>([])
-  const loadRef = useRef<(() => void) | null>(null)
-  const refresh = useCallback(() => { loadRef.current?.() }, [])
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
     if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
       const signal = request.signal
-      Promise.all([
+      return Promise.all([
         client.getAgents({ signal }),
         client.getSnapshot({ signal }),
         client.getSettings({ signal }).catch(() => null),
@@ -57,18 +57,19 @@ export function useAgentsData() {
         if (!live || id !== reqId || reason instanceof ApiError && reason.kind === "aborted") return
         setError(reason instanceof Error ? reason.message : "Request failed")
         setLoading(false)
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
-    load()
+    void load()
     return () => { live = false; loadRef.current = null; inFlight?.abort() }
   }, [client, booted])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
-      if (event.type === "changed" || event.type === "activity" || event.type === "poll") loadRef.current?.()
+      if (event.type === "changed" || event.type === "activity" || event.type === "poll") void loadRef.current?.()
     })
-    const job = registerRecoveryJob(() => Promise.resolve(loadRef.current?.()))
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
     return () => { off(); job() }
   }, [])
 

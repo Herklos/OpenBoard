@@ -5,6 +5,17 @@ export function clearPendingDetaches(pending: Map<string, PendingDetach>): void 
   pending.clear()
 }
 
+export function flushPendingDetaches(
+  pending: Map<string, PendingDetach>,
+  run: (sha: string) => void,
+): string[] {
+  const shas = [...pending.keys()]
+  for (const row of pending.values()) clearTimeout(row.timer)
+  pending.clear()
+  for (const sha of shas) run(sha)
+  return shas
+}
+
 export function scheduleDetach(
   pending: Map<string, PendingDetach>,
   sha: string,

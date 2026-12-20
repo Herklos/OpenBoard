@@ -11,7 +11,7 @@ import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
 import { useInstances } from "../../instances/context"
 import { statusBadge } from "../../instances/store"
 import { useTheme, useViewport } from "../../theme"
-import { Pill } from "../ui"
+import { Dialog, Pill } from "../ui"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
 
 type ShellPanel = "" | "search" | "new" | "help" | "orchestrator"
@@ -135,10 +135,42 @@ export function AppShell({ children }: { children: ReactNode }) {
   const tab = resolveActiveTab(pathname)
   const items = getNavItems(viewport.navMode, Platform.OS)
   const phone = viewport.navMode === "tabs"
+  // RNW can leave shell chrome on a stale background after a scheme flip; paint from the live theme.
+  useLayoutEffect(() => {
+    if (Platform.OS !== "web" || typeof document === "undefined") return
+    const shell = document.querySelector(".shell")
+    if (shell instanceof HTMLElement) shell.style.backgroundColor = theme.colors.bg
+    const bar = shell?.firstElementChild
+    if (bar instanceof HTMLElement) {
+      bar.style.backgroundColor = theme.colors.surface1
+      bar.style.borderBottomColor = theme.colors.border
+    }
+  }, [theme.colors.bg, theme.colors.surface1, theme.colors.border, theme.scheme, phone])
 
   const go = (href: NavItem["href"]) => router.replace(href)
 
-  const brand = (
+  // Native HTML on web: RNW Text can keep a stale ink color across scheme flips.
+  const brand = Platform.OS === "web" ? (
+    <button
+      type="button"
+      aria-label="OpenBoard"
+      onClick={() => go("/board")}
+      style={{
+        minHeight: theme.layout.controlHTouch,
+        background: "transparent",
+        border: 0,
+        color: theme.colors.ink,
+        fontFamily: theme.fonts.sans,
+        fontSize: theme.typography.card.fontSize,
+        lineHeight: `${theme.typography.card.lineHeight}px`,
+        fontWeight: 700,
+        padding: 0,
+        cursor: "pointer",
+      }}
+    >
+      OpenBoard
+    </button>
+  ) : (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="OpenBoard"
@@ -168,6 +200,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "600" }}>New</Text>
         </Pressable>
       )}
+      {Platform.OS === "web" ? (
+        <span data-slot="orchestrator"><button type="button" className="ask-bar" aria-label="Ask the orchestrator" onClick={() => setPanel("orchestrator")} style={{ minHeight: theme.layout.controlHTouch, background: "transparent", border: 0, color: theme.colors.ink, fontWeight: 600 }}>Ask</button></span>
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel="Ask the orchestrator" onPress={() => setPanel("orchestrator")} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2] }}>
+          <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "600" }}>Ask</Text>
+        </Pressable>
+      )}
     </View>
   )
 
@@ -176,7 +215,38 @@ export function AppShell({ children }: { children: ReactNode }) {
       {items.map((item) => {
         const selected = item.key === tab
         const label = item.key === "needs" && needs > 0 ? `${item.label} ${needs}` : item.label
-        return (
+        const tabStyle = {
+          flex: phoneBar ? 1 : undefined,
+          minHeight: theme.layout.controlHTouch,
+          minWidth: phoneBar ? 0 : theme.layout.controlHTouch,
+          paddingLeft: phoneBar ? theme.space[1] : theme.space[3],
+          paddingRight: phoneBar ? theme.space[1] : theme.space[3],
+          alignItems: "center" as const,
+          justifyContent: "center" as const,
+          borderRadius: theme.radius.control,
+          backgroundColor: selected ? theme.colors.accentSoft : theme.colors.bg,
+          color: selected ? theme.colors.accent : theme.colors.ink2,
+          fontFamily: theme.fonts.sans,
+          fontSize: theme.typography.row.fontSize,
+          lineHeight: `${theme.typography.row.lineHeight}px`,
+          fontWeight: selected ? 700 : 500,
+          border: 0,
+          textAlign: "center" as const,
+          cursor: "pointer" as const,
+        }
+        return Platform.OS === "web" ? (
+          <button
+            key={item.key}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-label={label}
+            onClick={() => go(item.href)}
+            style={{ ...tabStyle, flex: phoneBar ? 1 : undefined, display: "flex" }}
+          >
+            {label}
+          </button>
+        ) : (
           <Pressable
             key={item.key}
             accessibilityRole="tab"
@@ -205,7 +275,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   )
 
   return (
-    <View testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+    <View key={theme.scheme} testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: theme.colors.bg }}>
       <View
         style={{
           paddingTop: insets.top,
@@ -225,36 +295,57 @@ export function AppShell({ children }: { children: ReactNode }) {
         ) : (
           <>
             <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2], flexShrink: 1 }}>
-              <Text numberOfLines={1} style={{ color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }}>
-                {active.name}
-              </Text>
+              {Platform.OS === "web" ? (
+                <span style={{ color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: `${theme.typography.meta.lineHeight}px`, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {active.name}
+                </span>
+              ) : (
+                <Text numberOfLines={1} style={{ color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }}>
+                  {active.name}
+                </Text>
+              )}
               {statusPill}
             </View>
             <View style={{ flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: theme.space[2] }}>
               {tools}
               {tabRow(false)}
-              <Pressable accessibilityRole="link" accessibilityLabel="Product" onPress={() => router.push("/product/signals")} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2] }}>
-                <Text style={{ color: tab === null && pathname.includes("/product") ? theme.colors.accent : theme.colors.ink2, fontFamily: theme.fonts.sans, fontWeight: "600" }}>Product</Text>
-              </Pressable>
+              {Platform.OS === "web" ? (
+                <button
+                  type="button"
+                  aria-label="Product"
+                  onClick={() => router.push("/product/signals")}
+                  style={{
+                    minHeight: theme.layout.controlHTouch,
+                    background: "transparent",
+                    border: 0,
+                    color: tab === null && pathname.includes("/product") ? theme.colors.accent : theme.colors.ink2,
+                    fontFamily: theme.fonts.sans,
+                    fontWeight: 600,
+                    paddingLeft: theme.space[2],
+                    paddingRight: theme.space[2],
+                    cursor: "pointer",
+                  }}
+                >
+                  Product
+                </button>
+              ) : (
+                <Pressable accessibilityRole="link" accessibilityLabel="Product" onPress={() => router.push("/product/signals")} style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2] }}>
+                  <Text style={{ color: tab === null && pathname.includes("/product") ? theme.colors.accent : theme.colors.ink2, fontFamily: theme.fonts.sans, fontWeight: "600" }}>Product</Text>
+                </Pressable>
+              )}
             </View>
           </>
         )}
       </View>
       {Platform.OS === "web" ? <main data-dim="false" style={{ display: "contents" }}><View style={{ flex: 1 }}><RestartStrip />{children}</View></main> : <View style={{ flex: 1 }}><RestartStrip />{children}</View>}
-      {Platform.OS === "web" && panel === "help" ? (
-        <div {...webAttrs({ className: "dialog-back" })} style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgba(0,0,0,0.45)" }}>
-          <div {...webAttrs({ className: "dialog" })} role="dialog" aria-label="Keyboard shortcuts" style={{ width: 600, maxWidth: "100%", boxSizing: "border-box", margin: "80px auto", background: theme.colors.surface1, color: theme.colors.ink, padding: 16 }}>
-            <button type="button" aria-label="Close" onClick={() => setPanel("")}>Close</button>
-            <h2>Keyboard shortcuts</h2>
-            <div {...webAttrs({ className: "shortcuts" })}>
-              <h3>Anywhere</h3><dl><dt>New card</dt><dd>n</dd><dt>Search</dt><dd>⌘ K or /</dd><dt>Orchestrator</dt><dd>⌘ J</dd></dl>
-              <h3>Lists</h3><dl><dt>Next / previous</dt><dd>j k</dd><dt>Leave the list</dt><dd>Esc</dd></dl>
-              <h3>Dialogs and drawers</h3><dl><dt>Submit</dt><dd>Enter</dd><dt>Next field</dt><dd>Tab</dd></dl>
-            </div>
-            <p>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</p>
-          </div>
+      <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help" className="dialog" asSheet={false}>
+        <div {...webAttrs({ className: "shortcuts" })}>
+          <h3>Anywhere</h3><dl><dt>New card</dt><dd>n</dd><dt>Search</dt><dd>⌘ K or /</dd><dt>Orchestrator</dt><dd>⌘ J</dd></dl>
+          <h3>Lists</h3><dl><dt>Next / previous</dt><dd>j k</dd><dt>Leave the list</dt><dd>Esc</dd></dl>
+          <h3>Dialogs and drawers</h3><dl><dt>Submit</dt><dd>Enter</dd><dt>Next field</dt><dd>Tab</dd></dl>
         </div>
-      ) : null}
+        <p>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</p>
+      </Dialog>
       <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
       <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
       <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />

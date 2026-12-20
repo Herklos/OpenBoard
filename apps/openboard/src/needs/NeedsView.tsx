@@ -56,7 +56,12 @@ export function NeedsView() {
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
       <ScrollView contentContainerStyle={{ paddingHorizontal: isPhone ? theme.space[4] : theme.layout.pagePadX, paddingVertical: theme.layout.pagePadY, gap: theme.space[3], maxWidth: isPhone ? undefined : 960, width: "100%", alignSelf: "center" }}>
         <View style={{ gap: 4 }}>
-          <Text accessibilityRole="header" style={{ ...ink, fontSize: theme.typography.section.fontSize + (isPhone ? 4 : 8), lineHeight: theme.typography.section.lineHeight + 8, fontWeight: "700" }}>Needs me</Text>
+          <Text
+            accessibilityRole="header"
+            style={{ ...ink, fontSize: theme.typography.section.fontSize + (isPhone ? 4 : 8), lineHeight: theme.typography.section.lineHeight + 8, fontWeight: "700" }}
+          >
+            Needs me
+          </Text>
           <Text style={muted}>{count} waiting{oldest !== null ? ` · oldest ${formatAge(oldest)}` : ""}</Text>
         </View>
         {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.error}</Text> : null}
@@ -110,7 +115,7 @@ export function NeedsView() {
           </Card>
         ) : null}
       </ScrollView>
-      <CardDetailSheet cardId={cardId} onClose={() => { setCardId(null); router.setParams({ card: "" }) }} />
+      <CardDetailSheet cardId={cardId} onClose={() => { setCardId(null); router.setParams({ card: "" }) }} onOpen={setCardId} />
     </View>
   )
 }

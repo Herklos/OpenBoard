@@ -103,6 +103,7 @@ export function BoardView({ query, onQuery, onSelect }: {
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest("input, textarea, [contenteditable='true']")) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
+      if (document.querySelector('[role="dialog"]') || target?.closest('[role="dialog"]')) return
       const stages = columnsRef.current.map((column) => column.stage)
       if (phoneRef.current && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
         event.preventDefault()

@@ -99,9 +99,16 @@ export default function BoardScreen() {
       blocked: params.get("blocked") ?? "",
       done: params.get("done") ?? "",
     })
+    const nextRoadmap = {
+      release: params.get("release") ?? roadmap.release,
+      released: params.get("released") === "1" || params.get("released") === "true" ? true : params.has("released") ? false : roadmap.released,
+    }
+    const nextCard = params.get("card") || cardId
     setView(nextView)
     setQuery(nextQuery)
-    syncRoute(nextView, cardId, nextQuery)
+    setRoadmap(nextRoadmap)
+    if (nextCard !== cardId) setCardId(nextCard)
+    syncRoute(nextView, nextCard, nextQuery, nextRoadmap)
   }
 
   return (
@@ -124,7 +131,7 @@ export default function BoardScreen() {
         })}
       </View>
       {view === "board" ? <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} /> : <RoadmapView release={roadmap.release} released={roadmap.released} onChange={(next) => { setRoadmap(next); syncRoute(view, cardId, query, next) }} />}
-      <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} />
+      <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} onOpen={selectCard} />
     </View>
   )
 }

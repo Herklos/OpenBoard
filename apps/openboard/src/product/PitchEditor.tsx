@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react"
 import { Platform, Text, TextInput, View } from "react-native"
-import type { ContextPayload } from "@openboard/api"
+import type { ContextPayload, InboxItem } from "@openboard/api"
 import { Button } from "../components/ui"
 import { useInstances } from "../instances/context"
 import { useTheme } from "../theme"
+import { applyPitchSaveOutcome, reconcilePitchLive, reconcilePitchSave, type PitchDraft } from "./pitch-model"
 
 function readPitch(fallback: string): string {
   if (Platform.OS !== "web") return fallback
@@ -12,40 +13,62 @@ function readPitch(fallback: string): string {
   return fallback
 }
 
+function writePitch(value: string) {
+  if (Platform.OS !== "web") return
+  const node = document.getElementById("pitch")
+  if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) node.value = value
+}
+
+function inboxMatch(items: InboxItem[] | undefined, requestId: string) {
+  const rows = items ?? []
+  const waiting = rows.some((item) => item.requestId === requestId && item.state !== "refused")
+  const rejected = rows.find((item) => item.requestId === requestId && item.state === "refused")
+  return {
+    waiting,
+    rejected: rejected ? { message: rejected.error?.message || rejected.error?.code || "Could not save" } : null,
+  }
+}
+
 export function PitchEditor({ context, writeMode, onSaved }: { context: ContextPayload | null; writeMode: boolean; onSaved?: (next: ContextPayload) => void }) {
   const { theme } = useTheme()
   const { client } = useInstances()
   const [pitch, setPitch] = useState(context?.pitch ?? "")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const version = useRef(context?.version ?? 0)
-  const savedPitch = useRef(context?.pitch ?? "")
-  const dirty = useRef(false)
+  const draft = useRef<PitchDraft>({
+    version: context?.version ?? 0,
+    saved: context?.pitch ?? "",
+    draft: context?.pitch ?? "",
+    dirty: false,
+    error: null,
+  })
   useEffect(() => {
-    const next = context?.version ?? 0
-    const remote = context?.pitch ?? ""
-    if (next < version.current) return
-    if (dirty.current && next > version.current) {
-      setError("Context changed since you loaded it.")
-      return
-    }
-    version.current = next
-    savedPitch.current = remote
-    dirty.current = false
-    setPitch(remote)
-    if (Platform.OS === "web") {
-      const node = document.getElementById("pitch")
-      if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) node.value = remote
+    const next = reconcilePitchLive(draft.current, { version: context?.version, pitch: context?.pitch })
+    draft.current = next
+    if (next.error) setError(next.error)
+    if (!next.dirty) {
+      setPitch(next.draft)
+      writePitch(next.draft)
     }
   }, [context])
   const markDirty = (value: string) => {
-    dirty.current = value !== savedPitch.current
+    draft.current = { ...draft.current, draft: value, dirty: value !== draft.current.saved, error: null }
+    setError(null)
     setPitch(value)
+  }
+  const commit = (fresh: ContextPayload, outcome: ReturnType<typeof reconcilePitchSave>) => {
+    draft.current = applyPitchSaveOutcome(draft.current, outcome)
+    setError(draft.current.error)
+    if (outcome.kind === "success" || outcome.kind === "stale") {
+      setPitch(draft.current.draft)
+      writePitch(draft.current.draft)
+      onSaved?.(fresh)
+    }
   }
   const save = async () => {
     if (busy || !writeMode) return
     const nextPitch = readPitch(pitch).trim()
-    const base = version.current
+    const base = draft.current.version
     setBusy(true)
     setError(null)
     try {
@@ -57,27 +80,19 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: ContextP
       const requestId = result.requestId ?? ""
       const started = Date.now()
       while (Date.now() - started < 12_000) {
-        const fresh = await client.getContext()
-        if ((fresh.pitch ?? "") === nextPitch && (fresh.version ?? 0) > base) {
-          version.current = fresh.version ?? base
-          savedPitch.current = fresh.pitch ?? nextPitch
-          dirty.current = false
-          setPitch(fresh.pitch ?? nextPitch)
-          onSaved?.(fresh)
-          return
+        let fresh = await client.getContext()
+        const inbox = requestId ? await client.getInbox() : { items: [] as InboxItem[] }
+        const match = requestId ? inboxMatch(inbox.items, requestId) : { waiting: false, rejected: null }
+        let outcome = reconcilePitchSave({ base, nextPitch, context: fresh, inboxWaiting: match.waiting, rejected: match.rejected })
+        if (outcome.kind === "pending") {
+          fresh = await client.getContext()
+          outcome = reconcilePitchSave({ base, nextPitch, context: fresh, inboxWaiting: false, rejected: match.rejected })
         }
-        const inbox = await client.getInbox()
-        const waiting = (inbox.items ?? []).some((item) => item.requestId === requestId)
-        if (requestId && waiting) {
+        if (outcome.kind === "wait" || outcome.kind === "pending") {
           await new Promise((resolve) => setTimeout(resolve, 200))
           continue
         }
-        setError((fresh.version ?? 0) !== base ? "Context changed since you loaded it." : "Save is still waiting on the server")
-        version.current = fresh.version ?? base
-        savedPitch.current = fresh.pitch ?? ""
-        dirty.current = false
-        setPitch(fresh.pitch ?? "")
-        onSaved?.(fresh)
+        commit(fresh, outcome)
         return
       }
       setError("Save is still waiting on the server")

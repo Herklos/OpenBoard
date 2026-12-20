@@ -7,14 +7,9 @@ import { Button, Dialog } from "../ui"
 import { useInstances } from "../../instances/context"
 import { useShellMeta } from "./shell-meta"
 import {
-  KIND_ROWS, composerPayload, kindById, parentKindOf, removedParentNote, type KindId, type TaskType,
+  HEADINGS, KIND_ROWS, LINE_FIELDS, composerPayload, kindById, parentKindOf, removedParentNote, type KindId, type TaskType,
 } from "./composer-payload"
 
-const HEADINGS: Record<string, string> = {
-  why: "Why", whyNow: "Why now", doneWhen: "Done when", steps: "Repro",
-  expected: "Expected", actual: "Actual", context: "Context", options: "Options", problem: "Problem",
-}
-const LINE_FIELDS = new Set(["options"])
 const READ_ONLY = "Read-only link: filing needs a page opened without --read-only."
 
 let opener: (kind: KindId) => void = () => {}
@@ -42,7 +37,6 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([])
-  const [acceptance, setAcceptance] = useState("")
   const [installed, setInstalled] = useState<string[]>(["engineering"])
   useEffect(() => { canWrite = write }, [write])
   useEffect(() => { opener = (next) => { setKind(next); setError(null) }; return () => { opener = () => {} } }, [])
@@ -55,7 +49,6 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
     setError(null)
     setPicking(false)
     setPendingFiles([])
-    setAcceptance("")
     setTaskType("Chore")
     const ctrl = new AbortController()
     const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
@@ -122,7 +115,7 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
         if (LINE_FIELDS.has(field)) lines[field] = value(field).split("\n").map((line) => line.trim()).filter(Boolean)
         else values[field] = value(field)
       }
-      if (row.accept) lines.done = acceptance.split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 12)
+      if (row.accept) lines.done = value("acceptance").split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 12)
       const attachments = pendingFiles.filter((item) => item.state === "done" && item.sha256).map((item) => ({ sha256: item.sha256!, name: item.name }))
       const result = await client.postAction({
         action: "file",
@@ -154,7 +147,7 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
     <Dialog open={open} onClose={onClose} title="New card" testID="composer" focusSelector="#composer-title">
       <form data-composer onSubmit={(event) => { event.preventDefault(); void submit() }}>
         {Platform.OS === "web" ? (
-          <input id="composer-title" autoFocus aria-label="Title" value={title} placeholder="Title" disabled={!write} onChange={(event) => setTitle(event.target.value)} />
+          <input id="composer-title" aria-label="Title" value={title} placeholder="Title" disabled={!write} onChange={(event) => setTitle(event.target.value)} />
         ) : (
           <TextInput nativeID="composer-title" autoFocus value={title} onChangeText={setTitle} accessibilityLabel="Title" editable={write} />
         )}
@@ -179,8 +172,8 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
         {row.fields.map((id) => field(id, HEADINGS[id] ?? id))}
         {row.accept ? (
           Platform.OS === "web" ? (
-            <label style={{ display: "block", marginTop: 8 }}>Must be true when done<textarea id="composer-acceptance" aria-label="Must be true when done" value={acceptance} disabled={!write} onChange={(event) => setAcceptance(event.target.value)} /></label>
-          ) : <TextInput value={acceptance} onChangeText={setAcceptance} accessibilityLabel="Must be true when done" multiline editable={write} />
+            <label style={{ display: "block", marginTop: 8 }}>Must be true when done<textarea id="composer-acceptance" aria-label="Must be true when done" value={value("acceptance")} disabled={!write} onChange={(event) => setValue("acceptance", event.target.value)} /></label>
+          ) : <TextInput value={value("acceptance")} onChangeText={(next) => setValue("acceptance", next)} accessibilityLabel="Must be true when done" multiline editable={write} />
         ) : null}
         {parentWord ? (
           parent ? <button type="button" aria-label={`Remove parent ${parent}`} disabled={!write} onClick={() => setParent("")}>{parent}</button> : (

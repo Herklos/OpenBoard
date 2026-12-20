@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { Platform } from "react-native"
 import { Slot, useRouter } from "expo-router"
 import { SafeAreaProvider } from "react-native-safe-area-context"
-import { consumeRedirect, scrubLocationHash } from "../auth/hash-boot"
+import { consumeBootSearch, consumeRedirect, scrubLocationHash } from "../auth/hash-boot"
 import { AppShell } from "../components/shell"
 import { InstanceProvider, useInstances } from "../instances/context"
 import { ThemeProvider } from "../theme"
@@ -16,7 +16,7 @@ function BootRedirect() {
     if (!path) return
     try {
       const url = new URL(path, location.origin)
-      const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${sessionStorage.getItem("ob-boot-search") || ""}`)
+      const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${consumeBootSearch()}`)
       kept.forEach((value, key) => { if (value && !url.searchParams.has(key)) url.searchParams.set(key, value) })
       const query = url.searchParams.toString()
       router.replace(query ? `${url.pathname}?${query}` : url.pathname)
@@ -28,7 +28,7 @@ function BootRedirect() {
       try {
         const url = new URL(path, location.origin)
         const drop = new Set(["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter"])
-        const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${sessionStorage.getItem("ob-boot-search") || ""}`)
+        const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${consumeBootSearch()}`)
         kept.forEach((value, key) => {
           if (!value || drop.has(key) || url.searchParams.has(key)) return
           url.searchParams.set(key, value)

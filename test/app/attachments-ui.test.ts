@@ -8,7 +8,7 @@ import {
   attachmentCountOk,
   attachmentSetBlocked,
 } from "../../apps/openboard/src/board/attach-limits.ts"
-import { cancelDetach, clearPendingDetaches, scheduleDetach } from "../../apps/openboard/src/board/attach-pending.ts"
+import { cancelDetach, clearPendingDetaches, flushPendingDetaches, scheduleDetach } from "../../apps/openboard/src/board/attach-pending.ts"
 
 test("composer attachment limits reject an 11th file and a 25 MiB total", () => {
   assert.equal(MAX_FILES, 10)
@@ -29,7 +29,7 @@ test("composer attachment limits reject an 11th file and a 25 MiB total", () => 
   assert.match(dialog, /attachmentSetBlocked/)
 })
 
-test("pending attachment removals keep independent timers and clear on unmount", () => {
+test("pending attachment removals keep independent timers and flush on unmount", () => {
   const pending = new Map()
   const fired: string[] = []
   scheduleDetach(pending, "a", 30, (sha) => fired.push(sha))
@@ -37,11 +37,14 @@ test("pending attachment removals keep independent timers and clear on unmount",
   assert.equal(pending.size, 2)
   cancelDetach(pending, "a")
   assert.equal(pending.size, 1)
+  flushPendingDetaches(pending, (sha) => fired.push(sha))
+  assert.equal(pending.size, 0)
+  assert.deepEqual(fired, ["b"])
   clearPendingDetaches(pending)
   assert.equal(pending.size, 0)
   const source = readFileSync(new URL("../../apps/openboard/src/board/attachments.tsx", import.meta.url), "utf8")
   assert.match(source, /scheduleDetach/)
-  assert.match(source, /clearPendingDetaches\(pendingRef\.current\)/)
+  assert.match(source, /flushPendingDetaches\(pendingRef\.current/)
   assert.match(source, /liveRef\.current = false/)
   assert.match(source, /Keep the SHA in `gone`/)
   assert.doesNotMatch(source, /setGone\(\(prev\) => \{ const next = new Set\(prev\); next\.delete\(target\); return next \}\)\s*\n\s*setPendingTick/)

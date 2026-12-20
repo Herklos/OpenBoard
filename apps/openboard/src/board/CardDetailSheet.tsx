@@ -6,12 +6,13 @@ import { useShellMeta } from "../components/shell/shell-meta"
 import { useTheme, useViewport } from "../theme"
 import { AttachmentList } from "./attachments"
 import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatTimelineAt, formatUsage, mergeTimelineEvents, resolveCardActions } from "./card-model"
+import { LinkedSection } from "./links/LinkedSection"
 import { buildOneTapPayload, cardStatusStage, stageLabel } from "./model"
 import { useCardDetail } from "./use-board-data"
 
 const TONE: Record<string, ButtonVariant> = { primary: "accent", danger: "danger", secondary: "secondary" }
 
-export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; onClose: () => void }) {
+export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | null; onClose: () => void; onOpen?: (id: string) => void }) {
   const { theme } = useTheme()
   const { detailMode } = useViewport()
   const { write } = useShellMeta()
@@ -32,12 +33,14 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
   const stage = record ? cardStatusStage(record) : ""
   const danger = stage === "failed" || stage === "blocked" || record?.status === "failed" || record?.status === "blocked"
   const showing = Boolean(cardId && record && record.id === cardId && detail.status === "ready")
+  const selfDone = stage === "done" || record?.status === "done" || record?.column === "done"
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
   useEffect(() => { setNoteFor(""); setNote("") }, [cardId])
   useEffect(() => { if (actions.length === 0) { setNoteFor(""); setNote("") } }, [actions.length])
   const actionKey = (action: { verb: string; option?: string }) => action.option ?? action.verb
   const noteRequired = (action: { verb: string; option?: string; needsNote: boolean }) => action.needsNote && (action.verb === "reject" || action.option === "reject")
+  const openLinked = onOpen ?? (() => {})
 
   return (
     <Dialog open={cardId !== null} className="drawer" asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? String(record.id) : "Card"} testID="card-detail">
@@ -61,6 +64,10 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
         {showing && record && cardId ? <AttachmentList id={cardId} files={Array.isArray(record.attachments) ? record.attachments as { sha256: string; name: string; type?: string; bytes?: number }[] : []} /> : null}
         {showing && record ? (
           <View style={{ gap: theme.space[3] }}>
+            <div className="drawer-idrow">
+              <span className="idchip">{String(record.id ?? cardId)}</span>
+              <h2 id="card-title" className="drawer-title">{title}</h2>
+            </div>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
               <Pill>{String(record.id ?? cardId)}</Pill>
               {kind ? <Pill tone="info">{kind}</Pill> : null}
@@ -106,6 +113,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
                     variant={TONE[action.tone] ?? "secondary"}
                     busy={detail.busy === action.verb}
                     disabled={detail.busy !== null || (noteFor === actionKey(action) && noteRequired(action) && !note.trim())}
+                    accessibilityLabel={action.label}
                     onPress={() => {
                       if (!cardId || detail.busy) return
                       const key = actionKey(action)
@@ -123,6 +131,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
               </View>
             ) : null}
             {detail.actionError ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{detail.actionError}</Text> : null}
+            <LinkedSection relations={record.relations as Record<string, unknown> | undefined} selfDone={Boolean(selfDone)} onOpen={openLinked} />
             {acceptance.length ? (
               <View style={{ gap: theme.space[2] }}>
                 <Text style={{ ...ink, fontWeight: "700" }}>Acceptance</Text>

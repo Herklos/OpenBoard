@@ -3,7 +3,7 @@ const TOKEN_KEY = "openboard-token"
 export type BootEnv = {
   location: { pathname: string; search: string; hash: string }
   history: { replaceState: (data: unknown, title: string, url: string) => void }
-  storage: { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void }
+  storage: { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void; removeItem?: (key: string) => void }
 }
 
 const hashBody = (hash: string) => (hash.startsWith("#") || hash === "" ? hash : `#${hash}`)
@@ -60,7 +60,7 @@ const withQuery = (path: string, params: URLSearchParams) => {
   return query ? `${path}?${query}` : path
 }
 
-export function hashToAppPath(hash: string): string | null {
+export function hashToAppPath(hash: string, currentPath = ""): string | null {
   const path = hashPath(hash)
   const params = hashParams(hash)
   params.delete("t")
@@ -98,7 +98,11 @@ export function hashToAppPath(hash: string): string | null {
   if (dscreen === "context") return withQuery("/product/context", params)
   if (dscreen === "signals") return withQuery("/product/signals", params)
   if (dscreen === "decisions") return withQuery("/product/decisions", params)
-  if (dscreen || params.has("card") || params.has("domain")) return withQuery("/board", params)
+  if (dscreen || params.has("domain")) return withQuery("/board", params)
+  if (params.has("card")) {
+    const stay = currentPath && currentPath !== "/" ? currentPath.split("?")[0] || "/board" : "/board"
+    return withQuery(stay === "/" ? "/board" : stay, params)
+  }
   return null
 }
 
@@ -112,9 +116,10 @@ const browserEnv = (): BootEnv | null => {
     storage = {
       getItem: (key) => live.getItem(key),
       setItem: (key, value) => live.setItem(key, value),
+      removeItem: (key) => live.removeItem(key),
     }
   } catch {
-    storage = { getItem: () => null, setItem: () => {} }
+    storage = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
   }
   return {
     location: { pathname: win.location.pathname, search: win.location.search, hash: win.location.hash },
@@ -148,13 +153,21 @@ function rememberScreen(hash: string) {
   } catch { /* private mode */ }
 }
 
+function writeBootSearch(storage: BootEnv["storage"], query: string) {
+  try {
+    if (query) storage.setItem("ob-boot-search", query)
+    else if (storage.removeItem) storage.removeItem("ob-boot-search")
+    else storage.setItem("ob-boot-search", "")
+  } catch { /* private mode */ }
+}
+
 export function bootWebSession(env?: BootEnv): WebBoot {
   if (!env && browserBoot) return browserBoot
   const live = env ?? browserEnv()
   if (!live) return { token: "", redirectPath: null }
   rememberScreen(live.location.hash)
   const taken = takeHashToken(live.location.hash)
-  const redirectPath = hashToAppPath(taken.hash)
+  const redirectPath = hashToAppPath(taken.hash, live.location.pathname)
   let token = taken.token
   if (token) {
     try { live.storage.setItem(TOKEN_KEY, token) } catch { /* quota or private mode */ }
@@ -164,9 +177,6 @@ export function bootWebSession(env?: BootEnv): WebBoot {
   }
   if (taken.token || redirectPath) {
     const drop = new Set(["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter"])
-    // Clear the hash only: keep the current pathname/search so BootRedirect can route.
-    // When the hash path carries no board filters (e.g. #/board), drop stale filter
-    // params so a saved default view can apply after reload.
     let next = `${live.location.pathname}${live.location.search}`
     try {
       const url = new URL(next || "/", "http://local")
@@ -178,17 +188,29 @@ export function bootWebSession(env?: BootEnv): WebBoot {
       }
       const query = url.searchParams.toString()
       next = `${live.location.pathname}${query ? `?${query}` : ""}`
-      if (query) live.storage.setItem("ob-boot-search", query)
+      const bootSearch = redirectPath?.includes("?") ? redirectPath.slice(redirectPath.indexOf("?") + 1) : ""
+      writeBootSearch(live.storage, bootSearch)
     } catch { /* private mode */ }
     try { live.history.replaceState(null, "", next) } catch { /* history can throw */ }
     syncBootQuery(redirectPath)
   } else {
-    // No hash to process: drop a stale boot query so a saved default view can apply.
+    writeBootSearch(live.storage, "")
     syncBootQuery(null)
   }
   const result = { token, redirectPath }
   if (!env) browserBoot = result
   return result
+}
+
+export function consumeBootSearch(): string {
+  const win = (globalThis as { window?: Window }).window
+  try {
+    const value = win?.sessionStorage.getItem("ob-boot-search") || ""
+    win?.sessionStorage.removeItem("ob-boot-search")
+    return value
+  } catch {
+    return ""
+  }
 }
 
 export function consumeRedirect(): string | null {
@@ -227,7 +249,7 @@ export function scrubLocationHash(): string | null {
     try { win.sessionStorage.setItem(TOKEN_KEY, taken.token) } catch { /* private mode */ }
     publishToken(taken.token, true)
   }
-  const path = hashToAppPath(taken.hash)
+  const path = hashToAppPath(taken.hash, win.location.pathname)
   if (!taken.token && !path) return null
   const drop = new Set(["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter"])
   let next = (path ?? `${win.location.pathname}${win.location.search}`).split("#")[0] || "/"
@@ -242,6 +264,11 @@ export function scrubLocationHash(): string | null {
       } else {
         next = path.split("#")[0] || "/"
       }
+      const bootSearch = path.includes("?") ? path.slice(path.indexOf("?") + 1) : ""
+      try {
+        if (bootSearch) win.sessionStorage.setItem("ob-boot-search", bootSearch)
+        else win.sessionStorage.removeItem("ob-boot-search")
+      } catch { /* private mode */ }
     }
   } catch { /* keep next */ }
   try { win.history.replaceState(win.history.state, "", next) } catch { /* history can throw */ }

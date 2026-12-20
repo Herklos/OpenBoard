@@ -80,3 +80,26 @@ test("expo composerPayload matches chore, coding-task, spike, bug-fix and domain
     lines: { done: ["Stops after 5"] },
   }).fields, { acceptance: [{ id: "a1", text: "Stops after 5" }] })
 })
+
+test("composer acceptance stays per-kind when switching Spec → Epic → Spec", () => {
+  const dialog = readFileSync(new URL("../../apps/openboard/src/components/shell/NewCardDialog.tsx", import.meta.url), "utf8")
+  assert.match(dialog, /value\("acceptance"\)/)
+  assert.match(dialog, /setValue\("acceptance"/)
+  assert.doesNotMatch(dialog, /useState\(""\)[\s\S]{0,40}acceptance|const \[acceptance, setAcceptance\]/)
+  const kept: Record<string, string> = {}
+  const value = (kind: string, id: string) => kept[`${kind}:${id}`] ?? ""
+  const setValue = (kind: string, id: string, next: string) => { kept[`${kind}:${id}`] = next }
+  setValue("spec", "acceptance", "Spec must pass")
+  assert.equal(value("epic", "acceptance"), "")
+  setValue("epic", "acceptance", "Epic ships")
+  assert.equal(value("spec", "acceptance"), "Spec must pass")
+  assert.equal(value("epic", "acceptance"), "Epic ships")
+  assert.deepEqual(composerPayload({
+    id: "spec", installed: INSTALLED, values: { title: "Bound" },
+    lines: { done: value("spec", "acceptance").split("\n") },
+  }).fields, { acceptance: [{ id: "a1", text: "Spec must pass" }] })
+  assert.deepEqual(composerPayload({
+    id: "epic", installed: INSTALLED, values: { title: "Ship" },
+    lines: { done: value("epic", "acceptance").split("\n") },
+  }).fields, { acceptance: [{ id: "a1", text: "Epic ships" }] })
+})

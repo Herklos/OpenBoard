@@ -40,7 +40,7 @@ export function composerParent(input: { kindId: KindId; parent?: string }): stri
   return input.parent
 }
 
-const HEADINGS: Record<string, string> = {
+export const HEADINGS: Record<string, string> = {
   why: "Why",
   whyNow: "Why now",
   doneWhen: "Done when",
@@ -52,7 +52,7 @@ const HEADINGS: Record<string, string> = {
   problem: "Problem",
 }
 
-const LINE_FIELDS = new Set(["options"])
+export const LINE_FIELDS = new Set(["options"])
 
 export function kindById(id: string): KindRow {
   return KIND_ROWS.find((row) => row.id === id) ?? KIND_ROWS[0]!

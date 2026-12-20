@@ -31,7 +31,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const loadState = useRef(createActivityLoadState())
   const moreAbort = useRef<AbortController | null>(null)
   const lastKeyRef = useRef("")
@@ -43,7 +43,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       loadState.current = beginLoad(loadState.current)
       moreAbort.current?.abort()
@@ -60,7 +60,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
         setCursor(null)
       }
       setLoading(true)
-      client.getActivity({ range, filter, q: q || undefined, signal: request.signal }).then((next) => {
+      return client.getActivity({ range, filter, q: q || undefined, signal: request.signal }).then((next) => {
         if (!live || id !== reqId) return
         setPage(next)
         setRows(next.rows)
@@ -71,10 +71,11 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
         if (!live || id !== reqId || ignored(reason)) return
         setError(message(reason))
         setLoading(false)
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
-    load()
+    void load()
     return () => {
       live = false
       loadRef.current = null
@@ -84,9 +85,9 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
-      if (event.type === "changed" || event.type === "activity" || event.type === "poll") loadRef.current?.()
+      if (event.type === "changed" || event.type === "activity" || event.type === "poll") void loadRef.current?.()
     })
-    const job = registerRecoveryJob(() => Promise.resolve(loadRef.current?.()))
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
     return () => { off(); job() }
   }, [])
 

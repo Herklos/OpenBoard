@@ -15,6 +15,7 @@ import {
   createSpecPayload,
   declineSignalPayload,
 } from "../../apps/openboard/src/product/model.ts"
+import { applyPitchSaveOutcome, contextNoteMode, reconcilePitchLive, reconcilePitchSave } from "../../apps/openboard/src/product/pitch-model.ts"
 
 const mockJson = (payload: unknown, status = 200): Response =>
   new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } })
@@ -60,10 +61,77 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
 
 test("PitchEditor keeps the edit base when a live refresh arrives while dirty", () => {
   const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
-  assert.match(source, /dirty\.current && next > version\.current/)
-  assert.match(source, /Context changed since you loaded it\./)
-  assert.match(source, /dirty\.current = value !== savedPitch\.current/)
-  assert.doesNotMatch(source, /version\.current = next\n\s+setPitch\(context/)
+  assert.match(source, /reconcilePitchLive/)
+  assert.match(source, /reconcilePitchSave/)
+  const model = readFileSync(new URL("../../apps/openboard/src/product/pitch-model.ts", import.meta.url), "utf8")
+  assert.match(model, /Context changed since you loaded it\./)
+})
+
+test("live refresh with the same Context version preserves a dirty Pitch draft", () => {
+  const dirty = { version: 3, saved: "Old pitch", draft: "Unsaved draft", dirty: true, error: null }
+  const same = reconcilePitchLive(dirty, { version: 3, pitch: "Old pitch" })
+  assert.equal(same.dirty, true)
+  assert.equal(same.draft, "Unsaved draft")
+  assert.equal(same.version, 3)
+  assert.equal(same.error, null)
+
+  const newer = reconcilePitchLive(dirty, { version: 4, pitch: "Remote win" })
+  assert.equal(newer.dirty, true)
+  assert.equal(newer.draft, "Unsaved draft")
+  assert.equal(newer.error, "Context changed since you loaded it.")
+
+  const clean = reconcilePitchLive({ ...dirty, dirty: false, draft: "Old pitch" }, { version: 4, pitch: "Remote win" })
+  assert.equal(clean.dirty, false)
+  assert.equal(clean.draft, "Remote win")
+  assert.equal(clean.version, 4)
+})
+
+test("queued Pitch save that lands between Context and inbox reads reconciles without discarding the draft", () => {
+  const base = { version: 2, saved: "Old", draft: "Saved text", dirty: true, error: null }
+  const raced = reconcilePitchSave({
+    base: 2,
+    nextPitch: "Saved text",
+    context: { version: 2, pitch: "Old" },
+    inboxWaiting: false,
+    rejected: null,
+  })
+  assert.equal(raced.kind, "pending")
+  assert.equal(applyPitchSaveOutcome(base, raced).dirty, true)
+  assert.equal(applyPitchSaveOutcome(base, raced).draft, "Saved text")
+
+  const landed = reconcilePitchSave({
+    base: 2,
+    nextPitch: "Saved text",
+    context: { version: 3, pitch: "Saved text" },
+    inboxWaiting: false,
+    rejected: null,
+  })
+  assert.equal(landed.kind, "success")
+  const done = applyPitchSaveOutcome(base, landed)
+  assert.equal(done.dirty, false)
+  assert.equal(done.draft, "Saved text")
+  assert.equal(done.version, 3)
+
+  const waiting = reconcilePitchSave({
+    base: 2,
+    nextPitch: "Saved text",
+    context: { version: 2, pitch: "Old" },
+    inboxWaiting: true,
+  })
+  assert.equal(waiting.kind, "wait")
+  assert.equal(applyPitchSaveOutcome(base, waiting).dirty, true)
+})
+
+test("writable Context notes render editable controls while read-only links stay read-only", () => {
+  assert.equal(contextNoteMode(true), "edit")
+  assert.equal(contextNoteMode(false), "read")
+  const source = readFileSync(new URL("../../apps/openboard/src/product/ContextSection.tsx", import.meta.url), "utf8")
+  assert.match(source, /contextNoteMode\(writeMode\) === "edit"/)
+  assert.match(source, /data-note-edit=\{note\.id\}/)
+  assert.match(source, /dataSet: \{ noteDelete: note\.id \}/)
+  assert.match(source, /onDeleteNote\?\.\(note\.id\)/)
+  const data = readFileSync(new URL("../../apps/openboard/src/product/use-product-data.ts", import.meta.url), "utf8")
+  assert.match(data, /action: "note_delete"/)
 })
 
 test("actionResultError accepts 200 and 202 and otherwise prefers sentence, then outcome, then code", () => {

@@ -48,10 +48,10 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
           <DecisionsSection status={decisionStatus} counts={data.decisionCounts} items={data.decisions} onStatus={setDecisionStatus} onOpen={setCardId} />
         ) : null}
         {screen === "context" ? (
-          <ContextSection context={data.context} rules={data.rules} ruleSuggestions={data.ruleSuggestions} ruleRefused={data.ruleRefused} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} onDecide={(id, action) => { void data.decide(id, action) }} onSaved={data.refresh} />
+          <ContextSection context={data.context} rules={data.rules} ruleSuggestions={data.ruleSuggestions} ruleRefused={data.ruleRefused} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} onDecide={(id, action) => { void data.decide(id, action) }} onDeleteNote={(id) => { void data.deleteNote(id) }} onSaved={data.refresh} />
         ) : null}
       </ScrollView>
-      <CardDetailSheet cardId={cardId} onClose={() => { setCardId(null); router.setParams({ card: "" }) }} />
+      <CardDetailSheet cardId={cardId} onClose={() => { setCardId(null); router.setParams({ card: "" }) }} onOpen={setCardId} />
     </View>
   )
 }

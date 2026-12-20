@@ -29,6 +29,7 @@ export type ProductData = {
   actionError: string | null
   refresh: () => void
   decide: (id: string, action: "suggestion.approve" | "suggestion.refuse") => Promise<void>
+  deleteNote: (id: string) => Promise<void>
   postSignal: (id: string, body: Record<string, unknown>) => Promise<void>
 }
 
@@ -165,7 +166,11 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     await postBody(id, { action, id })
   }, [postBody])
 
-  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, pendingCount, busyId, actionError, refresh, decide, postSignal: postBody }
+  const deleteNote = useCallback(async (id: string) => {
+    await postBody(id, { action: "note_delete", id })
+  }, [postBody])
+
+  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, pendingCount, busyId, actionError, refresh, decide, deleteNote, postSignal: postBody }
 }
 
 export type StatsData = {

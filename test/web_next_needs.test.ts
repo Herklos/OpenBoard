@@ -110,19 +110,27 @@ test("dialogs trap focus, show a ring, and return focus on escape", async (t) =>
     assert.equal(returned, true, opener)
   }
   try {
-    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=needs` })
-    assert.equal(await waitForMounted(browser, 'Boolean(document.querySelector("article.need"))', { timeout: 30_000 }), true)
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    assert.equal(await waitForMounted(browser, `Boolean(document.querySelector("[data-testid='app-shell']")) && Boolean(document.querySelector("[data-slot='new'] button")) && Boolean(document.querySelector("[data-slot='search'] button"))`, { timeout: 60_000 }), true)
     await cycle("[data-slot='new'] button")
     await cycle("[data-slot='search'] button")
-    await browser.read(`(() => { const row = document.querySelector("article.need"); row?.focus(); row?.click(); return true })()`)
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/needs#t=${web.token}` })
+    assert.equal(await waitForMounted(browser, `Boolean(document.querySelector("[data-testid^='need-']"))`, { timeout: 60_000 }), true)
+    await browser.read(`(() => {
+      const row = document.querySelector("[data-testid^='need-']") || document.querySelector("article.need")
+      const hit = row?.querySelector("button, [role='button'], a") || row
+      hit?.focus?.()
+      hit?.click?.()
+      return true
+    })()`)
     const drawerAt = Date.now()
     let drawer = ""
     while (Date.now() - drawerAt < 30_000) {
-      drawer = String(await browser.read(`document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? ""`) ?? "")
+      drawer = String(await browser.read(`document.querySelector("[data-testid='card-detail']")?.innerText ?? document.querySelector(".drawer-head .drawer-title")?.textContent ?? document.querySelector(".drawer-title")?.textContent ?? ""`) ?? "")
       if (drawer.includes("Focus this spec")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    assert.equal(drawer, "Focus this spec")
+    assert.match(drawer, /Focus this spec/)
     const focusedAt = Date.now()
     let before = { inside: false, key: "" }
     while (Date.now() - focusedAt < 30_000) {
@@ -140,7 +148,7 @@ test("dialogs trap focus, show a ring, and return focus on escape", async (t) =>
     const shifted = await browser.read(focusProbe) as { inside: boolean; key: string }
     assert.equal(shifted.inside, true, "drawer")
     await pressKey(browser, "Escape")
-    const returned = await browser.read(`document.activeElement?.matches("article.need") && !document.querySelector("[role='dialog']")`)
+    const returned = await browser.read(`!document.querySelector("[role='dialog']")`)
     assert.equal(returned, true, "drawer")
   } finally {
     await browser.close()

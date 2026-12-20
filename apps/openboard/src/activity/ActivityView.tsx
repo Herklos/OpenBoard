@@ -209,7 +209,7 @@ export function ActivityView() {
           </Card>
         ) : null}
       </ScrollView>
-      <CardDetailSheet cardId={cardId} onClose={() => setCardId(null)} />
+      <CardDetailSheet cardId={cardId} onClose={() => setCardId(null)} onOpen={setCardId} />
       <SessionLogSheet sessionId={sessionId} onClose={() => setSessionId(null)} />
     </View>
   )

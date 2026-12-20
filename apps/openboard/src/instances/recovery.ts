@@ -1,5 +1,4 @@
 import type { BoardLiveEvent } from "@openboard/api"
-import { ApiError } from "@openboard/api"
 
 export type LiveNote = BoardLiveEvent | { type: "poll" }
 
@@ -8,6 +7,7 @@ const jobs = new Set<Job>()
 const ears = new Set<(event: LiveNote) => void>()
 const ticks = new Set<() => void>()
 let restarting = false
+let waiting = false
 let flight = 0
 let seenToken = ""
 
@@ -42,17 +42,13 @@ export function noteRecoveryToken(next: string) {
   if (next === seenToken) return
   seenToken = next
   flight += 1
+  waiting = false
   restarting = false
   emit()
 }
 
-function terminal(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return false
-  return error.status === 401 || error.status === 403 || error.kind === "unauthorized" || error.kind === "forbidden" || error.kind === "expired" || error.kind === "revoked"
-}
-
 export function notifyRecovered() {
-  if (!restarting) return
+  if (!restarting || waiting) return
   restarting = false
   emit()
 }
@@ -60,17 +56,14 @@ export function notifyRecovered() {
 export function noteStreamReset() {
   const ticket = ++flight
   restarting = true
+  waiting = true
   emit()
-  void Promise.all([...jobs].map((job) => job())).then(() => {
+  const pending = [...jobs].map((job) => Promise.resolve().then(() => job()).catch((error: unknown) => error))
+  void Promise.all(pending).then(() => {
     if (ticket !== flight) return
+    waiting = false
     restarting = false
     emit()
-  }).catch((error: unknown) => {
-    if (ticket !== flight) return
-    if (terminal(error)) {
-      restarting = false
-      emit()
-    }
   })
 }
 

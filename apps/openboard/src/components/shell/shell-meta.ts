@@ -25,27 +25,25 @@ export function useShellMeta(): { needs: number; write: boolean } {
       return
     }
     let live = true
-    let snapCtrl = new AbortController()
-    let inboxCtrl = new AbortController()
+    let reqId = 0
+    let inFlight: AbortController | null = null
     const load = () => {
-      snapCtrl.abort()
-      inboxCtrl.abort()
-      snapCtrl = new AbortController()
-      inboxCtrl = new AbortController()
-      const snapSignal = snapCtrl.signal
-      const inboxSignal = inboxCtrl.signal
-      // Resolve write as soon as snapshot returns so drawer Remove is ready with thumbs.
-      client.getSnapshot({ signal: snapSignal }).then((snapshot) => {
-        if (!live || snapSignal.aborted) return
+      const id = ++reqId
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      // Snapshot first so write mode (drawer Remove) is ready with thumbs, then inbox for the badge.
+      void client.getSnapshot({ signal: request.signal }).then((snapshot) => {
+        if (!live || id !== reqId) return
         noteShellWrite(snapshot.write === true)
-        return client.getInbox({ signal: inboxSignal }).then((inbox) => {
-          if (!live || inboxSignal.aborted) return
+        return client.getInbox({ signal: request.signal }).then((inbox) => {
+          if (!live || id !== reqId) return
           const queued = new Set(extractQueuedItems(inbox).map((row) => row.targetId).filter((id): id is string => Boolean(id)))
           const items = extractNeedsView(snapshot).items ?? []
           setNeeds(items.filter((item) => !queued.has(item.id) && !skippedNeeds.has(item.id)).length)
         })
       }).catch(() => {
-        if (!live || snapSignal.aborted) return
+        if (!live || id !== reqId) return
         noteShellWrite(false)
       })
     }
@@ -58,8 +56,7 @@ export function useShellMeta(): { needs: number; write: boolean } {
     const offLocal = subscribeShellRefresh(load)
     return () => {
       live = false
-      snapCtrl.abort()
-      inboxCtrl.abort()
+      inFlight?.abort()
       offLive()
       offLocal()
       skipEars.delete(onSkip)

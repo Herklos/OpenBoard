@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../../instances/context"
+import { subscribeBoardLive } from "../../instances/recovery"
+import { actionErrorMessage } from "../../board/card-model"
 import { useShellMeta } from "./shell-meta"
 import { Dialog } from "../ui"
 import { confirmBody, proposalCopy, targetLine, type ChatCard, type ChatTurnMessage } from "./orchestrator-model"
@@ -17,7 +19,11 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const [chat, setChat] = useState<ChatPayload>({})
   const [draft, setDraft] = useState("")
   const [sent, setSent] = useState("")
+  const [error, setError] = useState("")
+  const [sending, setSending] = useState(false)
+  const [acting, setActing] = useState(false)
   const [now] = useState(Date.now())
+  const loadRef = useRef<() => void>(() => {})
   useEffect(() => {
     if (!open || !token) return
     let stop = false
@@ -27,10 +33,10 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
         .then((body) => { if (!stop && body) setChat(body as ChatPayload) })
         .catch(() => {})
     }
+    loadRef.current = load
     load()
-    const timer = window.setInterval(load, 500)
-    const stopTimer = window.setTimeout(() => window.clearInterval(timer), 4000)
-    return () => { stop = true; window.clearInterval(timer); window.clearTimeout(stopTimer) }
+    const off = subscribeBoardLive(() => { if (!stop) load() })
+    return () => { stop = true; off(); loadRef.current = () => {} }
   }, [open, token])
   if (!open || Platform.OS !== "web") return null
   const messages = chat.messages ?? []
@@ -38,24 +44,44 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const canWrite = chat.write !== false && write
   const send = () => {
     const text = draft.trim()
-    if (!text || !canWrite) return
+    if (!text || !canWrite || sending) return
+    setSending(true)
+    setError("")
+    setSent("")
     void fetch("/api/chat", {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ text }),
-    }).then(() => {
+    }).then((res) => {
+      if (!res.ok) {
+        setError(`Could not send (${res.status})`)
+        return
+      }
       setDraft("")
       setSent("Sent")
       void client.getSnapshot().catch(() => {})
-      void fetch("/api/chat", { headers: { Authorization: `Bearer ${token}` } }).then((res) => res.json()).then((body) => setChat(body as ChatPayload))
-    }).catch(() => {})
+      loadRef.current()
+    }).catch(() => {
+      setError("Could not send")
+    }).finally(() => setSending(false))
   }
   const act = (proposal: ChatCard, reject: boolean) => {
+    if (acting) return
+    setActing(true)
+    setError("")
+    setSent("")
     const body = reject ? { action: "proposal_reject", proposalId: proposal.id, via: "web" } : confirmBody(proposal)
-    void client.postAction(body).then(() => {
+    void client.postAction(body).then((result) => {
+      const failed = actionErrorMessage(result)
+      if (failed) {
+        setError(failed)
+        return
+      }
       setSent(reject ? "Rejected" : "Sent")
-      void fetch("/api/chat", { headers: { Authorization: `Bearer ${token}` } }).then((res) => res.json()).then((body) => setChat(body as ChatPayload))
-    })
+      loadRef.current()
+    }).catch((reason) => {
+      setError(reason instanceof Error ? reason.message : "Action failed")
+    }).finally(() => setActing(false))
   }
   return (
     <Dialog open={open} onClose={onClose} title="Orchestrator" className="drawer" testID="orchestrator" focusSelector="textarea">
@@ -84,8 +110,8 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
                 {face.detail ? <p>{face.detail}</p> : null}
                 {canWrite && (face.confirm || face.reject) ? (
                   <div className="actions">
-                    {face.reject ? <button type="button" onClick={() => act(proposal, true)}>Reject</button> : null}
-                    {face.confirm ? <button type="button" onClick={() => act(proposal, false)}>Confirm</button> : null}
+                    {face.reject ? <button type="button" disabled={acting} onClick={() => act(proposal, true)}>Reject</button> : null}
+                    {face.confirm ? <button type="button" disabled={acting} onClick={() => act(proposal, false)}>Confirm</button> : null}
                   </div>
                 ) : null}
               </article>
@@ -93,10 +119,11 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
           })}
         </div>
         <div className="drawer-foot orch-foot">
+          {error ? <p role="alert">{error}</p> : null}
           <p role="status">{sent}</p>
           <div className="orch-compose" style={{ display: "flex", alignItems: "flex-end", gap: 8 }}>
-            <textarea rows={2} aria-label="Message" maxLength={2000} disabled={!canWrite} value={draft} onChange={(event) => { setDraft(event.target.value); setSent("") }} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); send() } }} style={{ flex: 1 }} />
-            <button type="button" disabled={!canWrite || !draft.trim()} onClick={send}>Send</button>
+            <textarea rows={2} aria-label="Message" maxLength={2000} disabled={!canWrite || sending} value={draft} onChange={(event) => { setDraft(event.target.value); setSent(""); setError("") }} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter") { event.preventDefault(); send() } }} style={{ flex: 1 }} />
+            <button type="button" disabled={!canWrite || sending || !draft.trim()} onClick={send}>Send</button>
           </div>
           <p className="meta orch-hint" style={{ textAlign: "left" }}>⌘Enter to send · ⌘J opens this panel anywhere</p>
         </div>

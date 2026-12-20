@@ -3,6 +3,7 @@ const path = require("path")
 
 const config = getDefaultConfig(__dirname)
 const sitemapStub = path.join(__dirname, "src/metro-sitemap-stub.js")
+const animatedStub = path.join(__dirname, "src/metro-animated-stub.js")
 
 const WEB_UNUSED_EXPORTS = new Set([
   "./views/useSitemap",
@@ -36,6 +37,15 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   const filePath = resolved && resolved.filePath ? resolved.filePath.replaceAll("\\", "/") : ""
   if (platform === "web" && /react-native(-web)?\/.*\/(VirtualizedList|VirtualizedSectionList|FlatList|SectionList|FillRateHelper)(\/|$)/.test(filePath)) {
     return { type: "sourceFile", filePath: sitemapStub }
+  }
+  if (
+    platform === "web"
+    && (
+      /\/exports\/Animated(?:\/index)?\.js$/.test(filePath)
+      || /\/vendor\/react-native\/Animated\/Animated\.js$/.test(filePath)
+    )
+  ) {
+    return { type: "sourceFile", filePath: animatedStub }
   }
   return resolved
 }

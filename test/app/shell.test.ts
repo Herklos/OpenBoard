@@ -2,6 +2,13 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { getNavItems, resolveActiveTab } from "../../apps/openboard/src/components/shell/nav.ts"
+import {
+  noteStreamReset,
+  recoveryRestarting,
+  registerRecoveryJob,
+  subscribeRecovery,
+} from "../../apps/openboard/src/instances/recovery.ts"
+import { bootWebSession, consumeBootSearch, hashToAppPath } from "../../apps/openboard/src/auth/hash-boot.ts"
 
 test("getNavItems returns 5 desktop topbar tabs and 4 phone bottom tabs", () => {
   const desktop = getNavItems("topbar", "web")
@@ -36,6 +43,7 @@ test("search dialog lets Tab move focus and needs actions stay write-gated", () 
   assert.match(search, /ArrowDown/)
   assert.match(search, /ArrowUp/)
   assert.match(search, /Enter/)
+  assert.match(search, /<Dialog open=\{open/)
   const shell = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
   assert.doesNotMatch(shell, /data-home/)
   assert.doesNotMatch(shell, /homeScreen/)
@@ -43,6 +51,8 @@ test("search dialog lets Tab move focus and needs actions stay write-gated", () 
   assert.match(shell, /openPanel\("orchestrator"\)/)
   assert.match(shell, /hydrated \? "app-shell"/)
   assert.match(shell, /orchestrator/)
+  assert.match(shell, /ask-bar/)
+  assert.match(shell, /<Dialog open=\{panel === "help"/)
   const need = readFileSync(new URL("../../apps/openboard/src/needs/NeedCard.tsx", import.meta.url), "utf8")
   assert.match(need, /writeMode && writes\.length && !queued/)
   assert.match(need, /ok && action\.verb === "approve"/)
@@ -51,13 +61,16 @@ test("search dialog lets Tab move focus and needs actions stay write-gated", () 
   assert.match(board, /dataSet: \{ doneMenu: "1" \}/)
   assert.match(board, /Done cards shown for/)
   assert.match(board, /doneOpen/)
+  assert.match(board, /role="dialog"/)
 })
 
 test("Dialog traps focus, restores it, and marks the shell inert", () => {
   const dialog = readFileSync(new URL("../../apps/openboard/src/components/ui/dialog.tsx", import.meta.url), "utf8")
   assert.match(dialog, /holdPage/)
   assert.match(dialog, /setAttribute\("inert"/)
-  assert.match(dialog, /back\?\.focus\(\)/)
+  assert.match(dialog, /function focusOpener\(/)
+  assert.match(dialog, /focusOpener\(previous\)/)
+  assert.match(dialog, /node\.isConnected[\s\S]*node\.focus\(\)/)
   assert.match(dialog, /event\.key !== "Tab"/)
   assert.match(dialog, /aria-modal/)
   const context = readFileSync(new URL("../../apps/openboard/src/instances/context.tsx", import.meta.url), "utf8")
@@ -65,4 +78,72 @@ test("Dialog traps focus, restores it, and marks the shell inert", () => {
   assert.match(context, /if \(!stopAuth\(error\)\) return/)
   assert.match(context, /authFailed = true/)
   assert.match(context, /authFailed \|\| ctrl\.signal\.aborted/)
+})
+
+test("clean #/board boot clears a stale ob-boot-search scope from an earlier boot", () => {
+  const store = new Map<string, string>()
+  const env = {
+    location: { pathname: "/", search: "", hash: "#/board?scope=bugs" },
+    history: { replaceState: () => {} },
+    storage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+      removeItem: (key: string) => { store.delete(key) },
+    },
+  }
+  const first = bootWebSession(env)
+  assert.equal(first.redirectPath, "/board?scope=bugs")
+  assert.equal(store.get("ob-boot-search"), "scope=bugs")
+  const clean = bootWebSession({
+    ...env,
+    location: { pathname: "/", search: "", hash: "#/board" },
+  })
+  assert.equal(clean.redirectPath, "/board")
+  assert.equal(store.get("ob-boot-search") || "", "")
+  assert.equal(consumeBootSearch(), "")
+})
+
+test("bare #card= and #record= hashes preserve the current screen pathname", () => {
+  assert.equal(hashToAppPath("#card=T-1", "/needs"), "/needs?card=T-1")
+  assert.equal(hashToAppPath("#record=D-1", "/product/context"), "/product/context?card=D-1")
+  assert.equal(hashToAppPath("#card=T-1", "/activity"), "/activity?card=T-1")
+  assert.equal(hashToAppPath("#card=T-1"), "/board?card=T-1")
+  assert.equal(hashToAppPath("#t=secret&card=T-1", "/needs"), "/needs?card=T-1")
+})
+
+test("restart banner stays up until a delayed recovery refresh settles", async () => {
+  let resolveJob!: () => void
+  const job = new Promise<void>((resolve) => { resolveJob = resolve })
+  const stop = registerRecoveryJob(() => job)
+  const seen: boolean[] = []
+  const unsub = subscribeRecovery(() => { seen.push(recoveryRestarting()) })
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(recoveryRestarting(), true)
+  resolveJob()
+  await job
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), false)
+  assert.ok(seen.includes(true))
+  assert.equal(seen.at(-1), false)
+  stop()
+  unsub()
+})
+
+test("restart banner clears after a failed recovery refresh settles", async () => {
+  const stop = registerRecoveryJob(async () => {
+    throw new Error("refresh failed")
+  })
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), false)
+  stop()
+  const activity = readFileSync(new URL("../../apps/openboard/src/activity/use-activity-data.ts", import.meta.url), "utf8")
+  assert.match(activity, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
+  const agents = readFileSync(new URL("../../apps/openboard/src/agents/use-agents-data.ts", import.meta.url), "utf8")
+  assert.match(agents, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
+  const needs = readFileSync(new URL("../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
+  assert.match(needs, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
 })

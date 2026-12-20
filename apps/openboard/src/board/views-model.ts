@@ -1,4 +1,7 @@
+const FILTER_KEYS = ["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "release", "released"] as const
 const KEYS = ["scope", "q", "epic", "agent", "type", "blocked", "done", "tab"]
+
+export type ViewRow = { name: string; query: string }
 
 export function norm(query: string): string {
   const params = new URLSearchParams(String(query || "").replace(/^\?/, ""))
@@ -13,4 +16,43 @@ export function norm(query: string): string {
   return [...next.entries()].sort(([a], [b]) => a.localeCompare(b))
     .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
     .join("&")
+}
+
+export function explicitRouteState(search: string, bootQuery = ""): boolean {
+  const here = new URLSearchParams(String(search || "").replace(/^\?/, ""))
+  if (FILTER_KEYS.some((key) => here.has(key))) return true
+  if (!bootQuery) return false
+  const boot = new URLSearchParams(bootQuery)
+  return FILTER_KEYS.some((key) => boot.has(key))
+}
+
+export function mergeViewQuery(currentSearch: string, viewQuery: string): string {
+  const current = new URLSearchParams(String(currentSearch || "").replace(/^\?/, ""))
+  const incoming = new URLSearchParams(String(viewQuery || "").replace(/^\?/, ""))
+  for (const key of FILTER_KEYS) current.delete(key)
+  for (const [key, value] of incoming.entries()) {
+    if (value) current.set(key, value)
+  }
+  if (current.get("tab") === "roadmap") {
+    current.delete("tab")
+    current.set("view", "roadmap")
+  }
+  return current.toString()
+}
+
+export function shouldDropLocalAfterShare(localName: string, boardRows: ViewRow[]): boolean {
+  return boardRows.some((row) => row.name === localName)
+}
+
+export function shouldConfirmBoardDelete(goneName: string, boardRows: ViewRow[]): boolean {
+  return !boardRows.some((row) => row.name === goneName)
+}
+
+export function applyDefaultView(args: {
+  explicit: boolean
+  selectedWhileLoading: boolean
+  query: string
+}): string | null {
+  if (args.explicit || args.selectedWhileLoading) return null
+  return args.query || null
 }

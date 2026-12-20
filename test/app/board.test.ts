@@ -36,7 +36,14 @@ import {
   createActionGuard,
   timelineAfterEventsPage,
 } from "../../apps/openboard/src/board/card-model.ts"
-import { norm } from "../../apps/openboard/src/board/views-model.ts"
+import {
+  applyDefaultView,
+  explicitRouteState,
+  mergeViewQuery,
+  norm,
+  shouldConfirmBoardDelete,
+  shouldDropLocalAfterShare,
+} from "../../apps/openboard/src/board/views-model.ts"
 
 function mockFetch(responseBody: unknown): { fetch: FetchLike; urls: string[] } {
   const urls: string[] = []
@@ -410,4 +417,45 @@ test("saved view norm keeps ampersands in q and persists roadmap as tab", () => 
   assert.match(card, /write \? card\.attention\?\.action/)
   const view = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
   assert.match(view, /if \(!write \|\| busyRef\.current\) return/)
+})
+
+test("share refusal keeps the local browser-only view until the board list confirms it", () => {
+  assert.equal(shouldDropLocalAfterShare("Mine", [{ name: "Other", query: "scope=bugs" }]), false)
+  assert.equal(shouldDropLocalAfterShare("Mine", [{ name: "Mine", query: "scope=bugs" }]), true)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /shouldDropLocalAfterShare\(row\.name, synced\.list\)/)
+  assert.match(source, /setViewError\(failed\)/)
+  assert.match(source, /Share is still waiting on the server/)
+  assert.match(source, /await load\(row\.name\)/)
+})
+
+test("board-view delete reconciles against the authoritative list and restores Undo", () => {
+  assert.equal(shouldConfirmBoardDelete("Ops", [{ name: "Ops", query: "scope=ops" }]), false)
+  assert.equal(shouldConfirmBoardDelete("Ops", [{ name: "Bugs", query: "scope=bugs" }]), true)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /load\(undefined, row\.name\)/)
+  assert.match(source, /setToast\(\{ row, where: "board" \}\)/)
+  assert.match(source, /data-toast-undo/)
+  assert.match(source, /toast\.where === "browser"/)
+  assert.match(source, /action: "save_view", name: toast\.row\.name/)
+})
+
+test("explicit Roadmap and release links are not overridden by saved defaults", () => {
+  assert.equal(explicitRouteState("view=roadmap&release=R-1"), true)
+  assert.equal(explicitRouteState("tab=roadmap"), true)
+  assert.equal(explicitRouteState("scope=bugs"), true)
+  assert.equal(explicitRouteState(""), false)
+  assert.equal(explicitRouteState("", "scope=bugs"), true)
+  assert.equal(applyDefaultView({ explicit: true, selectedWhileLoading: false, query: "scope=ops" }), null)
+  assert.equal(applyDefaultView({ explicit: false, selectedWhileLoading: true, query: "scope=ops" }), null)
+  assert.equal(applyDefaultView({ explicit: false, selectedWhileLoading: false, query: "scope=ops" }), "scope=ops")
+  assert.equal(mergeViewQuery("view=roadmap&release=R-1&card=T-1", "scope=bugs"), "card=T-1&scope=bugs")
+  assert.equal(mergeViewQuery("foo=1&card=T-1", "tab=roadmap&scope=ops").includes("view=roadmap"), true)
+  assert.equal(mergeViewQuery("foo=1&card=T-1", "tab=roadmap&scope=ops").includes("card=T-1"), true)
+  assert.equal(mergeViewQuery("foo=1&card=T-1", "tab=roadmap&scope=ops").includes("foo=1"), true)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /explicitRouteState\(location\.search/)
+  assert.match(source, /selectedWhileLoading\.current/)
+  assert.match(source, /mergeViewQuery\(location\.search, merged\)/)
+  assert.match(source, /filtersOn\(\) \|\| selectedWhileLoading\.current/)
 })

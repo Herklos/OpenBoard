@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { Modal, Platform, Pressable, Text, View } from "react-native"
 import { attachmentLightboxOpen } from "../../board/attachments"
 import { domClass, webAttrs } from "../../web-attrs"
@@ -10,6 +11,7 @@ import { dialogStyle } from "./styles"
 const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
 const INERT = ["[data-testid='app-shell']"]
 let inertDepth = 0
+const layers: { onKey: (event: KeyboardEvent) => void }[] = []
 
 function lightboxUp(): boolean {
   if (attachmentLightboxOpen()) return true
@@ -27,29 +29,56 @@ function holdPage(): () => void {
   }
 }
 
+/** Re-find the opener after React replaces the DOM node on close. */
+function focusOpener(node: HTMLElement | null) {
+  if (!node) return
+  if (node.isConnected) { node.focus(); return }
+  const slot = node.closest?.("[data-slot]")?.getAttribute("data-slot")
+  const testid = node.getAttribute("data-testid") || node.closest?.("[data-testid]")?.getAttribute("data-testid")
+  const aria = node.getAttribute("aria-label")
+  const id = node.id
+  const next = (
+    (slot && document.querySelector(`[data-slot='${slot}'] button, [data-slot='${slot}'] [href], [data-slot='${slot}'] [role='button'], [data-slot='${slot}'] [tabindex]:not([tabindex='-1'])`))
+    || (testid && document.querySelector(`[data-testid='${testid}']`))
+    || (id && document.getElementById(id))
+    || (aria && document.querySelector(`[aria-label=${JSON.stringify(aria)}]`))
+  )
+  if (next instanceof HTMLElement) next.focus()
+}
+
 export type DialogProps = {
   open: boolean
   onClose: () => void
   title?: string
   testID?: string
   asSheet?: boolean
+  /** Desktop default is centered; `"top"` pins the panel (Search uses top: 80 / phone top: 0). */
+  placement?: "center" | "top"
   className?: string
   focusSelector?: string
   children?: ReactNode
 }
 
-export function Dialog({ open, onClose, title, testID, asSheet, className, focusSelector, children }: DialogProps) {
+export function Dialog({ open, onClose, title, testID, asSheet, placement = "center", className, focusSelector, children }: DialogProps) {
   const { theme } = useTheme()
   const { isPhone } = useViewport()
   const insets = useSafeAreaInsets()
   const sheetLayout = asSheet ?? isPhone
+  const top = placement === "top"
   const sheet = dialogStyle(theme, { isPhone: sheetLayout })
   const name = title?.trim() || "Dialog"
   const openerRef = useRef<HTMLElement | null>(null)
+  const wasOpen = useRef(false)
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  // Capture the opener before children mount/autoFocus replace document.activeElement.
+  if (open && !wasOpen.current && Platform.OS === "web" && typeof document !== "undefined") {
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  }
+  wasOpen.current = open
   useEffect(() => {
     if (!open || Platform.OS !== "web") return
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    openerRef.current = previous
+    const previous = openerRef.current
     const release = holdPage()
     const root = () => {
       const node = document.querySelector(testID ? `[data-testid='${testID}']` : "[role='dialog']")
@@ -70,26 +99,34 @@ export function Dialog({ open, onClose, title, testID, asSheet, className, focus
       tries += 1
       if (focusFirst() || tries >= 20) window.clearInterval(timer)
     }, 20)
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" || event.code === "Escape") {
-        if (lightboxUp()) {
-          event.stopPropagation()
-          window.dispatchEvent(new Event("ob-close-light"))
+    const layer = {
+      onKey: (event: KeyboardEvent) => {
+        if (event.key === "Escape" || event.code === "Escape") {
+          if (event.defaultPrevented) return
+          if (lightboxUp()) {
+            event.preventDefault()
+            event.stopPropagation()
+            window.dispatchEvent(new Event("ob-close-light"))
+            return
+          }
+          event.preventDefault()
+          closeRef.current()
           return
         }
+        if (event.key !== "Tab") return
+        const list = nodes()
+        if (!list.length) { event.preventDefault(); return }
+        const active = document.activeElement
+        const index = active instanceof HTMLElement ? list.indexOf(active) : -1
         event.preventDefault()
-        onClose()
-        return
-      }
-      if (event.key !== "Tab") return
-      const list = nodes()
-      if (!list.length) { event.preventDefault(); return }
-      const first = list[0]!
-      const last = list[list.length - 1]!
-      const active = document.activeElement
-      const inside = active instanceof Node && root()?.contains(active)
-      if (event.shiftKey && (active === first || !inside)) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && (active === last || !inside)) { event.preventDefault(); first.focus() }
+        if (event.shiftKey) (index <= 0 ? list[list.length - 1] : list[index - 1])!.focus()
+        else (index < 0 || index >= list.length - 1 ? list[0] : list[index + 1])!.focus()
+      },
+    }
+    layers.push(layer)
+    const onKey = (event: KeyboardEvent) => {
+      if (layers[layers.length - 1] !== layer) return
+      layer.onKey(event)
     }
     window.addEventListener("keydown", onKey)
     const label = () => {
@@ -106,20 +143,65 @@ export function Dialog({ open, onClose, title, testID, asSheet, className, focus
     return () => {
       window.clearInterval(timer)
       window.removeEventListener("keydown", onKey)
+      const at = layers.indexOf(layer)
+      if (at >= 0) layers.splice(at, 1)
       window.clearInterval(pulse)
       window.clearTimeout(stop)
       release()
-      const back = openerRef.current?.isConnected ? openerRef.current : previous?.isConnected ? previous : null
-      back?.focus()
+      focusOpener(previous)
     }
-  }, [open, onClose, name, testID, focusSelector])
+  }, [open, name, testID, focusSelector])
   if (!open) return null
+  const justify = top ? "flex-start" : sheetLayout ? "flex-end" : "center"
+  const panelStyle = sheetLayout
+    ? top
+      ? { marginHorizontal: 0, flex: 1, alignSelf: "stretch" as const, borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: 16 + insets.bottom }
+      : { marginHorizontal: 0, paddingBottom: 16 + insets.bottom }
+    : { marginHorizontal: 16, ...(top ? { marginTop: 80 } : {}) }
+  const panel = (
+    <View style={{ flex: 1, justifyContent: justify }}>
+      {Platform.OS === "web" ? (
+        <div className="dialog-back" aria-hidden="true" onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)" }} />
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onClose} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.45)" }} />
+      )}
+      <View
+        testID={testID}
+        accessibilityLabel={name}
+        ref={domClass(className || "dialog")}
+        {...webAttrs({ role: "dialog", "aria-modal": "true", "aria-label": name, tabIndex: -1 })}
+        style={[sheet, panelStyle]}
+      >
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: title ? 12 : 0 }}>
+          {title ? (
+            <Text accessibilityRole="header" style={{ flex: 1, color: theme.colors.ink, fontSize: theme.typography.card.fontSize, lineHeight: theme.typography.card.lineHeight }}>
+              {title}
+            </Text>
+          ) : (
+            <View style={{ flex: 1 }} />
+          )}
+          <Button variant="ghost" size="sm" accessibilityLabel="Close" onPress={onClose}>
+            Close
+          </Button>
+        </View>
+        {children}
+      </View>
+    </View>
+  )
+  // Web: portal avoids RNW ModalFocusTrap stealing focus on close.
+  if (Platform.OS === "web" && typeof document !== "undefined") {
+    return createPortal(
+      <div style={{ position: "fixed", inset: 0, zIndex: 40, display: "flex", flexDirection: "column" }}>{panel}</div>,
+      document.body,
+    )
+  }
   return (
     <Modal
       visible
       transparent
-      animationType={Platform.OS === "web" ? "none" : sheetLayout ? "slide" : "fade"}
+      animationType={sheetLayout && !top ? "slide" : "fade"}
       accessibilityViewIsModal
+      accessibilityLabel={name}
       onRequestClose={() => {
         if (lightboxUp()) {
           window.dispatchEvent(new Event("ob-close-light"))
@@ -128,37 +210,7 @@ export function Dialog({ open, onClose, title, testID, asSheet, className, focus
         onClose()
       }}
     >
-      <View style={{ flex: 1, justifyContent: sheetLayout ? "flex-end" : "center" }}>
-        {Platform.OS === "web" ? (
-          <div aria-hidden="true" onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.45)" }} />
-        ) : (
-          <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" onPress={onClose} style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: "rgba(0,0,0,0.45)" }} />
-        )}
-        <View
-          testID={testID}
-          accessibilityLabel={name}
-          ref={domClass(className || "")}
-          {...webAttrs({ role: "dialog", "aria-modal": "true", "aria-label": name, tabIndex: -1 })}
-          style={[
-            sheet,
-            sheetLayout ? { marginHorizontal: 0, paddingBottom: 16 + insets.bottom } : { marginHorizontal: 16 },
-          ]}
-        >
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: title ? 12 : 0 }}>
-            {title ? (
-              <Text accessibilityRole="header" style={{ flex: 1, color: theme.colors.ink, fontSize: theme.typography.card.fontSize, lineHeight: theme.typography.card.lineHeight }}>
-                {title}
-              </Text>
-            ) : (
-              <View style={{ flex: 1 }} />
-            )}
-            <Button variant="ghost" size="sm" accessibilityLabel="Close" onPress={onClose}>
-              Close
-            </Button>
-          </View>
-          {children}
-        </View>
-      </View>
+      {panel}
     </Modal>
   )
 }

@@ -69,7 +69,7 @@ export function AgentsView() {
           <Text style={ink}>{data.runnerEvents.length ? data.runnerEvents.map((line) => line.text).join("\n") : "No runner events."}</Text>
         </Card>
       </ScrollView>
-      <CardDetailSheet cardId={cardId} onClose={() => setCardId(null)} />
+      <CardDetailSheet cardId={cardId} onClose={() => setCardId(null)} onOpen={setCardId} />
       <SessionLogSheet sessionId={sessionId} onClose={() => setSessionId(null)} />
     </View>
   )
