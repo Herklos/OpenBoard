@@ -4,8 +4,9 @@ import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { formatAge, type RefusedItem } from "./model"
 
-export function RejectedSection({ items, busy, onOpen, onRetry, onDismiss }: {
+export function RejectedSection({ items, writeMode, busy, onOpen, onRetry, onDismiss }: {
   items: RefusedItem[]
+  writeMode: boolean
   busy: boolean
   onOpen: (id: string) => void
   onRetry: (id: string) => void
@@ -29,9 +30,9 @@ export function RejectedSection({ items, busy, onOpen, onRetry, onDismiss }: {
               {item.ageMs ? <Text style={muted}>{formatAge(item.ageMs / 1000)}</Text> : null}
             </View>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], marginTop: theme.space[2] }}>
-              <Button size="sm" disabled={busy} onPress={() => onRetry(item.id)}>Retry</Button>
+              <Button size="sm" disabled={busy || !writeMode} onPress={() => onRetry(item.id)}>Retry</Button>
               {item.target ? <Button size="sm" variant="secondary" onPress={() => onOpen(item.target)}>Open card</Button> : null}
-              <Button size="sm" variant="ghost" disabled={busy} onPress={() => onDismiss(item.id)}>Dismiss</Button>
+              <Button size="sm" variant="ghost" disabled={busy || !writeMode} onPress={() => onDismiss(item.id)}>Dismiss</Button>
               <Button size="sm" variant="ghost" onPress={() => setOpen(shown ? null : item.id)}>{shown ? "Hide" : "Details"}</Button>
             </View>
             {shown ? (
@@ -41,6 +42,7 @@ export function RejectedSection({ items, busy, onOpen, onRetry, onDismiss }: {
                 {item.path ? <Text style={muted}>{item.path}</Text> : null}
               </View>
             ) : null}
+            {!writeMode ? <Text style={{ ...muted, marginTop: theme.space[2] }}>Read-only. Retry and dismiss are unavailable.</Text> : null}
           </Card>
         )
       })}

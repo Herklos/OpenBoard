@@ -2,10 +2,13 @@ import type { Inbox, InboxItem, NeedItem, NeedOption, NeedsView, SettledRow, Sna
 
 export type NeedSection = "stuck" | "approval" | "blocked" | "question"
 
+export type ActionBody = Record<string, unknown>
+
 export type NeedAction = {
   verb: "approve" | "reject" | "choose" | "requeue"
   label: string
   needsNote: boolean
+  optionalNote?: boolean
   option?: string
 }
 
@@ -103,7 +106,7 @@ export function resolveNeedActions(item: NeedItem): NeedAction[] {
     out.push({ verb: "approve", label: "Approve", needsNote: false })
     out.push({ verb: "reject", label: "Reject", needsNote: true })
   }
-  if (item.requeueable === true && out.length < 3) out.push({ verb: "requeue", label: "Requeue", needsNote: false })
+  if (item.requeueable === true && out.length < 3) out.push({ verb: "requeue", label: "Requeue", needsNote: false, optionalNote: true })
   return out
 }
 
@@ -156,8 +159,9 @@ export async function runBulkApprove(
   return { failed }
 }
 
-export function buildRequeuePayload(item: NeedItem): Record<string, unknown> {
-  return { action: "requeue", id: item.id }
+export function buildRequeuePayload(item: NeedItem, note?: string): ActionBody {
+  const trimmed = note?.trim() ?? ""
+  return { action: "requeue", id: item.id, ...(trimmed ? { note: trimmed } : {}) }
 }
 
 export function buildAnswerPayload(item: NeedItem, text: string): Record<string, unknown> | null {

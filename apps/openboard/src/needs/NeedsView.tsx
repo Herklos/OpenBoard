@@ -90,8 +90,8 @@ export function NeedsView() {
         {showSettled ? (
           <SettledSection view={data.settled} writeMode={data.writeMode} busy={!!data.busyKey} onOpen={setCardId} onAction={data.runAction} />
         ) : null}
-        <RejectedSection items={data.refused} busy={!!data.busyKey} onOpen={setCardId} onRetry={data.retryRejected} onDismiss={data.dismissRejected} />
-        {!data.loading && !visible.length && !data.refused.length && !(showSettled && data.settled?.rows?.length) ? (
+        <RejectedSection items={data.refused} writeMode={data.writeMode} busy={!!data.busyKey} onOpen={setCardId} onRetry={data.retryRejected} onDismiss={data.dismissRejected} />
+        {!data.loading && !visible.length && !data.refused.length && !(showSettled && data.settled?.rows?.length) && !((data.suggestions?.count ?? 0) > 0) ? (
           <Card>
             <Text style={{ ...ink, fontWeight: "700" }}>Nothing needs you</Text>
             <Text style={muted}>Approvals, questions, and blockers will show up here.</Text>

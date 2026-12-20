@@ -32,6 +32,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
   const [error, setError] = useState<string | null>(null)
   const loadRef = useRef<(() => void) | null>(null)
   const generation = useRef(0)
+  const lastKeyRef = useRef("")
   const { range, filter, q } = query
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
@@ -45,6 +46,12 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
+      const key = `${range}|${filter}|${q}`
+      if (lastKeyRef.current !== key) {
+        lastKeyRef.current = key
+        setRows([])
+        setPage(null)
+      }
       setLoading(true)
       client.getActivity({ range, filter, q: q || undefined, signal: request.signal }).then((next) => {
         if (!live || id !== reqId) return

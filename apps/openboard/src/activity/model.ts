@@ -83,7 +83,7 @@ export function groupActivityByDay(rows: ActivityRow[], days: ActivityDay[]): Ac
 
 export function formatActivitySentence(row: ActivityRow): string {
   const name = row.who?.name || row.actor
-  if (row.signal && row.card) return `${row.actor} created ${row.card} from signal ${row.signal}`
+  if (row.signal && row.card) return `${name} created ${row.card} from signal ${row.signal}`
   if (row.kind === "runner" && row.eventCount > 1) return `${row.summary} ×${row.eventCount}`
   if (row.card && row.verb && row.verb !== "updated") return `${name} ${row.verb} ${row.card}`
   if (row.card) return `${name} ${row.verb || "updated"} ${row.card}`

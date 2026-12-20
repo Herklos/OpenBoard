@@ -97,8 +97,8 @@ test("groupActivityByDay filters tool-only rows and aggregates day stats", () =>
 
 test("activity sentence and formatting helpers", () => {
   assert.equal(
-    formatActivitySentence({ ts: "", day: "", clock: "", kind: "signal", card: "TASK-9", signal: "SIG-1", actor: "planner", summary: "", eventCount: 1 }),
-    "planner created TASK-9 from signal SIG-1",
+    formatActivitySentence({ ts: "", day: "", clock: "", kind: "signal", card: "TASK-9", signal: "SIG-1", actor: "System", who: { kind: "system", name: "OpenBoard" }, summary: "", eventCount: 1 }),
+    "OpenBoard created TASK-9 from signal SIG-1",
   )
   assert.equal(
     formatActivitySentence({ ts: "", day: "", clock: "", kind: "runner", card: null, actor: "runner", summary: "Runner paused", eventCount: 2 }),

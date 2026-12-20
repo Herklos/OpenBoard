@@ -198,6 +198,8 @@ test("needs action payload builders enforce required fields and match server con
     note: "Not now",
   })
   assert.deepEqual(buildRequeuePayload({ id: "TASK-3", requeueable: true }), { action: "requeue", id: "TASK-3" })
+  assert.deepEqual(buildRequeuePayload({ id: "TASK-3", requeueable: true }, "  "), { action: "requeue", id: "TASK-3" })
+  assert.deepEqual(buildRequeuePayload({ id: "TASK-3", requeueable: true }, " Try the other runner "), { action: "requeue", id: "TASK-3", note: "Try the other runner" })
 
   const qItem: NeedItem = { id: "TASK-5", question: { ref: 2, text: "Which region?" } }
   assert.equal(buildAnswerPayload(qItem, " "), null)

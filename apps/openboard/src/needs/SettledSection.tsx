@@ -3,14 +3,14 @@ import { Pressable, Text, TextInput, View } from "react-native"
 import type { SettledRow, SettledView } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
-import { buildOverrulePayload, buildSettledAckPayload } from "./model"
+import { buildOverrulePayload, buildSettledAckPayload, type ActionBody } from "./model"
 
 export function SettledSection({ view, writeMode, busy, onOpen, onAction }: {
   view: SettledView | null
   writeMode: boolean
   busy: boolean
   onOpen: (id: string) => void
-  onAction: (key: string, payload: Record<string, unknown>) => void
+  onAction: (key: string, body: ActionBody) => Promise<boolean>
 }) {
   const { theme } = useTheme()
   const rows = view?.rows ?? []
@@ -28,14 +28,15 @@ export function SettledSection({ view, writeMode, busy, onOpen, onAction }: {
   const rate = Math.round((week?.overruleRate ?? 0) * 100)
   const title = "Handled without you"
 
-  const overrule = (row: SettledRow) => {
+  const overrule = async (row: SettledRow) => {
     const payload = buildOverrulePayload(row, draft, sendBack && row.canSendBack === true)
     if (!payload) {
       setLocalError("Write an answer.")
       return
     }
     setLocalError("")
-    onAction(`overrule:${row.seq}`, payload)
+    const ok = await onAction(`overrule:${row.seq}`, payload)
+    if (!ok) return
     setEditing(null)
     setDraft("")
   }
