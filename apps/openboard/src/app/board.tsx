@@ -27,12 +27,14 @@ export default function BoardScreen() {
   const paramRoadmap = { release: one(params.release), released: one(params.released) === "1" || one(params.released) === "true" }
   const paramFilterKey = JSON.stringify(serializeBoardParams(paramQuery, "board", null))
   const roadmapKey = `${paramRoadmap.release}|${paramRoadmap.released ? 1 : 0}`
-  const [query, setQuery] = useState(paramQuery)
-  const [view, setView] = useState<"board" | "roadmap">(paramView)
-  const [cardId, setCardId] = useState<string | null>(paramCard)
-  const [roadmap, setRoadmap] = useState(paramRoadmap)
-  const prevParamFilterKeyRef = useRef(paramFilterKey)
-  const prevRoadmapKeyRef = useRef(roadmapKey)
+  const defaultQuery = parseBoardQuery({})
+  const defaultFilterKey = JSON.stringify(serializeBoardParams(defaultQuery, "board", null))
+  const [query, setQuery] = useState(defaultQuery)
+  const [view, setView] = useState<"board" | "roadmap">("board")
+  const [cardId, setCardId] = useState<string | null>(null)
+  const [roadmap, setRoadmap] = useState({ release: "", released: false })
+  const prevParamFilterKeyRef = useRef(defaultFilterKey)
+  const prevRoadmapKeyRef = useRef("|0")
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans, fontSize: theme.typography.body.fontSize }
 
   useEffect(() => {

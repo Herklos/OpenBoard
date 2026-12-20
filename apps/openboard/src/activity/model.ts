@@ -72,7 +72,39 @@ export function serializeActivityParams(query: ActivityQueryState, session: stri
   return out
 }
 
-export function readActivityRoute(input?: Record<string, string | string[] | undefined>): { query: ActivityQueryState; session: string | null; card: string | null } {
+export type ActivityRouteState = { query: ActivityQueryState; session: string | null; card: string | null }
+
+export const DEFAULT_ACTIVITY_ROUTE: ActivityRouteState = { query: { range: "24h", filter: "all", q: "" }, session: null, card: null }
+
+export function reconcileActivityRoute(prev: ActivityRouteState, incoming: ActivityRouteState, draftText: string): { queryChanged: boolean; qChanged: boolean; text: string } {
+  const qChanged = prev.query.q !== incoming.query.q
+  const queryChanged = prev.query.range !== incoming.query.range || prev.query.filter !== incoming.query.filter || qChanged
+  return { queryChanged, qChanged, text: qChanged ? incoming.query.q : draftText }
+}
+
+export function nextActivitySyncAction(
+  prevIncoming: ActivityRouteState,
+  incoming: ActivityRouteState,
+  local: ActivityRouteState,
+  draftText = local.query.q,
+  pendingWrite: ActivityRouteState | null = null,
+): { action: "apply-incoming"; queryChanged: boolean; qChanged: boolean; text: string } | { action: "ack-local" } | { action: "set-params"; params: Record<string, string> } | { action: "noop" } {
+  const incomingKey = JSON.stringify(incoming)
+  if (pendingWrite && JSON.stringify(pendingWrite) === incomingKey) return { action: "ack-local" }
+  const prevKey = JSON.stringify(prevIncoming)
+  if (prevKey !== incomingKey) {
+    const rec = reconcileActivityRoute(prevIncoming, incoming, draftText)
+    return { action: "apply-incoming", queryChanged: rec.queryChanged, qChanged: rec.qChanged, text: rec.text }
+  }
+  const next = activityRouteParams(local.query, local.session, local.card)
+  const current = activityRouteParams(incoming.query, incoming.session, incoming.card)
+  if (next.range === current.range && next.filter === current.filter && next.q === current.q && next.session === current.session && next.card === current.card) {
+    return { action: "noop" }
+  }
+  return { action: "set-params", params: next }
+}
+
+export function readActivityRoute(input?: Record<string, string | string[] | undefined>): ActivityRouteState {
   const source = input ?? {}
   const session = first(source.session)
   const card = first(source.card)

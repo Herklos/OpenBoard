@@ -4,6 +4,16 @@ const path = require("path")
 const config = getDefaultConfig(__dirname)
 const sitemapStub = path.join(__dirname, "src/metro-sitemap-stub.js")
 
+const WEB_UNUSED_EXPORTS = new Set([
+  "./views/useSitemap",
+  "./layouts/Tabs",
+  "./layouts/experimental-stack",
+  "./react-navigation/native-stack",
+  "./react-navigation/native-stack/views/headerAppearance",
+  "./layouts/createBaseTabProps",
+  "./layouts/createNativeStackProps",
+])
+
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   const name = moduleName.replaceAll("\\", "/")
   if (
@@ -12,6 +22,15 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     || name.endsWith("/views/Unmatched") || name.endsWith("/views/Unmatched.js")
   ) {
     return { type: "sourceFile", filePath: sitemapStub }
+  }
+  const origin = (context.originModulePath || "").replaceAll("\\", "/")
+  if (platform === "web") {
+    if (origin.endsWith("/expo-router/build/exports.js") && WEB_UNUSED_EXPORTS.has(name)) {
+      return { type: "sourceFile", filePath: sitemapStub }
+    }
+    if (name === "../react-navigation/bottom-tabs" && (origin.endsWith("/expo-router/build/views/ErrorBoundary.js") || origin.endsWith("/expo-router/build/views/Toast.js"))) {
+      return { type: "sourceFile", filePath: sitemapStub }
+    }
   }
   return context.resolveRequest(context, moduleName, platform)
 }

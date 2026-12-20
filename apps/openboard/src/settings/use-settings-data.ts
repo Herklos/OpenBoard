@@ -26,7 +26,7 @@ const EMPTY_ROUTING: RoutingSummary = { mode: "", label: "Not set", threshold: n
 const EMPTY_LIMIT: RunnerLimitSummary = { dailyLimit: null, cost: null, startsToday: 0, paused: false }
 
 export function useSettingsData(): SettingsData {
-  const { client } = useInstances()
+  const { client, booted } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [writeMode, setWriteMode] = useState(false)
@@ -38,6 +38,7 @@ export function useSettingsData(): SettingsData {
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
+    if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -80,7 +81,7 @@ export function useSettingsData(): SettingsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client])
+  }, [client, booted])
 
   return { loading, error, writeMode, routing, limit, chains, storage, refresh }
 }

@@ -69,7 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   )
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+    <View testID="app-shell" style={{ flex: 1, backgroundColor: theme.colors.bg }}>
       <View
         style={{
           paddingTop: insets.top,

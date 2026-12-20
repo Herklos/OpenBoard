@@ -11,5 +11,5 @@ export async function openChrome(browser: string, key: string) {
     }
     return false
   }
-  return { send, read, until, close: async () => { ws.close(); await page.close() } }
+  return { ws, send, read, until, close: async () => { ws.close(); await page.close() } }
 }

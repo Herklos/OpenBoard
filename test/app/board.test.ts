@@ -316,6 +316,15 @@ test("card detail clears the note after success and keeps the ready error banner
   assert.doesNotMatch(roadmap, /stageLabel\("done"\)/)
 })
 
+test("board data waits for session boot before treating an empty token as expired", () => {
+  const hook = readFileSync(new URL("../../apps/openboard/src/board/use-board-data.ts", import.meta.url), "utf8")
+  const context = readFileSync(new URL("../../apps/openboard/src/instances/context.tsx", import.meta.url), "utf8")
+  assert.match(context, /booted: boolean/)
+  assert.match(context, /setBooted\(true\)/)
+  assert.match(hook, /if \(!booted\) \{[\s\S]*setLoading\(true\)/)
+  assert.match(hook, /if \(!booted\) \{[\s\S]*if \(!token\) \{[\s\S]*This link has expired/)
+})
+
 test("card detail model helpers extract summary, acceptance, files, usage, timeline, and actions", () => {
   assert.equal(extractCardSummary({ goal: "Ship A6", body: "Ignored when goal set" }), "Ship A6")
   assert.equal(extractCardSummary({ body: "Fallback body" }), "Fallback body")

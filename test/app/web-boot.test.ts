@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ApiError } from "../../packages/api/src/index.ts"
 import { bootWebSession, consumeRedirect, hashToAppPath, takeHashToken } from "../../apps/openboard/src/auth/hash-boot.ts"
-import { createLocalInstance, mapStatusFromError, statusBadge } from "../../apps/openboard/src/instances/store.ts"
+import { createLocalClient, createLocalInstance, mapStatusFromError, statusBadge } from "../../apps/openboard/src/instances/store.ts"
 
 test("takeHashToken extracts and strips #t= and #token= while preserving path and params", () => {
   assert.deepEqual(takeHashToken("#t=secret123"), { token: "secret123", hash: "" })
@@ -164,4 +164,12 @@ test("local instance store defaults and error status mapping", () => {
   const badge = statusBadge("connected")
   assert.ok(badge.label.length > 0)
   assert.ok(badge.glyph.length > 0)
+})
+
+test("tokenless local client fails with a terminal expired error", async () => {
+  const client = createLocalClient("", "")
+  await assert.rejects(
+    () => client.getActivity(),
+    (error: unknown) => error instanceof ApiError && error.kind === "expired" && error.message === "This link has expired",
+  )
 })

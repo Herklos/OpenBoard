@@ -36,11 +36,11 @@ function streamUrl(baseUrl: string, after: number | undefined): string {
 
 async function releaseBody(res: Response | undefined): Promise<void> {
   const body = res?.body
-  if (!body) return
+  if (!body || body.locked) return
   try {
     await body.cancel()
   } catch {
-    await body.getReader().cancel().catch(() => undefined)
+    /* already closed or disturbed */
   }
 }
 

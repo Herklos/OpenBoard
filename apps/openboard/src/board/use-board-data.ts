@@ -19,7 +19,7 @@ function liveCardEvent(value: unknown, cardId: string): CardEvent | null {
 }
 
 export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload | null; loading: boolean; error: string | null; refresh: () => void } {
-  const { client, token, active } = useInstances()
+  const { client, token, active, booted } = useInstances()
   const [data, setData] = useState<BoardPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -36,6 +36,18 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
     if (lastKeyRef.current !== key) {
       lastKeyRef.current = key
       setData(null)
+    }
+    if (!booted) {
+      setLoading(true)
+      loadRef.current = null
+      return () => { live = false }
+    }
+    if (!token) {
+      setData(null)
+      setError("This link has expired")
+      setLoading(false)
+      loadRef.current = null
+      return () => { live = false }
     }
     setLoading(true)
     const load = () => {
@@ -61,9 +73,10 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, scope, q, epic, agent, type, blocked, done, key])
+  }, [client, token, booted, scope, q, epic, agent, type, blocked, done, key])
 
   useEffect(() => {
+    if (!token) return
     const ctrl = new AbortController()
     void subscribeLive({
       baseUrl: active.baseUrl,
@@ -85,7 +98,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
 }
 
 export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolean; error: string | null; refresh: () => void } {
-  const { client, token, active } = useInstances()
+  const { client, token, active, booted } = useInstances()
   const [data, setData] = useState<RoadmapPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -97,6 +110,24 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
+    if (!booted) {
+      setLoading(true)
+      loadRef.current = null
+      return () => {
+        live = false
+        ctrl.abort()
+      }
+    }
+    if (!token) {
+      setData(null)
+      setError("This link has expired")
+      setLoading(false)
+      loadRef.current = null
+      return () => {
+        live = false
+        ctrl.abort()
+      }
+    }
     setLoading(true)
     const load = () => {
       const id = ++reqId
@@ -133,7 +164,7 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
       ctrl.abort()
       inFlight?.abort()
     }
-  }, [client, token, active.baseUrl])
+  }, [client, token, booted, active.baseUrl])
 
   return { data, loading, error, refresh }
 }
@@ -272,20 +303,22 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     }
     loadRef.current = load
     load(true)
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "event") {
-          const row = liveCardEvent(event.event, cardId)
-          if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
-          return
-        }
-        if (event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
-      },
-      onPoll: () => { load(false) },
-    })
+    if (token) {
+      void subscribeLive({
+        baseUrl: active.baseUrl,
+        token,
+        signal: ctrl.signal,
+        onEvent: (event) => {
+          if (event.type === "event") {
+            const row = liveCardEvent(event.event, cardId)
+            if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
+            return
+          }
+          if (event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
+        },
+        onPoll: () => { load(false) },
+      })
+    }
     return () => {
       live = false
       loadRef.current = null

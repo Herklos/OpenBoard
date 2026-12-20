@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react"
-import { useColorScheme } from "react-native"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { Platform, useColorScheme } from "react-native"
 import { readStoredScheme, writeStoredScheme } from "./scheme-pref"
 import { getTheme, resolveScheme, type Scheme, type SchemePreference, type Theme } from "./tokens"
 
@@ -22,13 +22,22 @@ export function ThemeProvider({
   children: ReactNode
 }) {
   const system = useColorScheme()
-  const [stored, setStored] = useState<SchemePreference>(() => (preference ? initialPreference : readStoredScheme() ?? initialPreference))
+  const [hydrated, setHydrated] = useState(Platform.OS !== "web")
+  const [stored, setStored] = useState<SchemePreference>(initialPreference)
+  useEffect(() => {
+    setHydrated(true)
+    if (!preference) {
+      const next = readStoredScheme()
+      if (next) setStored(next)
+    }
+  }, [preference])
   const setPreference = useCallback((next: SchemePreference) => {
     setStored(next)
     writeStoredScheme(next)
   }, [])
   const active = preference ?? stored
-  const scheme = resolveScheme(active, system === "light" || system === "dark" ? system : null)
+  const liveSystem = hydrated && (system === "light" || system === "dark") ? system : null
+  const scheme = resolveScheme(active, liveSystem)
   const value = useMemo<ThemeContextValue>(
     () => ({ theme: getTheme(scheme), scheme, preference: active, setPreference }),
     [scheme, active, setPreference],

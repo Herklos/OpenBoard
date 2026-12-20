@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react"
 import { ApiError } from "@openboard/api"
 import { bootWebSession, type WebBoot } from "../auth/hash-boot"
 import { createLocalClient, createLocalInstance, mapStatusFromError, type BoardInstance, type InstanceStatus } from "./store"
@@ -8,6 +8,7 @@ export type InstancesValue = {
   status: InstanceStatus
   client: ReturnType<typeof createLocalClient>
   token: string
+  booted: boolean
   redirectPath: string | null
 }
 
@@ -17,13 +18,18 @@ const emptyBoot: WebBoot = { token: "", redirectPath: null }
 
 export function InstanceProvider({ children }: { children: ReactNode }) {
   const [boot, setBoot] = useState<WebBoot>(emptyBoot)
-  useEffect(() => {
-    setBoot(bootWebSession())
+  const [booted, setBooted] = useState(false)
+  const [active, setActive] = useState<BoardInstance>(() => createLocalInstance(""))
+  useLayoutEffect(() => {
+    const next = bootWebSession()
+    setBoot(next)
+    setBooted(true)
+    if (!next.token) setActive((prev) => ({ ...prev, status: "expired", error: undefined }))
   }, [])
   const client = useMemo(() => createLocalClient("", boot.token), [boot.token])
-  const [active, setActive] = useState<BoardInstance>(() => createLocalInstance(""))
 
   useEffect(() => {
+    if (!boot.token) return
     const ctrl = new AbortController()
     let live = true
     const apply = (status: InstanceStatus, error?: string) => {
@@ -43,11 +49,11 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       live = false
       ctrl.abort()
     }
-  }, [client])
+  }, [client, boot.token])
 
   const value = useMemo<InstancesValue>(
-    () => ({ active, status: active.status, client, token: boot.token, redirectPath: boot.redirectPath }),
-    [active, client, boot.token, boot.redirectPath],
+    () => ({ active, status: active.status, client, token: boot.token, booted, redirectPath: boot.redirectPath }),
+    [active, client, boot.token, booted, boot.redirectPath],
   )
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>
 }

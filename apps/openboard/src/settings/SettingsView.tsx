@@ -15,7 +15,10 @@ export function SettingsView() {
   const { theme, preference, setPreference } = useTheme()
   const { active } = useInstances()
   const router = useRouter()
-  const parsedFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
+  const rawFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
+  const rawFocusKey = `${rawFocus.focus ?? ""}:${rawFocus.role ?? ""}`
+  const [parsedFocus, setParsedFocus] = useState<ReturnType<typeof parseSettingsFocus>>({ focus: null, role: null })
+  useEffect(() => { setParsedFocus(rawFocus) }, [rawFocusKey])
   const data = useSettingsData()
   const scrollRef = useRef<ScrollViewInstance>(null)
   const sectionY = useRef<Partial<Record<"daily-limit" | "fallbacks", number>>>({})
@@ -35,13 +38,14 @@ export function SettingsView() {
     sectionY.current[id] = y
     setLayoutVersion((version) => version + 1)
   }
-  const [density, setDensity] = useState<(typeof DENSITY)[number]>(() => storedDensity(readWebPref(DENSITY_STORAGE_KEY)))
+  const [density, setDensity] = useState<(typeof DENSITY)[number]>("comfortable")
+  useEffect(() => { setDensity(storedDensity(readWebPref(DENSITY_STORAGE_KEY))) }, [])
   useEffect(() => { applyWebDensity(density) }, [density])
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
   const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize }
   const hi = { borderWidth: 2, borderColor: theme.colors.accent }
   const badge = statusBadge(active.status)
-  const go = (href: "/product/signals" | "/product/decisions" | "/product/context" | "/stats") => router.push(href)
+  const go = (href: "/agents" | "/product/signals" | "/product/decisions" | "/product/context" | "/stats") => router.push(href)
   const choice = (selected: boolean, label: string, onPress: () => void) => (
     <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}><Pill tone={selected ? "accent" : "neutral"}>{label}</Pill></Pressable>
   )
@@ -71,7 +75,7 @@ export function SettingsView() {
           {data.routing.threshold !== null ? <Text style={muted}>{`${data.routing.threshold} min`}</Text> : null}
         </Card>
         <View onLayout={trackSection("daily-limit")}>
-          <Card style={parsedFocus.focus === "daily-limit" ? hi : undefined}>
+          <Card testID="settings-daily-limit" style={parsedFocus.focus === "daily-limit" ? hi : undefined}>
             <Text style={{ ...ink, fontWeight: "700" }}>Runner & daily limit</Text>
             <Text style={ink}>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</Text>
             <Text style={muted}>{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}</Text>
@@ -95,7 +99,7 @@ export function SettingsView() {
         </Card>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Links</Text>
-          {([["Signals", "/product/signals"], ["Decisions", "/product/decisions"], ["Context", "/product/context"], ["Stats", "/stats"]] as const).map(([label, href]) => (
+          {([["Agents", "/agents"], ["Signals", "/product/signals"], ["Decisions", "/product/decisions"], ["Context", "/product/context"], ["Stats", "/stats"]] as const).map(([label, href]) => (
             <Pressable key={href} accessibilityRole="link" onPress={() => go(href)}><Text style={{ color: theme.colors.accent, fontFamily: theme.fonts.sans }}>{label}</Text></Pressable>
           ))}
         </Card>

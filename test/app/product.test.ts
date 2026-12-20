@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { createApiClient, type FetchLike } from "../../packages/api/src/index.ts"
 import {
@@ -129,6 +130,12 @@ test("product model computes stats KPIs, throughput peak, time breakdown, and mo
   assert.equal(unreported.spendText, "n/a")
   assert.equal(unreported.models[0]!.tokensText, "n/a")
   assert.equal(unreported.models[0]!.costText, "n/a")
+})
+
+test("stats range buttons keep web aria-pressed and native selected semantics", () => {
+  const src = readFileSync(new URL("../../apps/openboard/src/product/StatsView.tsx", import.meta.url), "utf8")
+  assert.match(src, /accessibilityState=\{\{ selected: since === row\.id \}\}/)
+  assert.match(src, /aria-pressed=\{since === row\.id\}/)
 })
 
 test("api client exposes typed getSignals, getDecisions, getContext, getRules, and getStats", async () => {

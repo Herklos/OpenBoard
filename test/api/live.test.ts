@@ -427,3 +427,21 @@ test("subscribeStream receives hello from a live board and aborts cleanly", asyn
   assert.equal(typeof events[0]?.seq, "number")
   assert.equal(ac.signal.aborted, true)
 })
+
+test("subscribeLive handles a real non-OK Response without throwing on locked stream cancel", async () => {
+  const errors: ApiError[] = []
+  const states: string[] = []
+  await subscribeLive({
+    baseUrl: "http://board.test",
+    onEvent: () => {},
+    onState: (state) => states.push(state),
+    onError: (error) => errors.push(error),
+    fetch: () => Promise.resolve(new Response(JSON.stringify({ code: "unauthorized", message: "missing token" }), {
+      status: 401,
+      headers: { "content-type": "application/json" },
+    })),
+  })
+  assert.equal(errors.length, 1)
+  assert.equal(errors[0]!.kind, "unauthorized")
+  assert.equal(states.at(-1), "closed")
+})
