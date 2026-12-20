@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react"
 import { Pressable, ScrollView, Text, TextInput, View } from "react-native"
-import { useRouter } from "expo-router"
+import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
-import { ACTIVITY_FILTERS, ACTIVITY_RANGES, formatActivitySentence, formatCostUsd, formatDayHeading, groupActivityByDay, parseActivityQuery, type ActivityQueryState } from "./model"
+import { ACTIVITY_FILTERS, ACTIVITY_RANGES, formatActivitySentence, formatCostUsd, formatDayHeading, groupActivityByDay, parseActivityQuery, serializeActivityParams, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
 import { useActivityData } from "./use-activity-data"
 
@@ -16,8 +16,9 @@ export function ActivityView() {
   const { theme } = useTheme()
   const { isPhone } = useViewport()
   const router = useRouter()
-  const [query, setQuery] = useState<ActivityQueryState>(() => parseActivityQuery({}))
-  const [text, setText] = useState("")
+  const params = useLocalSearchParams()
+  const [query, setQuery] = useState<ActivityQueryState>(() => parseActivityQuery(params))
+  const [text, setText] = useState(() => parseActivityQuery(params).q)
   const [cardId, setCardId] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const data = useActivityData(query)
@@ -27,6 +28,13 @@ export function ActivityView() {
   const groups = groupActivityByDay(data.rows, data.page?.days ?? [])
   const tokens = query.q.split(/\s+/).filter(Boolean)
   const today = todayStamp()
+
+  useEffect(() => {
+    const next = serializeActivityParams(query, null, null)
+    const current = serializeActivityParams(parseActivityQuery(params), null, null)
+    if (next.range === current.range && next.filter === current.filter && next.q === current.q) return
+    router.setParams({ range: next.range ?? "", filter: next.filter ?? "", q: next.q ?? "" })
+  }, [query, params, router])
 
   useEffect(() => {
     const handle = setTimeout(() => {

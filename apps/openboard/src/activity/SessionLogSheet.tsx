@@ -67,7 +67,7 @@ function LogEntry({ entry, opened, onToggle }: { entry: SessionLogEntry; opened:
   if (entry.kind === "reasoning") {
     return (
       <View>
-        <Pressable accessibilityRole="button" onPress={onToggle}><Text style={muted}>{opened ? "Hide thinking" : "Thinking"}{typeof entry.ms === "number" ? ` · ${formatDurationMs(entry.ms)}` : ""}</Text></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Toggle reasoning details" accessibilityState={{ expanded: opened }} onPress={onToggle}><Text style={muted}>{opened ? "Hide thinking" : "Thinking"}{typeof entry.ms === "number" ? ` · ${formatDurationMs(entry.ms)}` : ""}</Text></Pressable>
         {opened ? <Text style={ink}>{entry.text}</Text> : null}
       </View>
     )
@@ -75,7 +75,7 @@ function LogEntry({ entry, opened, onToggle }: { entry: SessionLogEntry; opened:
   const tone = entry.status === "error" ? "danger" : entry.status === "running" ? "warn" : "ok"
   return (
     <View style={{ gap: 4 }}>
-      <Pressable accessibilityRole="button" onPress={onToggle} style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Toggle ${entry.tool} details`} accessibilityState={{ expanded: opened }} onPress={onToggle} style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
         <Pill tone={tone}>{entry.status}</Pill>
         <Text style={ink}>{entry.tool}</Text>
         {entry.target ? <Text style={muted}>{entry.target}</Text> : null}

@@ -85,10 +85,7 @@ export function NeedsView() {
         }) : null}
         {suggestions && (suggestions.count ?? 0) > 0 ? (
           <Card padding="compact">
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space[2] }}>
-              <Text style={{ ...ink, fontWeight: "700" }}>Context & rules</Text>
-              <Button size="sm" variant="ghost" onPress={() => router.push("/board")}>Review</Button>
-            </View>
+            <Text style={{ ...ink, fontWeight: "700" }}>Context & rules</Text>
             <Text style={muted}>{(suggestions.count ?? 0) === 1 ? "1 suggestion" : `${suggestions.count} suggestions`}{refs.length ? ` · ${refs.slice(0, 5).join(" · ")}` : ""}</Text>
           </Card>
         ) : null}

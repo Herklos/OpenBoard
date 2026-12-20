@@ -95,6 +95,7 @@ export function SettledSection({ view, writeMode, busy, onOpen, onAction }: {
             ) : null}
             {form ? (
               <View style={{ marginTop: theme.space[2], gap: theme.space[2] }}>
+                <Text accessibilityRole="text" style={muted}>{row.canSendBack ? `${row.id} has moved on. Send it back to Ready.` : `${row.id} is ${row.cardPhase || "unknown"}. Cannot show whether it was used.`}</Text>
                 <TextInput
                   value={draft}
                   onChangeText={(value) => setDrafts((prev) => ({ ...prev, [key]: value }))}
