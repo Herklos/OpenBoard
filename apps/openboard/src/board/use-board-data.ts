@@ -64,6 +64,7 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
   }, [client, scope, q, epic, agent, type, blocked, done, key])
 
   useEffect(() => {
+    if (!token) return
     const ctrl = new AbortController()
     void subscribeLive({
       baseUrl: active.baseUrl,
@@ -116,17 +117,19 @@ export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolea
     }
     loadRef.current = load
     load()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset") load()
-      },
-      onPoll: () => {
-        load()
-      },
-    })
+    if (token) {
+      void subscribeLive({
+        baseUrl: active.baseUrl,
+        token,
+        signal: ctrl.signal,
+        onEvent: (event) => {
+          if (event.type === "changed" || event.type === "reset") load()
+        },
+        onPoll: () => {
+          load()
+        },
+      })
+    }
     return () => {
       live = false
       loadRef.current = null
@@ -272,20 +275,22 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     }
     loadRef.current = load
     load(true)
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "event") {
-          const row = liveCardEvent(event.event, cardId)
-          if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
-          return
-        }
-        if (event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
-      },
-      onPoll: () => { load(false) },
-    })
+    if (token) {
+      void subscribeLive({
+        baseUrl: active.baseUrl,
+        token,
+        signal: ctrl.signal,
+        onEvent: (event) => {
+          if (event.type === "event") {
+            const row = liveCardEvent(event.event, cardId)
+            if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
+            return
+          }
+          if (event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
+        },
+        onPoll: () => { load(false) },
+      })
+    }
     return () => {
       live = false
       loadRef.current = null

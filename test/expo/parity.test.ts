@@ -171,12 +171,7 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
       const message = JSON.parse(String(event.data)) as { method?: string; params?: { type?: string; args?: { value?: unknown; description?: string }[]; exceptionDetails?: { text?: string; exception?: { description?: string } }; entry?: { level?: string; text?: string; url?: string; source?: string } } }
       if (message.method === "Runtime.consoleAPICalled" && message.params?.type === "error") cdpErrors.push(message.params.args?.map((arg) => String(arg.value ?? arg.description ?? "")).join(" ") || "console error")
       if (message.method === "Runtime.exceptionThrown") cdpErrors.push(message.params?.exceptionDetails?.exception?.description || message.params?.exceptionDetails?.text || "exception")
-      if (message.method === "Log.entryAdded" && message.params?.entry?.level === "error") {
-        const text = message.params.entry.text ?? "log error"
-        const url = message.params.entry.url ?? ""
-        if (/401 \(Unauthorized\)/.test(text)) return
-        cdpErrors.push(text)
-      }
+      if (message.method === "Log.entryAdded" && message.params?.entry?.level === "error") cdpErrors.push(message.params.entry.text ?? "log error")
     })
     try {
     await chrome.send("Page.enable")
@@ -254,6 +249,17 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
             assert.equal(phoneNav.agents, false, `Expo ${vp.name} ${scheme.name} ${route.name} phone bottom nav omits Agents`)
             assert.equal(phoneNav.needs && phoneNav.settings, true, `Expo ${vp.name} ${scheme.name} ${route.name} phone bottom nav present`)
             if (route.name === "board") assert.equal(phoneNav.stage, true, `Expo ${vp.name} ${scheme.name} board phone stage tabs present`)
+          } else {
+            const desktopNav = JSON.parse(String(await chrome.read(`JSON.stringify((() => {
+              const tabs = [...document.querySelectorAll('[role=tab]')].map((e) => (e.getAttribute('aria-label') || '').trim());
+              const product = [...document.querySelectorAll('[role=link], a')].some((e) => (e.getAttribute('aria-label') || e.textContent || '').trim() === 'Product');
+              return { agents: tabs.includes('Agents'), board: tabs.includes('Board'), product, stage: tabs.some((t) => /^(Needs me|Draft|Ready|Running|Review|Done) \\(\\d+\\)$/.test(t)) };
+            })())`))) as { agents: boolean; board: boolean; product: boolean; stage: boolean }
+            assert.equal(desktopNav.agents && desktopNav.board && desktopNav.product, true, `Expo ${vp.name} ${scheme.name} ${route.name} top navigation present`)
+            if (route.name === "board") {
+              assert.equal(desktopNav.stage, false, `Expo ${vp.name} ${scheme.name} board omits phone stage tabs`)
+              assert.equal(await chrome.until('document.body.innerText.includes("Dark mode contrast tokens") && document.body.innerText.includes("Implement bounded retry helper")'), true, `Expo ${vp.name} ${scheme.name} board shows desktop columns`)
+            }
           }
           if (route.name === "board") {
             await clickCenter(chrome, 'document.querySelector(\'[aria-label="Open S-2 Dark mode contrast tokens"]\')')
@@ -276,6 +282,11 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
             assert.equal(await chrome.until('(() => { const nav = document.querySelector("[data-bottom]"); return Boolean(nav && getComputedStyle(nav).display === "flex"); })()'), true, `Preact ${vp.name} ${scheme.name} ${route.name} bottom navigation visible`)
             if (route.name === "board") {
               assert.equal(await chrome.until('(() => { const sw = document.querySelector("[data-col-switch]"); return Boolean(sw && getComputedStyle(sw).display === "flex"); })()'), true, `Preact ${vp.name} ${scheme.name} board phone column switch visible`)
+            }
+          } else {
+            assert.equal(await chrome.until('(() => { const nav = document.querySelector("[data-bottom]"); const links = document.querySelector(".nav-links"); return Boolean(nav && getComputedStyle(nav).display === "none" && links && getComputedStyle(links).display !== "none"); })()'), true, `Preact ${vp.name} ${scheme.name} ${route.name} top navigation present`)
+            if (route.name === "board") {
+              assert.equal(await chrome.until('(() => { const sw = document.querySelector("[data-col-switch]"); return Boolean(sw && getComputedStyle(sw).display === "none") && document.body.innerText.includes("Dark mode contrast tokens") && document.body.innerText.includes("Implement bounded retry helper"); })()'), true, `Preact ${vp.name} ${scheme.name} board shows desktop columns`)
             }
           }
           if (route.name === "board") {
@@ -318,19 +329,19 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until('location.search.includes("q=builder") && document.querySelector(\'input[aria-label="Filter by role, card or tag"]\')?.value === "builder"'), true, "Expo activity search debounce commits q= to URL")
     assert.equal(await chrome.until(`Boolean(${logButtonForCardExpr("T-1")}) && document.body.innerText.includes("T-1") && !document.body.innerText.includes("S-2")`), true, "Expo activity filter shows builder T-1 row")
     await clickCenter(chrome, logButtonForCardExpr("T-1"))
-    assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("npm test -- retry") && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("Step 1")'), true, "Expo SessionLogSheet renders seeded transcript")
+    assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("parity-build-1 npm test -- retry-helper") && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("Step 1")'), true, "Expo SessionLogSheet renders s-build-1 transcript")
     assert.equal(await chrome.until('(() => { const q = new URLSearchParams(location.search); return q.get("q") === "builder" && q.get("session") === "s-build-1"; })()'), true, "Expo session drawer ack keeps committed search and exact session in URL")
     const activityOpenUrl = String(await chrome.read("location.pathname + location.search"))
     await clickCenter(chrome, 'document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\')')
     assert.equal(await chrome.until('!document.querySelector(\'[data-testid="session-log"]\') && (() => { const s = new URLSearchParams(location.search).get("session"); return !s; })()'), true, "Expo SessionLogSheet closes and clears session from URL")
     await chrome.send("Page.navigate", { url: `${base}${activityOpenUrl}` })
-    assert.equal(await chrome.until('(() => { const q = new URLSearchParams(location.search); return q.get("q") === "builder" && q.get("session") === "s-build-1" && Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("npm test -- retry"); })()'), true, "Expo reload of open session URL restores search and transcript")
+    assert.equal(await chrome.until('(() => { const q = new URLSearchParams(location.search); return q.get("q") === "builder" && q.get("session") === "s-build-1" && Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("parity-build-1 npm test -- retry-helper"); })()'), true, "Expo reload of open session URL restores search and transcript")
     await assertNoErrors(chrome, "Expo 1440 dark activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
-    await clickCenter(chrome, '[...document.querySelectorAll("a, button")].find((e) => e.innerText.includes("View log ·"))')
-    assert.equal(await chrome.until('document.body && document.body.innerText.includes("npm test -- retry") && Boolean(document.querySelector(\'[aria-label="Close"]\'))'), true, "Preact session log renders seeded transcript")
+    await clickCenter(chrome, '[...document.querySelectorAll("a")].find((e) => e.innerText.includes("View log ·") && (e.getAttribute("href") || "").includes("session=s-build-1"))')
+    assert.equal(await chrome.until('document.body && document.body.innerText.includes("parity-build-1 npm test -- retry-helper") && Boolean(document.querySelector(\'[aria-label="Close"]\'))'), true, "Preact session log renders s-build-1 transcript")
     await clickCenter(chrome, 'document.querySelector(\'[aria-label="Close"]\')')
     await assertNoErrors(chrome, "Preact 1440 dark activity", cdpErrors)
 
@@ -350,12 +361,16 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
     assert.equal(await chrome.until(`(() => { if (!(${expoFinishedCardsExpr(2)})) return false; const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()`), true, "Expo Stats starts on 7 days with Cards finished = 2")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')
     assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats switches to 30 days, updates URL, and shows Cards finished = 3")
+    await chrome.read("history.back()")
+    assert.equal(await chrome.until(`(() => { const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && !location.search.includes("since=30d") && (${expoFinishedCardsExpr(2)})); })()`), true, "Expo Stats Back restores 7 days with Cards finished = 2")
     await assertNoErrors(chrome, "Expo 1440 dark stats", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/#/stats` })
     assert.equal(await chrome.until('(() => { const b7 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true" && document.querySelector(".kpis p strong")?.textContent?.trim() === "2"); })()'), true, "Preact Stats starts on 7 days with finished cards = 2")
     await clickCenter(chrome, '[...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days")')
     assert.equal(await chrome.until('(() => { const b30 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.hash.includes("since=30d") && document.querySelector(".kpis p strong")?.textContent?.trim() === "3"); })()'), true, "Preact Stats switches to 30 days, updates hash, and shows finished cards = 3")
+    await chrome.read("history.back()")
+    assert.equal(await chrome.until('(() => { const b7 = [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "7 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && !location.hash.includes("since=30d") && document.querySelector(".kpis p strong")?.textContent?.trim() === "2"); })()'), true, "Preact Stats Back restores 7 days with finished cards = 2")
     await assertNoErrors(chrome, "Preact 1440 dark stats", cdpErrors)
 
     // 820 light: Full Product tab switching (Signals -> Decisions -> Context) on both Expo and Preact
@@ -394,8 +409,8 @@ test("Expo /x/ matches Preact / across all ported screens, 1440/820/390, dark+li
 
     await chrome.send("Page.navigate", { url: `${base}/x/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.includes("View log ·"))')
-    assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("npm test -- retry")'), true, "Expo 390 session log renders transcript")
+    await clickCenter(chrome, logButtonForCardExpr("T-1"))
+    assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("parity-build-1 npm test -- retry-helper")'), true, "Expo 390 session log renders s-build-1 transcript")
     await clickCenter(chrome, 'document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\')')
     await assertNoErrors(chrome, "Expo 390 activity log", cdpErrors)
 

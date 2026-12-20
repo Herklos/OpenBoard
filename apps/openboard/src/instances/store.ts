@@ -52,7 +52,15 @@ export function createLocalInstance(baseUrl: string): BoardInstance {
 }
 
 export function createLocalClient(baseUrl: string, token: string): ApiClient {
-  return createApiClient({ baseUrl, token: token || undefined })
+  if (!token) {
+    return createApiClient({
+      baseUrl,
+      fetch: async () => {
+        throw new ApiError("aborted", false, "aborted")
+      },
+    })
+  }
+  return createApiClient({ baseUrl, token })
 }
 
 const readKind = (error: unknown): string => {

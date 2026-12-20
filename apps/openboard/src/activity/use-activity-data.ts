@@ -81,6 +81,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
   }, [client, range, filter, q])
 
   useEffect(() => {
+    if (!token) return
     const ctrl = new AbortController()
     void subscribeLive({
       baseUrl: active.baseUrl,
@@ -274,7 +275,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   }, [pull, sessionId])
 
   useEffect(() => {
-    if (!sessionId) return
+    if (!sessionId || !token) return
     const ctrl = new AbortController()
     const session = sessionId
     void subscribeLive({

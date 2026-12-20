@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react"
 import { ApiError } from "@openboard/api"
 import { bootWebSession, type WebBoot } from "../auth/hash-boot"
 import { createLocalClient, createLocalInstance, mapStatusFromError, type BoardInstance, type InstanceStatus } from "./store"
@@ -17,13 +17,14 @@ const emptyBoot: WebBoot = { token: "", redirectPath: null }
 
 export function InstanceProvider({ children }: { children: ReactNode }) {
   const [boot, setBoot] = useState<WebBoot>(emptyBoot)
-  useEffect(() => {
+  useLayoutEffect(() => {
     setBoot(bootWebSession())
   }, [])
   const client = useMemo(() => createLocalClient("", boot.token), [boot.token])
   const [active, setActive] = useState<BoardInstance>(() => createLocalInstance(""))
 
   useEffect(() => {
+    if (!boot.token) return
     const ctrl = new AbortController()
     let live = true
     const apply = (status: InstanceStatus, error?: string) => {
@@ -43,7 +44,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       live = false
       ctrl.abort()
     }
-  }, [client])
+  }, [client, boot.token])
 
   const value = useMemo<InstancesValue>(
     () => ({ active, status: active.status, client, token: boot.token, redirectPath: boot.redirectPath }),

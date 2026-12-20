@@ -87,6 +87,7 @@ export function useNeedsData(): NeedsData {
   }, [client])
 
   useEffect(() => {
+    if (!token) return
     const ctrl = new AbortController()
     void subscribeLive({
       baseUrl: active.baseUrl,
