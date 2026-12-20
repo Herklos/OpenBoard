@@ -10,16 +10,35 @@ export type KindRow = {
   fields: string[]
   accept?: boolean
   taskTypes?: TaskType[]
+  parents: string[]
 }
 
 export const KIND_ROWS: KindRow[] = [
-  { id: "task", kind: "task", domain: "engineering", fields: ["doneWhen"], taskTypes: ["Chore", "Feature", "Spike"] },
-  { id: "bug", kind: "task", workflow: "bug-fix", domain: "engineering", fields: ["steps", "expected", "actual"] },
-  { id: "spec", kind: "spec_row", domain: "engineering", fields: ["why"], accept: true },
-  { id: "epic", kind: "epic", domain: "projects", fields: ["whyNow"], accept: true },
-  { id: "decision", kind: "decision", domain: "engineering", fields: ["context", "options"] },
-  { id: "idea", kind: "idea", domain: "product", fallback: "projects", fields: ["problem"] },
+  { id: "task", kind: "task", domain: "engineering", fields: ["doneWhen"], taskTypes: ["Chore", "Feature", "Spike"], parents: ["spec"] },
+  { id: "bug", kind: "task", workflow: "bug-fix", domain: "engineering", fields: ["steps", "expected", "actual"], parents: ["spec"] },
+  { id: "spec", kind: "spec_row", domain: "engineering", fields: ["why"], accept: true, parents: ["epic"] },
+  { id: "epic", kind: "epic", domain: "projects", fields: ["whyNow"], accept: true, parents: [] },
+  { id: "decision", kind: "decision", domain: "engineering", fields: ["context", "options"], parents: [] },
+  { id: "idea", kind: "idea", domain: "product", fallback: "projects", fields: ["problem"], parents: [] },
 ]
+
+export function removedParentNote(id: string, kind: string, parent: string): string {
+  const article = (word: string) => /^[aeiou]/i.test(word) ? "an" : "a"
+  return `Removed ${id}: ${article(kind)} ${kind} can't be under ${article(parent)} ${parent}.`
+}
+
+export function parentKindOf(id: string): string {
+  if (id.startsWith("E-")) return "epic"
+  if (id.startsWith("S-")) return "spec"
+  return ""
+}
+
+export function composerParent(input: { kindId: KindId; parent?: string }): string | undefined {
+  const row = kindById(input.kindId)
+  const held = parentKindOf(input.parent ?? "")
+  if (!input.parent || !held || !row.parents.includes(held)) return undefined
+  return input.parent
+}
 
 const HEADINGS: Record<string, string> = {
   why: "Why",
@@ -88,7 +107,7 @@ export function composerPayload(input: {
     title: (values.title ?? "").trim(),
     body: parts.join("\n\n"),
     ...(acceptance.length ? { fields: { acceptance: acceptance.map((text, index) => ({ id: `a${index + 1}`, text })) } } : {}),
-    ...(input.parent ? { parent: input.parent } : {}),
+    ...(composerParent({ kindId: row.id, parent: input.parent }) ? { parent: input.parent } : {}),
     ...(input.attachments?.length ? { attachments: input.attachments } : {}),
   }
 }

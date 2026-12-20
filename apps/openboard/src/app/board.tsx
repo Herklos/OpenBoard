@@ -27,7 +27,7 @@ export default function BoardScreen() {
     blocked: one(params.blocked),
     done: one(params.done),
   })
-  const paramView = one(params.view) === "roadmap" ? "roadmap" : "board"
+  const paramView = one(params.view) === "roadmap" || one(params.tab) === "roadmap" ? "roadmap" : "board"
   const paramCard = one(params.card) || null
   const paramRoadmap = { release: one(params.release), released: one(params.released) === "1" || one(params.released) === "true" }
   const paramFilterKey = JSON.stringify(serializeBoardParams(paramQuery, "board", null))

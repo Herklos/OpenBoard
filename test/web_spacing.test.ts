@@ -128,7 +128,7 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
     const search = `?nav=${nav}`
     await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&screen=home` })
-    const home = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return (document.querySelector("h1")?.textContent || "").includes("Home") && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
+    const home = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; const heading = document.querySelector("h1")?.textContent || ""; return (heading.includes("Board") || heading.includes("Home")) && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
     const homeOk = await waitForMounted(page, home, { search, timeout: 20_000, interval: 80 })
     assert.equal(homeOk, true, `${theme} ${width}`)
     await page.read(stylesReadySource)

@@ -84,3 +84,20 @@ export function subscribeShellRefresh(fn: () => void): () => void {
   shellEars.add(fn)
   return () => { shellEars.delete(fn) }
 }
+
+const writeEars = new Set<(value: boolean) => void>()
+let knownWrite: boolean | null = null
+
+export function noteShellWrite(value: boolean) {
+  knownWrite = value
+  for (const fn of writeEars) fn(value)
+}
+
+export function readShellWrite(): boolean | null {
+  return knownWrite
+}
+
+export function subscribeShellWrite(fn: (value: boolean) => void): () => void {
+  writeEars.add(fn)
+  return () => { writeEars.delete(fn) }
+}

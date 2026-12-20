@@ -58,6 +58,14 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
   assert.equal(ruleStatusMark(undefined), "Standard")
 })
 
+test("PitchEditor keeps the edit base when a live refresh arrives while dirty", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
+  assert.match(source, /dirty\.current && next > version\.current/)
+  assert.match(source, /Context changed since you loaded it\./)
+  assert.match(source, /dirty\.current = value !== savedPitch\.current/)
+  assert.doesNotMatch(source, /version\.current = next\n\s+setPitch\(context/)
+})
+
 test("actionResultError accepts 200 and 202 and otherwise prefers sentence, then outcome, then code", () => {
   assert.equal(actionResultError({ status: 200, sentence: "done" }), null)
   assert.equal(actionResultError({ status: 202, sentence: "queued" }), null)

@@ -3,6 +3,7 @@ import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-na
 import { domClass } from "../web-attrs"
 import type { BoardColumn, BoardEpicOption, BoardQuery } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
+import { useShellMeta } from "../components/shell/shell-meta"
 import { useInstances } from "../instances/context"
 import { useTheme, useViewport } from "../theme"
 import { BoardCardItem } from "./BoardCardItem"
@@ -45,6 +46,7 @@ export function BoardView({ query, onQuery, onSelect }: {
   const { theme } = useTheme()
   const { isPhone } = useViewport()
   const { client } = useInstances()
+  const { write } = useShellMeta()
   const { data, loading, error, refresh } = useBoardData(query)
   const [text, setText] = useState(query.q)
   const [off, setOff] = useState(false)
@@ -171,7 +173,7 @@ export function BoardView({ query, onQuery, onSelect }: {
   const doneLabel = (period: typeof query.done) => period === "24h" ? "Last 24 hours" : period === "30d" ? "Last 30 days" : period === "all" ? "All time" : "Last 7 days"
 
   const act = async (cardId: string, payload: Record<string, unknown>) => {
-    if (busyRef.current) return
+    if (!write || busyRef.current) return
     busyRef.current = cardId
     setBusyCard(cardId)
     setActionError(null)
@@ -328,7 +330,7 @@ export function BoardView({ query, onQuery, onSelect }: {
               <Text style={{ ...ink, fontWeight: "700" }}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
               <ScrollView nestedScrollEnabled style={{ flex: 1 }} contentContainerStyle={{ gap: theme.space[2], paddingBottom: theme.space[3] }}>
                 {column.cards.length ? column.cards.map((card) => (
-                  <BoardCardItem key={card.id} card={card} current={currentId === card.id} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
+                  <BoardCardItem key={card.id} card={card} current={currentId === card.id} busy={busyCard === card.id} write={write} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
                 )) : <Text style={meta}>Nothing here</Text>}
               </ScrollView>
             </View>
@@ -338,9 +340,9 @@ export function BoardView({ query, onQuery, onSelect }: {
       {data && isPhone && active && !boardEmpty ? (
         <View style={{ gap: theme.space[2], flex: 1, height: "100%" }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2] }} {...{ dataSet: { colSwitch: "1" } }}>
-            <View style={{ flexDirection: "row", gap: theme.space[2] }}>
+            <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: theme.space[2] }}>
             {columns.map((column) => (
-              <Pressable key={column.stage} accessibilityRole="button" {...{ dataSet: { col: column.stage } }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} accessibilityState={{ selected: column.stage === active.stage }} aria-pressed={column.stage === active.stage} onPress={() => setPicked(column.stage)}>
+              <Pressable key={column.stage} accessibilityRole="tab" {...{ dataSet: { col: column.stage } }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} accessibilityState={{ selected: column.stage === active.stage }} aria-selected={column.stage === active.stage} onPress={() => setPicked(column.stage)}>
                 <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} (${column.cards.length})`}</Pill>
               </Pressable>
             ))}
@@ -349,7 +351,7 @@ export function BoardView({ query, onQuery, onSelect }: {
           {columns.map((column) => (
             <View key={column.stage} ref={domClass(column.stage === active.stage ? "bcol is-on" : "bcol")} {...{ dataSet: { stage: column.stage } }} style={{ display: column.stage === active.stage ? "flex" : "none", gap: theme.space[2] }}>
               {column.cards.map((card) => (
-                <BoardCardItem key={card.id} card={card} current={currentId === card.id} busy={busyCard === card.id} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
+                <BoardCardItem key={card.id} card={card} current={currentId === card.id} busy={busyCard === card.id} write={write} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
               ))}
             </View>
           ))}

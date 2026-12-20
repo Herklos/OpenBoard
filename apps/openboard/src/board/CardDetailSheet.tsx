@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { ScrollView, Text, TextInput, View } from "react-native"
 import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
+import { useShellMeta } from "../components/shell/shell-meta"
 import { useTheme, useViewport } from "../theme"
 import { AttachmentList } from "./attachments"
 import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatTimelineAt, formatUsage, mergeTimelineEvents, resolveCardActions } from "./card-model"
@@ -13,6 +14,7 @@ const TONE: Record<string, ButtonVariant> = { primary: "accent", danger: "danger
 export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; onClose: () => void }) {
   const { theme } = useTheme()
   const { detailMode } = useViewport()
+  const { write } = useShellMeta()
   const detail = useCardDetail(cardId)
   const record = detail.record
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
@@ -22,7 +24,7 @@ export function CardDetailSheet({ cardId, onClose }: { cardId: string | null; on
   const acceptance = record ? extractAcceptance(record) : []
   const files = record ? extractEvidenceFiles(record) : []
   const usage = record ? formatUsage(record) : ""
-  const actions = record ? resolveCardActions(record) : []
+  const actions = write && record ? resolveCardActions(record) : []
   const history = record && Array.isArray(record.history) ? record.history as Record<string, unknown>[] : []
   const timeline = mergeTimelineEvents(detail.events, history)
   const parked = record?.parked && typeof record.parked === "object" ? record.parked as { reason?: string; attempts?: number; error?: string; last?: string } : null

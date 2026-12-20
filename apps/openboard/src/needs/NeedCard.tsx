@@ -134,7 +134,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
         </View>
       ) : null}
       {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans, marginTop: theme.space[2] }}>{localError}</Text> : null}
-      {writeMode && writes.length ? (
+      {writeMode && writes.length && !queued ? (
         <View style={{ marginTop: theme.space[3], gap: theme.space[2] }}>
           {noteFor ? (
             <TextInput

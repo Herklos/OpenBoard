@@ -13,20 +13,21 @@ const ATTENTION: Record<BoardCardAttention["tone"], PillTone> = {
   warn: "warn",
 }
 
-export function BoardCardItem({ card, onSelect, onAct, busy = false, current = false }: {
+export function BoardCardItem({ card, onSelect, onAct, busy = false, current = false, write = true }: {
   card: BoardCard
   onSelect: (id: string) => void
   onAct?: (payload: Record<string, unknown>) => void
   busy?: boolean
   current?: boolean
+  write?: boolean
 }) {
   const { theme } = useTheme()
   const cost = formatCardCost(card.cost)
   const progress = formatProgress(card.progress)
   const footer = formatCardFooter(card)
   const context = [card.ctx?.area?.name, card.ctx?.parent?.title, card.ctx?.release?.name].filter(Boolean).join(" · ")
-  const action = card.attention?.action
-  const act = cardTapMode(action) === "act" && action
+  const action = write ? card.attention?.action : undefined
+  const act = Boolean(write && cardTapMode(action) === "act" && action)
   const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans, fontSize: theme.typography.body.fontSize, lineHeight: theme.typography.body.lineHeight }
   const meta = { color: theme.colors.ink3, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
 

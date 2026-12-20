@@ -1,8 +1,39 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
-import { composerPayload } from "../../apps/openboard/src/components/shell/composer-payload.ts"
+import {
+  KIND_ROWS,
+  composerParent,
+  composerPayload,
+  removedParentNote,
+} from "../../apps/openboard/src/components/shell/composer-payload.ts"
 
 const INSTALLED = ["engineering", "projects", "product"]
+
+test("composer drops invisible parents and supports Spec→Epic parent kinds", () => {
+  assert.equal(composerParent({ kindId: "idea", parent: "S-1" }), undefined)
+  assert.equal(composerParent({ kindId: "decision", parent: "S-1" }), undefined)
+  assert.equal(composerParent({ kindId: "task", parent: "S-1" }), "S-1")
+  assert.equal(composerParent({ kindId: "spec", parent: "E-2" }), "E-2")
+  assert.equal(composerParent({ kindId: "spec", parent: "S-1" }), undefined)
+  assert.deepEqual(KIND_ROWS.find((row) => row.id === "spec")?.parents, ["epic"])
+  assert.deepEqual(KIND_ROWS.find((row) => row.id === "task")?.parents, ["spec"])
+  assert.equal(
+    composerPayload({ id: "idea", installed: INSTALLED, parent: "S-9", values: { title: "Digest" } }).parent,
+    undefined,
+  )
+  assert.equal(
+    composerPayload({ id: "spec", installed: INSTALLED, parent: "E-3", values: { title: "Bound" } }).parent,
+    "E-3",
+  )
+  assert.match(removedParentNote("S-1", "idea", "spec"), /Removed S-1/)
+  const dialog = readFileSync(new URL("../../apps/openboard/src/components/shell/NewCardDialog.tsx", import.meta.url), "utf8")
+  assert.match(dialog, /role="option"/)
+  assert.match(dialog, /onMouseDown/)
+  assert.match(dialog, /onKeyDown/)
+  assert.match(dialog, /spec_row", "epic"/)
+  assert.match(dialog, /upcoming\.parents\.includes/)
+})
 
 test("expo composerPayload matches chore, coding-task, spike, bug-fix and domains", () => {
   assert.deepEqual(composerPayload({

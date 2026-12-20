@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useInstances } from "../../instances/context"
-import { refreshShellMeta, subscribeBoardLive, subscribeShellRefresh } from "../../instances/recovery"
+import { noteShellWrite, readShellWrite, refreshShellMeta, subscribeBoardLive, subscribeShellRefresh, subscribeShellWrite } from "../../instances/recovery"
 import { extractNeedsView, extractQueuedItems } from "../../needs/model"
 
 const skippedNeeds = new Set<string>()
@@ -16,33 +16,37 @@ export function skipShellNeed(id: string) {
 export function useShellMeta(): { needs: number; write: boolean } {
   const { client, booted, token } = useInstances()
   const [needs, setNeeds] = useState(0)
-  const [write, setWrite] = useState(false)
+  const [write, setWrite] = useState(() => readShellWrite() === true)
+  useEffect(() => subscribeShellWrite(setWrite), [])
   useEffect(() => {
     if (!booted || !token) {
       setNeeds(0)
-      setWrite(false)
+      noteShellWrite(false)
       return
     }
     let live = true
-    let request = new AbortController()
-    setWrite(false)
+    let snapCtrl = new AbortController()
+    let inboxCtrl = new AbortController()
     const load = () => {
-      request.abort()
-      request = new AbortController()
-      const signal = request.signal
-      Promise.all([
-        client.getSnapshot({ signal }),
-        client.getInbox({ signal }),
-      ]).then(([snapshot, inbox]) => {
-        if (!live || signal.aborted) return
-        const queued = new Set(extractQueuedItems(inbox).map((row) => row.targetId).filter((id): id is string => Boolean(id)))
-        const items = extractNeedsView(snapshot).items ?? []
-        const next = items.filter((item) => !queued.has(item.id) && !skippedNeeds.has(item.id)).length
-        setNeeds(next)
-        setWrite(snapshot.write === true)
+      snapCtrl.abort()
+      inboxCtrl.abort()
+      snapCtrl = new AbortController()
+      inboxCtrl = new AbortController()
+      const snapSignal = snapCtrl.signal
+      const inboxSignal = inboxCtrl.signal
+      // Resolve write as soon as snapshot returns so drawer Remove is ready with thumbs.
+      client.getSnapshot({ signal: snapSignal }).then((snapshot) => {
+        if (!live || snapSignal.aborted) return
+        noteShellWrite(snapshot.write === true)
+        return client.getInbox({ signal: inboxSignal }).then((inbox) => {
+          if (!live || inboxSignal.aborted) return
+          const queued = new Set(extractQueuedItems(inbox).map((row) => row.targetId).filter((id): id is string => Boolean(id)))
+          const items = extractNeedsView(snapshot).items ?? []
+          setNeeds(items.filter((item) => !queued.has(item.id) && !skippedNeeds.has(item.id)).length)
+        })
       }).catch(() => {
-        if (!live || signal.aborted) return
-        setWrite(false)
+        if (!live || snapSignal.aborted) return
+        noteShellWrite(false)
       })
     }
     load()
@@ -54,7 +58,8 @@ export function useShellMeta(): { needs: number; write: boolean } {
     const offLocal = subscribeShellRefresh(load)
     return () => {
       live = false
-      request.abort()
+      snapCtrl.abort()
+      inboxCtrl.abort()
       offLive()
       offLocal()
       skipEars.delete(onSkip)

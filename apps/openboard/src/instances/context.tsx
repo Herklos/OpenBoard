@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react"
 import { ApiError, subscribeLive } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
-import { noteRecoveryToken, noteStreamReset, publishLive } from "./recovery"
+import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
 import { createLocalClient, createLocalInstance, mapStatusFromError, type BoardInstance, type InstanceStatus } from "./store"
 
 export type InstancesValue = {
@@ -39,6 +39,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     if (!boot.token) return
     const ctrl = new AbortController()
     let live = true
+    let authFailed = false
     const apply = (status: InstanceStatus, error?: string) => {
       if (!live) return
       setActive((prev) => ({ ...prev, status, ...(error ? { error } : { error: undefined }) }))
@@ -50,9 +51,14 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     client
       .getHealth({ signal: ctrl.signal })
       .then(() => client.getSnapshot({ signal: ctrl.signal }))
-      .then(() => apply("connected"))
+      .then((snapshot) => {
+        // Stream auth can abort the probe; never clobber that failure with Connected.
+        if (!live || authFailed || ctrl.signal.aborted) return
+        noteShellWrite(snapshot.write === true)
+        apply("connected")
+      })
       .catch((error: unknown) => {
-        if (!live) return
+        if (!live || authFailed) return
         if (error instanceof ApiError && error.kind === "aborted") return
         apply(mapStatusFromError(error), error instanceof Error ? error.message : undefined)
       })
@@ -65,7 +71,12 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         publishLive(event)
       },
       onPoll: () => { publishLive({ type: "poll" }) },
-      onError: (error) => { if (stopAuth(error)) ctrl.abort() },
+      onError: (error) => {
+        if (!stopAuth(error)) return
+        authFailed = true
+        apply(mapStatusFromError(error), error instanceof Error ? error.message : undefined)
+        ctrl.abort()
+      },
     })
     return () => {
       live = false

@@ -241,7 +241,7 @@ test("narrow board keys stay in the visible column and switch it", { skip: chrom
     const column = `(() => {
       const on = document.querySelector(".bcol.is-on, .bcol-fold.is-on")
       const current = document.querySelector(".bcard[aria-current='true']")
-      const pressed = document.querySelector("[data-col-switch] [aria-pressed='true']")
+      const pressed = document.querySelector("[data-col-switch] [aria-selected='true'], [data-col-switch] [aria-pressed='true']")
       return {
         stage: on?.getAttribute("data-stage") ?? "",
         title: current?.querySelector(".bcard-title")?.textContent?.trim() ?? "",

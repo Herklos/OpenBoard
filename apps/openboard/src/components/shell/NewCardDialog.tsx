@@ -1,11 +1,14 @@
 import { useEffect, useState } from "react"
 import { Platform, Pressable, Text, TextInput, View } from "react-native"
 import { ComposerFiles } from "../../board/attachments"
+import { attachmentSetBlocked, type PendingFile } from "../../board/attach-limits"
 import { actionErrorMessage } from "../../board/card-model"
 import { Button, Dialog } from "../ui"
 import { useInstances } from "../../instances/context"
 import { useShellMeta } from "./shell-meta"
-import { KIND_ROWS, composerPayload, kindById, type KindId, type TaskType } from "./composer-payload"
+import {
+  KIND_ROWS, composerPayload, kindById, parentKindOf, removedParentNote, type KindId, type TaskType,
+} from "./composer-payload"
 
 const HEADINGS: Record<string, string> = {
   why: "Why", whyNow: "Why now", doneWhen: "Done when", steps: "Repro",
@@ -38,7 +41,7 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [attachments, setAttachments] = useState<{ sha256: string; name: string }[]>([])
+  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([])
   const [acceptance, setAcceptance] = useState("")
   const [installed, setInstalled] = useState<string[]>(["engineering"])
   useEffect(() => { canWrite = write }, [write])
@@ -51,14 +54,37 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
     setNote("")
     setError(null)
     setPicking(false)
-    setAttachments([])
+    setPendingFiles([])
     setAcceptance("")
     setTaskType("Chore")
     const ctrl = new AbortController()
     const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
-    fetch("/api/view/records?kind=spec_row", { signal: ctrl.signal, headers }).then((res) => res.json()).then((page: { items?: { id?: string; title?: string; status?: string }[] }) => {
-      setParents((page.items ?? []).filter((row) => row.id).map((row) => ({ id: row.id!, title: row.title ?? "", status: row.status })))
-    }).catch(() => {})
+    void Promise.all([
+      ...["spec_row", "epic"].map((kindName) =>
+        fetch(`/api/view/records?kind=${kindName}`, { signal: ctrl.signal, headers }).then((res) => res.ok ? res.json() : null).catch(() => null),
+      ),
+      client.getBoard({ signal: ctrl.signal }).catch(() => null),
+    ]).then((pages) => {
+      if (ctrl.signal.aborted) return
+      const rows: { id: string; title: string; status?: string }[] = []
+      const seen = new Set<string>()
+      const push = (id: string, title: string, status?: string) => {
+        if (seen.has(id)) return
+        seen.add(id)
+        rows.push({ id, title, status })
+      }
+      for (const page of pages.slice(0, 2)) {
+        const items = (page as { items?: { id?: string; title?: string; status?: string }[] } | null)?.items ?? []
+        for (const item of items) if (item.id) push(item.id, item.title ?? "", item.status)
+      }
+      const board = pages[2] as { columns?: { cards?: { id?: string; title?: string; state?: string }[] }[]; offscreen?: { columns?: { cards?: { id?: string; title?: string; state?: string }[] }[] } } | null
+      const cards = board ? [...(board.columns ?? []), ...(board.offscreen?.columns ?? [])].flatMap((column) => column.cards ?? []) : []
+      for (const card of cards) {
+        if (!card.id || !(card.id.startsWith("S-") || card.id.startsWith("E-"))) continue
+        push(card.id, card.title ?? "", card.state)
+      }
+      setParents(rows)
+    })
     fetch("/api/pulse", { signal: ctrl.signal, headers }).then((res) => res.json()).then((body: { domains?: { name?: string }[] }) => {
       const names = (body.domains ?? []).map((row) => row.name).filter((name): name is string => Boolean(name))
       if (names.length) setInstalled(names)
@@ -69,10 +95,15 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
   const row = kindById(kind)
   const value = (id: string) => kept[`${kind}:${id}`] ?? ""
   const setValue = (id: string, next: string) => setKept((prev) => ({ ...prev, [`${kind}:${id}`]: next }))
+  const parentWord = row.parents[0]
   const choose = (next: KindId) => {
     if (next === kind) return
-    if (parent && next === "epic") { setNote(`Removed ${parent}: an epic can't be under a spec.`); setParent("") }
-    else if (Object.values(kept).some((item) => item.trim())) setNote("Details are kept if you switch back.")
+    const upcoming = kindById(next)
+    const held = parentKindOf(parent)
+    if (parent && held && !upcoming.parents.includes(held)) {
+      setNote(removedParentNote(parent, upcoming.id, held))
+      setParent("")
+    } else if (Object.values(kept).some((item) => item.trim())) setNote("Details are kept if you switch back.")
     else setNote("")
     setKind(next)
     setPicking(false)
@@ -80,6 +111,8 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
   const submit = async () => {
     const nextTitle = (Platform.OS === "web" ? (document.getElementById("composer-title") as HTMLInputElement | null)?.value : title)?.trim() ?? ""
     if (busy || !nextTitle || !write) return
+    const blocked = attachmentSetBlocked(pendingFiles)
+    if (blocked) { setError(`Could not file: ${blocked}`); return }
     setBusy(true)
     setError(null)
     try {
@@ -90,6 +123,7 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
         else values[field] = value(field)
       }
       if (row.accept) lines.done = acceptance.split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 12)
+      const attachments = pendingFiles.filter((item) => item.state === "done" && item.sha256).map((item) => ({ sha256: item.sha256!, name: item.name }))
       const result = await client.postAction({
         action: "file",
         ...composerPayload({
@@ -114,8 +148,10 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
   const field = (id: string, label: string) => Platform.OS === "web" ? (
     <label key={id} style={{ display: "block", marginTop: 8 }}>{label}<textarea id={`composer-${id}`} value={value(id)} onChange={(event) => setValue(id, event.target.value)} disabled={!write} /></label>
   ) : <TextInput key={id} value={value(id)} onChangeText={(next) => setValue(id, next)} accessibilityLabel={label} editable={write} />
+  const pickParent = (id: string) => { if (!write) return; setParent(id); setPicking(false); setNote("") }
+  const parentOptions = parents.filter((item) => parentWord === "epic" ? item.id.startsWith("E-") : item.id.startsWith("S-"))
   return (
-    <Dialog open={open} onClose={onClose} title="New card" testID="composer">
+    <Dialog open={open} onClose={onClose} title="New card" testID="composer" focusSelector="#composer-title">
       <form data-composer onSubmit={(event) => { event.preventDefault(); void submit() }}>
         {Platform.OS === "web" ? (
           <input id="composer-title" autoFocus aria-label="Title" value={title} placeholder="Title" disabled={!write} onChange={(event) => setTitle(event.target.value)} />
@@ -146,16 +182,30 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
             <label style={{ display: "block", marginTop: 8 }}>Must be true when done<textarea id="composer-acceptance" aria-label="Must be true when done" value={acceptance} disabled={!write} onChange={(event) => setAcceptance(event.target.value)} /></label>
           ) : <TextInput value={acceptance} onChangeText={setAcceptance} accessibilityLabel="Must be true when done" multiline editable={write} />
         ) : null}
-        {kind === "task" || kind === "bug" ? (
+        {parentWord ? (
           parent ? <button type="button" aria-label={`Remove parent ${parent}`} disabled={!write} onClick={() => setParent("")}>{parent}</button> : (
-            <button type="button" className="composer-add" disabled={!write} onClick={() => setPicking(true)}>Add parent</button>
+            <button type="button" className="composer-add" disabled={!write} onClick={() => setPicking(true)}>{`Add ${parentWord}`}</button>
           )
         ) : null}
-        {picking ? parents.map((item) => (
-          <div key={item.id} role="option" onMouseDown={() => { if (!write) return; setParent(item.id); setPicking(false); setNote("") }}>{`${item.id} ${item.title}`}</div>
-        )) : null}
+        {picking ? (
+          <div role="listbox" aria-label={`${parentWord}s`}>
+            {parentOptions.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="option"
+                aria-selected={parent === item.id}
+                onMouseDown={(event) => { event.preventDefault(); pickParent(item.id) }}
+                onClick={() => pickParent(item.id)}
+                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickParent(item.id) } }}
+              >
+                {`${item.id} ${item.title}`}
+              </button>
+            ))}
+          </div>
+        ) : null}
         {note ? <p>{note}</p> : null}
-        {write && Platform.OS === "web" ? <ComposerFiles onChange={setAttachments} onBusy={setUploading} /> : null}
+        {write && Platform.OS === "web" ? <ComposerFiles onChange={setPendingFiles} onBusy={setUploading} /> : null}
         {!write ? <p role="status">{READ_ONLY}</p> : null}
         {error ? <p role="alert">{error}</p> : null}
         <button type="submit" className="btn btn-accent" disabled={busy || uploading || !write}>Create</button>

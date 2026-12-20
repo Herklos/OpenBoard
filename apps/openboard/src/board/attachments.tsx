@@ -3,12 +3,12 @@ import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
 import { useShellMeta } from "../components/shell/shell-meta"
 import { useTheme } from "../theme"
+import { MAX_FILE_BYTES, MAX_FILES, MAX_RECORD_BYTES, attachmentBytesOk, attachmentCountOk, attachmentHint, type PendingFile } from "./attach-limits"
+import { cancelDetach, clearPendingDetaches, scheduleDetach, type PendingDetach } from "./attach-pending"
 import { actionErrorMessage } from "./card-model"
 
-const MAX = 10 * 1024 * 1024
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/
 type FileRow = { sha256: string; name: string; type?: string; bytes?: number }
-type Pending = { name: string; state: "up" | "done" | "bad"; sha256?: string; note?: string }
 let lightboxOpen = false
 export function attachmentLightboxOpen(): boolean { return lightboxOpen }
 
@@ -44,22 +44,22 @@ async function saveAttachment(sha: string, name: string, token: string): Promise
   URL.revokeObjectURL(link.href)
 }
 
-function mergeFiles(files: FileRow[], added: FileRow[], gone: string | null): FileRow[] {
+function mergeFiles(files: FileRow[], added: FileRow[], gone: Set<string>): FileRow[] {
   const seen = new Set<string>()
   const rows: FileRow[] = []
   for (const file of [...files, ...added]) {
-    if (file.sha256 === gone || seen.has(file.sha256)) continue
+    if (gone.has(file.sha256) || seen.has(file.sha256)) continue
     seen.add(file.sha256)
     rows.push(file)
   }
   return rows
 }
 
-export function ComposerFiles({ onChange, onBusy }: { onChange: (files: { sha256: string; name: string }[]) => void; onBusy?: (up: boolean) => void }) {
+export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingFile[]) => void; onBusy?: (up: boolean) => void }) {
   const { token } = useInstances()
-  const [rows, setRows] = useState<Pending[]>([])
+  const [rows, setRows] = useState<PendingFile[]>([])
   useEffect(() => {
-    onChange(rows.filter((row) => row.state === "done" && row.sha256).map((row) => ({ sha256: row.sha256!, name: row.name })))
+    onChange(rows)
     onBusy?.(rows.some((row) => row.state === "up"))
   }, [rows])
   if (Platform.OS !== "web") return null
@@ -67,22 +67,30 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: { sha256
     const file = list?.[0]
     if (!file) return
     if (rows.some((row) => row.name === file.name && row.state === "up")) return
-    if (file.size > MAX) {
-      setRows((prev) => prev.filter((row) => row.name !== file.name).concat([{ name: file.name, state: "bad", note: "Over 10 MB" }]))
+    if (file.size > MAX_FILE_BYTES) {
+      setRows((prev) => prev.filter((row) => row.name !== file.name).concat([{ name: file.name, state: "bad", note: "Over 10 MB", bytes: file.size }]))
+      return
+    }
+    if (!attachmentCountOk(rows)) {
+      setRows((prev) => prev.filter((row) => row.name !== file.name).concat([{ name: file.name, state: "bad", note: "Too many files", bytes: file.size }]))
+      return
+    }
+    if (!attachmentBytesOk(rows, file.size)) {
+      setRows((prev) => prev.filter((row) => row.name !== file.name).concat([{ name: file.name, state: "bad", note: "Over 25 MB total", bytes: file.size }]))
       return
     }
     onBusy?.(true)
-    setRows((prev) => prev.filter((row) => !(row.name === file.name && row.state !== "done")).concat([{ name: file.name, state: "up" }]))
+    setRows((prev) => prev.filter((row) => !(row.name === file.name && row.state !== "done")).concat([{ name: file.name, state: "up", bytes: file.size }]))
     putFile(file, token).then((body) => {
-      setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "done", sha256: body.sha256 } : row))
+      setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "done", sha256: body.sha256, bytes: file.size } : row))
     }).catch(() => {
       setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "bad", note: "Upload failed" } : row))
     })
   }
-  const bad = rows.some((row) => row.state === "bad")
+  const hint = attachmentHint(rows)
   return (
     <div>
-      <input data-attach type="file" aria-label="Attach a file" ref={(node) => {
+      <input data-attach type="file" aria-label="Attach a file" disabled={rows.filter((row) => row.state !== "bad").length >= MAX_FILES} ref={(node) => {
         if (!node) return
         const pull = () => { if (!node.files?.length) return; take(node.files); node.value = "" }
         node.addEventListener("change", pull)
@@ -95,7 +103,7 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: { sha256
           <button type="button" className="att-x" aria-label={`Remove ${row.name}`} onClick={() => setRows((prev) => prev.filter((item) => item !== row))}>×</button>
         </div>
       ))}
-      {bad ? <p id="composer-hint">{rows.some((row) => row.note === "Over 10 MB") ? "That file is over 10 MB and won't be attached." : "That file could not be attached."}</p> : null}
+      {hint ? <p id="composer-hint">{hint}</p> : null}
     </div>
   )
 }
@@ -104,16 +112,18 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const { client, token } = useInstances()
   const { write } = useShellMeta()
   const { theme } = useTheme()
-  const [gone, setGone] = useState<string | null>(null)
-  const [timer, setTimer] = useState<ReturnType<typeof setTimeout> | null>(null)
+  const [gone, setGone] = useState<Set<string>>(() => new Set())
+  const [pendingTick, setPendingTick] = useState(0)
   const [light, setLightState] = useState<number | null>(null)
   const setLight = (value: number | null) => { lightboxOpen = value !== null; setLightState(value) }
   const [added, setAdded] = useState<FileRow[]>([])
   const [previews, setPreviews] = useState<Record<string, string>>({})
   const [error, setError] = useState<string | null>(null)
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const pendingRef = useRef<string | null>(null)
-  const undoRef = useRef<() => void>(() => {})
+  const pendingRef = useRef<Map<string, PendingDetach>>(new Map())
+  const liveRef = useRef(true)
+  const goneRef = useRef(gone)
+  goneRef.current = gone
+  const undoRef = useRef<(sha?: string) => void>(() => {})
   const rows = mergeFiles(files, added, gone)
   const shots = rows.filter((file) => isShot(file))
   const others = rows.filter((file) => !isShot(file))
@@ -121,6 +131,13 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const shotKey = shots.map((file) => file.sha256).join("|")
   const previewRef = useRef(previews)
   previewRef.current = previews
+  useEffect(() => {
+    liveRef.current = true
+    return () => {
+      liveRef.current = false
+      clearPendingDetaches(pendingRef.current)
+    }
+  }, [])
   useEffect(() => {
     if (Platform.OS !== "web" || !shotKey) return
     let stop = false
@@ -164,53 +181,74 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
       const target = event.target instanceof Element ? event.target : null
       const button = target?.closest("[data-toast-undo]")
       if (!button || !button.closest("[aria-label='Attachments']")) return
-      undoRef.current()
+      const sha = button.getAttribute("data-toast-undo") || undefined
+      undoRef.current(sha || undefined)
+    }
+    const onKeyNative = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (!target?.closest("[aria-label='Attachments']")) return
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z" || !goneRef.current.size) return
+      event.preventDefault()
+      const last = [...goneRef.current].at(-1)
+      if (last) undoRef.current(last)
     }
     document.addEventListener("click", onClick, true)
-    return () => document.removeEventListener("click", onClick, true)
+    document.addEventListener("keydown", onKeyNative, true)
+    return () => {
+      document.removeEventListener("click", onClick, true)
+      document.removeEventListener("keydown", onKeyNative, true)
+    }
   }, [])
   if (Platform.OS !== "web") return null
-  const undo = () => {
-    if (timerRef.current) clearTimeout(timerRef.current)
-    timerRef.current = null
-    pendingRef.current = null
-    setTimer(null)
-    setGone(null)
+  const undo = (sha?: string) => {
+    if (sha) {
+      cancelDetach(pendingRef.current, sha)
+      setGone((prev) => { const next = new Set(prev); next.delete(sha); return next })
+    } else {
+      clearPendingDetaches(pendingRef.current)
+      setGone(new Set())
+    }
+    setPendingTick((value) => value + 1)
     setError(null)
   }
   undoRef.current = undo
+  const fireDetach = (target: string) => {
+    if (!liveRef.current) return
+    // Keep the SHA in `gone` until props.files drops it (legacy `hidden`), so the
+    // thumb stays removed while the detach request is in flight.
+    setPendingTick((value) => value + 1)
+    void client.postAction({ action: "detach", id, sha256: target }).then((result) => {
+      const failed = actionErrorMessage(result)
+      if (failed) {
+        setGone((prev) => { const next = new Set(prev); next.delete(target); return next })
+        setError(`Could not remove: ${failed}`)
+        setPendingTick((value) => value + 1)
+        return
+      }
+      setAdded((prev) => prev.filter((file) => file.sha256 !== target))
+    }).catch((reason: unknown) => {
+      setGone((prev) => { const next = new Set(prev); next.delete(target); return next })
+      setError(`Could not remove: ${reason instanceof Error ? reason.message : "request failed"}`)
+      setPendingTick((value) => value + 1)
+    })
+  }
   const remove = (sha: string) => {
     if (!write) return
     setError(null)
-    setGone(sha)
-    pendingRef.current = sha
-    if (timerRef.current) clearTimeout(timerRef.current)
-    const handle = setTimeout(() => {
-      timerRef.current = null
-      setTimer(null)
-      const target = pendingRef.current
-      pendingRef.current = null
-      if (!target) return
-      void client.postAction({ action: "detach", id, sha256: target }).then((result) => {
-        const failed = actionErrorMessage(result)
-        if (failed) {
-          setGone(null)
-          setError(`Could not remove: ${failed}`)
-          return
-        }
-        setAdded((prev) => prev.filter((file) => file.sha256 !== target))
-      }).catch((reason: unknown) => {
-        setGone(null)
-        setError(`Could not remove: ${reason instanceof Error ? reason.message : "request failed"}`)
-      })
-    }, 8000)
-    timerRef.current = handle
-    setTimer(handle)
+    setGone((prev) => new Set(prev).add(sha))
+    scheduleDetach(pendingRef.current, sha, 8000, fireDetach)
+    setPendingTick((value) => value + 1)
   }
   const onKey = (event: { key: string; ctrlKey?: boolean; metaKey?: boolean; preventDefault: () => void }) => {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && gone) { event.preventDefault(); undo() }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z" && goneRef.current.size) {
+      event.preventDefault()
+      const last = [...goneRef.current].at(-1)
+      if (last) undo(last)
+    }
   }
   const current = light !== null ? shots[light] : null
+  const pendingShas = [...pendingRef.current.keys()]
+  void pendingTick
   return (
     <div aria-label="Attachments" tabIndex={0} onKeyDown={onKey} style={ink}>
       <div style={ink}>Attachments</div>
@@ -237,7 +275,10 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
         <input data-attach type="file" aria-label="Add attachment" onChange={(event) => {
           const file = event.target.files?.[0]
           event.target.value = ""
-          if (!file || file.size > MAX) return
+          if (!file || file.size > MAX_FILE_BYTES) return
+          if (rows.length >= MAX_FILES) { setError("That record would hold too many attachments."); return }
+          const knownBytes = rows.reduce((sum, row) => sum + (row.bytes ?? 0), 0)
+          if (knownBytes + file.size > MAX_RECORD_BYTES) { setError("Those attachments are over the 25 MB record limit."); return }
           setError(null)
           putFile(file, token).then((body) => {
             setAdded((prev) => prev.some((row) => row.sha256 === body.sha256) ? prev : prev.concat([{ sha256: body.sha256, name: file.name, type: file.type, bytes: file.size }]))
@@ -254,7 +295,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
           }).catch(() => setError("Could not upload file"))
         }} />
       ) : null}
-      {timer && gone ? <button type="button" data-toast-undo onClick={undo}>Undo</button> : null}
+      {pendingShas.map((sha) => <button key={sha} type="button" data-toast-undo={sha} onClick={() => undo(sha)}>Undo</button>)}
       {error ? <p role="alert" style={{ color: theme.colors.danger }}>{error}</p> : null}
       {current ? (
         <div role="dialog" aria-label="Attachment preview" data-lightbox="1" style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.72)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, color: theme.colors.ink }}>

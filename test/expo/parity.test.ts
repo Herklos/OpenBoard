@@ -117,10 +117,11 @@ function approveButtonForCardExpr(cardTitle: string) {
   })()`
 }
 
-function logButtonForCardExpr(cardId: string) {
+function logButtonForCardExpr(cardId: string, sessionId?: string) {
   return `(() => {
     return [...document.querySelectorAll("[role=button]")].find((btn) => {
       if (!btn.innerText.includes("View log ·")) return false;
+      if (${JSON.stringify(sessionId ?? "")} && btn.getAttribute("data-session") !== ${JSON.stringify(sessionId ?? "")}) return false;
       let cur = btn.parentElement;
       while (cur && cur !== document.body) {
         const logs = [...cur.querySelectorAll("[role=button]")].filter((e) => e.innerText.includes("View log ·"));
@@ -422,7 +423,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
 
     await chrome.send("Page.navigate", { url: `${base}/activity` })
     await chrome.until('document.body && document.body.innerText.includes("View log ·")')
-    await clickCenter(chrome, logButtonForCardExpr("T-1"))
+    await clickCenter(chrome, logButtonForCardExpr("T-1", "s-build-1"))
     assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("parity-build-1 npm test -- retry-helper")'), true, "Expo 390 session log renders s-build-1 transcript")
     await clickCenter(chrome, 'document.querySelector(\'[data-testid="session-log"] [aria-label="Close"]\')')
     await assertNoErrors(chrome, "Expo 390 activity log", cdpErrors)

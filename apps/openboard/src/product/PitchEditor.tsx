@@ -19,12 +19,29 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: ContextP
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const version = useRef(context?.version ?? 0)
+  const savedPitch = useRef(context?.pitch ?? "")
+  const dirty = useRef(false)
   useEffect(() => {
     const next = context?.version ?? 0
+    const remote = context?.pitch ?? ""
     if (next < version.current) return
+    if (dirty.current && next > version.current) {
+      setError("Context changed since you loaded it.")
+      return
+    }
     version.current = next
-    setPitch(context?.pitch ?? "")
+    savedPitch.current = remote
+    dirty.current = false
+    setPitch(remote)
+    if (Platform.OS === "web") {
+      const node = document.getElementById("pitch")
+      if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) node.value = remote
+    }
   }, [context])
+  const markDirty = (value: string) => {
+    dirty.current = value !== savedPitch.current
+    setPitch(value)
+  }
   const save = async () => {
     if (busy || !writeMode) return
     const nextPitch = readPitch(pitch).trim()
@@ -43,6 +60,8 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: ContextP
         const fresh = await client.getContext()
         if ((fresh.pitch ?? "") === nextPitch && (fresh.version ?? 0) > base) {
           version.current = fresh.version ?? base
+          savedPitch.current = fresh.pitch ?? nextPitch
+          dirty.current = false
           setPitch(fresh.pitch ?? nextPitch)
           onSaved?.(fresh)
           return
@@ -55,6 +74,8 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: ContextP
         }
         setError((fresh.version ?? 0) !== base ? "Context changed since you loaded it." : "Save is still waiting on the server")
         version.current = fresh.version ?? base
+        savedPitch.current = fresh.pitch ?? ""
+        dirty.current = false
         setPitch(fresh.pitch ?? "")
         onSaved?.(fresh)
         return
@@ -78,9 +99,9 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: ContextP
     <View style={{ gap: theme.space[2] }}>
       <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans, fontWeight: "700" }}>Pitch</Text>
       {writeMode ? (Platform.OS === "web" ? (
-        <input id="pitch" aria-label="Pitch" defaultValue={pitch} style={fieldStyle as never} onInput={(event) => setPitch((event.target as HTMLInputElement).value)} />
+        <input id="pitch" aria-label="Pitch" defaultValue={pitch} style={fieldStyle as never} onInput={(event) => markDirty((event.target as HTMLInputElement).value)} />
       ) : (
-        <TextInput nativeID="pitch" accessibilityLabel="Pitch" value={pitch} onChangeText={setPitch} style={fieldStyle} />
+        <TextInput nativeID="pitch" accessibilityLabel="Pitch" value={pitch} onChangeText={markDirty} style={fieldStyle} />
       )) : <Text style={{ color: theme.colors.ink, fontFamily: theme.fonts.sans }}>{context?.pitch || "—"}</Text>}
       {error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{error}</Text> : null}
       {writeMode ? (Platform.OS === "web" ? (

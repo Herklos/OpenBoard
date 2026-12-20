@@ -1,8 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { Platform, Pressable, Text, View } from "react-native"
 import { domClass, webAttrs } from "../../web-attrs"
 import { useRouter, usePathname } from "expo-router"
 import { bindNewOpen, NewCardDialog } from "./NewCardDialog"
+import { Orchestrator } from "./Orchestrator"
 import { SearchDialog } from "./SearchDialog"
 import { useShellMeta } from "./shell-meta"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -13,10 +14,74 @@ import { useTheme, useViewport } from "../../theme"
 import { Pill } from "../ui"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
 
+type ShellPanel = "" | "search" | "new" | "help" | "orchestrator"
+type ShellKeys = {
+  setPanel: (panel: ShellPanel | ((value: ShellPanel) => ShellPanel)) => void
+  panel: () => ShellPanel
+  write: () => boolean
+  live: boolean
+}
+
+const shellKeys: ShellKeys = {
+  setPanel: () => {},
+  panel: () => "",
+  write: () => false,
+  live: false,
+}
+let queuedPanel: ShellPanel | null = null
+
+function openPanel(panel: ShellPanel | ((value: ShellPanel) => ShellPanel)) {
+  if (!shellKeys.live) {
+    queuedPanel = typeof panel === "function" ? panel(queuedPanel ?? "") : panel
+    return
+  }
+  shellKeys.setPanel(panel)
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("keydown", (event) => {
+    const target = event.target instanceof Element ? event.target : null
+    const typing = Boolean(target?.closest("input, textarea, [contenteditable='true']"))
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault()
+      openPanel("search")
+      return
+    }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") {
+      event.preventDefault()
+      event.stopPropagation()
+      openPanel("orchestrator")
+      return
+    }
+    const coarse = window.matchMedia("(pointer: coarse)").matches
+    if (!typing && !event.metaKey && !event.ctrlKey && !event.altKey && event.key === "?" && !coarse) {
+      event.preventDefault()
+      openPanel((value) => value === "help" ? "" : "help")
+      return
+    }
+    if (event.key === "Escape") {
+      if (document.querySelector("[data-lb-next]")) return
+      const searchInput = document.querySelector("[data-search] input") as HTMLInputElement | null
+      const panel = shellKeys.live ? shellKeys.panel() : (queuedPanel ?? "")
+      if (panel === "search" && searchInput?.value) return
+      if (panel === "help" || panel === "search" || panel === "new" || panel === "orchestrator") openPanel("")
+      return
+    }
+    if (typing || event.metaKey || event.ctrlKey || event.altKey) return
+    if (event.key === "/") {
+      event.preventDefault()
+      openPanel("search")
+    } else if (event.key === "n" || event.key === "N") {
+      event.preventDefault()
+      if (shellKeys.write()) openPanel("new")
+    }
+  }, true)
+}
+
 function RestartStrip() {
   const { theme } = useTheme()
   const [on, setOn] = useState(recoveryRestarting)
-  useEffect(() => subscribeRecovery(() => setOn(recoveryRestarting())), [])
+  useLayoutEffect(() => subscribeRecovery(() => setOn(recoveryRestarting())), [])
   if (!on) return null
   return (
     <Text testID="restart" accessibilityRole="alert" style={{ color: theme.colors.ink, backgroundColor: theme.colors.infoSoft, fontFamily: theme.fonts.sans, padding: theme.space[3] }}>
@@ -33,8 +98,33 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter()
   const { active, status } = useInstances()
   const { needs, write } = useShellMeta()
-  const [panel, setPanel] = useState<"" | "search" | "new" | "help">("")
+  const [panel, setPanel] = useState<ShellPanel>("")
   const [more, setMore] = useState(false)
+  // Gate app-shell on hydration so SSR HTML cannot satisfy readiness before shortcuts bind.
+  const [hydrated, setHydrated] = useState(false)
+  const panelRef = useRef(panel)
+  const writeRef = useRef(write)
+  panelRef.current = panel
+  writeRef.current = write
+  // Bind during render so shortcuts work as soon as the shell hydrates.
+  shellKeys.setPanel = setPanel
+  shellKeys.panel = () => panelRef.current
+  shellKeys.write = () => writeRef.current
+  shellKeys.live = true
+  useLayoutEffect(() => {
+    setHydrated(true)
+    if (queuedPanel !== null) {
+      const next = queuedPanel
+      queuedPanel = null
+      setPanel(next)
+    }
+    return () => {
+      shellKeys.live = false
+      shellKeys.setPanel = () => {}
+      shellKeys.panel = () => ""
+      shellKeys.write = () => false
+    }
+  }, [])
   useEffect(() => bindNewOpen(() => setPanel("new")), [])
   const badge = statusBadge(status)
   useEffect(() => {
@@ -42,40 +132,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     const node = document.querySelector("[data-testid='new']")
     if (node) node.setAttribute("title", write ? "New" : "Read-only")
   }, [write])
-  useEffect(() => {
-    if (Platform.OS !== "web") return
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null
-      const typing = Boolean(target?.closest("input, textarea, [contenteditable='true']"))
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
-        event.preventDefault()
-        setPanel("search")
-        return
-      }
-      const coarse = window.matchMedia("(pointer: coarse)").matches
-      if (!typing && !event.metaKey && !event.ctrlKey && !event.altKey && event.key === "?" && !coarse) {
-        event.preventDefault()
-        setPanel((value) => value === "help" ? "" : "help")
-        return
-      }
-      if (event.key === "Escape") {
-        if (document.querySelector("[data-lb-next]")) return
-        const searchInput = document.querySelector("[data-search] input") as HTMLInputElement | null
-        if (panel === "search" && searchInput?.value) return
-        if (panel === "help" || panel === "search" || panel === "new") { setPanel(""); return }
-      }
-      if (typing || event.metaKey || event.ctrlKey || event.altKey) return
-      if (event.key === "/") {
-        event.preventDefault()
-        setPanel("search")
-      } else if (event.key === "n" || event.key === "N") {
-        event.preventDefault()
-        if (write) setPanel("new")
-      }
-    }
-    window.addEventListener("keydown", onKey, true)
-    return () => window.removeEventListener("keydown", onKey, true)
-  }, [write, panel])
   const tab = resolveActiveTab(pathname)
   const items = getNavItems(viewport.navMode, Platform.OS)
   const phone = viewport.navMode === "tabs"
@@ -149,7 +205,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   )
 
   return (
-    <View testID="app-shell" ref={domClass("shell")} style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+    <View testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: theme.colors.bg }}>
       <View
         style={{
           paddingTop: insets.top,
@@ -201,8 +257,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       ) : null}
       <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
       <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
+      <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
       {phone ? (
         <View
+          {...{ dataSet: { bottom: "1" } }}
           style={{
             paddingBottom: Math.max(insets.bottom, theme.space[2]),
             paddingTop: theme.space[1],

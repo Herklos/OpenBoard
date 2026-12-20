@@ -227,20 +227,18 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       return
     }
     if (!write) { setRenaming(""); return }
-    void client.postAction({ action: "save_view", name: trimmed, query: row.query, base: rev }).then(async (result) => {
+    void client.postAction({ action: "save_view", name: trimmed, query: row.query, base: rev, renameFrom: row.name }).then((result) => {
       const failed = actionErrorMessage(result)
       if (failed) { setViewError(failed); setRenaming(""); return }
-      const nextRev = await load(trimmed) || rev
-      const dropped = await client.postAction({ action: "delete_view", name: row.name, base: nextRev })
-      const dropFailed = actionErrorMessage(dropped)
-      if (dropFailed) setViewError(dropFailed)
       setRenaming("")
       setMore("")
       void load(trimmed)
     })
   }
   const copyLink = (row: Row) => {
-    const query = row.query.replace(/^\?/, "")
+    const params = new URLSearchParams(row.query.replace(/^\?/, ""))
+    if (params.get("tab") === "roadmap") { params.delete("tab"); params.set("view", "roadmap") }
+    const query = params.toString()
     const url = `${location.origin}/board${query ? `?${query}` : ""}`
     void navigator.clipboard?.writeText(url)
     setMore("")

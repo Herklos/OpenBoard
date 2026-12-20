@@ -1,0 +1,48 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import {
+  MAX_FILES,
+  MAX_RECORD_BYTES,
+  attachmentBytesOk,
+  attachmentCountOk,
+  attachmentSetBlocked,
+} from "../../apps/openboard/src/board/attach-limits.ts"
+import { cancelDetach, clearPendingDetaches, scheduleDetach } from "../../apps/openboard/src/board/attach-pending.ts"
+
+test("composer attachment limits reject an 11th file and a 25 MiB total", () => {
+  assert.equal(MAX_FILES, 10)
+  assert.equal(MAX_RECORD_BYTES, 25 * 1024 * 1024)
+  const nine = Array.from({ length: 9 }, (_, i) => ({ name: `f${i}`, state: "done" as const, bytes: 9 * 1024 * 1024, sha256: String(i) }))
+  assert.equal(attachmentCountOk(nine), true)
+  assert.equal(attachmentCountOk(nine.concat([{ name: "x", state: "done", bytes: 1 }])), false)
+  assert.equal(attachmentBytesOk(nine.slice(0, 2)), true)
+  assert.equal(attachmentBytesOk(nine.slice(0, 3)), false)
+  assert.equal(attachmentSetBlocked(nine.slice(0, 3)), "Those attachments are over the 25 MB record limit.")
+  assert.equal(attachmentSetBlocked([{ name: "a", state: "bad", note: "Too many files" }]), null)
+  assert.equal(attachmentSetBlocked(nine.slice(0, 2).concat([{ name: "a", state: "bad", note: "Over 10 MB", bytes: 11 * 1024 * 1024 }])), null)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/attachments.tsx", import.meta.url), "utf8")
+  assert.match(source, /attachmentCountOk/)
+  assert.match(source, /attachmentBytesOk/)
+  assert.match(source, /MAX_RECORD_BYTES/)
+  const dialog = readFileSync(new URL("../../apps/openboard/src/components/shell/NewCardDialog.tsx", import.meta.url), "utf8")
+  assert.match(dialog, /attachmentSetBlocked/)
+})
+
+test("pending attachment removals keep independent timers and clear on unmount", () => {
+  const pending = new Map()
+  const fired: string[] = []
+  scheduleDetach(pending, "a", 30, (sha) => fired.push(sha))
+  scheduleDetach(pending, "b", 30, (sha) => fired.push(sha))
+  assert.equal(pending.size, 2)
+  cancelDetach(pending, "a")
+  assert.equal(pending.size, 1)
+  clearPendingDetaches(pending)
+  assert.equal(pending.size, 0)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/attachments.tsx", import.meta.url), "utf8")
+  assert.match(source, /scheduleDetach/)
+  assert.match(source, /clearPendingDetaches\(pendingRef\.current\)/)
+  assert.match(source, /liveRef\.current = false/)
+  assert.match(source, /Keep the SHA in `gone`/)
+  assert.doesNotMatch(source, /setGone\(\(prev\) => \{ const next = new Set\(prev\); next\.delete\(target\); return next \}\)\s*\n\s*setPendingTick/)
+})

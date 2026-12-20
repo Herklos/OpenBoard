@@ -67,7 +67,7 @@ test("board tabs and Left/Right follow Needs you, Draft, Ready, Running, Review,
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     assert.deepEqual(tabs, order)
-    const pressed = String(await page.read(`[...document.querySelectorAll("[data-col]")].find((node) => node.getAttribute("aria-pressed") === "true")?.getAttribute("data-col") || ""`))
+    const pressed = String(await page.read(`[...document.querySelectorAll("[data-col]")].find((node) => node.getAttribute("aria-selected") === "true" || node.getAttribute("aria-pressed") === "true")?.getAttribute("data-col") || ""`))
     assert.equal(pressed, "needs_you")
     const stages = (await page.read(`[...document.querySelectorAll("[data-board] [data-stage]")].map((node) => node.getAttribute("data-stage"))`) ?? []) as string[]
     assert.deepEqual(stages, order)

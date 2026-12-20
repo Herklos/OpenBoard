@@ -327,10 +327,16 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
       chat.propose(board, { action: "cancel", fields: { id: "S-1", note: "duplicate" }, title: "Cancel S-1", steps: ["Cancel S-1"] }, now)
       for (let n = 0; n < 24; n++) chat.message("assistant", `Line ${n}\nkeeps its break and stays long enough to scroll the log`, new Date(now.getTime() + n))
     } finally { board.close() }
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
-    assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
-    await page.read(`document.querySelector(".ask-bar")?.click(); true`)
-    assert.equal(await page.until(`document.querySelector(".drawer")?.innerText?.includes("Board · Cancel S-1")`), true)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='app-shell']")) && (document.body?.innerText || "").includes("Board")`), true)
+    await page.read(`(() => {
+      const event = new KeyboardEvent("keydown", { key: "j", code: "KeyJ", metaKey: true, ctrlKey: true, bubbles: true, cancelable: true })
+      window.dispatchEvent(event)
+      document.dispatchEvent(event)
+      return true
+    })()`)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='orchestrator'], [data-orchestrator]"))`), true)
+    assert.equal(await page.until(`(document.querySelector("[data-testid='orchestrator']")?.innerText || document.querySelector("[data-orchestrator]")?.innerText || document.querySelector(".drawer")?.innerText || "").includes("Board · Cancel S-1")`), true)
     await page.read(stylesReadySource)
     await page.read(axeSource)
     for (const width of [1280, 390] as const) {
@@ -362,10 +368,14 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
         assert.ok(layout.name)
         assert.equal(layout.scroll, true, `${width} ${theme}`)
         await page.read(stylesReadySource)
-        const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id))`) as string[]
+        const axe = await page.read(`axe.run(document.querySelector("[data-testid='orchestrator']") || document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
       }
     }
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
+    assert.equal(await page.until(`document.querySelector("h1")?.textContent?.includes("Home")`), true)
+    await page.read(`document.querySelector(".ask-bar")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector(".drawer")?.innerText?.includes("Board · Cancel S-1")`), true)
   } finally {
     await page.close()
     await web.close()

@@ -96,6 +96,13 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
       else onClose()
       return
     }
+    if (event.key === "Tab" && tabs.length > 1) {
+      event.preventDefault()
+      const index = Math.max(0, tabs.findIndex((tab) => tab.id === group))
+      const next = (index + (event.shiftKey ? tabs.length - 1 : 1)) % tabs.length
+      setPicked(tabs[next]!.id)
+      return
+    }
     if (event.key === "ArrowDown" && shown.length) {
       event.preventDefault()
       setActive((index) => (index + 1) % shown.length)
