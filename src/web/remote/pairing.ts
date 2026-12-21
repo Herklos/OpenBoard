@@ -255,6 +255,18 @@ export class PairingManager {
     if (!this.root) this.mem.pairing = emptyPair()
   }
 
+  async closeAsync(): Promise<void> {
+    closedOwners.add(this.ownerId)
+    try {
+      await this.mutateAsync((state) => {
+        if (!state.active || state.active.owner_id !== this.ownerId) return { result: undefined, save: false }
+        state.active = undefined
+        return { result: undefined, save: true }
+      })
+    } catch { /* closedOwners + socket liveness + pid/start still enforce cancel-on-close */ }
+    if (!this.root) this.mem.pairing = emptyPair()
+  }
+
   async exchangeDeviceAsync(
     rawCode: unknown,
     input: { name: string; platform: string; origin?: string },
@@ -277,7 +289,7 @@ export class PairingManager {
 
         let live = ownerLiveSync(state.active, this.ownerId)
         if (live && state.active.owner_id !== this.ownerId && state.active.owner_socket && probeOwner) {
-          live = await probeOwner(state.active.owner_socket)
+          live = (await probeOwner(state.active.owner_socket)) && ownerLiveSync(state.active, this.ownerId)
         }
         const ts = this.now()
         if (!live) {

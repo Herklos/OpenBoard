@@ -1238,7 +1238,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     write: write && !remoteInvalid && config.remote.hosts.length === 0,
     url,
     async close() {
-      await pairSock.close(); pairing.close(); removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }); configWatch.close()
+      await pairSock.close(); await pairing.closeAsync(); removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }); configWatch.close()
       if (poll) clearInterval(poll)
       if (inboxPoll) clearInterval(inboxPoll)
       if (beat) clearInterval(beat)

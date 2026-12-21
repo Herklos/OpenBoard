@@ -132,7 +132,8 @@ export async function runPairCli(
   let interrupted = false
   let activeSessionId: string | undefined
   let activeExpiresAt = 0
-  let cancelConfirmed = true
+  let cancelConfirmed = false
+  let waitTimer: ReturnType<typeof setTimeout> | undefined
   let cancelDone: (() => void) | undefined
   const cancelSession = async (sessionId: string, expiresAtMs: number): Promise<boolean> => {
     const delays = [0, 150, 300, 600]
@@ -164,6 +165,7 @@ export async function runPairCli(
   const onSignal = () => {
     if (interrupted) return
     interrupted = true
+    clearTimeout(waitTimer)
     if (activeSessionId) void cancelSession(activeSessionId, activeExpiresAt).then((ok) => { cancelConfirmed = ok }).finally(() => cancelDone?.())
   }
   const detachSignals = () => { for (const sig of SIGNALS) process.off(sig, onSignal) }
@@ -215,12 +217,12 @@ export async function runPairCli(
   const waitMs = Math.max(0, expiresAtMs - Date.now())
   await new Promise<void>((resolveWait) => {
     const cleanup = () => {
-      clearTimeout(timer)
+      clearTimeout(waitTimer)
       detachSignals()
     }
-    const timer = setTimeout(() => { cleanup(); resolveWait() }, waitMs)
+    waitTimer = setTimeout(() => { if (!interrupted) { cleanup(); resolveWait() } }, waitMs)
     cancelDone = () => { cleanup(); resolveWait() }
-    if (interrupted) void cancelSession(started.session_id, expiresAtMs).then((ok) => { cancelConfirmed = ok }).finally(() => cancelDone?.())
+    if (interrupted) { clearTimeout(waitTimer); void cancelSession(started.session_id, expiresAtMs).then((ok) => { cancelConfirmed = ok }).finally(() => cancelDone?.()) }
   })
-  return interrupted && !cancelConfirmed ? 1 : 0
+  return interrupted ? (cancelConfirmed ? 0 : 1) : 0
 }

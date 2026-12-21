@@ -1,5 +1,6 @@
 import { closeSync, lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs"
 import { createConnection } from "node:net"
+import { homedir } from "node:os"
 import { dirname, isAbsolute, join } from "node:path"
 import { assertHeld, openStateDir, owned } from "./instance.ts"
 import { LockHeld, processAlive, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
@@ -34,7 +35,7 @@ export function safeFallbackSocketDir(create = false): string | undefined {
 }
 
 export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false): string[] {
-  const home = env.HOME ?? "/nonexistent"
+  const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir()
   const xdgState = env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? join(env.XDG_STATE_HOME, "openboard") : undefined
   const defaultState = join(home, ".local", "state", "openboard")
   const dirs = new Set<string>([defaultState, ...(xdgState ? [xdgState] : [])])
