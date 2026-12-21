@@ -267,7 +267,7 @@ test("S2 concurrent exchange allows only one winner and 120s expiry returns 410"
   const mgr = new PairingManager({ now: () => clock })
   const started = mgr.start({ access: "read", host: "mac.ts.net", fingerprint: "a".repeat(64) })
   clock += PAIR_TTL_MS
-  const expired = mgr.consume(started.code)
+  const expired = await mgr.exchangeDeviceAsync(started.code, { name: "Late", platform: "ios" })
   assert.equal(expired.ok, false)
   if (!expired.ok) {
     assert.equal(expired.status, 410)

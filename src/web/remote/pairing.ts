@@ -202,6 +202,7 @@ export class PairingManager {
     }
     state.recentUsed = undefined
     state.recentExpired = undefined
+    state.attempts = []
     return {
       session_id: sessionId,
       code,
@@ -256,22 +257,23 @@ export class PairingManager {
     probeOwner?: (socketPath: string) => Promise<boolean>,
   ): Promise<{ ok: true; token: string; device: PublicDevice } | ConsumeError> {
     return this.mutateAsync<{ ok: true; token: string; device: PublicDevice } | ConsumeError>(async (state, devices) => {
-      const ts = this.now()
-      while (state.attempts.length && ts - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) state.attempts.shift()
-      if (state.attempts.length >= PAIR_RATE_LIMIT) {
-        const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts - state.attempts[0]!)) / 1000))
-        return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: false }
-      }
-      state.attempts.push(ts)
-
+      const ts0 = this.now()
       const normalized = normalizePairCode(rawCode)
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
 
       if (state.active) {
+        while (state.attempts.length && ts0 - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) state.attempts.shift()
+        if (state.attempts.length >= PAIR_RATE_LIMIT) {
+          const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts0 - state.attempts[0]!)) / 1000))
+          return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: false }
+        }
+        state.attempts.push(ts0)
+
         let live = ownerLiveSync(state.active, this.ownerId)
         if (live && state.active.owner_id !== this.ownerId && state.active.owner_socket && probeOwner) {
           live = await probeOwner(state.active.owner_socket)
         }
+        const ts = this.now()
         if (!live) {
           state.active = undefined
         } else if (ts >= state.active.expiresAt) {
@@ -291,6 +293,7 @@ export class PairingManager {
           return { result: { ok: false, status: 401, error: "invalid_code" }, save: true }
         }
       }
+      const ts = this.now()
 
       if (state.recentUsed) {
         if (ts >= state.recentUsed.retainUntil) state.recentUsed = undefined

@@ -7,11 +7,13 @@ import { formatHostToken, parseHostToken } from "./config.ts"
 import { isLocalRequest } from "./host.ts"
 import { owned } from "./instance.ts"
 import { PAIR_RATE_WINDOW_MS, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
-import { LockHeld, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
+import { LockHeld, processAlive, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
 
 const PAIR_BODY_MAX = 4096
 const NO_STORE = { "Cache-Control": "no-store" }
-const MALFORMED_SOURCE_LIMIT = 15
+const SOURCE_RATE_LIMIT = 15
+const AGGREGATE_RATE_LIMIT = 30
+const MAX_INFLIGHT = 8
 const SOURCE_MAP_MAX = 256
 const MAX_UNIX_PATH = 104
 
@@ -46,38 +48,35 @@ export type PairSocketHandle = {
   close: () => Promise<void>
 }
 
-const malformedWindows = new WeakMap<PairingManager, Map<string, number[]>>()
+const admissionState = new WeakMap<PairingManager, { inflight: number; total: number[]; bySource: Map<string, number[]> }>()
 
-function checkMalformedRate(pairing: PairingManager, source: string, now = Date.now()): { ok: true } | { ok: false; retryAfterSec: number } {
-  const map = malformedWindows.get(pairing)
-  if (!map) return { ok: true }
-  const list = map.get(source)
-  if (!list) return { ok: true }
-  while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift()
-  if (!list.length) { map.delete(source); return { ok: true } }
-  if (list.length >= MALFORMED_SOURCE_LIMIT) {
-    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - list[0]!)) / 1000)) }
+function reserveAdmission(pairing: PairingManager, source: string, now = Date.now()): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
+  let state = admissionState.get(pairing)
+  if (!state) { state = { inflight: 0, total: [], bySource: new Map() }; admissionState.set(pairing, state) }
+  if (state.inflight >= MAX_INFLIGHT) return { ok: false, retryAfterSec: 1 }
+  while (state.total.length && now - state.total[0]! >= PAIR_RATE_WINDOW_MS) state.total.shift()
+  if (state.total.length >= AGGREGATE_RATE_LIMIT) {
+    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - state.total[0]!)) / 1000)) }
   }
-  return { ok: true }
-}
-
-function recordMalformed(pairing: PairingManager, source: string, now = Date.now()): void {
-  let map = malformedWindows.get(pairing)
-  if (!map) { map = new Map(); malformedWindows.set(pairing, map) }
+  const map = state.bySource
   if (map.size >= SOURCE_MAP_MAX && !map.has(source)) {
     for (const [k, list] of map) {
       while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift()
       if (!list.length) map.delete(k)
     }
-    if (map.size >= SOURCE_MAP_MAX) {
-      const oldest = map.keys().next().value
-      if (oldest !== undefined) map.delete(oldest)
-    }
+    if (map.size >= SOURCE_MAP_MAX) return { ok: false, retryAfterSec: 1 }
   }
   const list = map.get(source) ?? []
   while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift()
+  if (list.length >= SOURCE_RATE_LIMIT) {
+    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - list[0]!)) / 1000)) }
+  }
   list.push(now)
   map.set(source, list)
+  state.total.push(now)
+  state.inflight++
+  let released = false
+  return { ok: true, release: () => { if (!released) { released = true; state!.inflight = Math.max(0, state!.inflight - 1) } } }
 }
 
 function sameToken(a: string, b: string): boolean {
@@ -146,11 +145,24 @@ export async function startPairSocket(
   }
 }
 
+function parseRuntimeList(raw: string | undefined): WebRuntimeRecord[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as { version?: unknown; records?: unknown }
+    const list = parsed.version === 2 && Array.isArray(parsed.records) ? parsed.records : parsed.version === 1 ? [parsed] : []
+    return list.filter((item): item is WebRuntimeRecord =>
+      Boolean(item && typeof item === "object" && typeof item.runtime_id === "string" && typeof item.pid === "number" && typeof item.host === "string" && typeof item.port === "number" && typeof item.token === "string"),
+    )
+  } catch { return [] }
+}
+
 export function writeWebRuntime(root: string, record: Omit<WebRuntimeRecord, "version" | "started_at">, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): void {
   try {
     withStateLock(root, opts, (ctx) => {
-      const payload: WebRuntimeRecord = { version: 1, ...record, started_at: new Date().toISOString() }
-      writePrivateFileAtomic(ctx, join(ctx.dir, `${ctx.key}.web.json`), JSON.stringify(payload) + "\n")
+      const file = join(ctx.dir, `${ctx.key}.web.json`)
+      const existing = parseRuntimeList(readPrivateFile(file)).filter((r) => r.runtime_id !== record.runtime_id && processAlive(r.pid))
+      existing.push({ version: 1, ...record, started_at: new Date().toISOString() })
+      writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 2, records: existing }) + "\n")
     })
   } catch { /* keep state dir errors scoped to pairing/instance endpoints */ }
 }
@@ -159,22 +171,21 @@ export function removeWebRuntime(root: string, runtimeId: string, opts?: { state
   try {
     withStateLock(root, opts, (ctx) => {
       const file = join(ctx.dir, `${ctx.key}.web.json`)
-      const raw = readPrivateFile(file)
-      if (!raw) return
-      const parsed = JSON.parse(raw) as Partial<WebRuntimeRecord>
-      if (parsed.runtime_id === runtimeId) unlinkSync(file)
+      const remaining = parseRuntimeList(readPrivateFile(file)).filter((r) => r.runtime_id !== runtimeId && processAlive(r.pid))
+      if (!remaining.length) unlinkSync(file)
+      else writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 2, records: remaining }) + "\n")
     })
   } catch { /* best effort cleanup */ }
 }
 
 export function readWebRuntime(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): { record: WebRuntimeRecord; stateDir: string } | undefined {
   return withPrivateStateDir(root, opts, (ctx) => {
-    const raw = readPrivateFile(join(ctx.dir, `${ctx.key}.web.json`))
-    if (!raw) return
-    const parsed = JSON.parse(raw) as Partial<WebRuntimeRecord>
-    if (parsed.version !== 1 || typeof parsed.runtime_id !== "string" || typeof parsed.pid !== "number" || typeof parsed.host !== "string" || typeof parsed.port !== "number" || typeof parsed.token !== "string")
-      return
-    return { record: parsed as WebRuntimeRecord, stateDir: ctx.dir }
+    const records = parseRuntimeList(readPrivateFile(join(ctx.dir, `${ctx.key}.web.json`)))
+    for (let i = records.length - 1; i >= 0; i--) {
+      const rec = records[i]!
+      if (processAlive(rec.pid)) return { record: rec, stateDir: ctx.dir }
+    }
+    return
   })
 }
 
@@ -311,7 +322,7 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
   }
   const identity = ctx.getIdentity()
   const result = await ctx.pairing.startAsync({ access, host, fingerprint: identity.fingerprint })
-  malformedWindows.delete(ctx.pairing)
+  admissionState.delete(ctx.pairing)
   ctx.json(res, 200, result, NO_STORE)
 }
 
@@ -329,46 +340,46 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   const source = req.socket?.remoteAddress ?? "unknown"
-  const malformedRate = checkMalformedRate(ctx.pairing, source)
-  if (!malformedRate.ok) {
+  const slot = reserveAdmission(ctx.pairing, source)
+  if (!slot.ok) {
     req.pause()
-    ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(malformedRate.retryAfterSec), Connection: "close" })
+    ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(slot.retryAfterSec), Connection: "close" })
     res.once("finish", () => { req.socket?.destroy() })
     return
   }
-  const body = await readJsonBody(req, res, ctx)
-  if (!body) { recordMalformed(ctx.pairing, source); return }
-  for (const key of Object.keys(body)) {
-    if (key !== "code" && key !== "device_name" && key !== "platform" && key !== "origin") {
-      recordMalformed(ctx.pairing, source)
-      return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
+  try {
+    const body = await readJsonBody(req, res, ctx)
+    if (!body) return
+    for (const key of Object.keys(body)) {
+      if (key !== "code" && key !== "device_name" && key !== "platform" && key !== "origin")
+        return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
     }
-  }
-  if (typeof body.code !== "string") { recordMalformed(ctx.pairing, source); return ctx.json(res, 400, { error: "invalid" }, NO_STORE) }
-  const name = validateDeviceName(body.device_name)
-  const platform = validatePlatform(body.platform)
-  const origin = validateOrigin(body.origin)
-  if (!name || !platform) { recordMalformed(ctx.pairing, source); return ctx.json(res, 400, { error: "invalid" }, NO_STORE) }
-  if (!origin.ok) { recordMalformed(ctx.pairing, source); return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE) }
+    if (typeof body.code !== "string") return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
+    const name = validateDeviceName(body.device_name)
+    const platform = validatePlatform(body.platform)
+    const origin = validateOrigin(body.origin)
+    if (!name || !platform) return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
+    if (!origin.ok) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
 
-  const identity = ctx.getIdentity()
-  const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket)
-  if (!exchanged.ok) {
-    const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : NO_STORE
-    if (exchanged.status === 429) {
-      req.pause()
-      ctx.json(res, exchanged.status, { error: exchanged.error }, extra)
-      res.once("finish", () => { req.socket?.destroy() })
-      return
+    const identity = ctx.getIdentity()
+    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket)
+    if (!exchanged.ok) {
+      const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : NO_STORE
+      if (exchanged.status === 429) {
+        req.pause()
+        ctx.json(res, exchanged.status, { error: exchanged.error }, extra)
+        res.once("finish", () => { req.socket?.destroy() })
+        return
+      }
+      return ctx.json(res, exchanged.status, { error: exchanged.error }, extra)
     }
-    return ctx.json(res, exchanged.status, { error: exchanged.error }, extra)
-  }
 
-  ctx.json(res, 200, {
-    token: exchanged.token,
-    device: exchanged.device,
-    instance: { id: identity.id, name: basename(ctx.root), fingerprint: identity.fingerprint },
-  }, NO_STORE)
+    ctx.json(res, 200, {
+      token: exchanged.token,
+      device: exchanged.device,
+      instance: { id: identity.id, name: basename(ctx.root), fingerprint: identity.fingerprint },
+    }, NO_STORE)
+  } finally { slot.release() }
 }
 
 export function handlePairRoute(method: string, path: string, req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {

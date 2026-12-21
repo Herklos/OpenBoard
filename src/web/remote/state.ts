@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto"
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs"
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, truncateSync, unlinkSync, writeSync } from "node:fs"
 import { basename, join } from "node:path"
 import { acquireLock, LockHeld, processAlive, processStart, sameProcessStart } from "../../lock.ts"
 import { assertHeld, assertPublishDir, canonical, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
@@ -69,6 +69,7 @@ export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, conte
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
     }
     renameSync(tmp, file)
+    try { fsyncSync(ctx.dirFd) } catch { /* dir fsync unsupported */ }
   } catch (error) {
     if (!closed) try { closeSync(fd) } catch { /* closed */ }
     try { unlinkSync(tmp) } catch { /* gone */ }
@@ -123,7 +124,14 @@ export function withStateLock<T>(
       }
     }
     try { return fn(ctx) }
-    finally { try { lock.release() } catch { /* preserve committed result */ } }
+    finally {
+      try { lock.release() } catch {
+        try {
+          const lf = join(lockDir, ".lock")
+          if (readFileSync(lf, "utf8") === JSON.stringify(lock.owner)) truncateSync(lf, 0)
+        } catch { /* best effort fallback */ }
+      }
+    }
   })
 }
 
@@ -151,6 +159,13 @@ export async function withStateLockAsync<T>(
       }
     }
     try { return await fn(ctx) }
-    finally { try { lock.release() } catch { /* preserve committed result */ } }
+    finally {
+      try { lock.release() } catch {
+        try {
+          const lf = join(lockDir, ".lock")
+          if (readFileSync(lf, "utf8") === JSON.stringify(lock.owner)) truncateSync(lf, 0)
+        } catch { /* best effort fallback */ }
+      }
+    }
   } finally { closeSync(dirFd) }
 }

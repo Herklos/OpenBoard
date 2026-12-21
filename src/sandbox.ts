@@ -75,9 +75,9 @@ export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: 
 
 /** Directories and files an agent's shell and file tools must not write. */
 export function protectedPaths(root: string, env: NodeJS.ProcessEnv): string[] {
-  const priv = [...opencodeDirs(env), openboardStateDir(env)]
-  for (const d of priv) mkdirSync(d, { recursive: true })
-  return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...priv]
+  const opencode = opencodeDirs(env), obState = openboardStateDir(env)
+  for (const d of opencode) mkdirSync(d, { recursive: true }); mkdirSync(obState, { recursive: true, mode: 0o700 })
+  return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...opencode, obState]
 }
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
