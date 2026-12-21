@@ -9,6 +9,8 @@ import {
   attachmentSetBlocked,
   finishPendingUpload,
   nextPendingId,
+  rejectComposerFile,
+  type PendingFile,
 } from "../../apps/openboard/src/board/attach-limits.ts"
 import { cancelDetach, clearPendingDetaches, flushPendingDetaches, scheduleDetach } from "../../apps/openboard/src/board/attach-pending.ts"
 
@@ -32,6 +34,23 @@ test("composer attachment limits reject an 11th file and a 25 MiB total", () => 
   assert.match(composer, /nextPendingId/)
   const dialog = readFileSync(new URL("../../apps/openboard/src/components/shell/NewCardDialog.tsx", import.meta.url), "utf8")
   assert.match(dialog, /attachmentSetBlocked/)
+})
+
+test("rejecting an oversized same-name upload keeps the completed attachment", () => {
+  const doneId = nextPendingId()
+  let rows: PendingFile[] = [{ id: doneId, name: "report.pdf", state: "done", bytes: 100, sha256: "abc" }]
+  rows = rejectComposerFile(rows, { name: "report.pdf", size: 11 * 1024 * 1024 }, "Over 10 MB")
+  assert.equal(rows.length, 2)
+  assert.equal(rows[0]?.id, doneId)
+  assert.equal(rows[0]?.state, "done")
+  assert.equal(rows[0]?.sha256, "abc")
+  assert.equal(rows[1]?.name, "report.pdf")
+  assert.equal(rows[1]?.state, "bad")
+  assert.equal(rows[1]?.note, "Over 10 MB")
+  assert.notEqual(rows[1]?.id, doneId)
+  const composer = readFileSync(new URL("../../apps/openboard/src/board/composer-files.tsx", import.meta.url), "utf8")
+  assert.match(composer, /rejectComposerFile/)
+  assert.doesNotMatch(composer, /filter\(\(row\) => row\.name !== file\.name\)/)
 })
 
 test("composer upload completion matches by client id after remove and re-add same name", () => {

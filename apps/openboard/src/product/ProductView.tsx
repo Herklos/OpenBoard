@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Platform, Pressable, ScrollView, Text, View } from "react-native"
-import { useLocalSearchParams, useRouter } from "expo-router"
+import { useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
+import { useRouteCard } from "../components/use-route-card"
 import { Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { ContextSection } from "./context/ContextSection"
@@ -16,10 +17,8 @@ export function ProductView({ screen }: { screen: ProductScreen }) { const { the
   const router = useRouter()
   const [signalStatus, setSignalStatus] = useState<SignalStatus>("new")
   const [decisionStatus, setDecisionStatus] = useState<DecisionFilter>("all")
-  const params = useLocalSearchParams()
-  const paramCard = Array.isArray(params.card) ? params.card[0] ?? "" : params.card ?? ""
-  const [cardId, setCardId] = useState<string | null>(paramCard || null)
-  useEffect(() => { setCardId(paramCard || null) }, [paramCard])
+  const path = screen === "signals" ? "/product/signals" : screen === "decisions" ? "/product/decisions" : "/product/context"
+  const { cardId, openCard } = useRouteCard(path)
   const data = useProductData(screen, signalStatus, decisionStatus)
   const ink = { color: theme.colors.ink }
   const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
@@ -41,16 +40,16 @@ export function ProductView({ screen }: { screen: ProductScreen }) { const { the
         </View>
         {data.loading && !data.signals.length && !data.decisions.length && !data.context ? <Text style={muted}>Loading…</Text> : null}
         {screen === "signals" ? (
-          <SignalsSection status={signalStatus} counts={data.signalCounts} items={data.signals} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} onStatus={setSignalStatus} onOpen={setCardId} onPost={(id, body) => { void data.postSignal(id, body) }} />
+          <SignalsSection status={signalStatus} counts={data.signalCounts} items={data.signals} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} onStatus={setSignalStatus} onOpen={openCard} onPost={(id, body) => { void data.postSignal(id, body) }} />
         ) : null}
         {screen === "decisions" ? (
-          <DecisionsSection status={decisionStatus} counts={data.decisionCounts} items={data.decisions} onStatus={setDecisionStatus} onOpen={setCardId} />
+          <DecisionsSection status={decisionStatus} counts={data.decisionCounts} items={data.decisions} onStatus={setDecisionStatus} onOpen={openCard} />
         ) : null}
         {screen === "context" ? (
           <ContextSection context={data.context} rules={data.rules} ruleSuggestions={data.ruleSuggestions} ruleRefused={data.ruleRefused} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} rowErrors={data.rowErrors} contextVersion={data.contextVersion} rulesVersion={data.rulesVersion} rulesRev={data.rulesRev} onDecide={(id, action, body) => data.decide(id, action, body)} onDeleteNote={(id) => { void data.deleteNote(id) }} onSaved={data.refresh} />
         ) : null}
       </ScrollView>
-      <CardDetailSheet cardId={cardId} onClose={() => { setCardId(null); router.setParams({ card: "" }) }} onOpen={setCardId} />
+      <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
     </View>
   )
 }

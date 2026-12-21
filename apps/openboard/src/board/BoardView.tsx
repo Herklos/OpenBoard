@@ -9,7 +9,7 @@ import { useTheme, useViewport } from "../theme"
 import { BoardCardItem } from "./card/BoardCardItem"
 import { actionErrorMessage } from "./card-model"
 import { FilterPickerDialog } from "./FilterPickerDialog"
-import { applySearchResync, boardHasNoCards, buildFilterChips, DONE_PERIODS, extractCardJump, SCOPES, selectedPhoneStage, stageLabel } from "./model"
+import { applySearchResync, boardHasNoCards, buildFilterChips, DONE_PERIODS, extractCardJump, resolveExactIdJump, SCOPES, selectedPhoneStage, stageLabel } from "./model"
 import { useBoardData } from "./use-board-data"
 
 type Picker = "epic" | "agent" | "type"
@@ -34,9 +34,10 @@ function dropChip(query: Required<BoardQuery>, kind: string, value: string): Req
   return { ...query, blocked: false }
 }
 
-export function BoardView({ query, onQuery, onSelect }: { query: Required<BoardQuery>
+export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: { query: Required<BoardQuery>
   onQuery: (next: Required<BoardQuery>) => void
   onSelect: (id: string) => void
+  selectedCardId?: string | null
 }) { const { theme } = useTheme()
   const { isPhone } = useViewport()
   const { client } = useInstances()
@@ -121,14 +122,14 @@ export function BoardView({ query, onQuery, onSelect }: { query: Required<BoardQ
   }, [currentId, stage])
 
   useEffect(() => { if (!data) return
-    const jump = extractCardJump(query.q)
-    if (!jump || jumpedQ.current === query.q) return
+    const jump = resolveExactIdJump(query.q, selectedCardId, jumpedQ.current)
+    if (!jump) return
     const card = [...data.columns, ...data.offscreen.columns].flatMap((column) => column.cards)
       .find((item) => item.id.toLowerCase() === jump.toLowerCase())
     if (!card) return
     jumpedQ.current = query.q
     onSelectRef.current(card.id)
-  }, [data, query.q])
+  }, [data, query.q, selectedCardId])
 
   const titles = useMemo(() => new Map((data?.options?.epics ?? []).map((epic) => [epic.id, epic.title])), [data])
   const chips = buildFilterChips(query, titles)

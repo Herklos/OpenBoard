@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
-import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityHourBars, formatActivitySentence, formatCostUsd, formatDayHeading, DEFAULT_ACTIVITY_ROUTE, groupActivityByDay, nextActivitySyncAction, readActivityRoute, type ActivityQueryState } from "./model"
+import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityHourBars, formatActivitySentence, formatCostUsd, formatDayHeading, DEFAULT_ACTIVITY_ROUTE, groupActivityByDay, nextActivitySyncAction, readActivityRoute, serializeActivityParams, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
 import { useActivityData } from "./use-activity-data"
 import type { ActivityRow } from "@openboard/api"
@@ -46,9 +46,10 @@ export function ActivityView() {
       prevIncomingRef.current = incomingRoute
       pendingWriteRef.current = null
       const follow = nextActivitySyncAction(incomingRoute, incomingRoute, local, draftRef.current, null)
-      if (follow.action === "set-params") {
+      if (follow.action === "set-params" || follow.action === "push-params") {
         pendingWriteRef.current = local
-        router.setParams(follow.params)
+        if (follow.action === "push-params") router.push({ pathname: "/activity", params: serializeActivityParams(local.query, local.session, local.card) })
+        else router.setParams(follow.params)
       }
       return
     }
@@ -61,6 +62,11 @@ export function ActivityView() {
       }
       setSessionId(incomingRoute.session)
       setCardId(incomingRoute.card)
+      return
+    }
+    if (step.action === "push-params") {
+      pendingWriteRef.current = local
+      router.push({ pathname: "/activity", params: serializeActivityParams(local.query, local.session, local.card) })
       return
     }
     if (step.action === "set-params") {

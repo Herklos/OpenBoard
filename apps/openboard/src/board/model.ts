@@ -95,6 +95,13 @@ export function buildFilterChips(query: Required<BoardQuery>, epicTitles: Map<st
 
 export const extractCardJump = (q: string) => /^#?([A-Za-z]+-\d+)$/.exec(q.trim())?.[1] ?? null
 
+export function resolveExactIdJump(q: string, selectedCardId: string | null, alreadyJumpedQ: string | null): string | null {
+  const jump = extractCardJump(q)
+  if (!jump || alreadyJumpedQ === q) return null
+  if (selectedCardId && selectedCardId.toLowerCase() !== jump.toLowerCase()) return null
+  return jump
+}
+
 function compactUsd(n: number): string {
   const sign = n < 0 ? "-" : "", abs = Math.abs(n)
   if (abs >= 1000) {

@@ -14,6 +14,10 @@ export function finishPendingUpload(rows: PendingFile[], id: string, patch: Pick
   return rows.map((row) => row.id === id && row.state === "up" ? { ...row, ...patch } : row)
 }
 
+export function rejectComposerFile(rows: PendingFile[], file: { name: string; size: number }, note: string): PendingFile[] {
+  return rows.concat([{ id: nextPendingId(), name: file.name, state: "bad", note, bytes: file.size }])
+}
+
 export function attachmentCountOk(rows: PendingFile[]): boolean {
   return rows.filter((row) => row.state !== "bad").length < MAX_FILES
 }

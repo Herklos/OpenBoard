@@ -63,14 +63,17 @@ export function reconcileActivityRoute(prev: ActivityRouteState, incoming: Activ
 export function nextActivitySyncAction(
   prevIncoming: ActivityRouteState, incoming: ActivityRouteState, local: ActivityRouteState,
   draftText = local.query.q, pendingWrite: ActivityRouteState | null = null,
-): { action: "apply-incoming"; queryChanged: boolean; qChanged: boolean; text: string } | { action: "ack-local" } | { action: "set-params"; params: Record<string, string> } | { action: "noop" } {
+): { action: "apply-incoming"; queryChanged: boolean; qChanged: boolean; text: string } | { action: "ack-local" } | { action: "set-params"; params: Record<string, string> } | { action: "push-params"; params: Record<string, string> } | { action: "noop" } {
   if (pendingWrite && jeq(pendingWrite, incoming)) return { action: "ack-local" }
   if (!jeq(prevIncoming, incoming)) {
     const rec = reconcileActivityRoute(prevIncoming, incoming, draftText)
     return { action: "apply-incoming", queryChanged: rec.queryChanged, qChanged: rec.qChanged, text: rec.text }
   }
   const next = activityRouteParams(local.query, local.session, local.card)
-  return jeq(next, activityRouteParams(incoming.query, incoming.session, incoming.card)) ? { action: "noop" } : { action: "set-params", params: next }
+  const cur = activityRouteParams(incoming.query, incoming.session, incoming.card)
+  if (jeq(next, cur)) return { action: "noop" }
+  if (next.card && next.card !== cur.card) return { action: "push-params", params: next }
+  return { action: "set-params", params: next }
 }
 export function readActivityRoute(input?: Record<string, string | string[] | undefined>): ActivityRouteState {
   const s = input ?? {}, session = first(s.session), card = first(s.card)

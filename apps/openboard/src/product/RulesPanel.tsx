@@ -15,12 +15,14 @@ export function RulesPanel({ rules, write, rev, onSaved }: { rules: RuleItem[]; 
   const { client } = useInstances()
   const [edit, setEdit] = useState<RuleItem | "new" | null>(null)
   const [id, setId] = useState(""), [text, setText] = useState(""), [note, setNote] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false)
+  const [editRev, setEditRev] = useState(rev || "0")
   const revRef = useRef(rev || "0")
   useEffect(() => { revRef.current = rev || "0" }, [rev])
   const cur = edit && edit !== "new" ? edit : null
   const close = () => { setEdit(null); setErr("") }
   const open = (rule?: RuleItem) => {
     setEdit(rule ?? "new"); setId(""); setText(rule?.text ?? ""); setNote(rule?.note ?? ""); setErr("")
+    setEditRev(revRef.current)
   }
   const save = async (status: string) => {
     const rid = cur?.id ?? id.trim()
@@ -29,7 +31,7 @@ export function RulesPanel({ rules, write, rev, onSaved }: { rules: RuleItem[]; 
     if (!cur && !/^[A-Z][A-Z0-9]{0,15}$/.test(rid)) return setErr("Use an id such as L1.")
     setBusy(true); setErr("")
     try {
-      const result = await client.postAction({ action: "rule_change", id: rid, status, text: text.trim(), note: note.trim(), version: revRef.current })
+      const result = await client.postAction({ action: "rule_change", id: rid, status, text: text.trim(), note: note.trim(), version: editRev })
       if (result.status !== 202 && result.status !== 200) {
         const stale = result.status === 409 || result.code === "stale_rules" || /stale|changed/i.test(result.outcome || "")
         setErr(stale ? STALE : (result.outcome || "Could not save the rule."))

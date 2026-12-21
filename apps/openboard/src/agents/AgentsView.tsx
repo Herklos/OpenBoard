@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import type { LiveAgent } from "@openboard/api"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { SessionLogSheet } from "../activity/SessionLogSheet"
+import { useRouteCard } from "../components/use-route-card"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { agentStateLabel, formatAgentElapsed, formatEventOffset, formatFallbackLink, formatLeaseView, isWaiting, partitionAgents, resolveOverrideUntil, untilClock } from "./model"
@@ -26,16 +27,14 @@ export function AgentsView() {
   const params = useLocalSearchParams()
   const data = useAgentsData()
   const [now, setNow] = useState(Date.now())
-  const paramCard = param(params.card), paramSession = param(params.session)
-  const [cardId, setCardId] = useState<string | null>(paramCard || null)
+  const paramSession = param(params.session)
   const [sessionId, setSessionId] = useState<string | null>(paramSession || null)
-  useEffect(() => { setCardId(paramCard || null) }, [paramCard])
   useEffect(() => { setSessionId(paramSession || null) }, [paramSession])
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
-  const openCard = (id: string | null) => { setCardId(id); router.setParams({ card: id || "" }) }
+  const { cardId, openCard } = useRouteCard("/agents", sessionId ? { session: sessionId } : {})
   const openSession = (id: string | null) => { setSessionId(id); router.setParams({ session: id || "" }) }
   const ink = { color: theme.colors.ink }
   const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }

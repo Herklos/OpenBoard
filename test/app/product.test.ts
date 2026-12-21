@@ -59,6 +59,13 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
   assert.equal(ruleStatusMark(undefined), "Standard")
 })
 
+test("RulesPanel saves with the revision captured when the dialog opens", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
+  assert.match(source, /setEditRev\(revRef\.current\)/)
+  assert.match(source, /version: editRev/)
+  assert.doesNotMatch(source, /version: revRef\.current/)
+})
+
 test("PitchEditor keeps the edit base when a live refresh arrives while dirty", () => {
   const source = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
   assert.match(source, /context_edit|contextEditPayload/)

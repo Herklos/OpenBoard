@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react"
-import { useLocalSearchParams, useRouter } from "expo-router"
+import { useMemo, useState } from "react"
+import { useRouter } from "expo-router"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import type { NeedItem } from "@openboard/api"
 import { CardDetailSheet } from "../board/CardDetailSheet"
+import { useRouteCard } from "../components/use-route-card"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
 import { NeedCard } from "./NeedCard"
@@ -19,10 +20,7 @@ export function NeedsView() { const { theme } = useTheme()
   const data = useNeedsData()
   const [filter, setFilter] = useState("all")
   const [picked, setPicked] = useState<string[]>([])
-  const params = useLocalSearchParams()
-  const paramCard = Array.isArray(params.card) ? params.card[0] ?? "" : params.card ?? ""
-  const [cardId, setCardId] = useState<string | null>(paramCard || null)
-  useEffect(() => { setCardId(paramCard || null) }, [paramCard])
+  const { cardId, openCard } = useRouteCard("/needs")
   const settledCount = data.settled?.rows?.length ?? 0
   const filters = buildNeedFilters(data.items, settledCount)
   const active = filters.some((row) => row.id === filter) ? filter : (filters[0]?.id ?? "all")
@@ -88,7 +86,7 @@ export function NeedsView() { const { theme } = useTheme()
             <View key={section} style={{ gap: theme.space[2] }}>
               <Text style={{ ...ink, fontWeight: "700" }}>{sectionLabel(section)} {rows.length}</Text>
               {rows.map((item) => (
-                <NeedRow key={item.id} item={item} data={data} picked={picked.includes(item.id)} onPick={toggle} onOpen={setCardId} onNavigate={(route) => router.push(route)} />
+                <NeedRow key={item.id} item={item} data={data} picked={picked.includes(item.id)} onPick={toggle} onOpen={openCard} onNavigate={(route) => router.push(route)} />
               ))}
             </View>
           )
@@ -101,9 +99,9 @@ export function NeedsView() { const { theme } = useTheme()
           </Card>
         ) : null}
         {showSettled ? (
-          <SettledSection view={data.settled} writeMode={data.writeMode} busy={!!data.busyKey} onOpen={setCardId} onAction={data.runAction} />
+          <SettledSection view={data.settled} writeMode={data.writeMode} busy={!!data.busyKey} onOpen={openCard} onAction={data.runAction} />
         ) : null}
-        <RejectedSection items={data.refused} writeMode={data.writeMode} busy={!!data.busyKey} onOpen={setCardId} onRetry={data.retryRejected} onDismiss={data.dismissRejected} />
+        <RejectedSection items={data.refused} writeMode={data.writeMode} busy={!!data.busyKey} onOpen={openCard} onRetry={data.retryRejected} onDismiss={data.dismissRejected} />
         {!data.loading && !visible.length && !data.refused.length && !(showSettled && data.settled?.rows?.length) && !((data.suggestions?.count ?? 0) > 0) ? (
           <Card>
             <Text style={{ ...ink, fontWeight: "700" }}>Nothing needs you</Text>
@@ -111,7 +109,7 @@ export function NeedsView() { const { theme } = useTheme()
           </Card>
         ) : null}
       </ScrollView>
-      <CardDetailSheet cardId={cardId} onClose={() => { setCardId(null); router.setParams({ card: "" }) }} onOpen={setCardId} />
+      <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
     </View>
   )
 }

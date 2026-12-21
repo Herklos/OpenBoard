@@ -119,7 +119,7 @@ export default function BoardScreen() { const params = useLocalSearchParams()
           )
         })}
       </View>
-      {view === "board" ? <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} /> : <RoadmapView release={roadmap.release} released={roadmap.released} onChange={(next) => { setRoadmap(next); syncRoute(view, cardId, query, next) }} />}
+      {view === "board" ? <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} selectedCardId={cardId} /> : <RoadmapView release={roadmap.release} released={roadmap.released} onChange={(next) => { setRoadmap(next); syncRoute(view, cardId, query, next) }} />}
       <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} onOpen={openLinked} />
     </View>
   )

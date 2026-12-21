@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Platform, ScrollView, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native"
+import { Platform, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { ApiError } from "@openboard/api"
 import { FallbackSettings } from "../fallback"
@@ -17,7 +17,7 @@ const LINKS = [["Agents", "/agents"], ["Stats", "/stats"]] as const
 
 export function SettingsView() {
   const { theme, preference, setPreference } = useTheme()
-  const { active, client } = useInstances()
+  const { client } = useInstances()
   const router = useRouter()
   const rawFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
   const rawFocusKey = `${rawFocus.focus ?? ""}:${rawFocus.role ?? ""}`
@@ -89,15 +89,6 @@ export function SettingsView() {
   }
   const pill = (selected: boolean, label: string, onClick: () => void) =>
     <button key={label} type="button" role="button" aria-pressed={selected} onClick={onClick} className={selected ? "pill pill-accent" : "pill pill-neutral"}>{label}</button>
-  if (!WEB) {
-    return (
-      <View style={{ flex: 1, backgroundColor: theme.colors.bg, padding: theme.space[4] }}>
-        <Text style={{ color: theme.colors.ink, fontSize: 28, fontWeight: "700" }}>Settings</Text>
-        <Text style={{ color: theme.colors.ink }}>{active.name}</Text>
-        <Text style={{ color: theme.colors.ink }}>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</Text>
-      </View>
-    )
-  }
   const hi = parsedFocus.focus === "daily-limit" ? { borderWidth: 2, borderColor: theme.colors.accent } : undefined
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>

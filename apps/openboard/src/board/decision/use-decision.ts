@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { Platform } from "react-native"
 import type { InboxItem } from "@openboard/api"
 import { useInstances } from "../../instances/context"
 import { subscribeBoardLive } from "../../instances/recovery"
@@ -121,6 +122,7 @@ export function useDecision(id: string, badge: string): DecisionView {
   const hold = holding(kind)
   useLayoutEffect(() => {
     if (!appliedNow || hold) return
+    if (Platform.OS !== "web" || typeof document === "undefined") return
     let stop = false
     const place = () => {
       if (stop) return

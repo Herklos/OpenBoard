@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
-import { MAX_FILE_BYTES, MAX_FILES, attachmentBytesOk, attachmentCountOk, attachmentHint, finishPendingUpload, nextPendingId, type PendingFile } from "./attach-limits"
+import { MAX_FILE_BYTES, MAX_FILES, attachmentBytesOk, attachmentCountOk, attachmentHint, finishPendingUpload, nextPendingId, rejectComposerFile, type PendingFile } from "./attach-limits"
 import { putFile } from "./attach/upload"
 import { bindSurfaceFiles } from "./attach/surface"
 
@@ -22,7 +22,7 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingF
     const uploads: { file: File; id: string }[] = []
     for (const file of files) {
       if (working.some((row) => row.name === file.name && row.state === "up")) continue
-      const mark = (note: string) => { working = working.filter((row) => row.name !== file.name).concat([{ id: nextPendingId(), name: file.name, state: "bad", note, bytes: file.size }]) }
+      const mark = (note: string) => { working = rejectComposerFile(working, file, note) }
       if (file.size > MAX_FILE_BYTES) { mark("Over 10 MB"); continue }
       if (!attachmentCountOk(working)) { mark("Too many files"); continue }
       if (!attachmentBytesOk(working, file.size)) { mark("Over 25 MB total"); continue }

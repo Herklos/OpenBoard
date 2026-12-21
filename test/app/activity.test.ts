@@ -317,6 +317,14 @@ test("nextActivitySyncAction gives incoming navigation precedence over stale loc
   assert.deepEqual(nextActivitySyncAction(incoming, incoming, incoming, "builder"), { action: "noop" })
   const localEdit = { ...incoming, session: null }
   assert.equal(nextActivitySyncAction(incoming, incoming, localEdit).action, "set-params")
+  const openCard = { ...DEFAULT_ACTIVITY_ROUTE, card: "T-2" }
+  assert.equal(nextActivitySyncAction(prev, prev, openCard).action, "push-params")
+  const switchCard = { ...openCard, card: "T-3" }
+  assert.equal(nextActivitySyncAction(openCard, openCard, switchCard).action, "push-params")
+  assert.equal(nextActivitySyncAction(openCard, openCard, { ...openCard, card: null }).action, "set-params")
+  const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
+  assert.match(activity, /push-params/)
+  assert.match(activity, /router\.push\(\{ pathname: "\/activity"/)
 })
 
 test("activity search draft round-trip keeps trailing space across local URL ack", () => {

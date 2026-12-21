@@ -8,6 +8,7 @@ import {
   buildOneTapPayload,
   cardTapMode,
   extractCardJump,
+  resolveExactIdJump,
   filterRoadmapRows,
   formatCardCost,
   formatCardFooter,
@@ -110,6 +111,16 @@ test("board query parsing, stage labels, filter chips, and card jump", () => {
   assert.equal(extractCardJump("TASK-42"), "TASK-42")
   assert.equal(extractCardJump("#SPEC-7"), "SPEC-7")
   assert.equal(extractCardJump("hello world"), null)
+  assert.equal(resolveExactIdJump("T-1", null, null), "T-1")
+  assert.equal(resolveExactIdJump("T-1", null, "T-1"), null)
+  assert.equal(resolveExactIdJump("T-1", "T-2", null), null)
+  assert.equal(resolveExactIdJump("T-1", "T-1", null), "T-1")
+  assert.equal(resolveExactIdJump("hello", null, null), null)
+  const boardView = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
+  assert.match(boardView, /resolveExactIdJump\(query\.q, selectedCardId, jumpedQ\.current\)/)
+  assert.match(boardView, /selectedCardId/)
+  const boardScreen = readFileSync(new URL("../../apps/openboard/src/app/board.tsx", import.meta.url), "utf8")
+  assert.match(boardScreen, /selectedCardId=\{cardId\}/)
 
   const full = parseBoardQuery({ scope: "bugs", q: "auth", epic: "E-1,none", agent: "builder", type: "Bug", blocked: "1", done: "all" })
   const params = serializeBoardParams(full, "roadmap", "T-1", { release: "v0.13", released: true })
