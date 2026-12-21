@@ -250,12 +250,13 @@ export function loadInstanceIdentity(root: string, opts?: { stateDir?: string; e
     assertPublishDir(dir, dirFd, root)
     const identity = { version: 1, id: randomUUID(), fingerprint: createHash("sha256").update(randomBytes(32)).digest("hex") }
     const tmp = join(dir, `.${basename(file)}.${randomBytes(6).toString("hex")}.tmp`)
+    const buf = Buffer.from(JSON.stringify(identity) + "\n")
     const fd = openSync(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
     try {
       fchmodSync(fd, 0o600)
-      writeSync(fd, JSON.stringify(identity) + "\n")
-    } finally { closeSync(fd) }
-    try {
+      let offset = 0
+      while (offset < buf.length) offset += writeSync(fd, buf, offset, buf.length - offset)
+      closeSync(fd)
       assertPublishDir(dir, dirFd, root)
       try { linkSync(tmp, file) }
       catch (error) {
@@ -264,6 +265,7 @@ export function loadInstanceIdentity(root: string, opts?: { stateDir?: string; e
       }
       return { id: identity.id, fingerprint: identity.fingerprint }
     } finally {
+      try { closeSync(fd) } catch { /* closed */ }
       try { unlinkSync(tmp) } catch { /* published */ }
     }
   } finally { closeSync(dirFd) }

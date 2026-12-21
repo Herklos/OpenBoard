@@ -927,7 +927,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite, remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
-        void servePreview(req, res, boardDir, preview[1]!, undefined, { readOnly: !localReq || config.remote.hosts.length > 0 || remoteInvalid }).catch(() => { if (!res.headersSent) empty(res, 500) })
+        void servePreview(req, res, boardDir, preview[1]!, undefined, { readOnly: !localReq || config.remote.hosts.length > 0 || remoteInvalid, allowWrite: () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return localReq && !remoteInvalid && config.remote.hosts.length === 0 } }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, canWrite))
@@ -1174,7 +1174,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try { actWatch = watch(activityDir, () => publishActivity()); actWatch.unref() } catch { /* the poll reads the directory once it exists */ }
   }
   armActivity()
-  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", !write || remoteInvalid || config.remote.hosts.length > 0 || remoteClients.has(res) ? stripReadOnlyEvent(event, config.observability.show) : event) } catch { clients.delete(res) } } }, { readOnly: () => !write || remoteInvalid || config.remote.hosts.length > 0, roots: [root], show: () => config.observability.show })
+  const logWatch = watchSessionLogs(boardDir, (event) => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); for (const res of clients) { try { writeEvent(res, "log", !write || remoteInvalid || config.remote.hosts.length > 0 || remoteClients.has(res) ? stripReadOnlyEvent(event, config.observability.show) : event) } catch { clients.delete(res) } } }, { readOnly: () => !write || remoteInvalid || config.remote.hosts.length > 0, roots: [root], show: () => config.observability.show })
   const chatStamp = () => {
     try {
       const stat = statSync(chat.path)
@@ -1229,8 +1229,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
   const url = `http://${shownHost}:${actual}/#t=${token}`
-  if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error })
+  if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {
     port: actual,
     token,

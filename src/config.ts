@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from "node:util"
 import { isMap, isNode, isScalar, isSeq, parse, parseDocument } from "yaml"
 import { canonicalDomain } from "./domain-alias.ts"
 import { ENV_NAME } from "./sandbox.ts"
-import { parseRemote, type RemoteConfig } from "./web/remote/config.ts"
+import { hasConfigFile, parseRemoteSafe, type RemoteConfig } from "./web/remote/config.ts"
 
 export type RoleClass = "manager" | "executor" | "validator"
 export type RoleLimits = { max_steps_per_session: number; idle_stop_seconds: number }
@@ -745,9 +745,9 @@ function loadRules(boardDir: string): string[] | undefined {
   return ids
 }
 
-export function loadConfig(boardDir: string): Config {
+export function loadConfig(boardDir: string, opts?: { onRemoteError?: (error: Error) => void }): Config {
   const cfgPath = join(boardDir, "config.yaml")
-  const raw = existsSync(cfgPath) ? (parse(readFileSync(cfgPath, "utf8"), { prettyErrors: false }) ?? {}) : {}
+  const raw = hasConfigFile(cfgPath) ? (parse(readFileSync(cfgPath, "utf8"), { prettyErrors: false }) ?? {}) : {}
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("config.yaml must be an object.")
   for (const key of ["roles", "push"]) {
     if (raw[key] != null && (typeof raw[key] !== "object" || Array.isArray(raw[key])))
@@ -803,7 +803,7 @@ export function loadConfig(boardDir: string): Config {
   const observability = parseObservability(raw.observability)
   const warnings = domainRoles.flatMap((source) => ignoredRoleFields(source.file, source.roles, raw.roles))
   const rules = loadRules(boardDir)
-  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds, remote: parseRemote(raw.remote), ...(warnings.length ? { warnings } : {}), ...(rules ? { rules } : {}) }
+  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds, remote: parseRemoteSafe(raw.remote, opts?.onRemoteError), ...(warnings.length ? { warnings } : {}), ...(rules ? { rules } : {}) }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { Readable } from "node:stream"
 import { test } from "node:test"
+import { previewPath } from "../../src/attachments/preview.ts"
+import { putBytes, putStream } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
 import { parseRemote } from "../../src/web/remote/config.ts"
@@ -162,4 +165,99 @@ test("a symlinked config.yaml revokes an open SSE stream when its target drops t
     await web.close()
     rmSync(outside, { recursive: true, force: true })
   }
+})
+
+test("a dangling config.yaml symlink keeps writes disabled and drops remote hosts until the target returns", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const cfg = join(board, "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const outside = mkdtempSync(join(tmpdir(), "openboard-ext-"))
+  const target = join(outside, "config.yaml")
+  const remote = `${base}remote:\n  hosts:\n    - "mac.tail.ts.net"\n`
+  writeFileSync(target, remote)
+  unlinkSync(cfg)
+  symlinkSync(target, cfg)
+  const web = await serve(p.dir)
+  try {
+    const origin = `http://127.0.0.1:${web.port}`
+    const mac = { ...auth(web.token), host: "mac.tail.ts.net" }
+    assert.equal((await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))).status, 403)
+    assert.equal((await call(web.port, "/api/snapshot", mac)).status, 200)
+    unlinkSync(target)
+    assert.equal((await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))).status, 403)
+    assert.equal((await call(web.port, "/api/snapshot", mac)).status, 403)
+    writeFileSync(target, remote)
+    assert.equal((await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))).status, 403)
+    assert.equal((await call(web.port, "/api/snapshot", mac)).status, 200)
+  } finally {
+    await web.close()
+    rmSync(outside, { recursive: true, force: true })
+  }
+})
+
+test("a paused opener still applies a config reload before it finishes", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  let release: () => void = () => {}
+  let status = 0
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const pending = startWeb({
+    root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, open: true,
+    opener: async (url) => {
+      try {
+        const parsed = new URL(url)
+        const port = Number(parsed.port)
+        const token = parsed.hash.slice(3)
+        writeFileSync(cfg, `${base}remote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+        const origin = `http://127.0.0.1:${port}`
+        status = (await post(port, "/api/chat", { ...auth(token), origin }, JSON.stringify({ text: "hello" }))).status
+      } finally { release() }
+    },
+  })
+  try {
+    const web = await pending
+    assert.equal(status, 403)
+    await web.close()
+  } finally { rmSync(stateDir, { recursive: true, force: true }) }
+  await gate
+})
+
+test("preview conversion does not publish dest when allowWrite flips false", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const heif = Buffer.alloc(16)
+  heif.write("ftyp", 4, "ascii")
+  heif.write("heic", 8, "ascii")
+  const blob = putBytes(board, heif)
+  const dest = join(board, "cache", "previews", `${blob.sha256}.jpg`)
+  const script = join(p.dir, "convert.mjs")
+  writeFileSync(script, `import { writeFileSync } from "node:fs"; writeFileSync(process.argv[2], Buffer.from([0xff,0xd8,0xff,0]));\n`)
+  let allow = true
+  const path = await previewPath(board, blob.sha256, [{ bin: process.execPath, args: (_blob: string, out: string) => { allow = false; return [script, out] } }], { allowWrite: () => allow })
+  assert.equal(path, undefined)
+  assert.equal(existsSync(dest), false)
+})
+
+test("putStream stops writing further chunks when allowCommit flips false", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  let allow = true
+  const input = new Readable({ read() {} })
+  const pending = putStream(board, input, 20, () => allow).then(() => { throw new Error("committed") }, (error: Error) => error)
+  input.push(Buffer.from("abcdefghij"))
+  await new Promise((resolve) => setImmediate(resolve))
+  allow = false
+  input.push(Buffer.from("XXXXXXXXXX"))
+  await new Promise((resolve) => setImmediate(resolve))
+  const tmp = join(board, "attachments", ".tmp")
+  assert.deepEqual(existsSync(tmp) ? readdirSync(tmp) : [], [])
+  assert.match((await pending).message, /Read-only/)
+  assert.deepEqual(readdirSync(join(board, "attachments")).filter((name) => !name.startsWith(".")), [])
 })

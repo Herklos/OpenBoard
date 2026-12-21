@@ -119,6 +119,7 @@ export function putStream(boardDir: string, input: Readable, declared: number, a
     input.on("data", (chunk: Buffer) => {
       const room = declared - bytes
       if (room <= 0) return
+      if (allowCommit && !allowCommit()) { input.destroy(); fail(new BoardError("read_only", "Read-only.")); return }
       const part = chunk.subarray(0, room)
       try { writeSync(output, part) } catch (error) { input.destroy(); fail(error); return }
       hash.update(part)

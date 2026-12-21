@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { lstatSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 import { isIP } from "node:net"
 import { parse } from "yaml"
@@ -93,9 +93,25 @@ export function parseRemote(raw: unknown): RemoteConfig {
   return { hosts }
 }
 
+export function hasConfigFile(path: string): boolean {
+  try { lstatSync(path); return true } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false
+    throw error
+  }
+}
+
+export function parseRemoteSafe(raw: unknown, onError?: (error: Error) => void): RemoteConfig {
+  try { return parseRemote(raw) } catch (error) {
+    const err = error instanceof Error ? error : new Error(String(error))
+    if (!onError) throw err
+    onError(err)
+    return { hosts: [] }
+  }
+}
+
 export function loadRemoteHosts(boardDir: string): string[] | undefined {
   const path = join(boardDir, "config.yaml")
-  if (!existsSync(path)) return []
+  if (!hasConfigFile(path)) return []
   let raw: unknown
   try { raw = parse(readFileSync(path, "utf8"), { prettyErrors: false }) } catch { return }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return

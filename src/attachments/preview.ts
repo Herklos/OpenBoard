@@ -70,7 +70,7 @@ function cachedPreview(boardDir: string, sha: string): string | undefined {
   try { if (lstatSync(dest).isFile() && jpegOk(dest)) return dest } catch { return }
 }
 
-async function convert(boardDir: string, sha: string, tools: PreviewTool[]): Promise<string | undefined> {
+async function convert(boardDir: string, sha: string, tools: PreviewTool[], opts?: { allowWrite?: () => boolean }): Promise<string | undefined> {
   const blob = heifBlob(boardDir, sha)
   if (!blob) return
   ensureCache(boardDir)
@@ -82,19 +82,20 @@ async function convert(boardDir: string, sha: string, tools: PreviewTool[]): Pro
       rmSync(tmp, { force: true })
       const result = await run(tool.bin, tool.args(blob, tmp))
       if (result === "enoent") continue
-      if (result === "ok" && jpegOk(tmp)) { renameSync(tmp, dest); return dest }
+      if (result === "ok" && jpegOk(tmp)) { if (opts?.allowWrite && !opts.allowWrite()) return; renameSync(tmp, dest); return dest }
       break
     }
   } catch { /* discard */ } finally { rmSync(tmp, { force: true }) }
+  if (opts?.allowWrite && !opts.allowWrite()) return
   rmSync(dest, { force: true })
   return
 }
 
-export function previewPath(boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS, opts?: { readOnly?: boolean }): Promise<string | undefined> {
+export function previewPath(boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS, opts?: { readOnly?: boolean; allowWrite?: () => boolean }): Promise<string | undefined> {
   if (opts?.readOnly) return Promise.resolve(cachedPreview(boardDir, sha))
   const current = inflight.get(sha)
   if (current) return current
-  const job = convert(boardDir, sha, tools).finally(() => inflight.delete(sha))
+  const job = convert(boardDir, sha, tools, opts).finally(() => inflight.delete(sha))
   inflight.set(sha, job)
   return job
 }
@@ -104,7 +105,7 @@ const secure = {
   "Content-Security-Policy": "sandbox; default-src 'none'",
 }
 
-export async function servePreview(req: IncomingMessage, res: ServerResponse, boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS, opts?: { readOnly?: boolean }): Promise<void> {
+export async function servePreview(req: IncomingMessage, res: ServerResponse, boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS, opts?: { readOnly?: boolean; allowWrite?: () => boolean }): Promise<void> {
   if (!/^[a-f0-9]{64}$/.test(sha)) {
     res.writeHead(404, { ...secure, "Cache-Control": "no-store" })
     res.end()

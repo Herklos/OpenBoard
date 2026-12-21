@@ -1,9 +1,5 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { tmpdir } from "node:os"
-import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
-import { parse, stringify } from "yaml"
 import { watchConfig } from "../../config-watch.ts"
 import { loadConfig, type Config } from "../../config.ts"
 import { logText } from "../../tail.ts"
@@ -14,30 +10,12 @@ export function refreshRemoteConfig(boardDir: string, stamp: { v: string }, relo
   if (configYamlChanged(boardDir, stamp)) reload?.()
 }
 
-function loadWithoutRemote(boardDir: string): Config {
-  const temp = mkdtempSync(join(tmpdir(), "openboard-cfg-"))
-  try {
-    for (const name of readdirSync(boardDir)) {
-      if (name === "config.yaml") continue
-      symlinkSync(join(boardDir, name), join(temp, name))
-    }
-    const raw = parse(readFileSync(join(boardDir, "config.yaml"), "utf8"), { prettyErrors: false })
-    const body = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {}
-    delete (body as { remote?: unknown }).remote
-    writeFileSync(join(temp, "config.yaml"), stringify(body))
-    return loadConfig(temp)
-  } finally { rmSync(temp, { recursive: true, force: true }) }
-}
-
 export function openBoardConfig(boardDir: string, warn?: (line: string) => void): { config: Config; remoteInvalid: boolean; error?: string } {
-  try { return { config: loadConfig(boardDir), remoteInvalid: false } }
-  catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (!message.startsWith("remote")) throw error
-    const text = logText(message)
-    warn?.(text)
-    return { config: loadWithoutRemote(boardDir), remoteInvalid: true, error: text }
-  }
+  let error: string | undefined
+  const config = loadConfig(boardDir, { onRemoteError(err) { error = logText(err.message) } })
+  if (!error) return { config, remoteInvalid: false }
+  warn?.(error)
+  return { config, remoteInvalid: true, error }
 }
 
 export function attachRemoteWatch(opts: {
