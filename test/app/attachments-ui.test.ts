@@ -91,6 +91,14 @@ test("pending attachment removals keep independent timers and flush on unmount",
   assert.match(source, /goneRef\.current\.has\(target\)/)
   assert.doesNotMatch(source, /setGone\(\(prev\) => \{ const next = new Set\(prev\); next\.delete\(target\); return next \}\)\s*\n\s*setPendingTick/)
 })
+
+test("attachment drawer drops optimistic rows when the writer refuses a 202 attach", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/board/attachments.tsx", import.meta.url), "utf8")
+  assert.match(source, /waitForAction/)
+  assert.match(source, /result\.status !== 202 \|\| !result\.requestId/)
+  assert.match(source, /drop\(\); could\("attach", o\.reason\)/)
+  assert.match(source, /o\.code !== "pending" && o\.code !== "timeout"/)
+})
 test("HEIC load clears the loading cache entry after a transient fetch failure", async () => {
   const heic = await import("../../apps/openboard/src/board/attach/heic.ts")
   heic.clearHeicCache()

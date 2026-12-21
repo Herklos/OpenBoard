@@ -88,7 +88,7 @@ export function SwitchDialog({ client, request, onClose, onDone }: Props) {
     }
     const fail = (reason: string, code?: string, requestId?: string) => {
       setBusy(false)
-      if (code === "timeout" && requestId) { setPendingRequestId(requestId); pendingModelRef.current = model }
+      if ((code === "timeout" || code === "pending") && requestId) { setPendingRequestId(requestId); pendingModelRef.current = model }
       else { setPendingRequestId(""); pendingModelRef.current = "" }
       if (code === "settings_stale") { setStale(true); setErr("Config changed. Reload"); return }
       if (code === "independence" || /different family/.test(reason)) { setErr(reason.endsWith(".") ? reason : `${reason}.`); return }

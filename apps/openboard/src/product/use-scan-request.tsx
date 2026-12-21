@@ -45,7 +45,8 @@ export function useScanRequest(opts: {
   }, [state])
   useEffect(() => () => { watch.current = null }, [])
 
-  const cancelling = asked === "cancel" && (state === "queued" || state === "running")
+  const active = state === "queued" || state === "running"
+  const cancelling = asked === "cancel" && active
   const view = cancelling ? { ...effectiveScanOf(opts.scan, false), state: "cancelling" } : effectiveScanOf(opts.scan, asked === "start")
   const busy = view.state === "queued" || view.state === "running" || view.state === "cancelling"
 
@@ -77,8 +78,16 @@ export function useScanRequest(opts: {
   }
 
   const cancel = () => {
+    if (!opts.write || !active || cancelling) return
+    setErr("")
     setAsked("cancel")
-    void client.postAction({ action: "scan.cancel", target: opts.target, ...(opts.scan?.taskId ? { id: opts.scan.taskId } : {}) }).then(() => saved.current?.())
+    void client.postAction({ action: "scan.cancel", target: opts.target, ...(opts.scan?.taskId ? { id: opts.scan.taskId } : {}) }).then(async (result) => {
+      if (result.status !== 202 && result.status !== 200) return fail(result.outcome || "Couldn't cancel.")
+      saved.current?.()
+      if (!result.requestId) { setAsked(""); return }
+      watch.current = result.requestId
+      settle(result.requestId, await waitForAction(() => client.getInbox(), result.requestId))
+    }).catch(() => fail(SAVE))
   }
 
   const status = err ? { text: err, tone: "danger" as const } : (opts.target === "rules" ? ruleScanStatus : contextScanStatus)(view, other)
@@ -87,6 +96,6 @@ export function useScanRequest(opts: {
 
   return {
     err, effective: view, busy, start, cancel, label, icon, status,
-    showCancel: opts.write && (view.state === "queued" || view.state === "running"),
+    showCancel: opts.write && active && !cancelling,
   }
 }

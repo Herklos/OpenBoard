@@ -33,6 +33,9 @@ test("composer drops invisible parents and supports Spec→Epic parent kinds", (
   assert.match(dialog, /onKeyDown/)
   assert.match(dialog, /spec_row", "epic"/)
   assert.match(dialog, /upcoming\.parents\.includes/)
+  assert.match(dialog, /web\s*\?\s*<form data-composer/)
+  assert.match(dialog, /: <View>\{fields\}<\/View>/)
+  assert.doesNotMatch(dialog, /<form data-composer[\s\S]*\{web \? null : <Button/)
 })
 
 test("expo composerPayload matches chore, coding-task, spike, bug-fix and domains", () => {

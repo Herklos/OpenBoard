@@ -251,12 +251,16 @@ export function useStatsData(since: StatsSince): StatsData {
     }
     loadRef.current = load
     void load()
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "poll" || event.type === "inbox") void loadRef.current?.()
+    })
     const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
     jobIdRef.current = job.id
     return () => {
       live = false
       loadRef.current = null
       inFlight?.abort()
+      off()
       job.stop()
     }
   }, [client, booted, since])

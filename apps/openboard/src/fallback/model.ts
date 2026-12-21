@@ -12,7 +12,7 @@ export const unknownModelNote = "Not in opencode models."
 
 export const providerOf = (m: string) => m.split("/")[0] ?? m
 export const shortModel = (m: string) => { const i = m.indexOf("/"); return i < 0 ? m : m.slice(i + 1) }
-export const resumeKeepsSettings = (code?: string) => code === "timeout"
+export const resumeKeepsSettings = (code?: string) => code === "timeout" || code === "pending"
 export const roleAddFieldId = (role: string) => `fallback-add-${role}`
 export const roleDisclosureId = (role: string) => `fallback-role-btn-${role}`
 export const switchLoadAlert = (failed: boolean) => failed ? "Couldn't load models." : ""

@@ -9,7 +9,7 @@ import { bindLightboxFocus } from "./attach/lightbox-focus"
 import { setAttachmentLightboxOpen } from "./attach/lightbox-state"
 import { attGet, attUrl, errMsg, postDetach, putFile } from "./attach/upload"
 import { bindSurfaceFiles } from "./attach/surface"
-import { actionErrorMessage } from "./card-model"
+import { actionErrorMessage, waitForAction } from "./card-model"
 
 const WEB = Platform.OS === "web"
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/
@@ -158,9 +158,12 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
         dropGone(body.sha256)
         setAdded((prev) => prev.some((row) => row.sha256 === body.sha256) ? prev : prev.concat([{ sha256: body.sha256, name: file.name, type: file.type, bytes: file.size }]))
         const drop = () => setAdded((prev) => prev.filter((row) => row.sha256 !== body.sha256))
-        void client.postAction({ action: "attach", id, files: [{ sha256: body.sha256, name: file.name }] }).then((result) => {
+        void client.postAction({ action: "attach", id, files: [{ sha256: body.sha256, name: file.name }] }).then(async (result) => {
           const failed = actionErrorMessage(result)
-          if (failed) { drop(); could("attach", failed) }
+          if (failed) { drop(); could("attach", failed); return }
+          if (result.status !== 202 || !result.requestId) return
+          const o = await waitForAction(() => client.getInbox(), result.requestId)
+          if (!o.ok && o.code !== "pending" && o.code !== "timeout") { drop(); could("attach", o.reason) }
         }).catch((reason: unknown) => { drop(); could("attach", errMsg(reason)) })
       }).catch(() => { upRef.current.n -= 1; upRef.current.bytes -= file.size; setError("Could not upload file") })
     }

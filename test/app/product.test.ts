@@ -115,7 +115,35 @@ test("Rules and Context scan headers expose Cancel while queued or running", () 
   assert.match(section, /onCancel: req\.cancel/)
   assert.match(hook, /action: "scan\.cancel"/)
   assert.match(hook, /className="link-btn"/)
-  assert.match(hook, /showCancel: opts\.write && \(view\.state === "queued" \|\| view\.state === "running"\)/)
+  assert.match(hook, /const active = state === "queued" \|\| state === "running"/)
+  assert.match(hook, /showCancel: opts\.write && active && !cancelling/)
+  assert.match(hook, /Couldn't cancel/)
+  assert.match(hook, /waitForAction\(\(\) => client\.getInbox\(\), result\.requestId\)/)
+  assert.doesNotMatch(hook, /showCancel: opts\.write && \(view\.state === "queued"/)
+})
+
+test("scan Cancel stays hidden while a rescan is only optimistically asked", () => {
+  const hook = readFileSync(new URL("../../apps/openboard/src/product/use-scan-request.tsx", import.meta.url), "utf8")
+  assert.match(hook, /effectiveScanOf\(opts\.scan, asked === "start"\)/)
+  assert.match(hook, /showCancel: opts\.write && active && !cancelling/)
+  assert.match(hook, /settle\(result\.requestId, await waitForAction/)
+  assert.match(hook, /fail\(result\.outcome \|\| "Couldn't cancel\."\)/)
+})
+
+test("resumeKeepsSettings treats pending like timeout so a queued resume does not roll back", () => {
+  const model = readFileSync(new URL("../../apps/openboard/src/fallback/model.ts", import.meta.url), "utf8")
+  const dialog = readFileSync(new URL("../../apps/openboard/src/fallback/SwitchDialog.tsx", import.meta.url), "utf8")
+  assert.match(model, /resumeKeepsSettings = \(code\?: string\) => code === "timeout" \|\| code === "pending"/)
+  assert.match(dialog, /\(code === "timeout" \|\| code === "pending"\) && requestId/)
+  assert.match(dialog, /resumeKeepsSettings\(result\.code\)/)
+})
+
+test("RulesPanel waits for note and inbox outcome before closing a note-only edit", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
+  assert.match(source, /waitForAction/)
+  assert.match(source, /result\.requestId/)
+  assert.match(source, /\(row\.note \?\? ""\) === wantNote/)
+  assert.match(source, /textOk && \(row\.note/)
 })
 
 test("effectiveScanOf treats a rescan from nothing_new as queued so Generate more disables", async () => {

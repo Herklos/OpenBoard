@@ -127,50 +127,67 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
   ) : <TextInput key={id} value={value(id)} onChangeText={(next) => setValue(id, next)} accessibilityLabel={label} editable={write} />
   const pickParent = (id: string) => { if (!write) return; setParent(id); setPicking(false); setNote("") }
   const parentOptions = parents.filter((item) => parentWord === "epic" ? item.id.startsWith("E-") : item.id.startsWith("S-"))
+  const fields = (
+    <>
+      {web
+        ? <input id="composer-title" aria-label="Title" value={title} placeholder="Title" disabled={!write} onChange={(event) => setTitle(event.target.value)} />
+        : <TextInput nativeID="composer-title" autoFocus value={title} onChangeText={setTitle} accessibilityLabel="Title" editable={write} />}
+      {web
+        ? <select id="composer-kind" aria-label="Kind" value={kind} disabled={!write} onChange={(event) => choose(event.target.value as KindId)}>
+            {KIND_ROWS.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
+          </select>
+        : <View>{KIND_ROWS.map((item) => <Pressable key={item.id} accessibilityRole="button" disabled={!write} onPress={() => choose(item.id)}><Text>{item.id}</Text></Pressable>)}</View>}
+      {kind === "task" && row.taskTypes ? (web
+        ? <div className="segmented" role="group" aria-label="Type">{row.taskTypes.map((id) => <button key={id} type="button" aria-pressed={taskType === id} disabled={!write} onClick={() => setTaskType(id)}>{id}</button>)}</div>
+        : <View>{row.taskTypes.map((id) => <Pressable key={id} accessibilityRole="button" disabled={!write} onPress={() => setTaskType(id)}><Text>{id}</Text></Pressable>)}</View>
+      ) : null}
+      {row.fields.map((id) => field(id, HEADINGS[id] ?? id))}
+      {row.accept ? (web
+        ? <label className="field">Must be true when done<textarea id="composer-acceptance" aria-label="Must be true when done" value={value("acceptance")} disabled={!write} onChange={(event) => setValue("acceptance", event.target.value)} /></label>
+        : <TextInput value={value("acceptance")} onChangeText={(next) => setValue("acceptance", next)} accessibilityLabel="Must be true when done" multiline editable={write} />
+      ) : null}
+      {parentWord ? (parent
+        ? (web ? <button type="button" aria-label={`Remove parent ${parent}`} disabled={!write} onClick={() => setParent("")}>{parent}</button>
+          : <Pressable accessibilityRole="button" disabled={!write} onPress={() => setParent("")}><Text>{parent}</Text></Pressable>)
+        : (web ? <button type="button" className="composer-add" disabled={!write} onClick={() => setPicking(true)}>{`Add ${parentWord}`}</button>
+          : <Pressable accessibilityRole="button" disabled={!write} onPress={() => setPicking(true)}><Text>{`Add ${parentWord}`}</Text></Pressable>)
+      ) : null}
+      {picking ? (web ? (
+        <div role="listbox" aria-label={`${parentWord}s`}>
+          {parentOptions.map((item) => (
+            <button
+              key={item.id} type="button" role="option" aria-selected={parent === item.id}
+              onMouseDown={(event) => { event.preventDefault(); pickParent(item.id) }}
+              onClick={() => pickParent(item.id)}
+              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickParent(item.id) } }}
+            >{`${item.id} ${item.title}`}</button>
+          ))}
+        </div>
+      ) : (
+        <View>{parentOptions.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => pickParent(item.id)}><Text>{`${item.id} ${item.title}`}</Text></Pressable>)}</View>
+      )) : null}
+      {note ? (web ? <p>{note}</p> : <Text>{note}</Text>) : null}
+      {write && web ? <ComposerFiles onChange={setPendingFiles} onBusy={setUploading} /> : null}
+      {!write ? (web ? <p role="status">{READ_ONLY}</p> : <Text>{READ_ONLY}</Text>) : null}
+      {error ? (web ? <p role="alert">{error}</p> : <Text>{error}</Text>) : null}
+      {web ? (
+        <>
+          <button type="submit" className="btn btn-accent" disabled={busy || uploading || !write}>Create</button>
+          <button type="button" className="btn" onClick={onClose}>Close</button>
+        </>
+      ) : (
+        <>
+          <Button disabled={busy || uploading || !write} onPress={() => { void submit() }}>Create</Button>
+          <Button onPress={onClose}>Close</Button>
+        </>
+      )}
+    </>
+  )
   return (
     <Dialog open={open} onClose={onClose} title="New card" testID="composer" focusSelector="#composer-title">
-      <form data-composer onSubmit={(event) => { event.preventDefault(); void submit() }}>
-        {web
-          ? <input id="composer-title" aria-label="Title" value={title} placeholder="Title" disabled={!write} onChange={(event) => setTitle(event.target.value)} />
-          : <TextInput nativeID="composer-title" autoFocus value={title} onChangeText={setTitle} accessibilityLabel="Title" editable={write} />}
-        {web
-          ? <select id="composer-kind" aria-label="Kind" value={kind} disabled={!write} onChange={(event) => choose(event.target.value as KindId)}>
-              {KIND_ROWS.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
-            </select>
-          : <View>{KIND_ROWS.map((item) => <Pressable key={item.id} accessibilityRole="button" disabled={!write} onPress={() => choose(item.id)}><Text>{item.id}</Text></Pressable>)}</View>}
-        {kind === "task" && row.taskTypes ? (web
-          ? <div className="segmented" role="group" aria-label="Type">{row.taskTypes.map((id) => <button key={id} type="button" aria-pressed={taskType === id} disabled={!write} onClick={() => setTaskType(id)}>{id}</button>)}</div>
-          : <View>{row.taskTypes.map((id) => <Pressable key={id} accessibilityRole="button" disabled={!write} onPress={() => setTaskType(id)}><Text>{id}</Text></Pressable>)}</View>
-        ) : null}
-        {row.fields.map((id) => field(id, HEADINGS[id] ?? id))}
-        {row.accept ? (web
-          ? <label className="field">Must be true when done<textarea id="composer-acceptance" aria-label="Must be true when done" value={value("acceptance")} disabled={!write} onChange={(event) => setValue("acceptance", event.target.value)} /></label>
-          : <TextInput value={value("acceptance")} onChangeText={(next) => setValue("acceptance", next)} accessibilityLabel="Must be true when done" multiline editable={write} />
-        ) : null}
-        {parentWord ? (
-          parent ? <button type="button" aria-label={`Remove parent ${parent}`} disabled={!write} onClick={() => setParent("")}>{parent}</button>
-            : <button type="button" className="composer-add" disabled={!write} onClick={() => setPicking(true)}>{`Add ${parentWord}`}</button>
-        ) : null}
-        {picking ? (
-          <div role="listbox" aria-label={`${parentWord}s`}>
-            {parentOptions.map((item) => (
-              <button
-                key={item.id} type="button" role="option" aria-selected={parent === item.id}
-                onMouseDown={(event) => { event.preventDefault(); pickParent(item.id) }}
-                onClick={() => pickParent(item.id)}
-                onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickParent(item.id) } }}
-              >{`${item.id} ${item.title}`}</button>
-            ))}
-          </div>
-        ) : null}
-        {note ? <p>{note}</p> : null}
-        {write && web ? <ComposerFiles onChange={setPendingFiles} onBusy={setUploading} /> : null}
-        {!write ? <p role="status">{READ_ONLY}</p> : null}
-        {error ? <p role="alert">{error}</p> : null}
-        <button type="submit" className="btn btn-accent" disabled={busy || uploading || !write}>Create</button>
-        <button type="button" className="btn" onClick={onClose}>Close</button>
-      </form>
-      {web ? null : <Button disabled={!write} onPress={() => { void submit() }}>Create</Button>}
+      {web
+        ? <form data-composer onSubmit={(event) => { event.preventDefault(); void submit() }}>{fields}</form>
+        : <View>{fields}</View>}
     </Dialog>
   )
 }

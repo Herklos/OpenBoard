@@ -6,9 +6,11 @@ import {
   aborted,
   noteStreamReset,
   notifyRecovered,
+  publishLive,
   recoveryRestarting,
   registerRecoveryJob,
   staleRecovery,
+  subscribeBoardLive,
   subscribeRecovery,
 } from "../../apps/openboard/src/instances/recovery.ts"
 import { bootWebSession, consumeBootSearch, hashToAppPath } from "../../apps/openboard/src/auth/hash-boot.ts"
@@ -331,4 +333,56 @@ test("stats and open session log recovery jobs hold the restart banner until set
   assert.equal(recoveryRestarting(), false)
   stats.stop()
   log.stop()
+})
+
+test("restart banner clears when notifyRecovered races ahead of a superseded rejection", async () => {
+  let rejectFirst!: (reason?: unknown) => void
+  const first = new Promise<void>((_resolve, reject) => { rejectFirst = reject })
+  const job = registerRecoveryJob(() => first)
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  notifyRecovered(job.id)
+  rejectFirst(Object.assign(new Error("aborted"), { kind: "aborted" }))
+  await first.then(() => {}, () => {})
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), false)
+  job.stop()
+  const recovery = readFileSync(new URL("../../apps/openboard/src/instances/recovery.ts", import.meta.url), "utf8")
+  assert.match(recovery, /const recovered = new Set<number>\(\)/)
+  assert.match(recovery, /!recovered\.has\(id\)/)
+  assert.match(recovery, /if \(jobs\.has\(id\)\) recovered\.add\(id\)/)
+})
+
+test("stats reloads on board live events after a recovery failure", async () => {
+  const stats = readFileSync(new URL("../../apps/openboard/src/product/use-product-data.ts", import.meta.url), "utf8")
+  assert.match(stats, /export function useStatsData[\s\S]*subscribeBoardLive\(\(event\) => \{/)
+  assert.match(stats, /export function useStatsData[\s\S]*event\.type === "changed" \|\| event\.type === "poll"/)
+  let loads = 0
+  let resolveFail!: () => void
+  const failOnce = new Promise<void>((_resolve, reject) => {
+    resolveFail = () => reject(new Error("stats down"))
+  })
+  const job = registerRecoveryJob(async () => {
+    loads += 1
+    if (loads === 1) return failOnce
+  })
+  noteStreamReset()
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  resolveFail()
+  await failOnce.then(() => {}, () => {})
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), true)
+  const seen: string[] = []
+  const off = subscribeBoardLive((event) => { seen.push(event.type); void (async () => {
+    loads += 1
+    notifyRecovered(job.id)
+  })() })
+  publishLive({ type: "poll" })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(seen, ["poll"])
+  assert.equal(recoveryRestarting(), false)
+  assert.ok(loads >= 2)
+  off()
+  job.stop()
 })

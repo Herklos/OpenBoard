@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { RuleItem } from "@openboard/api"
+import { waitForAction } from "../board/card-model"
 import { Dialog, Icon } from "../components/ui"
 import { useInstances } from "../instances/context"
 import type { ContextScan } from "./context-model"
@@ -46,17 +47,26 @@ export function RulesPanel({ rules, write, rev, scan, otherBusy, onSaved }: {
     if (!cur && !/^[A-Z][A-Z0-9]{0,15}$/.test(rid)) return setErr("Use an id such as L1.")
     setBusy(true); setErr("")
     try {
-      const result = await client.postAction({ action: "rule_change", id: rid, status, text: text.trim(), note: note.trim(), version: editRev })
+      const want = text.trim(), wantNote = note.trim()
+      const result = await client.postAction({ action: "rule_change", id: rid, status, text: want, note: wantNote, version: editRev })
       if (result.status !== 202 && result.status !== 200) {
         const stale = result.status === 409 || result.code === "stale_rules" || /stale|changed/i.test(result.outcome || "")
         setErr(stale ? STALE : (result.outcome || "Could not save the rule."))
         if (stale) onSaved?.()
         return
       }
+      if (result.requestId) {
+        const o = await waitForAction(() => client.getInbox(), result.requestId)
+        if (!o.ok && o.code !== "pending" && o.code !== "timeout") {
+          setErr(o.reason || "Could not save the rule.")
+          return
+        }
+      }
       for (let i = 0; i < 20; i++) {
         const body = await client.getRules().catch(() => null)
         const row = body?.rules?.find((r) => r.id === rid)
-        if (row && (status === "declined" ? row.status === "declined" : row.text === text.trim())) {
+        const textOk = status === "declined" ? row?.status === "declined" : row?.text === want
+        if (row && textOk && (row.note ?? "") === wantNote) {
           close()
           onSaved?.()
           return

@@ -16,6 +16,7 @@ export type RecoveryJob = { id: number; stop: () => void }
 
 const jobs = new Map<number, Job>()
 const failed = new Set<number>()
+const recovered = new Set<number>()
 const ears = new Set<(event: LiveNote) => void>()
 const ticks = new Set<() => void>()
 let nextId = 1
@@ -59,6 +60,7 @@ export function registerRecoveryJob(job: Job): RecoveryJob {
     id,
     stop: () => {
       jobs.delete(id)
+      recovered.delete(id)
       if (failed.delete(id)) clearIfSettled()
     },
   }
@@ -70,12 +72,13 @@ export function noteRecoveryToken(next: string) {
   flight += 1
   waiting = false
   failed.clear()
+  recovered.clear()
   restarting = false
   emit()
 }
 
 export function notifyRecovered(id: number) {
-  if (!failed.has(id)) return
+  if (jobs.has(id)) recovered.add(id)
   failed.delete(id)
   if (waiting) return
   clearIfSettled()
@@ -86,17 +89,18 @@ export function noteStreamReset() {
   restarting = true
   waiting = true
   failed.clear()
+  recovered.clear()
   emit()
   const pending = [...jobs.entries()].map(([id, job]) =>
     Promise.resolve().then(() => job()).then(() => true).catch(() => {
-      if (ticket === flight && jobs.has(id)) failed.add(id)
+      if (ticket === flight && jobs.has(id) && !recovered.has(id)) failed.add(id)
       return false
     }),
   )
-  void Promise.all(pending).then((oks) => {
+  void Promise.all(pending).then(() => {
     if (ticket !== flight) return
     waiting = false
-    if (oks.every(Boolean) || failed.size === 0) restarting = false
+    if (failed.size === 0) restarting = false
     emit()
   })
 }
