@@ -38,7 +38,7 @@ export function isLoopbackHost(value: string | undefined, bound: number, bindHos
 }
 
 function isBindHost(value: string | undefined, bound: number, bindHost: string): boolean {
-  if (!value || bindHost === "0.0.0.0" || bindHost === "::") return false
+  if (!value) return false
   if (value === `${bindHost}:${bound}`) return true
   return bindHost.includes(":") && value === `[${bindHost}]:${bound}`
 }

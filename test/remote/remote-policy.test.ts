@@ -471,7 +471,8 @@ test("openboard up with a fake opencode stays up and read-only when remote.hosts
 
 test("isTrustedAncestorUid accepts root, overflow, and the caller", () => {
   assert.equal(isTrustedAncestorUid(0, 1000), true)
-  assert.equal(isTrustedAncestorUid(65534, 1000), true)
+  assert.equal(isTrustedAncestorUid(65534, 1000, 0), false)
+  assert.equal(isTrustedAncestorUid(65534, 1000, 65534), true)
   assert.equal(isTrustedAncestorUid(1000, 1000), true)
   assert.equal(isTrustedAncestorUid(12345, 1000), false)
 })
@@ -486,6 +487,14 @@ test("a stateDir inside a linked worktree is refused", () => {
   assert.equal(git(["commit", "--allow-empty", "-qm", "init"]).status, 0)
   assert.equal(git(["worktree", "add", "-q", wt, "HEAD"]).status, 0)
   assert.throws(() => resolveInstanceStateDir(main, { stateDir: join(wt, "state") }), /linked worktree/)
+  assert.throws(() => resolveInstanceStateDir(wt, { stateDir: join(main, "state") }))
+  assert.throws(() => resolveInstanceStateDir(wt, { stateDir: join(main, ".board", "state") }))
+})
+
+test("an advertised wildcard bind is allowed directly and never treated as local", () => {
+  assert.equal(isAllowedRequest({ host: "0.0.0.0:4000" }, 4000, "0.0.0.0", []), true)
+  assert.equal(isAllowedRequest({ host: "0.0.0.0:4000", "x-forwarded-for": "203.0.113.8" }, 4000, "0.0.0.0", []), false)
+  assert.equal(isLocalRequest({ host: "0.0.0.0:4000" }, 4000, "0.0.0.0"), false)
 })
 
 test("ensurePrivateDir rejects a world-writable or symlink intermediate before creating a child", () => {

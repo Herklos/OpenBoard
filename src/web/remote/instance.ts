@@ -131,6 +131,7 @@ function linkedWorktreeRoots(gits: Iterable<string>): Set<string> {
       if (!raw) continue
       remember(roots, dirname(resolve(entryDir, raw)))
     }
+    if (basename(git) === ".git") remember(roots, dirname(git))
   }
   return new Set(roots)
 }
@@ -168,8 +169,8 @@ export function resolveInstanceStateDir(root: string, opts?: { stateDir?: string
   return stateDir
 }
 
-export function isTrustedAncestorUid(uid: number, me = process.getuid?.()): boolean {
-  return uid === 0 || uid === 65534 || me === undefined || uid === me
+export function isTrustedAncestorUid(uid: number, me = process.getuid?.(), rootUid = 0): boolean {
+  return uid === 0 || me === undefined || uid === me || (rootUid === 65534 && uid === 65534)
 }
 
 function owned(uid: number): boolean {
@@ -189,11 +190,12 @@ function assertSafeAncestors(dir: string): void {
     if (parent === walk) break
     walk = parent
   }
+  const rootUid = lstatSync(chain[chain.length - 1]!).uid
   let underSticky = false
   for (const current of chain.reverse()) {
     const st = lstatSync(current)
     const sticky = (st.mode & 0o1000) !== 0
-    const trusted = isTrustedAncestorUid(st.uid)
+    const trusted = isTrustedAncestorUid(st.uid, process.getuid?.(), rootUid)
     if (st.isSymbolicLink() || !st.isDirectory() || !trusted) throw new Error(PRIVATE_DIR)
     if (underSticky ? !owned(st.uid) || (st.mode & 0o077) !== 0 : !sticky && (st.mode & 0o022) !== 0) throw new Error(PRIVATE_DIR)
     if (sticky) underSticky = true
