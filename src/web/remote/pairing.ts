@@ -157,6 +157,10 @@ export class PairingManager {
     this.ownerSocket = socketPath
   }
 
+  hasOwnerSocket(): boolean {
+    return Boolean(this.ownerSocket)
+  }
+
   private mutateSync<T>(fn: (pairing: PersistedPairState, devices: DeviceRecord[]) => { result: T; save: boolean }): T {
     if (!this.root) return fn(this.mem.pairing, this.mem.devices).result
     return withStateLock(this.root, { stateDir: this.stateDir }, (ctx) => {

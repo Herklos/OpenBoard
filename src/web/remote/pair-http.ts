@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
 import { isLocalRequest, isLoopbackAddr } from "./host.ts"
-import { isPrimaryRuntime, isPrivateSocket, probeUnixSocket, readWebRuntime, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
+import { isPrimaryRuntimeAsync, isPrivateSocket, probeUnixSocket, readWebRuntime, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
 import { PAIR_RATE_WINDOW_MS, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
 import { LockHeld, PostRenameSyncError } from "./state.ts"
 
@@ -276,6 +276,9 @@ async function readJsonBody(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (!checkLocalAdmin(req, res, ctx)) return
+  if (ctx.pairing.hasOwnerSocket() && !(await isPrimaryRuntimeAsync(ctx.root, ctx.pairing.ownerId, { stateDir: ctx.stateDir }))) {
+    return ctx.json(res, 503, { error: "not_primary_listener" }, NO_STORE)
+  }
   const body = await readJsonBody(req, res, ctx)
   if (!body) return
   for (const key of Object.keys(body)) {
@@ -316,9 +319,6 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
   if (!ctx.unixSocket && (!peer || !isLoopbackAddr(peer))) {
     return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
   }
-  if (!isPrimaryRuntime(ctx.root, ctx.pairing.ownerId, { stateDir: ctx.stateDir })) {
-    return ctx.json(res, 503, { error: "not_primary_listener" }, NO_STORE)
-  }
   const source = peer ?? "unknown"
   const slot = reserveAdmission(ctx.root, source)
   if (!slot.ok) {
@@ -328,6 +328,9 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     return
   }
   try {
+    if (ctx.pairing.hasOwnerSocket() && !(await isPrimaryRuntimeAsync(ctx.root, ctx.pairing.ownerId, { stateDir: ctx.stateDir }))) {
+      return ctx.json(res, 503, { error: "not_primary_listener" }, NO_STORE)
+    }
     const body = await readJsonBody(req, res, ctx)
     if (!body) return
     for (const key of Object.keys(body)) {

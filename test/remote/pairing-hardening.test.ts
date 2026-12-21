@@ -175,12 +175,14 @@ test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncE
   assert.ok(protectedPaths(TMP, altEnv).includes(defaultObDir), "sandbox must still protect default HOME openboard state dir for writes when XDG_STATE_HOME differs")
   // Separate web and plugin XDG_STATE_HOME: running server's stateDir is still protected in plugin sandbox
   const webSrv = await setup()
+  const pluginEnv = { ...process.env, HOME: TMP, XDG_STATE_HOME: join(TMP, "plugin-different-xdg") }
   try {
-    const pluginEnv = { ...process.env, HOME: TMP, XDG_STATE_HOME: join(TMP, "plugin-different-xdg") }
     assert.ok(credentialReadPaths(pluginEnv).includes(webSrv.stateDir), "plugin sandbox must deny reading web server's custom XDG stateDir")
     assert.ok(protectedPaths(webSrv.dir, pluginEnv).includes(webSrv.stateDir), "plugin sandbox must deny writing web server's custom XDG stateDir")
-  } finally {
     await webSrv.close()
+    assert.ok(credentialReadPaths(pluginEnv).includes(webSrv.stateDir), "plugin sandbox must keep protecting custom XDG stateDir after web server exits")
+  } finally {
+    await webSrv.close().catch(() => {})
     dropState(webSrv.xdg)
   }
   // openboard pair --help works outside an initialized project
