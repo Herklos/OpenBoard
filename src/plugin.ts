@@ -177,7 +177,7 @@ export default {
       bindStatus(snapshot, facts)
       return snapshot
     }
-    const guarded = protectedPaths(root, process.env)
+    const guarded = () => protectedPaths(root, process.env)
     const readRules = () => readDenies(process.env, config().sandbox.deny_read, config().sandbox.allow_read)
 
     const sandbox = sandboxStatus(config().sandbox)
@@ -575,8 +575,8 @@ export default {
     const toolStarts = new Map<string, { at: number; target?: string }>()
     const guardsFor = (sid: string) => {
       const base = fileRoot(sid)
-      if (base === root || base === principal) return guarded
-      return [...guarded, join(base, ".board"), join(base, ".opencode")]
+      if (base === root || base === principal) return guarded()
+      return [...guarded(), join(base, ".board"), join(base, ".opencode")]
     }
     await ctx.tool.hook("execute.before", (e: any) => {
       const sid = String(e.sessionID ?? "")
@@ -620,9 +620,9 @@ export default {
       const reads = readRules()
       const boxed = tree
         ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree), sb)
-        : sandboxEnv(guarded, process.platform, reads.active, sb)
+        : sandboxEnv(guarded(), process.platform, reads.active, sb)
       for (const [k, v] of Object.entries(boxed)) e.env[k] = v
-      e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active, sb)
+      e.command = wrapShell(command, e.shell || "/bin/bash", guarded(), process.platform, reads.active, sb)
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)
     })

@@ -54,7 +54,7 @@ import { postAttachmentCommit, storagePayload } from "../attachments/storage-htt
 import { attachRemoteWatch, openBoardConfig, refreshRemoteConfig } from "./remote/watch.ts"
 import { isAllowedRequest, isLocalRequest } from "./remote/host.ts"
 import { instancePayload, loadInstanceIdentity } from "./remote/instance.ts"
-import { PairingManager } from "./remote/pairing.ts"; import { handlePairRoute, removeWebRuntime, startPairSocket, writeWebRuntime } from "./remote/pair-http.ts"
+import { PairingManager } from "./remote/pairing.ts"; import { ensurePairingStateDir, handlePairRoute, removeWebRuntime, startPairSocket, writeWebRuntime } from "./remote/pair-http.ts"
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
 const VIEW_NAMES = [...SNAPSHOT_VIEWS, "records"] as const
@@ -209,7 +209,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
   const write = Boolean(options.write)
-  const accepted: number[] = []; const pairing = new PairingManager({ root, stateDir: options.stateDir })
+  const accepted: number[] = []; ensurePairingStateDir(root, { stateDir: options.stateDir }); const pairing = new PairingManager({ root, stateDir: options.stateDir })
   const pingMs = options.pingMs ?? PING_MS
   let streams = 0
   let previous = ""

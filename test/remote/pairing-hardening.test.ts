@@ -109,13 +109,13 @@ test("S2 review hardening: separate admin token, proxied quota isolation + fresh
 
     // 2. Forwarding headers cannot spoof per-source quota, and fresh pairing start clears stale rate windows
     for (let i = 0; i < 15; i++) {
-      await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "alice@example.com" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "A", platform: "web" }))
+      await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "tailscale-user-login": "alice@example.com" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "A", platform: "web" }))
     }
-    const spoofedBlocked = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "bob@example.com", "x-forwarded-for": "10.0.0.99" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "B", platform: "web" }))
+    const spoofedBlocked = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "tailscale-user-login": "bob@example.com", "x-forwarded-for": "10.0.0.99" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "B", platform: "web" }))
     assert.equal(spoofedBlocked.status, 429)
 
     const fresh = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
-    const freshOk = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net" }, JSON.stringify({ code: fresh.code, device_name: "Alice Phone", platform: "ios" }))
+    const freshOk = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https" }, JSON.stringify({ code: fresh.code, device_name: "Alice Phone", platform: "ios" }))
     assert.equal(freshOk.status, 200)
 
     // 3. SIGHUP in interactive CLI cancels the active pairing code
@@ -223,8 +223,9 @@ test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncE
     const started = await mgr.startAsync({ access: "read", host: "127.0.0.1", fingerprint: "a".repeat(64) })
     failSyncOnce = true
     const srv = http.createServer((req, res) => {
+      const boundPort = (srv.address() as { port?: number } | null)?.port ?? 0
       handlePairRoute(req.method ?? "GET", req.url ?? "/", req, res, {
-        root: p.dir, boundPort: 0, boundAddress: "127.0.0.1", listenHost: "127.0.0.1", remoteHosts: [], stateDir, pairing: mgr,
+        root: p.dir, boundPort, boundAddress: "127.0.0.1", listenHost: "127.0.0.1", remoteHosts: [], stateDir, pairing: mgr,
         getIdentity: () => ({ id: "id", fingerprint: "a".repeat(64) }),
         json: (r, st, body, extra) => { r.writeHead(st, { "content-type": "application/json", ...extra }); r.end(JSON.stringify(body)) },
         empty: (r, st, extra) => { r.writeHead(st, extra); r.end() },
@@ -278,11 +279,17 @@ test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncE
 
     // State directory inside an unrelated Git checkout or another project's .board/ is refused
     const otherRepo = join(xdg, "unrelated-repo")
-    const { mkdirSync } = await import("node:fs")
-    mkdirSync(join(otherRepo, ".git"), { recursive: true })
+    const { chmodSync, mkdirSync } = await import("node:fs")
+    mkdirSync(join(otherRepo, ".git"), { recursive: true, mode: 0o700 })
+    chmodSync(otherRepo, 0o700)
+    chmodSync(join(otherRepo, ".git"), 0o700)
     const { resolveInstanceStateDir } = await import("../../src/web/remote/instance.ts")
     assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: join(otherRepo, "state") }), /Git checkout/i)
-    assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: join(xdg, "other-proj", ".board", "state") }), /\.board/i)
+    const otherProj = join(xdg, "other-proj")
+    mkdirSync(join(otherProj, ".board"), { recursive: true, mode: 0o700 })
+    chmodSync(otherProj, 0o700)
+    chmodSync(join(otherProj, ".board"), 0o700)
+    assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: join(otherProj, ".board", "state") }), /\.board/i)
   } finally {
     dropState(xdg)
   }

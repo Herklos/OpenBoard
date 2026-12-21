@@ -282,15 +282,15 @@ export class PairingManager {
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
       let dirty = false
 
-      if (state.active) {
-        while (state.attempts.length && ts0 - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) state.attempts.shift()
-        if (state.attempts.length >= PAIR_RATE_LIMIT) {
-          const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts0 - state.attempts[0]!)) / 1000))
-          return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: false }
-        }
-        state.attempts.push(ts0)
-        dirty = true
+      while (state.attempts.length && ts0 - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) { state.attempts.shift(); dirty = true }
+      if (state.attempts.length >= PAIR_RATE_LIMIT) {
+        const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts0 - state.attempts[0]!)) / 1000))
+        return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: dirty }
+      }
+      state.attempts.push(ts0)
+      dirty = true
 
+      if (state.active) {
         let live = ownerLiveSync(state.active, this.ownerId)
         if (live && state.active.owner_id !== this.ownerId && state.active.owner_socket && probeOwner) {
           live = (await probeOwner(state.active.owner_socket)) && ownerLiveSync(state.active, this.ownerId)

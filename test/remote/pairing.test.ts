@@ -129,7 +129,7 @@ test("S2 pairing start, single-use exchange, hashed 0600 storage outside .board/
     const ex1 = await post(
       s.port,
       "/api/pair/exchange",
-      { host: "mac.tail.ts.net" },
+      { host: "mac.tail.ts.net", "x-forwarded-proto": "https" },
       JSON.stringify({ code: normalized, device_name: "Phone", platform: "ios", origin: "https://app.example.com" }),
     )
     assert.equal(ex1.status, 200, ex1.body)
@@ -145,7 +145,7 @@ test("S2 pairing start, single-use exchange, hashed 0600 storage outside .board/
     const ex2 = await post(
       s.port,
       "/api/pair/exchange",
-      { host: "mac.tail.ts.net" },
+      { host: "mac.tail.ts.net", "x-forwarded-proto": "https" },
       JSON.stringify({ code: started.code, device_name: "Phone 2", platform: "ios" }),
     )
     assert.equal(ex2.status, 409, ex2.body)

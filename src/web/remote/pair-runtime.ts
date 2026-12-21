@@ -2,8 +2,8 @@ import { createHash } from "node:crypto"
 import { closeSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { homedir } from "node:os"
-import { dirname, isAbsolute, join } from "node:path"
-import { assertHeld, openStateDir, owned } from "./instance.ts"
+import { dirname, isAbsolute, join, sep } from "node:path"
+import { assertHeld, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
 import { LockHeld, processAlive, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
 
 export type WebRuntimeRecord = {
@@ -51,20 +51,37 @@ export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false): 
   return [...dirs]
 }
 
-function registerStateDir(stateDir: string): void {
-  const sock = safeFallbackSocketDir(true)
-  if (!sock) return
+function coveredByDefault(dir: string): boolean {
+  const root = join(homedir(), ".local", "state", "openboard")
+  return dir === root || dir.startsWith(root + sep)
+}
+
+export function registerStateDir(stateDir: string, sockDir?: string): boolean {
+  if (!stateDir || !isAbsolute(stateDir) || /[\0\r\n]/.test(stateDir)) return false
+  const sock = sockDir ?? safeFallbackSocketDir(true)
+  if (!sock) return false
   const regDir = join(sock, "dirs")
   try {
     mkdirSync(regDir, { recursive: true, mode: 0o700 })
     const st = lstatSync(regDir)
-    if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0) return
+    if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0) return false
     const key = createHash("sha256").update(stateDir, "utf8").digest("hex").slice(0, 16)
     const target = join(regDir, `${key}.txt`)
     const tmp = join(regDir, `.${key}.${process.pid}.tmp`)
     writeFileSync(tmp, stateDir + "\n", { mode: 0o600 })
     renameSync(tmp, target)
-  } catch { /* best-effort registry */ }
+    return true
+  } catch { return false }
+}
+
+export function ensurePairingStateDir(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): void {
+  let dir: string
+  try { dir = resolveInstanceStateDir(root, opts) } catch { return }
+  if (coveredByDefault(dir)) {
+    registerStateDir(dir)
+    return
+  }
+  if (!registerStateDir(dir)) throw new Error("Refusing to enable pairing: custom state directory is not registered with the write guard.")
 }
 
 function readRegisteredStateDirs(sockDir: string): string[] {
@@ -133,13 +150,18 @@ export function writeWebRuntime(root: string, record: Omit<WebRuntimeRecord, "ve
   let lastErr: unknown
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
+      let unregistered = false
       withStateLock(root, opts, (ctx) => {
+        if (!registerStateDir(ctx.dir) && !coveredByDefault(ctx.dir)) { unregistered = true; return }
         const file = join(ctx.dir, `${ctx.key}.web.json`)
         const existing = parseRuntimeList(readPrivateFile(file)).filter((r) => r.runtime_id !== record.runtime_id && processAlive(r.pid))
         existing.push({ version: 1, ...record, started_at: new Date().toISOString() })
         writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 2, records: existing }) + "\n")
-        registerStateDir(ctx.dir)
       })
+      if (unregistered) {
+        opts?.warn?.("pairing discovery unavailable: custom state directory is not registered with the write guard")
+        return
+      }
       return
     } catch (err) {
       lastErr = err
@@ -196,16 +218,4 @@ export function resolvePairSocketPath(opts: { root: string; stateDir?: string; r
   return path ? { path } : { error: error ?? "could not resolve private pairing socket path" }
 }
 
-export async function isPrimaryRuntimeAsync(root: string, runtimeId: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): Promise<boolean> {
-  try {
-    const candidates = withPrivateStateDir(root, opts, (ctx) => {
-      const records = parseRuntimeList(readPrivateFile(join(ctx.dir, `${ctx.key}.web.json`)))
-      return records.filter((r) => processAlive(r.pid) && typeof r.socket === "string" && isPrivateSocket(r.socket, ctx.dir))
-    })
-    for (const rec of candidates) {
-      if (rec.runtime_id === runtimeId) return true
-      if (rec.socket && await probeUnixSocket(rec.socket)) return false
-    }
-    return false
-  } catch { return false }
-}
+

@@ -3,12 +3,12 @@ import { chmodSync, unlinkSync } from "node:fs"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
-import { isLocalRequest, isLoopbackAddr } from "./host.ts"
-import { isPrimaryRuntimeAsync, isPrivateSocket, probeUnixSocket, readWebRuntime, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
+import { exchangeTransportOk, isLocalRequest, isLoopbackAddr } from "./host.ts"
+import { ensurePairingStateDir, isPrivateSocket, probeUnixSocket, readWebRuntime, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
 import { PAIR_RATE_WINDOW_MS, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
 import { LockHeld, PostRenameSyncError } from "./state.ts"
 
-export { isPrivateSocket, readWebRuntime, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime }
+export { ensurePairingStateDir, isPrivateSocket, readWebRuntime, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime }
 
 const PAIR_BODY_MAX = 4096
 const NO_STORE = { "Cache-Control": "no-store" }
@@ -82,6 +82,10 @@ function reserveAdmission(boardKey: string, source: string, now = Date.now()): {
       else state!.sourceInflight.set(source, left)
     },
   }
+}
+
+function admissionKey(ctx: PairRouteCtx): string {
+  return `${ctx.root}\0${ctx.pairing.ownerId}`
 }
 
 function resetRateWindows(boardKey: string): void {
@@ -276,9 +280,6 @@ async function readJsonBody(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (!checkLocalAdmin(req, res, ctx)) return
-  if (ctx.pairing.hasOwnerSocket() && !(await isPrimaryRuntimeAsync(ctx.root, ctx.pairing.ownerId, { stateDir: ctx.stateDir }))) {
-    return ctx.json(res, 503, { error: "not_primary_listener" }, NO_STORE)
-  }
   const body = await readJsonBody(req, res, ctx)
   if (!body) return
   for (const key of Object.keys(body)) {
@@ -298,7 +299,7 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
   }
   const identity = ctx.getIdentity()
   const result = await ctx.pairing.startAsync({ access, host, fingerprint: identity.fingerprint })
-  resetRateWindows(ctx.root)
+  resetRateWindows(admissionKey(ctx))
   ctx.json(res, 200, result, NO_STORE)
 }
 
@@ -316,11 +317,11 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   const peer = req.socket?.remoteAddress
-  if (!ctx.unixSocket && (!peer || !isLoopbackAddr(peer))) {
+  if (!exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, ctx.remoteHosts, peer, ctx.unixSocket)) {
     return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
   }
   const source = peer ?? "unknown"
-  const slot = reserveAdmission(ctx.root, source)
+  const slot = reserveAdmission(admissionKey(ctx), source)
   if (!slot.ok) {
     req.pause()
     ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(slot.retryAfterSec), Connection: "close" })
@@ -328,9 +329,6 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     return
   }
   try {
-    if (ctx.pairing.hasOwnerSocket() && !(await isPrimaryRuntimeAsync(ctx.root, ctx.pairing.ownerId, { stateDir: ctx.stateDir }))) {
-      return ctx.json(res, 503, { error: "not_primary_listener" }, NO_STORE)
-    }
     const body = await readJsonBody(req, res, ctx)
     if (!body) return
     for (const key of Object.keys(body)) {
