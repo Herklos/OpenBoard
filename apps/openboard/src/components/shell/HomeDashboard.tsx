@@ -11,12 +11,16 @@ import { useShellMeta } from "./shell-meta"
 
 type Facts = { sessions?: number; limit?: number; done?: number; failures?: number; spend?: number | string }
 type Handoff = { id?: string; text?: string; role?: string }
+type Health = { tag: string; checks: { id: string; label: string; state: string; sentence: string }[] }
+type NextItem = { id: string; title: string; reason: string; role?: string }
 
 export function HomeDashboard() {
   const { theme: t } = useTheme(), r = useRouter(), { client, token, booted } = useInstances()
   const { write } = useShellMeta()
   const [facts, setFacts] = useState<Facts | null>(null)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
+  const [health, setHealth] = useState<Health | null>(null)
+  const [nextUp, setNextUp] = useState<NextItem[]>([])
   const [running, setRunning] = useState<LiveAgent[]>([])
   const [error, setError] = useState<string | null>(null)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
@@ -37,6 +41,8 @@ export function HomeDashboard() {
         const views = snap.views ?? {}
         setFacts((views.todayFacts as Facts | undefined) ?? null)
         setHandoff((views.needs as { latestHandoff?: Handoff } | undefined)?.latestHandoff ?? null)
+        setHealth((views.health as Health | undefined) ?? null)
+        setNextUp((views.nextUp as { items?: NextItem[] } | undefined)?.items ?? [])
         setRunning((agents.agents ?? []).filter((row) => row.state === "running"))
         setError(null)
         notifyRecovered(jobIdRef.current)
@@ -79,11 +85,39 @@ export function HomeDashboard() {
             <a href="/agents" style={{ color: c.accent }} onClick={(e) => go("/agents", e)}>Agents</a>
           </div>
           {running.length ? running.map((a) => (
-            <button key={a.role} type="button" style={{ ...btn, padding: `${g[1]}px 0` }} onClick={() => r.push({ pathname: "/activity", params: { q: a.role } })}>
+            <button key={a.role} type="button" style={{ ...btn, padding: `${g[1]}px 0` }} onClick={() => {
+              if (a.session) r.push({ pathname: "/activity", params: a.card?.id ? { session: a.session, card: a.card.id } : { session: a.session } })
+              else if (a.card?.id) openCard(a.card.id)
+              else r.push({ pathname: "/activity", params: { q: a.role } })
+            }}>
               <strong>{a.role}</strong>
-              <div style={{ color: muted, fontSize: fs }}>{[a.card?.id, a.card?.title, a.model].filter(Boolean).join(" · ") || "—"}</div>
+              <div style={{ color: muted, fontSize: fs }}>{[a.card?.id, a.card?.title, a.model, a.provider].filter(Boolean).join(" · ") || "—"}</div>
             </button>
           )) : <p style={{ color: muted }}>No agents running.</p>}
+        </section>
+        <section className="card">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <h2 style={h2}>Board health</h2>
+            {health ? <span data-health-tag className="pill">{health.tag}</span> : null}
+          </div>
+          <ul style={{ margin: 0, paddingLeft: g[4] }}>
+            {(health?.checks ?? []).map((check) => <li key={check.id}><b>{check.label}</b> <span>{check.sentence}</span></li>)}
+          </ul>
+        </section>
+        <section className="card">
+          <h2 style={h2}>Next up</h2>
+          <ol data-next style={{ margin: 0, paddingLeft: g[4] }}>
+            {nextUp.slice(0, 5).map((item) => (
+              <li key={item.id}>
+                <button type="button" style={btn} onClick={() => openCard(item.id)}>
+                  <span><span className="idchip">{item.id}</span> <b>{item.title}</b></span>
+                  <span className="clamp">{item.reason}</span>
+                  {item.role ? <span style={{ color: muted, fontSize: fs }}>{item.role}</span> : null}
+                </button>
+              </li>
+            ))}
+            {nextUp.length ? null : <li style={{ color: muted }}>Nothing queued.</li>}
+          </ol>
         </section>
         <section className="card">
           <h2 style={h2}>Latest handoff</h2>

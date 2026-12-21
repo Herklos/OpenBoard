@@ -86,7 +86,7 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
     views: { health: { tag: string; checks: { sentence: string }[] }; nextUp: { items: { reason: string }[] }; needs: { latestHandoff?: { text: string } } }
   }
   const agents = await (await fetch(`http://127.0.0.1:${web.port}/api/agents`, { headers: { Authorization: `Bearer ${web.token}` } })).json() as {
-    agents: { role: string; state: string; why: string; card?: { id: string }; model?: string; provider?: string }[]
+    agents: { role: string; state: string; why: string; card?: { id: string }; model?: string; provider?: string; session?: string }[]
   }
   const running = agents.agents.find((agent) => agent.state === "running")
   const idle = agents.agents.find((agent) => agent.state !== "running")
@@ -155,6 +155,27 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
     await browser.read(`document.querySelector("[data-handoff]")?.click()`)
     const marked = await browser.read(`document.querySelector("[data-handoff-new]") ? "new" : "seen"`)
     assert.equal(marked, "seen")
+    for (const theme of THEMES) {
+      for (const width of WIDTHS) {
+        await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/home#t=${web.token}` })
+        const expoAt = Date.now()
+        let expoText = ""
+        while (Date.now() - expoAt < 30_000) {
+          expoText = String(await browser.read(`document.querySelector("[data-home]")?.innerText || ""`))
+          if (expoText.includes(snap.views.health.tag) && expoText.includes(running.card!.id) && snap.views.nextUp.items.every((item) => expoText.includes(item.reason))) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
+        assert.match(expoText, new RegExp(snap.views.health.tag), `expo home ${theme} ${width}`)
+        for (const check of snap.views.health.checks) assert.ok(expoText.includes(check.sentence), `expo ${check.sentence}`)
+        for (const item of snap.views.nextUp.items) assert.ok(expoText.includes(item.reason), `expo ${item.reason}`)
+      }
+    }
+    assert.ok(running.session)
+    assert.equal(await browser.read(`(() => { const head = [...document.querySelectorAll("h2")].find((el) => (el.textContent || "").trim() === "Running now"); const row = [...(head?.closest("section")?.querySelectorAll("button") ?? [])].find((el) => (el.textContent || "").includes(${JSON.stringify(running.card!.id)})); row?.click(); return Boolean(row) })()`), true)
+    const sessionQuery = `session=${running.session}`
+    assert.equal(await waitFor(async () => Boolean(await browser.read(`location.pathname === "/activity" && location.search.includes(${JSON.stringify(sessionQuery)}) && Boolean(document.querySelector("[data-testid='session-log']"))`)), { timeout: 30_000, interval: 50 }), true, "expo running agent opens its session log")
     const settled = (value: string) => value.replace(/Last tool call \d+ s ago/g, "Last tool call")
     let agentsText = ""
     for (const theme of THEMES) {

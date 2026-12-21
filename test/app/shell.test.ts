@@ -26,9 +26,33 @@ test("phone More menu keys stay inside the menu", () => {
   assert.match(menu, /moreRef\.current\?\.focus\(\)/)
   assert.match(menu, /if \(event\.key === "Tab"\) \{ setMore\(false\); return \}/)
   assert.match(source, /role="menuitemradio" tabIndex=\{-1\}/)
-  assert.match(source, /if \(!moreMenuRef\.current\?\.contains\(e\.relatedTarget as Node\)\) setMore\(false\)/)
+  assert.match(source, /if \(!moreMenuRef\.current\?\.contains\(e\.relatedTarget as Node\) && e\.relatedTarget !== moreRef\.current\) setMore\(false\)/)
   assert.match(source, /onKeyDown=\{\(event\) => \{ if \(!more \|\| event\.key !== "Escape"\) return/)
   assert.doesNotMatch(menu, /addEventListener\("keydown"/)
+})
+
+test("a second pointer click on More closes the menu and Shift+Tab still closes it", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
+  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const badge = statusBadge"))
+  const moreRef = { id: "more" }
+  const menuNode = { id: "menu" }
+  const contains = (box: { id: string }, node: unknown) => box === menuNode && node === menuNode
+  let open = true
+  const onBlur = (relatedTarget: unknown) => {
+    if (!contains(menuNode, relatedTarget) && relatedTarget !== moreRef) open = false
+  }
+  const onClick = () => { open = !open }
+  onBlur(moreRef)
+  assert.equal(open, true)
+  onClick()
+  assert.equal(open, false)
+  open = true
+  onBlur(null)
+  assert.equal(open, false)
+  assert.match(source, /onBlur=\{\(e\) => \{ if \(!moreMenuRef\.current\?\.contains\(e\.relatedTarget as Node\) && e\.relatedTarget !== moreRef\.current\) setMore\(false\) \}\}/)
+  assert.match(source, /onClick=\{\(\) => setMore\(\(value\) => !value\)\}/)
+  assert.match(menu, /if \(event\.key === "Tab"\) \{ setMore\(false\); return \}/)
+  assert.doesNotMatch(menu, /shiftKey/)
 })
 
 test("getNavItems returns 5 desktop topbar tabs and 4 phone bottom tabs", () => {
