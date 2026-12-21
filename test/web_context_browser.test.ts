@@ -173,12 +173,12 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     const boardDir = join(project.dir, ".board")
     const waitInbox = () => waitFor(async () => existsSync(inbox) && readdirSync(inbox).some((name) => name.endsWith(".json")), { timeout: 10_000, interval: 50 })
     assert.equal(await waitInbox(), true)
+    const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try { await drainInbox(board, boardDir) } finally { board.close() }
     await waitFor(async () => Boolean(await page.read(`window.__saveState?.receipt`)), { timeout: 10_000, interval: 30 })
     const receipt = await page.read(`window.__saveState?.receipt`) as { text: string; role: string } | null
     assert.equal(receipt?.role, "status")
     assert.match(receipt?.text ?? "", /^Saved · \d{2}:\d{2}$/)
-    const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
-    try { await drainInbox(board, boardDir) } finally { board.close() }
     assert.equal(readContext(boardDir).pitch, "Round trip")
     let saved = ""
     await waitFor(async () => {

@@ -128,17 +128,16 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
         setError(result.sentence || result.outcome || FAIL)
         return
       }
-      setReceipt(`Saved · ${new Date().toTimeString().slice(0, 5)}`)
       if (result.requestId) {
         pendingId.current = result.requestId
         const o = await waitForAction(() => client.getInbox(), result.requestId)
         if (ticket !== saveId.current) return
         if (!o.ok && o.code !== "pending" && o.code !== "timeout") {
-          sent.current = null; pendingId.current = null; setSaving(false); setError(o.reason || FAIL); setReceipt(""); return
+          sent.current = null; pendingId.current = null; setSaving(false); setError(o.reason || FAIL); return
         }
         if (!o.ok) {
           pendingId.current = null; setSaving(false)
-          setError("Save is still waiting on the server"); setReceipt(""); return
+          setError("Save is still waiting on the server"); return
         }
         const fresh = await client.getContext() as Ctx
         if (ticket !== saveId.current) return
@@ -159,12 +158,11 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
       }
       if (ticket !== saveId.current) return
       if (!sent.current) { setReceipt(`Saved · ${new Date().toTimeString().slice(0, 5)}`); return }
-      setError("Save is still waiting on the server"); setSaving(false); pendingId.current = null; setReceipt("")
+      setError("Save is still waiting on the server"); setSaving(false); pendingId.current = null
     } catch (reason) {
       if (ticket !== saveId.current) return
       sent.current = null; pendingId.current = null; setSaving(false)
       setError(reason instanceof Error ? reason.message : FAIL)
-      setReceipt("")
     }
   }
 

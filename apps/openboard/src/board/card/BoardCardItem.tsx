@@ -14,7 +14,7 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
   const cost = formatCardCost(card.cost), progress = formatProgress(card.progress), footer = formatCardFooter(card)
   const context = [card.ctx?.area?.name, card.ctx?.parent?.title, card.ctx?.release?.name].filter(Boolean).join(" · ")
   const rawAction = card.attention?.action
-  const action = rawAction && (write || cardTapMode(rawAction) === "open") ? rawAction : undefined
+  const action = rawAction && (write || rawAction.verb === "open") ? rawAction : undefined
   const act = Boolean(write && cardTapMode(action) === "act" && action)
   const g = t.space[2], meta = { color: t.colors.ink3, fontSize: t.typography.meta.fontSize }
   const openLabel = `Open ${card.id} ${card.title}`
