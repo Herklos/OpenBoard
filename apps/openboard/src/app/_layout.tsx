@@ -50,7 +50,7 @@ function BootRedirect() {
       window.dispatchEvent(new Event("ob-close-light"))
     }
     window.addEventListener("keydown", closeLight, true)
-    const scrub = () => { if (location.hash) scrubLocationHash() }
+    const scrub = () => { if (location.hash) go() }
     scrub()
     const timer = window.setInterval(scrub, 50)
     const stop = window.setTimeout(() => window.clearInterval(timer), 3000)
