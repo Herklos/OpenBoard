@@ -167,7 +167,7 @@ export async function runPairCli(
     if (activeSessionId) void cancelSession(activeSessionId, activeExpiresAt).then((ok) => { cancelConfirmed = ok }).finally(() => cancelDone?.())
   }
   const detachSignals = () => { for (const sig of SIGNALS) process.off(sig, onSignal) }
-  if (interactive) { for (const sig of SIGNALS) process.once(sig, onSignal) }
+  if (interactive) { for (const sig of SIGNALS) process.on(sig, onSignal) }
 
   let res: { status: number; body: string }
   try {
@@ -196,9 +196,8 @@ export async function runPairCli(
 
   const expiresAtMs = Date.parse(started.expires_at)
   if (interrupted) {
-    detachSignals()
-    const ok = await cancelSession(started.session_id, expiresAtMs)
-    return ok ? 0 : 1
+    try { return (await cancelSession(started.session_id, expiresAtMs)) ? 0 : 1 }
+    finally { detachSignals() }
   }
 
   const accessLabel = started.access === "decide" ? "decide (Read and decide)" : "read (Read only)"

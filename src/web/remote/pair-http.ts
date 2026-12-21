@@ -189,14 +189,15 @@ function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRou
   return true
 }
 
-function defaultAddress(remoteHosts: readonly string[], boundAddress: string, boundPort: number): string {
+function defaultAddress(remoteHosts: readonly string[], boundAddress: string, boundPort: number): string | undefined {
   for (const entry of remoteHosts) {
     const parsed = parseHostToken(entry, true)
     if (parsed && !parsed.wildcard) return formatHostToken(parsed)
   }
   if (boundAddress === "::" || boundAddress === "::1") return `[::1]:${boundPort}`
   if (boundAddress === "0.0.0.0" || !boundAddress) return `127.0.0.1:${boundPort}`
-  return boundAddress.includes(":") ? `[${boundAddress}]:${boundPort}` : `${boundAddress}:${boundPort}`
+  if (isLoopbackAddr(boundAddress)) return boundAddress.includes(":") ? `[${boundAddress}]:${boundPort}` : `${boundAddress}:${boundPort}`
+  return undefined
 }
 
 function readPairBody(req: IncomingMessage, limit: number): Promise<Buffer | "too_large" | "timeout"> {
@@ -284,7 +285,9 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
   if (!access) return ctx.json(res, 400, { error: "invalid_access" }, NO_STORE)
   let host: string
   if (body.address === undefined) {
-    host = defaultAddress(ctx.remoteHosts, ctx.boundAddress, ctx.boundPort)
+    const inferred = defaultAddress(ctx.remoteHosts, ctx.boundAddress, ctx.boundPort)
+    if (!inferred) return ctx.json(res, 400, { error: "address_required" }, NO_STORE)
+    host = inferred
   } else {
     const parsed = typeof body.address === "string" ? parseHostToken(body.address.trim(), false) : undefined
     if (!parsed) return ctx.json(res, 400, { error: "invalid_address" }, NO_STORE)
