@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { InboxItem, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
-import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
 
 export type NeedsData = {
@@ -56,7 +56,7 @@ export function useNeedsData(): NeedsData {
         client.getSnapshot({ signal: request.signal }),
         client.getInbox({ signal: request.signal }),
       ]).then(([snapshot, inbox]) => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const view = extractNeedsView(snapshot)
         setWriteMode(snapshot.write === true)
         setItems(view.items ?? [])
@@ -68,7 +68,8 @@ export function useNeedsData(): NeedsData {
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || aborted(reason)) return
+        if (!live) return
+        if (id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason

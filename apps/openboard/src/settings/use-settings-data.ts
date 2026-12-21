@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ModelsPayload, SettingsPayload, StoragePayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { buildFallbackRoleRows, buildRoutingSummary, buildRunnerLimitSummary, buildStorageSummary, runnerIsPaused, type FallbackRoleRow, type RoutingSummary, type RunnerLimitSummary, type StorageSummary } from "./model"
 
 export type SettingsData = {
@@ -50,7 +50,7 @@ export function useSettingsData(): SettingsData {
         client.getAttachmentStorage({ signal }).catch(() => null as StoragePayload | null),
         client.getSnapshot({ signal }),
       ]).then(([settings, models, store, snapshot]) => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const facts = snapshot.views.todayFacts as { sessions?: number } | undefined
         setWriteMode(snapshot.write === true || settings.write === true)
         setFile(settings.path && settings.version ? { path: settings.path, version: String(settings.version) } : null)
@@ -67,7 +67,8 @@ export function useSettingsData(): SettingsData {
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || aborted(reason)) return
+        if (!live) return
+        if (id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason

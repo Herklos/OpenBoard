@@ -1,7 +1,8 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type { RuleItem } from "@openboard/api"
 import { Dialog } from "../components/ui"
 import { useInstances } from "../instances/context"
+import { ruleScanStatus, type ContextScan } from "./context-model"
 import { captureDisplayedRulesRev } from "./model"
 
 const mark = (r: RuleItem) =>
@@ -11,17 +12,55 @@ const mark = (r: RuleItem) =>
 
 const tone = (s?: string) => s === "changed" ? "info" : s === "declined" ? "warn" : s === "added" ? "accent" : "neutral"
 const STALE = "Rules changed since you opened this. Reload"
+const SAVE = "Couldn't save. Try again"
 
-export function RulesPanel({ rules, write, rev, onSaved }: { rules: RuleItem[]; write: boolean; rev: string; onSaved?: () => void }) {
+export function RulesPanel({ rules, write, rev, scan, otherBusy, onSaved }: {
+  rules: RuleItem[]
+  write: boolean
+  rev: string
+  scan?: ContextScan
+  otherBusy?: boolean
+  onSaved?: () => void
+}) {
   const { client } = useInstances()
   const [edit, setEdit] = useState<RuleItem | "new" | null>(null)
   const [id, setId] = useState(""), [text, setText] = useState(""), [note, setNote] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false)
   const [editRev, setEditRev] = useState(captureDisplayedRulesRev(rev))
+  const [asked, setAsked] = useState(false)
+  const [scanErr, setScanErr] = useState("")
+  const [live, setLive] = useState("")
   const cur = edit && edit !== "new" ? edit : null
   const close = () => { setEdit(null); setErr("") }
   const open = (rule?: RuleItem) => {
     setEdit(rule ?? "new"); setId(""); setText(rule?.text ?? ""); setNote(rule?.note ?? ""); setErr("")
     setEditRev(captureDisplayedRulesRev(rev))
+  }
+  const scanState = scan?.state || "idle"
+  useEffect(() => {
+    if (scanState === "queued" || scanState === "running" || scanState === "finished" || scanState === "nothing_new" || scanState === "error" || scanState === "cancelled") {
+      setAsked(false)
+      setScanErr("")
+    }
+  }, [scanState])
+  const effective = asked && (scanState === "idle" || !scan?.state) ? { ...(scan ?? {}), state: "queued" } : (scan ?? { state: "idle" })
+  const status = scanErr ? { text: scanErr, tone: "danger" } : ruleScanStatus(effective, otherBusy === true)
+  const scanning = effective.state === "queued" || effective.state === "running"
+  const startScan = () => {
+    if (!write || busy || scanning || otherBusy) return
+    setScanErr("")
+    setAsked(true)
+    setLive("Generating rule suggestions.")
+    void client.postAction({ action: "scan.start", target: "rules" }).then((result) => {
+      if (result.status === 202) { onSaved?.(); return }
+      setAsked(false)
+      const msg = result.outcome || "Couldn't generate."
+      setScanErr(msg)
+      setLive("Rule scan failed.")
+    }).catch(() => {
+      setAsked(false)
+      setScanErr(SAVE)
+      setLive(SAVE)
+    })
   }
   const save = async (status: string) => {
     const rid = cur?.id ?? id.trim()
@@ -52,12 +91,20 @@ export function RulesPanel({ rules, write, rev, onSaved }: { rules: RuleItem[]; 
     } catch (e) { setErr(e instanceof Error ? e.message : "Could not save the rule.") }
     finally { setBusy(false) }
   }
+  const label = scanning ? (effective.state === "queued" ? "Queued…" : "Generating…") : scanErr ? "Try again" : "Generate more"
   return (
     <section className="card rules" aria-labelledby="rules-title">
       <header className="card-head">
         <h2 id="rules-title">Rules agents follow</h2>
-        {write ? <button type="button" className="btn btn-accent btn-sm" onClick={() => open()}>Add rule</button> : null}
+        {write ? (
+          <div className="card-actions">
+            <button type="button" className="btn btn-secondary btn-sm" aria-label={label} disabled={busy || scanning || otherBusy} onClick={startScan}>{label}</button>
+            <button type="button" className="btn btn-accent btn-sm" onClick={() => open()}>Add rule</button>
+          </div>
+        ) : null}
+        {status.text ? <p className="scan-status" id="rules-scan-status" data-tone={status.tone}><span className="scan-dot" aria-hidden="true" /><span className="txt">{status.text}</span></p> : null}
       </header>
+      <div className="vh" aria-live="polite" data-live="polite">{live}</div>
       {err && !edit ? <p className="hot" role="alert">{err}</p> : null}
       <ul className="rule-list">
         {rules.map((rule) => (

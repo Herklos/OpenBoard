@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ContextPayload, ContextSuggestion, DecisionItem, RuleItem, RulesPayload, SignalItem, StatsPayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
+import type { ContextScan } from "./context-model"
 import { actionResultError, buildStatsSummary, normalizeStatsSince, summarizeContextRules, type ProductScreen, type StatsSince, type StatsSummary } from "./model"
+
+type RulesBody = RulesPayload & { scan?: ContextScan; otherScanBusy?: boolean }
 
 export type ProductData = {
   loading: boolean
@@ -16,6 +19,8 @@ export type ProductData = {
   rules: RuleItem[]
   ruleSuggestions: ContextSuggestion[]
   ruleRefused: ContextSuggestion[]
+  rulesScan: ContextScan
+  rulesOtherBusy: boolean
   pendingCount: number
   busyId: string | null
   actionError: string | null
@@ -42,6 +47,8 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
   const [rules, setRules] = useState<RuleItem[]>([])
   const [ruleSuggestions, setRuleSuggestions] = useState<ContextSuggestion[]>([])
   const [ruleRefused, setRuleRefused] = useState<ContextSuggestion[]>([])
+  const [rulesScan, setRulesScan] = useState<ContextScan>({ state: "idle" })
+  const [rulesOtherBusy, setRulesOtherBusy] = useState(false)
   const [pendingCount, setPendingCount] = useState(0)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -103,24 +110,27 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         }))
       }
       if (screen === "context") {
-        jobs.push(client.getRules({ signal }).then((body: RulesPayload) => {
+        jobs.push(client.getRules({ signal }).then((body: RulesBody) => {
           if (!live || id !== reqId) return
           rulesHold.current = body
           setRules(body.rules ?? [])
           setRuleSuggestions(body.suggestions ?? [])
           setRuleRefused(body.refused ?? [])
+          setRulesScan(body.scan ?? { state: "idle" })
+          setRulesOtherBusy(body.otherScanBusy === true)
           setRulesVersion(body.versionNum ?? 0)
           setRulesRev(body.version ?? "0")
           setPendingCount(summarizeContextRules(contextHold.current ?? {}, body).pendingSuggestionCount)
         }))
       }
       return Promise.all(jobs).then(() => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         setError(null)
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || aborted(reason)) return
+        if (!live) return
+        if (id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
@@ -199,7 +209,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     await postBody(id, { action: "note_delete", id })
   }, [postBody])
 
-  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, pendingCount, busyId, actionError, rowErrors, contextVersion, rulesVersion, rulesRev, refresh, decide, deleteNote, postSignal: postBody }
+  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, rulesScan, rulesOtherBusy, pendingCount, busyId, actionError, rowErrors, contextVersion, rulesVersion, rulesRev, refresh, decide, deleteNote, postSignal: postBody }
 }
 
 export type StatsData = {

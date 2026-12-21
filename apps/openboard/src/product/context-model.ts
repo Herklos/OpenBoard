@@ -100,3 +100,29 @@ export function scanStatusLine(scan: ContextScan, now: number): string {
   if (state === "error") return `Couldn't generate: ${scan.reason || "the agent stopped before finishing"}.`
   return ""
 }
+
+function clockish(iso: string | null | undefined): string {
+  if (!iso) return ""
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ""
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`
+}
+
+export function ruleScanStatus(scan: ContextScan, otherBusy: boolean): { text: string; tone?: string } {
+  const state = scan.state || "idle"
+  if (otherBusy && (state === "idle" || !scan.state)) return { text: "Waiting for the context scan to finish" }
+  if (state === "queued") return { text: "Waiting for a free agent" }
+  if (state === "running") {
+    const run = [scan.role, scan.model].filter(Boolean).join(" · ")
+    return { text: run ? `Reading the repo and recent send-backs · ${run}` : "Reading the repo and recent send-backs", tone: "live" }
+  }
+  const when = clockish(scan.finishedAt || scan.startedAt)
+  if (state === "finished") {
+    const n = scan.count ?? 0
+    return { text: n === 1 ? `1 new suggestion below · ${when}` : `${n} new suggestions below · ${when}`, tone: "accent" }
+  }
+  if (state === "nothing_new") return { text: `No new rules to suggest · ${when}`, tone: "ok" }
+  if (state === "error") return { text: `Couldn't generate: ${scan.reason || "the agent stopped before finishing"}.`, tone: "danger" }
+  if (state === "cancelled") return { text: `Cancelled · ${when}` }
+  return { text: "" }
+}

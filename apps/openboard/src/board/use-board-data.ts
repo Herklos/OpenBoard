@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
-import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { actionErrorMessage, createActionGuard, fetchOlderCardEvents, mergeCardEvents, timelineAfterEventsPage } from "./card-model"
 import { useInstances } from "../instances/context"
 
@@ -55,13 +55,14 @@ function useTokenResource<T>(
       const request = new AbortController()
       inFlight = request
       return loadFn(request.signal).then((next) => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         setData(next)
         setError(null)
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || aborted(reason)) return
+        if (!live) return
+        if (id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
@@ -238,7 +239,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         return { err: reason }
       })
       return Promise.all([recordP, eventsP]).then(([rec, ev]) => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         settleError()
         if (rec.miss || (rec.ok && ev.ok)) { notifyRecovered(jobIdRef.current); return }
         if (asRecovery) throw rec.err ?? ev.err ?? new Error("recovery failed")

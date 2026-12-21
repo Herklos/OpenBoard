@@ -3,10 +3,12 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { getNavItems, resolveActiveTab } from "../../apps/openboard/src/components/shell/nav.ts"
 import {
+  aborted,
   noteStreamReset,
   notifyRecovered,
   recoveryRestarting,
   registerRecoveryJob,
+  staleRecovery,
   subscribeRecovery,
 } from "../../apps/openboard/src/instances/recovery.ts"
 import { bootWebSession, consumeBootSearch, hashToAppPath } from "../../apps/openboard/src/auth/hash-boot.ts"
@@ -179,4 +181,53 @@ test("restart banner clears when a failed refresh recovers while another reset r
   assert.equal(recoveryRestarting(), false)
   fast.stop()
   pending.stop()
+})
+
+test("restart banner stays when a recovery refresh is aborted by a replacement", async () => {
+  let reqId = 0
+  let inFlight: AbortController | null = null
+  let finishReplace!: (ok: boolean) => void
+  let replacePending: Promise<void> | null = null
+  const jobId = { current: 0 }
+  const load = (asRecovery = false) => {
+    const id = ++reqId
+    inFlight?.abort()
+    const request = new AbortController()
+    inFlight = request
+    const work = asRecovery
+      ? new Promise<void>((_resolve, reject) => {
+        request.signal.addEventListener("abort", () => {
+          reject(Object.assign(new Error("aborted"), { kind: "aborted" }))
+        }, { once: true })
+      })
+      : (replacePending ??= new Promise<void>((resolve, reject) => {
+        finishReplace = (ok) => { ok ? resolve() : reject(new Error("replace failed")) }
+      }))
+    return work.then(() => {
+      if (id !== reqId) { staleRecovery(asRecovery); return }
+      notifyRecovered(jobId.current)
+    }).catch((reason: unknown) => {
+      if (id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+      if (asRecovery) throw reason
+    })
+  }
+  const job = registerRecoveryJob(() => load(true))
+  jobId.current = job.id
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  const failedReplace = load(false)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), true)
+  finishReplace(false)
+  await failedReplace.then(() => {}, () => {})
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), true)
+  replacePending = null
+  const okReplace = load(false)
+  finishReplace(true)
+  await okReplace
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), false)
+  job.stop()
 })

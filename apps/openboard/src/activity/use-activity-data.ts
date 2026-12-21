@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type ActivityPayload, type ActivityRow, type BoardSessionLog, type SessionLogLine, type SessionLogPage } from "@openboard/api"
-import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { beginLoad, beginLoadMore, createActivityLoadState, finishLoadMore, mergeFetchedSessionLog, mergeSessionLogLines, type ActivityQueryState } from "./model"
 
@@ -54,7 +54,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
       }
       setLoading(true)
       return client.getActivity({ range, filter, q: q || undefined, signal: request.signal }).then((next) => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         setPage(next)
         setRows(next.rows)
         setCursor(next.cursor ?? null)
@@ -62,7 +62,8 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || aborted(reason)) return
+        if (!live) return
+        if (id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason

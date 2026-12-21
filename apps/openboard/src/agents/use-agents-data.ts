@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { LiveAgent, Snapshot } from "@openboard/api"
-import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { extractAgentsSummary, fallbackCountsFor, formatRunnerEvents, type AgentsSummary, type RunnerEventLine } from "./model"
 
@@ -36,7 +36,7 @@ export function useAgentsData() {
         client.getSettings({ signal }).catch(() => null),
         client.getModels({ signal }).catch(() => null),
       ]).then(([agentsBody, snapshot, settings, models]) => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const snap = snapshot as Snapshot & { shellStatus?: { overrides?: { role: string; until?: string }[] }; views: Snapshot["views"] & { agents?: { roles?: { role?: string; name?: string; dailyLimit?: number | null; startsToday?: number | null }[] }; todayFacts?: { failures?: number; failureNote?: string }; activity?: { events?: { verb?: string; ts?: string; t?: string; sentence?: string; detail?: string }[] } } }
         const rows = agentsBody.agents ?? []
         const facts = snap.views.todayFacts
@@ -56,7 +56,8 @@ export function useAgentsData() {
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || aborted(reason)) return
+        if (!live) return
+        if (id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason

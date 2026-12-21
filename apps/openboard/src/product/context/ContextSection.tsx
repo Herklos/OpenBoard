@@ -1,17 +1,24 @@
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { ContextNote, ContextPayload, ContextSuggestion, RuleItem } from "@openboard/api"
+import { useLocalSearchParams } from "expo-router"
 import { Dialog } from "../../components/ui"
 import { ContextDraftPanels } from "../ContextDraft"
 import { PitchEditor } from "./PitchEditor"
 import { RulesPanel } from "../RulesPanel"
 import { SuggestionRows } from "../SuggestionRows"
-import { textOf, type ContextExtra } from "../context-model"
+import { textOf, type ContextExtra, type ContextScan } from "../context-model"
 
-export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, rowErrors, contextVersion, rulesVersion, rulesRev, onDecide, onDeleteNote, onSaved }: {
+function noteParam(value: string | string[] | undefined): string {
+  return typeof value === "string" ? value : Array.isArray(value) ? value[0] ?? "" : ""
+}
+
+export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, rulesScan, rulesOtherBusy, writeMode, busyId, actionError, rowErrors, contextVersion, rulesVersion, rulesRev, onDecide, onDeleteNote, onSaved }: {
   context: (ContextPayload & ContextExtra) | null
   rules: RuleItem[]
   ruleSuggestions?: ContextSuggestion[]
   ruleRefused?: ContextSuggestion[]
+  rulesScan?: ContextScan
+  rulesOtherBusy?: boolean
   writeMode: boolean
   busyId?: string | null
   actionError?: string | null
@@ -23,9 +30,13 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
   onDeleteNote?: (id: string) => void
   onSaved?: () => void
 }) {
+  const params = useLocalSearchParams<{ note?: string | string[] }>()
+  const selected = noteParam(params.note)
+  const [openId, setOpenId] = useState(selected)
   const [draftError, setDraftError] = useState("")
   const [pending, setPending] = useState<ContextNote | null>(null)
   const deleteOpener = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => { if (selected) setOpenId(selected) }, [selected])
   const pendingRows = (context?.suggestions ?? []).filter((row) => row.status === "pending" || row.status === "revising")
   const loaded = context !== null
   const empty = !textOf(context?.pitch) && !textOf(context?.stage) && !textOf(context?.focus) && !textOf(context?.guidance)
@@ -55,20 +66,36 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
         {notes.length >= 5 ? <p className="callout callout-warn">5 of 5 notes. Agents are told to ask you to delete one before they write a new note.</p> : null}
         {notes.length === 0 ? <p className="empty">No agent notes yet.</p> : (
           <ul className="note-list">
-            {notes.map((note) => (
-              <li className="note-row" key={note.id} data-note={note.id}>
-                <div>
-                  <strong>{note.title}</strong>
-                  <div className="meta">{note.author} · {note.date}</div>
-                  <p className="clamp">{note.text}</p>
-                  {writeMode ? (
-                    <span data-note-delete={note.id}>
-                      <button type="button" aria-label={`Delete note ${note.title}`} disabled={busy} onClick={(event) => { if (!busyId) { deleteOpener.current = event.currentTarget; event.currentTarget.focus(); setPending(note) } }}>Delete</button>
-                    </span>
-                  ) : null}
-                </div>
-              </li>
-            ))}
+            {notes.map((note) => {
+              const open = openId === note.id
+              return (
+                <li className="note-row" key={note.id} data-note={note.id} data-open={open ? "1" : undefined}>
+                  <div>
+                    <strong>{note.title}</strong>
+                    <div className="meta">{note.author} · {note.date}</div>
+                    <p
+                      className={open ? undefined : "clamp"}
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={open ? "true" : "false"}
+                      aria-label={open ? `Collapse note ${note.title}` : `Expand note ${note.title}`}
+                      onClick={() => setOpenId(open ? "" : note.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault()
+                          setOpenId(open ? "" : note.id)
+                        }
+                      }}
+                    >{note.text}</p>
+                    {writeMode ? (
+                      <span data-note-delete={note.id}>
+                        <button type="button" aria-label={`Delete note ${note.title}`} disabled={busy} onClick={(event) => { if (!busyId) { deleteOpener.current = event.currentTarget; event.currentTarget.focus(); setPending(note) } }}>Delete</button>
+                      </span>
+                    ) : null}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         )}
       </section>
@@ -82,7 +109,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
       {actionError ? <p role="alert" className="hot">{actionError}</p> : null}
       <SuggestionRows mode="context" rows={pendingRows} refused={context?.refused ?? []} write={writeMode} busyId={busyId} version={contextVersion} errors={rowErrors} onAct={onDecide} />
       <SuggestionRows mode="rules" rows={ruleSuggestions ?? []} refused={ruleRefused ?? []} write={writeMode} busyId={busyId} version={rulesVersion} errors={rowErrors} onAct={onDecide} />
-      <RulesPanel rules={rules} write={writeMode} rev={rulesRev} onSaved={saved} />
+      <RulesPanel rules={rules} write={writeMode} rev={rulesRev} scan={rulesScan} otherBusy={rulesOtherBusy} onSaved={saved} />
     </div>
   )
 }

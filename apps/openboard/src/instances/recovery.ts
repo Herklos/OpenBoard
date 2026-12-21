@@ -6,6 +6,11 @@ export const errMsg = (error: unknown) => error instanceof Error ? error.message
 export const aborted = (error: unknown) =>
   Boolean(error && typeof error === "object" && (error as { kind?: string }).kind === "aborted")
 
+/** Superseded/aborted recovery refreshes must reject so the restart banner stays up. */
+export function staleRecovery(asRecovery: boolean, reason?: unknown): void {
+  if (asRecovery) throw reason ?? Object.assign(new Error("aborted"), { kind: "aborted" })
+}
+
 type Job = () => Promise<unknown>
 export type RecoveryJob = { id: number; stop: () => void }
 

@@ -148,7 +148,7 @@ test("scan start network failure is announced", { skip: skip(findChrome(), proce
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "dark", `document.querySelector(".rules button[aria-label='Generate more']")`)
+    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark", `document.querySelector(".rules button[aria-label='Generate more']")`)
     await page.read(`(() => {
       const orig = window.fetch
       window.fetch = function(input, init) {
@@ -192,7 +192,7 @@ test("a refused scan start replaces an earlier finished status", { skip: skip(fi
         return new Response(JSON.stringify(data), { status: response.status, headers: { "content-type": "application/json" } })
       }
     })()` })
-    await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "dark", `document.querySelector(".rules button[aria-label='Generate more']")`)
+    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark", `document.querySelector(".rules button[aria-label='Generate more']")`)
     const before = await waitFor(async () => String((await page.read(`(${status})?.text || ""`))).includes("No new rules to suggest"), { timeout: 10_000, interval: 50 })
     assert.equal(before, true, "status shows the earlier nothing_new line")
     assert.equal((await page.read(`(${status}).tone`) as string), "ok")
