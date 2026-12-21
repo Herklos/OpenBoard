@@ -69,8 +69,10 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
     if (next.text !== textRef.current) setText(next.text)
   }, [query.q])
 
-  useEffect(() => { const handle = setTimeout(() => { const trimmed = text.trim(), current = queryRef.current
-      if (trimmed === current.q) return
+  useEffect(() => {
+    if (text.trim() === searchBase.current) return
+    const handle = setTimeout(() => { const trimmed = text.trim(), current = queryRef.current
+      if (trimmed === searchBase.current || trimmed === current.q) return
       onQueryRef.current({ ...current, q: trimmed })
     }, 250)
     return () => clearTimeout(handle)

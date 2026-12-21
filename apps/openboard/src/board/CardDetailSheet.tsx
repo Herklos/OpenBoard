@@ -103,7 +103,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   return (
     <Dialog open={cardId !== null} className="drawer" asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? id : "Card"} testID="card-detail">
       <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ ...gap3, paddingBottom: sp[4] }}>
-        {Platform.OS === "web" && !(showing && record) ? (
+        {Platform.OS === "web" ? (
           <div className="drawer-idrow">
             <span className="idchip">{id}</span>
             <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
@@ -117,16 +117,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
         {showing && record && cardId ? <AttachmentList id={cardId} files={Array.isArray(record.attachments) ? record.attachments as { sha256: string; name: string; type?: string; bytes?: number }[] : []} /> : null}
         {showing && record ? (
           <View style={gap3}>
-            {Platform.OS === "web" ? (
-              <>
-                <div className="drawer-idrow">
-                  <span className="idchip">{id}</span>
-                  <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
-                  <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button>
-                </div>
-                <p className="vh" role="status" aria-live="polite">{gate.live}</p>
-              </>
-            ) : null}
+            {Platform.OS === "web" ? <p className="vh" role="status" aria-live="polite">{gate.live}</p> : null}
             <View style={{ flexDirection: "row", flexWrap: "wrap", ...gap2 }}>
               <Pill>{id}</Pill>
               {kind ? <Pill tone="info">{kind}</Pill> : null}

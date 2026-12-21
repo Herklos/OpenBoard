@@ -525,6 +525,17 @@ test("board-view delete reconciles against the authoritative list and restores U
   assert.ok(load.indexOf("if (!") < load.indexOf(".json()"))
 })
 
+test("drawer id row stays mounted and search debounce skips an unchanged baseline", () => {
+  const detail = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
+  const rows = detail.match(/drawer-idrow/g) ?? []
+  assert.equal(rows.length, 1)
+  assert.doesNotMatch(detail, /!\(showing && record\)[\s\S]{0,80}drawer-idrow/)
+  assert.match(detail, /role="status" aria-live="polite"/)
+  const view = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
+  assert.match(view, /if \(text\.trim\(\) === searchBase\.current\) return/)
+  assert.match(view, /trimmed === searchBase\.current \|\| trimmed === current\.q/)
+})
+
 test("explicit Roadmap and release links are not overridden by saved defaults", () => {
   assert.equal(explicitRouteState("view=roadmap&release=R-1"), true)
   assert.equal(explicitRouteState("tab=roadmap"), true)
