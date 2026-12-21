@@ -99,7 +99,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
   }
   let initial: ReturnType<typeof loadConfig> | undefined
   try {
-    initial = loadConfig(join(root, ".board"))
+    initial = loadConfig(join(root, ".board"), { onRemoteError: () => {} })
     applyConfig(initial)
   } catch { /* a missing config leaves names and limits unavailable */ }
 
@@ -560,7 +560,7 @@ export function startUpLog({ root, logPath, level: levelOption, pinned: pinnedOp
   let configWatch: { close(): void } | undefined
   if (initial) {
     try {
-      configWatch = watchConfig(join(root, ".board"), initial, { debounceMs: 30, onConfig: applyConfig })
+      configWatch = watchConfig(join(root, ".board"), initial, { debounceMs: 30, ignoreRemoteError: true, onConfig: applyConfig })
     } catch { /* config is optional for a bare log */ }
   }
   const poll = setInterval(refresh, 1000)

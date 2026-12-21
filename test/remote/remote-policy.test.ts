@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -9,6 +9,7 @@ import { test } from "node:test"
 import { previewPath } from "../../src/attachments/preview.ts"
 import { putBytes, putStream } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
+import { startUpLog } from "../../src/up-log.ts"
 import { watchConfig } from "../../src/config-watch.ts"
 import { Board } from "../../src/store.ts"
 import { loadRemoteHosts, parseRemote } from "../../src/web/remote/config.ts"
@@ -501,4 +502,31 @@ test("preview conversion writes nothing under .board when allowWrite flips false
   assert.equal(path, undefined)
   assert.equal(existsSync(join(board, "cache")), false)
   assert.equal(existsSync(join(board, "cache", "previews")), false)
+})
+
+test("up log writes observability.log_file when remote.hosts is malformed", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const base = readFileSync(join(board, "config.yaml"), "utf8")
+  const cfg = (file: string) => `${base}observability:\n  log_file: ${file}\nremote:\n  hosts:\n    - 15\n`
+  writeFileSync(join(board, "config.yaml"), cfg("logs/up.ndjson"))
+  const logPath = join(p.dir, "events.ndjson")
+  writeFileSync(logPath, "")
+  const ts = "2026-12-21T12:00:00.000Z"
+  const log = startUpLog({ root: p.dir, logPath, level: "normal", pinned: true, out: () => {}, now: () => new Date(ts) })
+  const ev = (id: string) => JSON.stringify({ ts, type: "filed", data: { id, kind: "task", title: id } }) + "\n"
+  const waitFile = async (file: string, id: string) => {
+    const deadline = Date.now() + 2_000
+    while ((!existsSync(file) || !readFileSync(file, "utf8").includes(id)) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.match(readFileSync(file, "utf8"), new RegExp(id))
+  }
+  try {
+    appendFileSync(logPath, ev("T-1"))
+    await waitFile(join(p.dir, "logs/up.ndjson"), "T-1")
+    writeFileSync(join(board, "config.yaml"), cfg("logs/next.ndjson"))
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    appendFileSync(logPath, ev("T-2"))
+    await waitFile(join(p.dir, "logs/next.ndjson"), "T-2")
+  } finally { log.stop() }
 })

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process"
-import { closeSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { randomBytes } from "node:crypto"
+import { closeSync, constants, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -86,8 +87,19 @@ async function convert(boardDir: string, sha: string, tools: PreviewTool[], opts
       if (result !== "ok" || !jpegOk(tmp)) break
       if (opts?.allowWrite && !opts.allowWrite()) return
       ensureCache(boardDir)
-      const staged = join(boardDir, "cache", "previews", `${sha}.${process.pid}.tmp.jpg`)
-      try { copyFileSync(tmp, staged); renameSync(staged, dest) } catch { rmSync(staged, { force: true }); return }
+      const staged = join(boardDir, "cache", "previews", `.${sha}.${process.pid}.${randomBytes(6).toString("hex")}.tmp.jpg`)
+      let fd: number | undefined
+      let closed = false
+      try {
+        fd = openSync(staged, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
+        writeSync(fd, readFileSync(tmp))
+        closeSync(fd)
+        closed = true
+        renameSync(staged, dest)
+      } catch {
+        rmSync(staged, { force: true })
+        return
+      } finally { if (fd !== undefined && !closed) closeSync(fd) }
       return dest
     }
   } catch { /* discard */ } finally { rmSync(stage, { recursive: true, force: true }) }
