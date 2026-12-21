@@ -934,7 +934,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (attachment) return getAttachment(req, res, boardDir, attachment[1]!)
       if (path === "/api/chat") return json(res, 200, chatView(new Date(), canWrite))
       if (path === "/api/settings") return json(res, 200, settingsPayload(root))
-      if (path === "/api/models") { void modelsPayload(root, process.env).then((body) => json(res, 200, body), () => { if (!res.headersSent) empty(res, 500) }); return }
+      if (path === "/api/models") { void modelsPayload(root, process.env, config).then((body) => json(res, 200, body), () => { if (!res.headersSent) empty(res, 500) }); return }
       if (path === "/api/rules") return json(res, 200, rulesApi(boardDir, logPath, config))
       if (path === "/api/context") return json(res, 200, contextPayload(boardDir, logPath, config))
       if (path === "/api/views") {

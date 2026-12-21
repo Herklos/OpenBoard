@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -13,6 +13,7 @@ import { built, tmp, tmpProject } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
+const TMP = realpathSync(tmpdir())
 
 const VERSION = "0.12.6-s1"
 const REMOTE_HOSTS = ["*.ts.net", "my-mac.local", "192.168.1.40:4242"]
@@ -105,7 +106,7 @@ function eventData(text: string, name: string) {
 const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promise.race([stream.closed.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))])
 
 async function serve(root: string, write = true, warn?: (line: string) => void) {
-  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const stateDir = mkdtempSync(join(TMP, "openboard-state-"))
   try {
     const web = await startWeb({ root, host: "127.0.0.1", port: 0, write, version: VERSION, stateDir, warn })
     return { stateDir, ...web, async close() { try { await web.close() } finally { rmSync(stateDir, { recursive: true, force: true }) } } }
@@ -346,8 +347,8 @@ test("SSE write false stays on hello, reset, changed, and chat changed", async (
 })
 
 test("canonical ancestors must be trusted, unlinked, and private under sticky dirs", () => {
-  const root = mkdtempSync(join(tmpdir(), "openboard-root-"))
-  const outside = mkdtempSync(join(tmpdir(), "openboard-anc-"))
+  const root = mkdtempSync(join(TMP, "openboard-root-"))
+  const outside = mkdtempSync(join(TMP, "openboard-anc-"))
   const state = join(outside, "loose", "state")
   mkdirSync(state, { recursive: true }); chmodSync(join(outside, "loose"), 0o777); chmodSync(state, 0o700)
   assert.throws(() => loadInstanceIdentity(root, { stateDir: state }))
@@ -355,7 +356,7 @@ test("canonical ancestors must be trusted, unlinked, and private under sticky di
   assert.equal(loadInstanceIdentity(root, { stateDir: state }).fingerprint.length, 64)
   const loop = join(outside, "loop"); symlinkSync(loop, loop)
   assert.throws(() => loadInstanceIdentity(root, { stateDir: join(loop, "state") }))
-  const sticky = mkdtempSync(join(tmpdir(), "openboard-sticky-")); chmodSync(sticky, 0o1700)
+  const sticky = mkdtempSync(join(TMP, "openboard-sticky-")); chmodSync(sticky, 0o1700)
   const inner = join(sticky, "state"); mkdirSync(inner); chmodSync(inner, 0o755)
   assert.throws(() => loadInstanceIdentity(root, { stateDir: inner }))
   chmodSync(inner, 0o700)

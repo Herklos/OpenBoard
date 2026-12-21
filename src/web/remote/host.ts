@@ -2,7 +2,15 @@ import type { IncomingMessage } from "node:http"
 import { dnsName, parseHostToken, type HostToken } from "./config.ts"
 
 const PROXY = ["x-real-ip", "forwarded", "via", "cf-connecting-ip", "true-client-ip", "fly-client-ip"]
-const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"])
+
+function isIpv4Loopback(host: string): boolean {
+  const parts = host.split(".")
+  return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+}
+
+function isLoopbackAddr(addr: string): boolean {
+  return addr === "::1" || isIpv4Loopback(addr) || (addr.startsWith("::ffff:") && isIpv4Loopback(addr.slice(7)))
+}
 
 function matches(pattern: HostToken, incoming: HostToken): boolean {
   if (pattern.port !== undefined && pattern.port !== incoming.port) return false
@@ -14,9 +22,7 @@ function matches(pattern: HostToken, incoming: HostToken): boolean {
 }
 
 function isLoopbackBind(host: string): boolean {
-  if (host === "127.0.0.1" || host === "localhost" || host === "::1") return true
-  const parts = host.split(".")
-  return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+  return host === "localhost" || host === "::1" || isIpv4Loopback(host)
 }
 
 function hasProxyHeaders(headers: IncomingMessage["headers"]): boolean {
@@ -38,7 +44,7 @@ function isBindHost(value: string | undefined, bound: number, bindHost: string):
 }
 
 export function isLocalRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteAddress?: string): boolean {
-  if (remoteAddress !== undefined && !LOOPBACK.has(remoteAddress)) return false
+  if (remoteAddress !== undefined && !isLoopbackAddr(remoteAddress)) return false
   const value = typeof headers.host === "string" ? headers.host : undefined
   if (!isLoopbackHost(value, bound, bindHost)) return false
   return !hasProxyHeaders(headers)

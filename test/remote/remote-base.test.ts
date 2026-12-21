@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -12,6 +12,7 @@ import { built, tmp, tmpProject } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
+const TMP = realpathSync(tmpdir())
 
 const VERSION = "0.12.6-s1"
 const REMOTE_HOSTS = ["*.ts.net", "my-mac.local", "192.168.1.40:4242"]
@@ -60,7 +61,7 @@ function post(port: number, path: string, headers: Record<string, string>, body:
 }
 
 function freshState() {
-  return mkdtempSync(join(tmpdir(), "openboard-state-"))
+  return mkdtempSync(join(TMP, "openboard-state-"))
 }
 
 function dropState(dir: string) {
@@ -243,7 +244,7 @@ test("a stateDir inside the checkout or a resolved gitdir is refused", () => {
   const p = tmpProject()
   assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: p.dir }))
   assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: join(p.dir, "state") }))
-  const base = mkdtempSync(join(tmpdir(), "openboard-git-"))
+  const base = mkdtempSync(join(TMP, "openboard-git-"))
   const root = join(base, "wt")
   const gitdir = join(base, "repo.git", "worktrees", "wt")
   mkdirSync(root)
@@ -255,8 +256,8 @@ test("a stateDir inside the checkout or a resolved gitdir is refused", () => {
 })
 
 test("a fresh instance identity is created without throwing", () => {
-  const root = mkdtempSync(join(tmpdir(), "openboard-root-"))
-  const state = mkdtempSync(join(tmpdir(), "openboard-ident-"))
+  const root = mkdtempSync(join(TMP, "openboard-root-"))
+  const state = mkdtempSync(join(TMP, "openboard-ident-"))
   chmodSync(state, 0o700)
   const identity = loadInstanceIdentity(root, { stateDir: state })
   assert.match(identity.id, /\S/)
@@ -265,11 +266,11 @@ test("a fresh instance identity is created without throwing", () => {
 })
 
 test("a symlink identity or a group-readable state dir is refused", () => {
-  const root = mkdtempSync(join(tmpdir(), "openboard-root-"))
-  const loose = mkdtempSync(join(tmpdir(), "openboard-loose-"))
+  const root = mkdtempSync(join(TMP, "openboard-root-"))
+  const loose = mkdtempSync(join(TMP, "openboard-loose-"))
   chmodSync(loose, 0o750)
   assert.throws(() => loadInstanceIdentity(root, { stateDir: loose }))
-  const state = mkdtempSync(join(tmpdir(), "openboard-ident-"))
+  const state = mkdtempSync(join(TMP, "openboard-ident-"))
   chmodSync(state, 0o700)
   loadInstanceIdentity(root, { stateDir: state })
   const name = readdirSync(state).find((entry) => entry.endsWith(".json"))
@@ -321,7 +322,7 @@ remote:
 })
 
 test("a symlinked .git target is refused as stateDir", () => {
-  const base = mkdtempSync(join(tmpdir(), "openboard-gitlink-"))
+  const base = mkdtempSync(join(TMP, "openboard-gitlink-"))
   const root = join(base, "wt")
   const git = join(base, "real.git")
   mkdirSync(root)
@@ -332,8 +333,8 @@ test("a symlinked .git target is refused as stateDir", () => {
 })
 
 test("a fifo at the identity path is refused immediately", () => {
-  const root = mkdtempSync(join(tmpdir(), "openboard-root-"))
-  const state = mkdtempSync(join(tmpdir(), "openboard-fifo-"))
+  const root = mkdtempSync(join(TMP, "openboard-root-"))
+  const state = mkdtempSync(join(TMP, "openboard-fifo-"))
   chmodSync(state, 0o700)
   loadInstanceIdentity(root, { stateDir: state })
   const name = readdirSync(state).find((entry) => entry.endsWith(".json"))

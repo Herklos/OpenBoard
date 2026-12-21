@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -12,12 +12,13 @@ import { loadConfig } from "../../src/config.ts"
 import { watchConfig } from "../../src/config-watch.ts"
 import { Board } from "../../src/store.ts"
 import { loadRemoteHosts, parseRemote } from "../../src/web/remote/config.ts"
-import { isAllowedRequest } from "../../src/web/remote/host.ts"
+import { isAllowedRequest, isLocalRequest } from "../../src/web/remote/host.ts"
 import { loadInstanceIdentity } from "../../src/web/remote/instance.ts"
 import { built, ROOT, tmpProject } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
+const TMP = realpathSync(tmpdir())
 
 const VERSION = "0.12.6-s1"
 
@@ -76,7 +77,7 @@ async function untilIncludes(stream: { text: () => string }, needle: string) {
 const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promise.race([stream.closed.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))])
 
 async function serve(root: string, warn?: (line: string) => void) {
-  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const stateDir = mkdtempSync(join(TMP, "openboard-state-"))
   try {
     const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, warn })
     return { stateDir, ...web, async close() { try { await web.close() } finally { rmSync(stateDir, { recursive: true, force: true }) } } }
@@ -85,6 +86,18 @@ async function serve(root: string, warn?: (line: string) => void) {
     throw error
   }
 }
+
+test("127/8 and v4-mapped 127/8 sockets are local", () => {
+  const headers = { host: "localhost:4000" }
+  for (const address of ["127.0.0.2", "::ffff:127.0.0.2"]) {
+    assert.equal(isLocalRequest(headers, 4000, "127.0.0.1", address), true)
+    assert.equal(isAllowedRequest(headers, 4000, "127.0.0.1", [], address), true)
+  }
+  for (const address of ["128.0.0.1", "::ffff:10.0.0.1"]) {
+    assert.equal(isLocalRequest(headers, 4000, "127.0.0.1", address), false)
+    assert.equal(isAllowedRequest(headers, 4000, "127.0.0.1", [], address), false)
+  }
+})
 
 test("parseRemote rejects an empty-string key", () => {
   assert.throws(() => parseRemote({ "": [] }), /remote\./)
@@ -127,6 +140,7 @@ test("invalid remote.hosts still starts read-only and recovers", async () => {
     assert.equal(instance.capabilities.write, false)
     const origin = `http://127.0.0.1:${web.port}`
     assert.equal((await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))).status, 403)
+    assert.equal((await call(web.port, "/api/models", auth(web.token))).status, 200)
     assert.equal((await call(web.port, "/api/snapshot", { ...auth(web.token), host: "evil.ts.net" })).status, 403)
     assert.equal((await call(web.port, "/api/instance", { ...auth(web.token), host: "evil.ts.net" })).status, 403)
     writeFileSync(cfg, kept)
@@ -141,7 +155,7 @@ test("a symlinked config.yaml revokes an open SSE stream when its target drops t
   const board = join(p.dir, ".board")
   const cfg = join(board, "config.yaml")
   const base = readFileSync(cfg, "utf8")
-  const outside = mkdtempSync(join(tmpdir(), "openboard-ext-"))
+  const outside = mkdtempSync(join(TMP, "openboard-ext-"))
   const target = join(outside, "config.yaml")
   writeFileSync(target, `${base}remote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
   unlinkSync(cfg)
@@ -177,7 +191,7 @@ test("a dangling config.yaml symlink keeps writes disabled and drops remote host
   const board = join(p.dir, ".board")
   const cfg = join(board, "config.yaml")
   const base = readFileSync(cfg, "utf8")
-  const outside = mkdtempSync(join(tmpdir(), "openboard-ext-"))
+  const outside = mkdtempSync(join(TMP, "openboard-ext-"))
   const target = join(outside, "config.yaml")
   const remote = `${base}remote:\n  hosts:\n    - "mac.tail.ts.net"\n`
   writeFileSync(target, remote)
@@ -206,7 +220,7 @@ test("a paused opener still applies a config reload before it finishes", async (
   assert.equal(p.cli(["init"]).code, 0)
   const cfg = join(p.dir, ".board", "config.yaml")
   const base = readFileSync(cfg, "utf8")
-  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const stateDir = mkdtempSync(join(TMP, "openboard-state-"))
   let release: () => void = () => {}
   let status = 0
   const gate = new Promise<void>((resolve) => { release = resolve })
@@ -271,7 +285,7 @@ test("putStream stops writing further chunks when allowCommit flips false", asyn
 })
 
 test("loadRemoteHosts returns undefined when config.yaml cannot be stat'd", () => {
-  const root = mkdtempSync(join(tmpdir(), "openboard-eacces-"))
+  const root = mkdtempSync(join(TMP, "openboard-eacces-"))
   const board = join(root, "board")
   mkdirSync(board)
   writeFileSync(join(board, "config.yaml"), "remote:\n  hosts: []\n")
@@ -455,8 +469,8 @@ test("openboard up with a fake opencode stays up and read-only when remote.hosts
 })
 
 test("ensurePrivateDir rejects a world-writable or symlink intermediate before creating a child", () => {
-  const root = mkdtempSync(join(tmpdir(), "openboard-root-"))
-  const outside = mkdtempSync(join(tmpdir(), "openboard-mid-"))
+  const root = mkdtempSync(join(TMP, "openboard-root-"))
+  const outside = mkdtempSync(join(TMP, "openboard-mid-"))
   chmodSync(outside, 0o700)
   const wide = join(outside, "wide")
   mkdirSync(wide, { mode: 0o700 })

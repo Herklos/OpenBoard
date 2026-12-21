@@ -1,7 +1,7 @@
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { readAgentModels } from "../agent-models.ts"
-import { familyOf, loadConfig } from "../config.ts"
+import { familyOf, loadConfig, type Config } from "../config.ts"
 import { overrideRows, pausedProviders } from "../fallback/bits.ts"
 import { modelsOffered, modelsOfferedFromEnv } from "../models.ts"
 import { readSettings } from "../settings.ts"
@@ -35,9 +35,9 @@ export function settingsPayload(root: string) {
   return readSettings(root, { templates, offered: modelsOfferedFromEnv(process.env) })
 }
 
-export async function modelsPayload(root: string, env: NodeJS.ProcessEnv) {
+export async function modelsPayload(root: string, env: NodeJS.ProcessEnv, loadedConfig?: Config) {
   const boardDir = join(root, ".board")
-  const config = loadConfig(boardDir)
+  const config = loadedConfig ?? loadConfig(boardDir)
   const board = Board.openReadOnly(join(boardDir, "log", "events.ndjson"), config)
   try {
     const catalog = await offeredModels(env)
