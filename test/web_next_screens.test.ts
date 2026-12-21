@@ -155,18 +155,22 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
     await browser.read(`document.querySelector("[data-handoff]")?.click()`)
     const marked = await browser.read(`document.querySelector("[data-handoff-new]") ? "new" : "seen"`)
     assert.equal(marked, "seen")
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/home#t=${web.token}` })
+    const expoAt = Date.now()
+    while (Date.now() - expoAt < 30_000) {
+      const home = await browser.read(`(() => {
+        const head = [...document.querySelectorAll("h2")].find((el) => (el.textContent || "").trim() === "Running now")
+        const row = [...(head?.closest("section")?.querySelectorAll("button") ?? [])].find((el) => (el.textContent || "").includes(${JSON.stringify(running.card!.id)}))
+        return { path: location.pathname, text: document.querySelector("[data-home]")?.innerText || "", running: Boolean(row) }
+      })()`) as { path: string; text: string; running: boolean }
+      if (home.path === "/home" && home.text.includes(snap.views.health.tag) && home.text.includes(running.card!.id) && snap.views.nextUp.items.every((item) => home.text.includes(item.reason)) && home.running) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
     for (const theme of THEMES) {
       for (const width of WIDTHS) {
         await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
         await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
-        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/home#t=${web.token}` })
-        const expoAt = Date.now()
-        let expoText = ""
-        while (Date.now() - expoAt < 30_000) {
-          expoText = String(await browser.read(`document.querySelector("[data-home]")?.innerText || ""`))
-          if (expoText.includes(snap.views.health.tag) && expoText.includes(running.card!.id) && snap.views.nextUp.items.every((item) => expoText.includes(item.reason))) break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
+        const expoText = String(await browser.read(`document.querySelector("[data-home]")?.innerText || ""`))
         assert.match(expoText, new RegExp(snap.views.health.tag), `expo home ${theme} ${width}`)
         for (const check of snap.views.health.checks) assert.ok(expoText.includes(check.sentence), `expo ${check.sentence}`)
         for (const item of snap.views.nextUp.items) assert.ok(expoText.includes(item.reason), `expo ${item.reason}`)
