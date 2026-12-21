@@ -148,6 +148,7 @@ function assertOutside(stateDir: string, root: string): void {
   }
   let cur = stateDir
   while (true) {
+    if (basename(cur) === ".board") throw new Error("Refusing an instance state directory inside .board/.")
     if (existsSync(join(cur, ".git"))) throw new Error("Refusing an instance state directory inside a Git checkout.")
     const parent = dirname(cur)
     if (parent === cur) break

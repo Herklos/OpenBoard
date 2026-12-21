@@ -140,15 +140,17 @@ export class PairingManager {
   private readonly now: () => number
   private readonly root?: string
   private readonly stateDir?: string
+  private readonly syncDir?: (fd: number) => void
   readonly ownerId = randomUUID()
   readonly adminToken = randomBytes(24).toString("hex")
   private ownerSocket?: string
   private mem: { devices: DeviceRecord[]; pairing: PersistedPairState } = { devices: [], pairing: emptyPair() }
 
-  constructor(opts?: { now?: () => number; root?: string; stateDir?: string }) {
+  constructor(opts?: { now?: () => number; root?: string; stateDir?: string; syncDir?: (fd: number) => void }) {
     this.now = opts?.now ?? (() => Date.now())
     this.root = opts?.root
     this.stateDir = opts?.stateDir
+    this.syncDir = opts?.syncDir
   }
 
   setOwnerSocket(socketPath: string | undefined): void {
@@ -164,7 +166,7 @@ export class PairingManager {
       const out = fn(pairing, store.devices)
       if (out.save) {
         store.pairing = pairing
-        writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n")
+        writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n", this.syncDir)
       }
       return out.result
     })
@@ -179,7 +181,7 @@ export class PairingManager {
       const out = await fn(pairing, store.devices)
       if (out.save) {
         store.pairing = pairing
-        writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n")
+        writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n", this.syncDir)
       }
       return out.result
     })

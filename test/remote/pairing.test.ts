@@ -508,19 +508,56 @@ test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncE
       writePrivateFileAtomic(ctx, f1, "ok\n", () => { const e = new Error("einval") as NodeJS.ErrnoException; e.code = "EINVAL"; throw e })
       assert.equal(readFileSync(f1, "utf8"), "ok\n")
       const f2 = join(ctx.dir, "eio.json")
+      writePrivateFileAtomic(ctx, f2, "prev\n")
       assert.throws(
         () => writePrivateFileAtomic(ctx, f2, "committed\n", () => { const e = new Error("eio") as NodeJS.ErrnoException; e.code = "EIO"; throw e }),
         (err: unknown) => err instanceof PostRenameSyncError,
       )
-      assert.equal(readFileSync(f2, "utf8"), "committed\n")
+      assert.equal(readFileSync(f2, "utf8"), "prev\n", "post-rename sync failure must roll back previous state")
     })
 
-    // State directory inside an unrelated Git checkout is refused
+    // End-to-end exchange rollback on post-rename dir fsync EIO -> 503 commit_uncertain, then retry -> 200
+    const { PairingManager } = await import("../../src/web/remote/pairing.ts")
+    const { handlePairRoute } = await import("../../src/web/remote/pair-http.ts")
+    let failSyncOnce = false
+    const mgr = new PairingManager({
+      root: p.dir,
+      stateDir,
+      syncDir: () => {
+        if (failSyncOnce) { failSyncOnce = false; const e = new Error("eio") as NodeJS.ErrnoException; e.code = "EIO"; throw e }
+      },
+    })
+    const started = await mgr.startAsync({ access: "read", host: "127.0.0.1", fingerprint: "a".repeat(64) })
+    failSyncOnce = true
+    const srv = http.createServer((req, res) => {
+      handlePairRoute(req.method ?? "GET", req.url ?? "/", req, res, {
+        root: p.dir, boundPort: 0, boundAddress: "127.0.0.1", listenHost: "127.0.0.1", remoteHosts: [], stateDir, pairing: mgr,
+        getIdentity: () => ({ id: "id", fingerprint: "a".repeat(64) }),
+        json: (r, st, body, extra) => { r.writeHead(st, { "content-type": "application/json", ...extra }); r.end(JSON.stringify(body)) },
+        empty: (r, st, extra) => { r.writeHead(st, extra); r.end() },
+      })
+    })
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", () => r()))
+    try {
+      const port = (srv.address() as { port: number }).port
+      const r503 = await post(port, "/api/pair/exchange", {}, JSON.stringify({ code: started.code, device_name: "Phone", platform: "ios" }))
+      assert.equal(r503.status, 503)
+      assert.equal(JSON.parse(r503.body).error, "commit_uncertain")
+      const r200 = await post(port, "/api/pair/exchange", {}, JSON.stringify({ code: started.code, device_name: "Phone", platform: "ios" }))
+      assert.equal(r200.status, 200)
+      const devFile = readdirSync(stateDir).find((f) => f.endsWith(".devices.json"))!; assert.equal((JSON.parse(readFileSync(join(stateDir, devFile), "utf8")) as { devices: unknown[] }).devices.length, 1)
+    } finally {
+      mgr.close()
+      await new Promise<void>((r) => srv.close(() => r()))
+    }
+
+    // State directory inside an unrelated Git checkout or another project's .board/ is refused
     const otherRepo = join(xdg, "unrelated-repo")
     const { mkdirSync } = await import("node:fs")
     mkdirSync(join(otherRepo, ".git"), { recursive: true })
     const { resolveInstanceStateDir } = await import("../../src/web/remote/instance.ts")
     assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: join(otherRepo, "state") }), /Git checkout/i)
+    assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: join(xdg, "other-proj", ".board", "state") }), /\.board/i)
   } finally {
     dropState(xdg)
   }

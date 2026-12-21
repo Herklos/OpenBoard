@@ -16,6 +16,9 @@ function postUnix(socketPath: string, path: string, token: string, body: unknown
   const payload = JSON.stringify(body)
   const agent = new http.Agent({ keepAlive: false })
   return new Promise((resolveReq, reject) => {
+    let settled = false
+    const fail = (err: Error) => { if (!settled) { settled = true; agent.destroy(); reject(err) } }
+    const ok = (val: { status: number; body: string }) => { if (!settled) { settled = true; agent.destroy(); resolveReq(val) } }
     const req = http.request({
       agent,
       socketPath,
@@ -37,10 +40,16 @@ function postUnix(socketPath: string, path: string, token: string, body: unknown
         if (total > RESPONSE_MAX) { req.destroy(new Error("Server response too large.")); return }
         chunks.push(chunk)
       })
-      res.on("end", () => { agent.destroy(); resolveReq({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }) })
+      res.on("aborted", () => fail(new Error("Server closed response early.")))
+      res.on("error", fail)
+      res.on("close", () => { if (!res.complete) fail(new Error("Incomplete server response.")) })
+      res.on("end", () => {
+        if (!res.complete) { fail(new Error("Incomplete server response.")); return }
+        ok({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") })
+      })
     })
     req.on("timeout", () => req.destroy(new Error("Request timed out.")))
-    req.on("error", (err) => { agent.destroy(); reject(err) })
+    req.on("error", fail)
     req.end(payload)
   })
 }
@@ -138,7 +147,8 @@ export async function runPairCli(
         const cancelRes = await postUnix(socketPath, "/api/pair/cancel", token, { session_id: sessionId })
         if (cancelRes.status === 200) {
           const parsed = JSON.parse(cancelRes.body) as { cancelled?: unknown }
-          if (parsed.cancelled === true) opts.out("Pairing code cancelled.")
+          if (typeof parsed.cancelled !== "boolean") { lastErr = "Invalid cancel response from server."; continue }
+          if (parsed.cancelled) opts.out("Pairing code cancelled.")
           else opts.out("Pairing code was already used, expired, or replaced.")
           return true
         }

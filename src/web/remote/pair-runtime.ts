@@ -1,4 +1,4 @@
-import { closeSync, lstatSync, realpathSync, unlinkSync } from "node:fs"
+import { closeSync, lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -19,6 +19,19 @@ export type WebRuntimeRecord = {
 
 function canonTmp(dir: string): string {
   try { return realpathSync(dir) } catch { return dir }
+}
+
+export function safeFallbackSocketDir(env: NodeJS.ProcessEnv = process.env, create = false): string | undefined {
+  const dir = shortSocketDir(env)
+  try {
+    const st = lstatSync(dir)
+    if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0) return undefined
+    return dir
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return undefined
+    if (!create) return dir
+    try { mkdirSync(dir, { mode: 0o700 }); return dir } catch { return undefined }
+  }
 }
 
 export function shortSocketDir(env: NodeJS.ProcessEnv = process.env): string {

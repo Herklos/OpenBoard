@@ -51,9 +51,8 @@ export function readPrivateFile(file: string): string | undefined {
   } finally { closeSync(fd) }
 }
 
-export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, content: string, syncDir: (fd: number) => void = fsyncSync): void {
-  ctx.assertPublish()
-  const tmp = join(ctx.dir, `.${basename(file)}.${randomBytes(6).toString("hex")}.tmp`)
+function writePrivateTmp(dir: string, name: string, content: string): string {
+  const tmp = join(dir, `.${name}.${randomBytes(6).toString("hex")}.tmp`)
   const buf = Buffer.from(content, "utf8")
   const fd = openSync(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
   let closed = false
@@ -68,6 +67,19 @@ export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, conte
     fsyncSync(fd)
     closeSync(fd)
     closed = true
+    return tmp
+  } catch (error) {
+    if (!closed) try { closeSync(fd) } catch { /* closed */ }
+    try { unlinkSync(tmp) } catch { /* gone */ }
+    throw error
+  }
+}
+
+export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, content: string, syncDir: (fd: number) => void = fsyncSync): void {
+  ctx.assertPublish()
+  const prev = readPrivateFile(file)
+  const tmp = writePrivateTmp(ctx.dir, basename(file), content)
+  try {
     ctx.assertPublish()
     try {
       const st = lstatSync(file)
@@ -78,10 +90,19 @@ export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, conte
     renameSync(tmp, file)
     try { syncDir(ctx.dirFd) } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      if (code !== "EINVAL" && code !== "EBADF" && code !== "EROFS" && code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw new PostRenameSyncError(error)
+      if (code !== "EINVAL" && code !== "EBADF" && code !== "EROFS" && code !== "ENOTSUP" && code !== "EOPNOTSUPP") {
+        try {
+          if (prev !== undefined) {
+            const rb = writePrivateTmp(ctx.dir, basename(file), prev)
+            try { renameSync(rb, file) } catch (rbErr) { try { unlinkSync(rb) } catch { /* gone */ } throw rbErr }
+          } else {
+            unlinkSync(file)
+          }
+        } catch { /* best-effort rollback */ }
+        throw new PostRenameSyncError(error)
+      }
     }
   } catch (error) {
-    if (!closed) try { closeSync(fd) } catch { /* closed */ }
     try { unlinkSync(tmp) } catch { /* gone */ }
     throw error
   }
