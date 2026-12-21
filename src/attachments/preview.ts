@@ -92,7 +92,13 @@ async function convert(boardDir: string, sha: string, tools: PreviewTool[], opts
       let closed = false
       try {
         fd = openSync(staged, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
-        writeSync(fd, readFileSync(tmp))
+        const buf = readFileSync(tmp)
+        let offset = 0
+        while (offset < buf.length) {
+          const wrote = writeSync(fd, buf, offset, buf.length - offset)
+          if (wrote <= 0) throw new Error("short write")
+          offset += wrote
+        }
         closeSync(fd)
         closed = true
         renameSync(staged, dest)

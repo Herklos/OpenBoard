@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { appendFileSync, chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
@@ -14,7 +14,7 @@ import { watchConfig } from "../../src/config-watch.ts"
 import { Board } from "../../src/store.ts"
 import { loadRemoteHosts, parseRemote } from "../../src/web/remote/config.ts"
 import { isAllowedRequest, isLocalRequest } from "../../src/web/remote/host.ts"
-import { loadInstanceIdentity } from "../../src/web/remote/instance.ts"
+import { isTrustedAncestorUid, loadInstanceIdentity, resolveInstanceStateDir } from "../../src/web/remote/instance.ts"
 import { built, ROOT, tmpProject } from "../helpers.ts"
 
 built()
@@ -467,6 +467,25 @@ test("openboard up with a fake opencode stays up and read-only when remote.hosts
       await new Promise((resolve) => child.once("exit", resolve))
     }
   }
+})
+
+test("isTrustedAncestorUid accepts root, overflow, and the caller", () => {
+  assert.equal(isTrustedAncestorUid(0, 1000), true)
+  assert.equal(isTrustedAncestorUid(65534, 1000), true)
+  assert.equal(isTrustedAncestorUid(1000, 1000), true)
+  assert.equal(isTrustedAncestorUid(12345, 1000), false)
+})
+
+test("a stateDir inside a linked worktree is refused", () => {
+  const base = mkdtempSync(join(TMP, "openboard-wt-"))
+  const main = join(base, "main")
+  const wt = join(base, "wt")
+  mkdirSync(main)
+  const git = (args: string[]) => spawnSync("git", args, { cwd: main, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } })
+  assert.equal(git(["init", "-q"]).status, 0)
+  assert.equal(git(["commit", "--allow-empty", "-qm", "init"]).status, 0)
+  assert.equal(git(["worktree", "add", "-q", wt, "HEAD"]).status, 0)
+  assert.throws(() => resolveInstanceStateDir(main, { stateDir: join(wt, "state") }), /linked worktree/)
 })
 
 test("ensurePrivateDir rejects a world-writable or symlink intermediate before creating a child", () => {

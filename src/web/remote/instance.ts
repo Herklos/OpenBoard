@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto"
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs"
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 
@@ -116,11 +116,34 @@ function gitDirs(root: string): string[] {
   return dirs
 }
 
+function linkedWorktreeRoots(gits: Iterable<string>): Set<string> {
+  const roots: string[] = []
+  for (const git of gits) {
+    const dir = join(git, "worktrees")
+    let names: string[]
+    try {
+      if (!statSync(dir).isDirectory()) continue
+      names = readdirSync(dir)
+    } catch { continue }
+    for (const name of names) {
+      const entryDir = join(dir, name)
+      const raw = readSmallFile(join(entryDir, "gitdir"))?.trim() ?? ""
+      if (!raw) continue
+      remember(roots, dirname(resolve(entryDir, raw)))
+    }
+  }
+  return new Set(roots)
+}
+
 function assertOutside(stateDir: string, root: string): void {
   if (contained(stateDir, canonical(root))) throw new Error("Refusing an instance state directory inside the checkout.")
   if (contained(stateDir, canonical(join(root, ".board")))) throw new Error("Refusing an instance state directory inside .board/.")
-  for (const git of gitDirs(root)) {
+  const gits = gitDirs(root)
+  for (const git of gits) {
     if (contained(stateDir, git)) throw new Error("Refusing an instance state directory inside Git metadata.")
+  }
+  for (const wt of linkedWorktreeRoots(gits)) {
+    if (contained(stateDir, wt)) throw new Error("Refusing an instance state directory inside a linked worktree.")
   }
 }
 
@@ -145,6 +168,10 @@ export function resolveInstanceStateDir(root: string, opts?: { stateDir?: string
   return stateDir
 }
 
+export function isTrustedAncestorUid(uid: number, me = process.getuid?.()): boolean {
+  return uid === 0 || uid === 65534 || me === undefined || uid === me
+}
+
 function owned(uid: number): boolean {
   const me = process.getuid?.()
   return me === undefined || uid === me
@@ -166,7 +193,7 @@ function assertSafeAncestors(dir: string): void {
   for (const current of chain.reverse()) {
     const st = lstatSync(current)
     const sticky = (st.mode & 0o1000) !== 0
-    const trusted = st.uid === 0 || owned(st.uid)
+    const trusted = isTrustedAncestorUid(st.uid)
     if (st.isSymbolicLink() || !st.isDirectory() || !trusted) throw new Error(PRIVATE_DIR)
     if (underSticky ? !owned(st.uid) || (st.mode & 0o077) !== 0 : !sticky && (st.mode & 0o022) !== 0) throw new Error(PRIVATE_DIR)
     if (sticky) underSticky = true
@@ -265,7 +292,11 @@ export function loadInstanceIdentity(root: string, opts?: { stateDir?: string; e
     try {
       fchmodSync(fd, 0o600)
       let offset = 0
-      while (offset < buf.length) offset += writeSync(fd, buf, offset, buf.length - offset)
+      while (offset < buf.length) {
+        const wrote = writeSync(fd, buf, offset, buf.length - offset)
+        if (wrote <= 0) throw new Error("short write")
+        offset += wrote
+      }
       closeSync(fd)
       closed = true
       assertPublishDir(dir, dirFd, root)
