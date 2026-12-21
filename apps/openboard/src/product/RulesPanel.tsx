@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import type { RuleItem } from "@openboard/api"
 import { Dialog } from "../components/ui"
 import { useInstances } from "../instances/context"
+import { captureDisplayedRulesRev } from "./model"
 
 const mark = (r: RuleItem) =>
   r.status === "declined" ? `Declined${r.note ? ` · ${r.note}` : ""}`
@@ -15,14 +16,12 @@ export function RulesPanel({ rules, write, rev, onSaved }: { rules: RuleItem[]; 
   const { client } = useInstances()
   const [edit, setEdit] = useState<RuleItem | "new" | null>(null)
   const [id, setId] = useState(""), [text, setText] = useState(""), [note, setNote] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false)
-  const [editRev, setEditRev] = useState(rev || "0")
-  const revRef = useRef(rev || "0")
-  useEffect(() => { revRef.current = rev || "0" }, [rev])
+  const [editRev, setEditRev] = useState(captureDisplayedRulesRev(rev))
   const cur = edit && edit !== "new" ? edit : null
   const close = () => { setEdit(null); setErr("") }
   const open = (rule?: RuleItem) => {
     setEdit(rule ?? "new"); setId(""); setText(rule?.text ?? ""); setNote(rule?.note ?? ""); setErr("")
-    setEditRev(revRef.current)
+    setEditRev(captureDisplayedRulesRev(rev))
   }
   const save = async (status: string) => {
     const rid = cur?.id ?? id.trim()
@@ -40,7 +39,6 @@ export function RulesPanel({ rules, write, rev, onSaved }: { rules: RuleItem[]; 
       }
       for (let i = 0; i < 20; i++) {
         const body = await client.getRules().catch(() => null)
-        if (typeof body?.version === "string") revRef.current = body.version
         const row = body?.rules?.find((r) => r.id === rid)
         if (row && (status === "declined" ? row.status === "declined" : row.text === text.trim())) {
           close()

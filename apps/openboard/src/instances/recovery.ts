@@ -70,8 +70,9 @@ export function noteRecoveryToken(next: string) {
 }
 
 export function notifyRecovered(id: number) {
-  if (waiting || !failed.has(id)) return
+  if (!failed.has(id)) return
   failed.delete(id)
+  if (waiting) return
   clearIfSettled()
 }
 

@@ -12,6 +12,7 @@ import {
   ruleStatusMark,
   summarizeContextRules,
   actionResultError,
+  captureDisplayedRulesRev,
   createSpecPayload,
   declineSignalPayload,
 } from "../../apps/openboard/src/product/model.ts"
@@ -61,9 +62,24 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
 
 test("RulesPanel saves with the revision captured when the dialog opens", () => {
   const source = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
-  assert.match(source, /setEditRev\(revRef\.current\)/)
+  assert.match(source, /setEditRev\(captureDisplayedRulesRev\(rev\)\)/)
   assert.match(source, /version: editRev/)
   assert.doesNotMatch(source, /version: revRef\.current/)
+  assert.doesNotMatch(source, /revRef\.current = body\.version/)
+})
+
+test("opening a rule edit keeps the displayed snapshot revision when an ack poll is ahead", () => {
+  const displayed = { rev: "1", rules: [{ id: "A", text: "a" }, { id: "B", text: "b" }] }
+  const ackPoll = { rev: "2", rules: [{ id: "A", text: "a2" }, { id: "B", text: "b" }] }
+  const openB = captureDisplayedRulesRev(displayed.rev)
+  assert.equal(displayed.rules[1]?.id, "B")
+  assert.equal(openB, "1")
+  assert.notEqual(openB, ackPoll.rev)
+  assert.equal(captureDisplayedRulesRev(ackPoll.rev), "2")
+  const source = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
+  assert.match(source, /setEditRev\(captureDisplayedRulesRev\(rev\)\)/)
+  assert.doesNotMatch(source, /revRef/)
+  assert.doesNotMatch(source, /body\.version/)
 })
 
 test("PitchEditor keeps the edit base when a live refresh arrives while dirty", () => {

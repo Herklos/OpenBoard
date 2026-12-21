@@ -157,3 +157,26 @@ test("restart banner stays up after a failed recovery refresh until that job rec
   assert.match(needs, /notifyRecovered\(jobIdRef\.current\)/)
   assert.match(needs, /job\.stop\(\)/)
 })
+
+test("restart banner clears when a failed refresh recovers while another reset refresh is still pending", async () => {
+  let resolveSlow!: () => void
+  const slow = new Promise<void>((resolve) => { resolveSlow = resolve })
+  let attempts = 0
+  const fast = registerRecoveryJob(async () => {
+    attempts += 1
+    if (attempts === 1) throw new Error("refresh failed")
+  })
+  const pending = registerRecoveryJob(() => slow)
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), true)
+  notifyRecovered(fast.id)
+  assert.equal(recoveryRestarting(), true)
+  resolveSlow()
+  await slow
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), false)
+  fast.stop()
+  pending.stop()
+})
