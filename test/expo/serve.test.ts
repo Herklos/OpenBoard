@@ -319,14 +319,24 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     }
     assert.equal(await read("location.pathname"), "/product/context")
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product#t=${token}&record=${cardId}` })
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product?filter=recent&filter=queued#t=${token}&record=${cardId}` })
     const recDeadline = Date.now() + 20_000
     while (Date.now() < recDeadline) {
       if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('.drawer'))")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(await read("location.pathname"), "/product/signals")
-    assert.equal(await read("location.search"), `?card=${cardId}`)
+    assert.deepEqual(await read("new URLSearchParams(location.search).getAll('filter')"), ["recent", "queued"])
+    assert.equal(await read("new URLSearchParams(location.search).get('card')"), cardId)
+    assert.equal(await read("Boolean(document.querySelector('.drawer'))"), true)
+
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/#/stats&card=${cardId}` })
+    const statsDeadline = Date.now() + 20_000
+    while (Date.now() < statsDeadline) {
+      if (await read("location.pathname === '/stats' && Boolean(document.querySelector('.drawer'))")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(await read("location.pathname"), "/stats")
     assert.equal(await read("Boolean(document.querySelector('.drawer'))"), true)
 
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/legacy#t=${token}` })
@@ -349,6 +359,15 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.equal(await read("document.body.innerText.includes('Connected')"), true)
     assert.equal(await read("document.body.innerText.includes('Expired')"), false)
     assert.equal(await read("document.body.innerText.includes('This link has expired')"), false)
+
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/#t=${token}` })
+    const rootMemDeadline = Date.now() + 20_000
+    while (Date.now() < rootMemDeadline) {
+      if (await read("document.body.innerText.includes('Connected') && document.querySelectorAll('.bcard').length >= 1")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(await read("document.body.innerText.includes('Connected')"), true)
+    assert.equal(await read("document.body.innerText.includes('Expired')"), false)
     assert.deepEqual(problems, [])
   } finally {
     ws.close()

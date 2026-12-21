@@ -52,7 +52,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   onApplyRef.current = onApply
   const hdr = () => ({ headers: { Authorization: `Bearer ${token}` } })
   const here = () => (web() && typeof location !== "undefined" ? norm(location.search.slice(1)) : "")
-  const putMine = (next: Row[]) => { localStorage.setItem(LOCAL, JSON.stringify(next)); setMine(next) }
+  const putMine = (next: Row[]) => { try { localStorage.setItem(LOCAL, JSON.stringify(next)) } catch { /* private */ } setMine(next) }
   const fail = (result: any) => {
     const failed = actionErrorMessage(result)
     if (failed) setViewError(failed)
@@ -131,7 +131,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     try { const s = sessionStorage.getItem("ob-view"); if (s) setApplied(JSON.parse(s).name || "") } catch { /* ignore */ }
     let stop = false
     const filtersOn = () => {
-      const boot = sessionStorage.getItem("ob-boot-query") || ""
+      let boot = ""; try { boot = sessionStorage.getItem("ob-boot-query") || "" } catch { /* private */ }
       if (explicitRouteState(location.search, boot)) {
         if (!location.hash && boot && explicitRouteState(location.search, "")) {
           try { sessionStorage.removeItem("ob-boot-query") } catch { /* private mode */ }
@@ -152,7 +152,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     const bootDefault = () => {
       if (stop || bootDefaultOnce.current) return
       if (filtersOn()) { bootDefaultOnce.current = true; return }
-      const key = localStorage.getItem(DEFAULT) || ""
+      let key = ""; try { key = localStorage.getItem(DEFAULT) || "" } catch { /* private */ }
       if (!key) { bootDefaultOnce.current = true; return }
       const local = readLocal().find((row) => row.name === key)
       if (local) { reveal(local.query); return }
@@ -282,7 +282,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
         <span data-view-actions role="none">
           {b({ role: "menuitem", "data-view-rename-start": row.name, onClick: () => setRenaming(row.name) }, "Rename")}
           {b({ role: "menuitem", "data-view-move": row.name, onClick: () => { if (where === "browser") shareLocal(row); else keepLocal(row) } }, where === "board" ? "Keep only in this browser" : "Share to this board")}
-          {b({ role: "menuitem", "data-view-default": row.name, onClick: () => { localStorage.setItem(DEFAULT, where === "board" ? `board:${row.name}` : row.name); setMore("") } }, "Open this view by default")}
+          {b({ role: "menuitem", "data-view-default": row.name, onClick: () => { try { localStorage.setItem(DEFAULT, where === "board" ? `board:${row.name}` : row.name) } catch { /* private */ } setMore("") } }, "Open this view by default")}
           {b({ role: "menuitem", "data-view-link": row.name, onClick: () => copyLink(row) }, "Copy link")}
           {b({ role: "menuitem", "data-view-delete": row.name, "aria-label": `Delete view ${row.name}`, disabled: !canWrite && where === "board", title: !canWrite && where === "board" ? READ_ONLY : "", onClick: () => remove(row, where) }, "Delete")}
         </span>

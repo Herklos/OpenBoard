@@ -16,10 +16,21 @@ function BootRedirect() {
     if (!path) return
     try {
       const url = new URL(path, location.origin)
+      const existing = new Set(url.searchParams.keys())
       const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${consumeBootSearch()}`)
-      kept.forEach((value, key) => { if (value && !url.searchParams.has(key)) url.searchParams.set(key, value) })
+      kept.forEach((value, key) => { if (value && !existing.has(key)) url.searchParams.append(key, value) })
       const query = url.searchParams.toString()
-      router.replace(query ? `${url.pathname}?${query}` : url.pathname)
+      const next = query ? `${url.pathname}?${query}` : url.pathname
+      router.replace(next)
+      if (query) {
+        const restore = () => {
+          if (location.pathname === url.pathname && location.search !== `?${query}`) {
+            try { history.replaceState(history.state, "", `${next}${location.hash}`) } catch { /* restricted */ }
+          }
+        }
+        queueMicrotask(restore)
+        window.setTimeout(restore, 0)
+      }
     } catch { router.replace(path) }
   }, [redirectPath, router])
   useEffect(() => {
@@ -28,10 +39,11 @@ function BootRedirect() {
       try {
         const url = new URL(path, location.origin)
         const drop = new Set(["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter"])
+        const existing = new Set(url.searchParams.keys())
         const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${consumeBootSearch()}`)
         kept.forEach((value, key) => {
-          if (!value || drop.has(key) || url.searchParams.has(key)) return
-          url.searchParams.set(key, value)
+          if (!value || drop.has(key) || existing.has(key)) return
+          url.searchParams.append(key, value)
         })
         const query = url.searchParams.toString()
         return query ? `${url.pathname}?${query}` : url.pathname

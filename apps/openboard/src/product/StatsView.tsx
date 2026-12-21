@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
+import { CardDetailSheet } from "../board/CardDetailSheet"
+import { useRouteCard } from "../components/use-route-card"
 import { Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { formatDuration, normalizeStatsSince, type StatsSince } from "./model"
@@ -14,6 +16,7 @@ export function StatsView() { const { theme } = useTheme()
   const params = useLocalSearchParams<{ since?: string }>()
   const paramSince = normalizeStatsSince(typeof params.since === "string" ? params.since : undefined)
   const [since, setSince] = useState<StatsSince>("7d")
+  const { cardId, openCard } = useRouteCard("/stats", since === "7d" ? {} : { since })
   useEffect(() => { setSince(paramSince) }, [paramSince])
   const data = useStatsData(since)
   const summary = data.summary
@@ -83,6 +86,7 @@ export function StatsView() { const { theme } = useTheme()
           <Text style={muted}>{`Max parallel ${summary?.maxParallelText ?? "n/a"}`}</Text>
         </Card>
       </ScrollView>
+      <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
     </View>
   )
 }
