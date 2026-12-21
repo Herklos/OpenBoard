@@ -24,6 +24,10 @@ test("phone More menu keys stay inside the menu", () => {
   assert.match(source, /pointerdown/)
   assert.match(menu, /event\.stopPropagation\(\)/)
   assert.match(menu, /moreRef\.current\?\.focus\(\)/)
+  assert.match(menu, /if \(event\.key === "Tab"\) \{ setMore\(false\); return \}/)
+  assert.match(source, /role="menuitemradio" tabIndex=\{-1\}/)
+  assert.match(source, /if \(!moreMenuRef\.current\?\.contains\(e\.relatedTarget as Node\)\) setMore\(false\)/)
+  assert.match(source, /onKeyDown=\{\(event\) => \{ if \(!more \|\| event\.key !== "Escape"\) return/)
   assert.doesNotMatch(menu, /addEventListener\("keydown"/)
 })
 

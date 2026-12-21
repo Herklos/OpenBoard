@@ -430,6 +430,10 @@ test("save view visibility is a real radio group", () => {
   assert.match(source, /type="radio" name="view-who" data-view-who="board"/)
   assert.match(source, /type="radio" name="view-who" data-view-who="browser"/)
   assert.doesNotMatch(source, /data-on/)
+  const dialog = readFileSync(new URL("../../apps/openboard/src/components/ui/dialog.web.tsx", import.meta.url), "utf8")
+  assert.match(dialog, /el instanceof HTMLInputElement/)
+  assert.match(dialog, /el\.type !== "radio" \|\| !el\.name/)
+  assert.match(dialog, /el\.checked && !cur\.checked/)
 })
 
 test("saved view norm keeps ampersands in q and persists roadmap as tab", () => {

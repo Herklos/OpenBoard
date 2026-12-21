@@ -79,9 +79,18 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
       const node = document.querySelector(testID ? `[data-testid='${testID}']` : "[role='dialog']")
       return node instanceof HTMLElement ? node : null
     }
-    const nodes = () => [...(root()?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])]
-      .filter((node) => !node.hasAttribute("disabled") && node.getAttribute("aria-hidden") !== "true")
-      .filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden], [inert]"))
+    const nodes = () => {
+      const raw = [...(root()?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])]
+        .filter((node) => !node.hasAttribute("disabled") && node.getAttribute("aria-hidden") !== "true")
+        .filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden" && !el.closest("[hidden], [inert]"))
+      const pick = new Map<string, HTMLInputElement>()
+      for (const el of raw) {
+        if (!(el instanceof HTMLInputElement) || el.type !== "radio" || !el.name) continue
+        const cur = pick.get(el.name)
+        if (!cur || (el.checked && !cur.checked)) pick.set(el.name, el)
+      }
+      return raw.filter((el) => !(el instanceof HTMLInputElement) || el.type !== "radio" || !el.name || pick.get(el.name) === el)
+    }
     const focusFirst = () => {
       const preferred = focusSelector ? root()?.querySelector<HTMLElement>(focusSelector) : null
       if (focusSelector && !preferred) return false

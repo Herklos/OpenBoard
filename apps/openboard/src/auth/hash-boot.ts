@@ -194,7 +194,7 @@ export function bootWebSession(env?: BootEnv): WebBoot {
     bootHash = taken.token || redirectPath ? live.location.hash : ""
   }
   if (taken.token || redirectPath) {
-    const next = dropSearch(live.location.pathname, live.location.search, redirectPath, true)
+    const next = dropSearch(live.location.pathname, live.location.search, redirectPath, true, bareOverlayHash(live.location.hash))
     writeBootSearch(live.storage, qTail(redirectPath))
     try { live.history.replaceState(null, "", next) } catch { /* history */ }
     syncBootQuery(redirectPath)
