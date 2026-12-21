@@ -79,7 +79,6 @@ export function useShellMeta(): NeedsBreakdown & { needs: number; write: boolean
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      // Snapshot first so write mode (drawer Remove) is ready with thumbs, then inbox for the badge.
       void client.getSnapshot({ signal: request.signal }).then((snapshot) => {
         if (!live || id !== reqId) return
         noteShellWrite(snapshot.write === true)

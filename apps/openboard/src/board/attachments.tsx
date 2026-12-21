@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
 import { useShellMeta } from "../components/shell/shell-meta"
-import { ATT_ERR_OVER_RECORD, ATT_ERR_TOO_MANY, MAX_FILE_BYTES, MAX_FILES, MAX_RECORD_BYTES, attachmentBytesOk, attachmentCountOk, attachmentHint, type PendingFile } from "./attach-limits"
+import { ATT_ERR_OVER_RECORD, ATT_ERR_TOO_MANY, MAX_FILE_BYTES, MAX_FILES, MAX_RECORD_BYTES } from "./attach-limits"
 import { cancelDetach, clearPendingDetaches, flushPendingDetaches, scheduleDetach, type PendingDetach } from "./attach-pending"
 import { formatBytes, heicCached, isHeicName, lightboxCaption, loadHeicView, tileLabel, type HeicView } from "./attach/heic"
 import { bindLightboxFocus } from "./attach/lightbox-focus"
+import { setAttachmentLightboxOpen } from "./attach/lightbox-state"
+import { attGet, attUrl, errMsg, postDetach, putFile } from "./attach/upload"
 import { bindSurfaceFiles } from "./attach/surface"
 import { actionErrorMessage } from "./card-model"
 
@@ -13,39 +15,12 @@ const WEB = Platform.OS === "web"
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/
 const ATT = "Attachments"
 type FileRow = { sha256: string; name: string; type?: string; bytes?: number }
-let lightboxOpen = false
-export const attachmentLightboxOpen = () => lightboxOpen
-
-const auth = (token: string): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {})
-const errMsg = (reason: unknown) => reason instanceof Error ? reason.message : "request failed"
-const attUrl = (sha: string) => `/api/attachment/${encodeURIComponent(sha)}`
-const attGet = (sha: string, token: string) => fetch(attUrl(sha), { headers: auth(token) })
 const fg = { color: "#fff" }
 const lbShell = { position: "fixed" as const, inset: 0, zIndex: 50, background: "#000", display: "flex", flexDirection: "column" as const, alignItems: "center", justifyContent: "center", gap: 12, ...fg }
 const lbBtnStyle = { ...fg, background: "transparent", border: "1px solid #fff", padding: "6px 12px" }
 const lbBtn = (label: string, onClick: () => void, extra?: Record<string, string>) => (
   <button type="button" style={lbBtnStyle} onClick={onClick} {...extra}>{label}</button>
 )
-
-function putFile(file: File, token: string): Promise<{ sha256: string }> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest(), fail = () => reject(new Error("upload"))
-    xhr.open("PUT", "/api/attachment")
-    if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`)
-    xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name))
-    xhr.onload = () => {
-      try {
-        const body = JSON.parse(xhr.responseText) as { sha256?: string }
-        if (xhr.status >= 200 && xhr.status < 300 && typeof body.sha256 === "string" && body.sha256) resolve({ sha256: body.sha256 })
-        else fail()
-      } catch { fail() }
-    }
-    xhr.onerror = fail
-    xhr.send(file)
-  })
-}
-
-const isShot = (file: { type?: string; name: string }) => IMAGE.test(file.type || "") || /\.(png|jpe?g|gif|webp|heic|heif)$/i.test(file.name)
 
 async function saveAttachment(sha: string, name: string, token: string): Promise<void> {
   const res = await attGet(sha, token)
@@ -67,74 +42,13 @@ function mergeFiles(files: FileRow[], added: FileRow[], gone: Set<string>): File
   return rows
 }
 
-function postDetach(id: string, sha: string, token: string): void {
-  void fetch("/api/action", {
-    method: "POST", keepalive: true,
-    headers: { "Content-Type": "application/json", ...auth(token) },
-    body: JSON.stringify({ action: "detach", id, sha256: sha }),
-  }).catch(() => {})
-}
+const isShot = (file: { type?: string; name: string }) => IMAGE.test(file.type || "") || /\.(png|jpe?g|gif|webp|heic|heif)$/i.test(file.name)
 
-const missIcon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 3h18v18H3zM9 9h.01M3 21l6-6 3 3 4-4 5 5M3 3l18 18" /></svg>
+const missIcon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 3h18v18H3zM3 21l18-18M3 3l18 18" /></svg>
 
 const xBtn = (name: string, onClick: () => void) => (
   <button type="button" className="att-x" aria-label={`Remove ${name}`} onClick={onClick}>×</button>
 )
-
-export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingFile[]) => void; onBusy?: (up: boolean) => void }) {
-  const { token } = useInstances()
-  const [rows, setRows] = useState<PendingFile[]>([])
-  const hostRef = useRef<HTMLDivElement | null>(null)
-  useEffect(() => { onChange(rows); onBusy?.(rows.some((row) => row.state === "up")) }, [rows])
-  const take = (list: FileList | File[] | null) => {
-    const files = list instanceof FileList ? [...list] : [...(list ?? [])]
-    if (!files.length) return
-    let working = rows.slice()
-    const uploads: File[] = []
-    for (const file of files) {
-      if (working.some((row) => row.name === file.name && row.state === "up")) continue
-      const mark = (note: string) => { working = working.filter((row) => row.name !== file.name).concat([{ name: file.name, state: "bad", note, bytes: file.size }]) }
-      if (file.size > MAX_FILE_BYTES) { mark("Over 10 MB"); continue }
-      if (!attachmentCountOk(working)) { mark("Too many files"); continue }
-      if (!attachmentBytesOk(working, file.size)) { mark("Over 25 MB total"); continue }
-      working = working.filter((row) => !(row.name === file.name && row.state !== "done")).concat([{ name: file.name, state: "up", bytes: file.size }])
-      uploads.push(file)
-    }
-    if (uploads.length) onBusy?.(true)
-    setRows(working)
-    for (const file of uploads) {
-      putFile(file, token).then((body) => {
-        setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "done", sha256: body.sha256, bytes: file.size } : row))
-      }).catch(() => {
-        setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "bad", note: "Upload failed" } : row))
-      })
-    }
-  }
-  useEffect(() => {
-    if (!WEB || !hostRef.current) return
-    return bindSurfaceFiles(hostRef.current, { readOnly: () => false, onFiles: (files) => take(files) })
-  }, [rows, token])
-  if (!WEB) return null
-  const hint = attachmentHint(rows)
-  return (
-    <div ref={hostRef} data-drop="Drop to attach">
-      <input data-attach type="file" multiple aria-label="Attach a file" disabled={rows.filter((row) => row.state !== "bad").length >= MAX_FILES} ref={(node) => {
-        if (!node) return
-        const pull = () => { if (!node.files?.length) return; take(node.files); node.value = "" }
-        node.addEventListener("change", pull)
-        const timer = window.setInterval(pull, 40)
-        return () => { node.removeEventListener("change", pull); window.clearInterval(timer) }
-      }} />
-      {rows.map((row) => (
-        <div key={`${row.state}:${row.name}`} className="att-i" data-s={row.state === "bad" ? undefined : row.state}>
-          <span>{row.note ?? row.name}</span>
-          {xBtn(row.name, () => setRows((prev) => prev.filter((item) => item !== row)))}
-        </div>
-      ))}
-      {hint ? <p id="composer-hint">{hint}</p> : null}
-    </div>
-  )
-}
 
 export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) {
   const { client, token } = useInstances()
@@ -142,7 +56,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const [gone, setGone] = useState<Set<string>>(() => new Set())
   const [pendingTick, setPendingTick] = useState(0)
   const [light, setLightState] = useState<number | null>(null)
-  const setLight = (value: number | null) => { lightboxOpen = value !== null; setLightState(value) }
+  const setLight = (value: number | null) => { setAttachmentLightboxOpen(value !== null); setLightState(value) }
   const [added, setAdded] = useState<FileRow[]>([])
   const [previews, setPreviews] = useState<Record<string, string>>({})
   const [heic, setHeic] = useState<Record<string, HeicView>>({})
@@ -199,10 +113,10 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   }, [shotKey, token])
   useEffect(() => () => { for (const url of localUrlsRef.current) URL.revokeObjectURL(url) }, [])
   useEffect(() => {
-    lightboxOpen = light !== null
+    setAttachmentLightboxOpen(light !== null)
     if (!WEB || light === null) return
     const release = bindLightboxFocus(() => setLight(null))
-    return () => { release(); lightboxOpen = false }
+    return () => { release(); setAttachmentLightboxOpen(false) }
   }, [light])
   useEffect(() => {
     if (!WEB) return
@@ -282,7 +196,6 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
     void client.postAction({ action: "detach", id, sha256: target }).then((result) => {
       const failed = actionErrorMessage(result)
       if (failed) fail(failed)
-      // Keep the SHA in `gone` until the server list drops it (or undo/reattach).
       else if (goneRef.current.has(target)) setAdded((prev) => prev.filter((file) => file.sha256 !== target))
     }).catch((reason: unknown) => fail(errMsg(reason)))
   }

@@ -4,9 +4,6 @@ import { classifyViewport, type ViewportInfo } from "./viewport"
 
 export function useViewport(): ViewportInfo & { width: number; height: number } {
   const { width, height } = useWindowDimensions()
-  // Web SSR emits width 0 (phone). Match that on the first client render, then
-  // apply the real size in useLayoutEffect so the shell never paints phone chrome
-  // on desktop before the first browser paint.
   const [ready, setReady] = useState(Platform.OS !== "web")
   useLayoutEffect(() => {
     setReady(true)

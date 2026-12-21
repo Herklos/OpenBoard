@@ -490,7 +490,13 @@ test("context rules section renders and declines a rule", { skip: chromeBrowserS
       }
     }
     await page.read(`document.querySelector('[aria-label="Edit OB9"]').click(); true`)
-    await page.read(`(() => { const node = document.querySelector("#rule-note"); node.value = "we batch chores"; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
+    await page.read(`(() => {
+      const node = document.querySelector("#rule-note");
+      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      set.call(node, "we batch chores");
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`)
     await page.read(`document.querySelector('[aria-label="Decline rule"]').click(); true`)
     const boardDir = join(project.dir, ".board")
     const untilFile = Date.now() + 8_000

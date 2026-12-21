@@ -60,7 +60,7 @@ test("product model normalizes tabs, status labels, and context/rules summaries"
 })
 
 test("PitchEditor keeps the edit base when a live refresh arrives while dirty", () => {
-  const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
   assert.match(source, /context_edit|contextEditPayload/)
   assert.match(source, /fieldsMatch/)
   assert.match(source, /reconcilePitchLive/)
@@ -70,7 +70,7 @@ test("PitchEditor keeps the edit base when a live refresh arrives while dirty", 
 })
 
 test("PitchEditor preserves edits typed while a save is pending", () => {
-  const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
   assert.match(source, /fieldsMatch\(fieldsRef\.current, sent\.current\)/)
   assert.match(source, /fieldsMatch\(fieldsRef\.current, next\)/)
   assert.match(source, /const keep = !fieldsMatch\(fieldsRef\.current/)
@@ -78,7 +78,7 @@ test("PitchEditor preserves edits typed while a save is pending", () => {
 })
 
 test("PitchEditor advances base version on live ack when newer edits are present", () => {
-  const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
   assert.match(source, /sent\.current && fieldsMatch\(context, sent\.current\)/)
   assert.match(source, /version\.current = context\.version \?\? version\.current/)
   assert.match(source, /synced\.current = next; sent\.current = null; setSaving\(false\)/)
@@ -92,7 +92,7 @@ test("PitchEditor advances base version on live ack when newer edits are present
 })
 
 test("PitchEditor save uses a monotonic id so an older poll cannot clear a newer save", () => {
-  const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
+  const source = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
   assert.match(source, /saveId\.current/)
   assert.match(source, /const ticket = \+\+saveId\.current/)
   assert.match(source, /if \(ticket !== saveId\.current\) return/)
@@ -154,14 +154,19 @@ test("queued Pitch save that lands between Context and inbox reads reconciles wi
   assert.equal(applyPitchSaveOutcome(base, waiting).dirty, true)
 })
 
-test("writable Context notes render editable controls while read-only links stay read-only", () => {
+test("Context agent notes render as read-only text with write-gated delete", () => {
   assert.equal(contextNoteMode(true), "edit")
   assert.equal(contextNoteMode(false), "read")
-  const source = readFileSync(new URL("../../apps/openboard/src/product/ContextSection.tsx", import.meta.url), "utf8")
-  assert.match(source, /contextNoteMode\(writeMode\) === "edit"/)
-  assert.match(source, /data-note-edit=\{note\.id\}/)
-  assert.match(source, /dataSet: \{ noteDelete: note\.id \}/)
-  assert.match(source, /onDeleteNote\?\.\(note\.id\)/)
+  const source = readFileSync(new URL("../../apps/openboard/src/product/context/ContextSection.tsx", import.meta.url), "utf8")
+  assert.match(source, /<p className="clamp">\{note\.text\}<\/p>/)
+  assert.doesNotMatch(source, /data-note-edit/)
+  assert.doesNotMatch(source, /<textarea[\s\S]*note\.text/)
+  assert.match(source, /data-note-delete=\{note\.id\}/)
+  assert.match(source, /writeMode \? \(/)
+  const native = readFileSync(new URL("../../apps/openboard/src/product/context/ContextSection.native.tsx", import.meta.url), "utf8")
+  assert.match(native, /dataSet: \{ noteDelete: note\.id \}/)
+  assert.match(native, /onDeleteNote\?\.\(note\.id\)/)
+  assert.doesNotMatch(native, /TextInput/)
   const data = readFileSync(new URL("../../apps/openboard/src/product/use-product-data.ts", import.meta.url), "utf8")
   assert.match(data, /action: "note_delete"/)
 })

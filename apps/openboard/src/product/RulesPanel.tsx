@@ -11,17 +11,10 @@ const mark = (r: RuleItem) =>
 const tone = (s?: string) => s === "changed" ? "info" : s === "declined" ? "warn" : s === "added" ? "accent" : "neutral"
 const STALE = "Rules changed since you opened this. Reload"
 
-function fieldValue(id: string, fallback: string) {
-  if (typeof document === "undefined") return fallback
-  const node = document.getElementById(id)
-  return node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement ? node.value : fallback
-}
-
 export function RulesPanel({ rules, write, rev, onSaved }: { rules: RuleItem[]; write: boolean; rev: string; onSaved?: () => void }) {
   const { client } = useInstances()
   const [edit, setEdit] = useState<RuleItem | "new" | null>(null)
   const [id, setId] = useState(""), [text, setText] = useState(""), [note, setNote] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false)
-  // Keep the latest rules version across rapid saves: prop can lag behind onSaved refresh.
   const revRef = useRef(rev || "0")
   useEffect(() => { revRef.current = rev || "0" }, [rev])
   const cur = edit && edit !== "new" ? edit : null
@@ -30,17 +23,13 @@ export function RulesPanel({ rules, write, rev, onSaved }: { rules: RuleItem[]; 
     setEdit(rule ?? "new"); setId(""); setText(rule?.text ?? ""); setNote(rule?.note ?? ""); setErr("")
   }
   const save = async (status: string) => {
-    const rid = cur?.id ?? (fieldValue("rule-id", id).trim() || id.trim())
-    // Read from the DOM so CDP value assignment still saves under React's controlled inputs.
-    const nextText = fieldValue("rule-text", text)
-    const nextNote = fieldValue("rule-note", note)
-    if (status === "declined" && !nextNote.trim()) return setErr("A declined rule needs a note.")
-    if (status !== "declined" && !nextText.trim()) return setErr("Write the statement.")
+    const rid = cur?.id ?? id.trim()
+    if (status === "declined" && !note.trim()) return setErr("A declined rule needs a note.")
+    if (status !== "declined" && !text.trim()) return setErr("Write the statement.")
     if (!cur && !/^[A-Z][A-Z0-9]{0,15}$/.test(rid)) return setErr("Use an id such as L1.")
-    setText(nextText); setNote(nextNote)
     setBusy(true); setErr("")
     try {
-      const result = await client.postAction({ action: "rule_change", id: rid, status, text: nextText.trim(), note: nextNote.trim(), version: revRef.current })
+      const result = await client.postAction({ action: "rule_change", id: rid, status, text: text.trim(), note: note.trim(), version: revRef.current })
       if (result.status !== 202 && result.status !== 200) {
         const stale = result.status === 409 || result.code === "stale_rules" || /stale|changed/i.test(result.outcome || "")
         setErr(stale ? STALE : (result.outcome || "Could not save the rule."))
@@ -51,7 +40,7 @@ export function RulesPanel({ rules, write, rev, onSaved }: { rules: RuleItem[]; 
         const body = await client.getRules().catch(() => null)
         if (typeof body?.version === "string") revRef.current = body.version
         const row = body?.rules?.find((r) => r.id === rid)
-        if (row && (status === "declined" ? row.status === "declined" : row.text === nextText.trim())) {
+        if (row && (status === "declined" ? row.status === "declined" : row.text === text.trim())) {
           close()
           onSaved?.()
           return

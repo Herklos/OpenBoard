@@ -415,7 +415,7 @@ test("saved view norm keeps ampersands in q and persists roadmap as tab", () => 
   assert.match(board, /params\.tab\) === "roadmap"/)
   const detail = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
   assert.match(detail, /write && record \? resolveCardActions/)
-  const card = readFileSync(new URL("../../apps/openboard/src/board/BoardCardItem.tsx", import.meta.url), "utf8")
+  const card = readFileSync(new URL("../../apps/openboard/src/board/card/BoardCardItem.tsx", import.meta.url), "utf8")
   assert.match(card, /write \? card\.attention\?\.action/)
   const view = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
   assert.match(view, /if \(!write \|\| busyRef\.current\) return/)

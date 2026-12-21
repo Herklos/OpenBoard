@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Modal, Platform, Pressable, Text, View } from "react-native"
-import { attachmentLightboxOpen } from "../../board/attachments"
+import { attachmentLightboxOpen } from "../../board/attach/lightbox-state"
 import { domClass, webAttrs } from "../../web-attrs"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useTheme, useViewport } from "../../theme"

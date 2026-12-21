@@ -13,12 +13,15 @@ import { statusBadge } from "../../instances/store"
 import { useTheme, useViewport } from "../../theme"
 import { Dialog, Pill } from "../ui"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
+import { routeModules } from "./route-modules"
 
 type ShellPanel = "" | "search" | "new" | "help" | "orchestrator"
 type ShellKeys = { setPanel: (panel: ShellPanel | ((value: ShellPanel) => ShellPanel)) => void; panel: () => ShellPanel; write: () => boolean; live: boolean }
 
 const shellKeys: ShellKeys = { setPanel: () => {}, panel: () => "", write: () => false, live: false }
 let queuedPanel: ShellPanel | null = null
+export const shellHome = routeModules.HomeDashboard
+void routeModules
 
 function openPanel(panel: ShellPanel | ((value: ShellPanel) => ShellPanel)) {
   if (!shellKeys.live) { queuedPanel = typeof panel === "function" ? panel(queuedPanel ?? "") : panel; return }
@@ -156,6 +159,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div style={endRow}>
               {tools}
               {tabRow(false)}
+              <GhostBtn label="Home" role="link" color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
               <GhostBtn label="Product" role="link" color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
             </div>
           </>
@@ -177,7 +181,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav className="bottom" data-bottom aria-label="Primary" style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingInline: space[2], borderTop: `1px solid ${colors.border}`, background: colors.surface1 }}>
           {tabRow(true)}
           <button type="button" aria-label="More" onClick={() => setMore((value) => !value)}>More</button>
-          {more ? <div role="menu">{(["Product", "Activity", "Stats", "Settings"] as const).map((label) => <button key={label} type="button" role="menuitemradio" onClick={() => { setMore(false); router.push(label === "Product" ? "/product/signals" : label === "Activity" ? "/activity" : label === "Stats" ? "/stats" : "/settings") }}>{label}</button>)}</div> : null}
+          {more ? <div role="menu">{([["Home", "/home"], ["Product", "/product/signals"], ["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => <button key={label} type="button" role="menuitemradio" onClick={() => { setMore(false); router.push(href) }}>{label}</button>)}</div> : null}
         </nav>
       ) : null}
     </div>

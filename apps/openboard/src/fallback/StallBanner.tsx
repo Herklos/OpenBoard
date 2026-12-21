@@ -8,7 +8,8 @@ import { SwitchDialog, type SwitchRequest } from "./SwitchDialog"
 const goHash = (hash: string) => { location.hash = hash }
 const cardHref = (id: string) => `#/?card=${encodeURIComponent(id)}`
 function Cause({ text, card }: { text: string; card?: string }) {
-  return <>{text.split(/(\(in [^)]+\))/).map((bit, i) => bit.startsWith("(in ") ? <span className="stall-in" key={i}>{bit}</span> : !card || !bit.includes(card) ? <span key={i}>{bit}</span> : <span key={i}>{bit.split(card)[0]}<a className="stall-card" href={cardHref(card)} onClick={(e) => { e.preventDefault(); goHash(cardHref(card)) }}>{card}</a>{bit.split(card)[1]}</span>)}</>
+  const link = (id: string) => <a className="stall-card" href={cardHref(id)} onClick={(e) => { e.preventDefault(); goHash(cardHref(id)) }}>{id}</a>
+  return <>{text.split(/(\(in [^)]+\))/).map((bit, i) => bit.startsWith("(in ") ? <span className="stall-in" key={i}>{bit}</span> : card && bit.includes(card) ? <span key={i}>{bit.split(card)[0]}{link(card)}{bit.split(card)[1]}</span> : <span key={i}>{bit}</span>)}</>
 }
 
 function PlannedActs(props: {
@@ -71,6 +72,7 @@ export function StallBanner() {
     return () => { live = false; off(); window.clearInterval(id) }
   }, [client, token])
   useEffect(() => {
+    if (typeof window === "undefined" || typeof window.addEventListener !== "function") return
     const close = () => setSwitchOpen(false)
     window.addEventListener("hashchange", close)
     return () => window.removeEventListener("hashchange", close)
@@ -101,23 +103,23 @@ export function StallBanner() {
       setPhase("idle"); clear(); return
     }
     void (async () => {
+      const bad = (who: string, outcome?: string) => fail(`Couldn't resume${who}: ${outcome || "resume failed"}.`)
       try {
         if (id === "resume_runner") {
           const result = await postStall(client, { action: "resume_runner" })
-          if (result.status !== 200) return fail(`Couldn't resume: ${result.outcome || "resume failed"}.`)
-          return ok()
+          return result.status !== 200 ? bad("", result.outcome) : ok()
         }
         if (id === "resume_role") {
           const roles = blocker?.roles === "all" ? [] : (blocker?.roles ?? []).filter((r) => r.length > 0)
           if (!roles.length) return fail("Couldn't resume: no role to resume.")
           for (const role of roles) {
             const result = await postStall(client, { action: "runner_resume", role })
-            if (result.status !== 202 && result.status !== 200) return fail(`Couldn't resume ${role}: ${result.outcome || "resume failed"}.`)
+            if (result.status !== 202 && result.status !== 200) return bad(` ${role}`, result.outcome)
           }
           return ok()
         }
         const result = await postStall(client, { action: "runner_resume", role: "usage" })
-        if (result.status !== 202 && result.status !== 200) return fail(`Couldn't resume: ${result.outcome || "resume failed"}.`)
+        if (result.status !== 202 && result.status !== 200) return bad("", result.outcome)
         ok()
       } catch {
         fail("Couldn't resume: the board server didn't answer.")

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Platform, Pressable, Text, TextInput, View } from "react-native"
-import { ComposerFiles } from "../../board/attachments"
+import { ComposerFiles } from "../../board/composer-files"
 import { attachmentSetBlocked, type PendingFile } from "../../board/attach-limits"
 import { actionErrorMessage } from "../../board/card-model"
 import { Button, Dialog } from "../ui"

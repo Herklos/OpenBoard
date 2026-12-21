@@ -2,7 +2,7 @@ const TOKEN_KEY = "openboard-token"
 const DROP = "scope,q,epic,agent,type,blocked,done,view,tab,card,release,released,session,range,filter".split(",")
 const DROP_Q = DROP.slice(0, 9)
 const K_SEARCH = "ob-boot-search", K_QUERY = "ob-boot-query", K_SCREEN = "ob-screen"
-const BOARD = "/board", NEEDS = "/needs", ACTIVITY = "/activity", AGENTS = "/agents", SETTINGS = "/settings", STATS = "/stats"
+const BOARD = "/board", NEEDS = "/needs", ACTIVITY = "/activity", AGENTS = "/agents", SETTINGS = "/settings", STATS = "/stats", HOME = "/home"
 const P_CTX = "/product/context", P_SIG = "/product/signals", P_DEC = "/product/decisions"
 
 export type BootEnv = {
@@ -41,8 +41,8 @@ export function takeHashToken(hash: string): { token: string; hash: string } {
   return { token, hash: next ? `#${next}` : "" }
 }
 
-const APP_PATHS = new Set([BOARD, NEEDS, ACTIVITY, AGENTS, SETTINGS])
-const SCREEN_PATHS: Record<string, string> = { home: BOARD, needs: NEEDS, activity: ACTIVITY, agents: AGENTS, settings: SETTINGS, stats: STATS }
+const APP_PATHS = new Set([BOARD, NEEDS, ACTIVITY, AGENTS, SETTINGS, HOME])
+const SCREEN_PATHS: Record<string, string> = { home: HOME, needs: NEEDS, activity: ACTIVITY, agents: AGENTS, settings: SETTINGS, stats: STATS }
 const DSCREEN: Record<string, string> = { context: P_CTX, signals: P_SIG, decisions: P_DEC }
 const PROD: Record<string, string> = { "/product": P_SIG, [P_SIG]: P_SIG, [P_DEC]: P_DEC, [P_CTX]: P_CTX }
 

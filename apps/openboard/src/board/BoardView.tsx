@@ -6,7 +6,7 @@ import { Button, Card, Pill } from "../components/ui"
 import { useShellMeta } from "../components/shell/shell-meta"
 import { useInstances } from "../instances/context"
 import { useTheme, useViewport } from "../theme"
-import { BoardCardItem } from "./BoardCardItem"
+import { BoardCardItem } from "./card/BoardCardItem"
 import { actionErrorMessage } from "./card-model"
 import { FilterPickerDialog } from "./FilterPickerDialog"
 import { applySearchResync, boardHasNoCards, buildFilterChips, DONE_PERIODS, extractCardJump, SCOPES, selectedPhoneStage, stageLabel } from "./model"
@@ -172,7 +172,7 @@ export function BoardView({ query, onQuery, onSelect }: { query: Required<BoardQ
     <BoardCardItem key={card.id} card={card} current={currentId === card.id} busy={busyCard === card.id} write={write} onSelect={onSelect} onAct={(payload) => act(card.id, payload)} />
   )
   const filterBtn = (kind: Picker, label: string, value: string) => (
-    <Pressable accessibilityRole="button" onPress={() => setPicker(kind)}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} {...{ dataSet: { filter: kind } }} onPress={() => setPicker(kind)}>
       <Pill tone={value ? "accent" : "neutral"}>{filterLabel(label, value)}</Pill>
     </Pressable>
   )

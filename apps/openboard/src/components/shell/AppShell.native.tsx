@@ -7,7 +7,6 @@ import { Orchestrator } from "./Orchestrator"
 import { SearchDialog } from "./SearchDialog"
 import { useShellMeta } from "./shell-meta"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { StallBanner } from "../../fallback"
 import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
 import { useInstances } from "../../instances/context"
 import { statusBadge } from "../../instances/store"
@@ -102,12 +101,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             <View style={endRow}>
               {tools}
               {tabRow(false)}
+              <GhostBtn label="Home" role="link" color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
               <GhostBtn label="Product" role="link" color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
             </View>
           </>
         )}
       </View>
-      <View style={{ flex: 1 }}><RestartStrip /><StallBanner />{children}</View>
+      <View style={{ flex: 1 }}><RestartStrip />{children}</View>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help">
         <Text>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</Text>
       </Dialog>

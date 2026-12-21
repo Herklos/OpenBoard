@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { attachmentLightboxOpen } from "../../board/attachments"
+import { attachmentLightboxOpen } from "../../board/attach/lightbox-state"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useViewport } from "../../theme"
 
@@ -108,7 +108,6 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
           return
         }
         if (event.key !== "Tab") return
-        // Nested attachment lightbox owns Tab while open; do not steal focus back into the drawer.
         if (lightboxUp()) return
         const list = nodes()
         if (!list.length) { event.preventDefault(); return }

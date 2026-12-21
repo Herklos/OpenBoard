@@ -52,7 +52,6 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       .getHealth({ signal: ctrl.signal })
       .then(() => client.getSnapshot({ signal: ctrl.signal }))
       .then((snapshot) => {
-        // Stream auth can abort the probe; never clobber that failure with Connected.
         if (!live || authFailed || ctrl.signal.aborted) return
         noteShellWrite(snapshot.write === true)
         apply("connected")

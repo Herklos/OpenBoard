@@ -38,8 +38,6 @@ export function ThemeProvider({
   children: ReactNode
 }) {
   const system = useColorScheme()
-  // Keep the first client render on the SSR default so RNW text styles hydrate cleanly.
-  // Storage / data-theme are applied in layout before paint.
   const [hydrated, setHydrated] = useState(Platform.OS !== "web")
   const [stored, setStored] = useState<SchemePreference>(initialPreference)
   const [webSystem, setWebSystem] = useState<Scheme | null>(null)
@@ -67,7 +65,6 @@ export function ThemeProvider({
       const next = saved ?? initialPreference
       setStored((prev) => (prev === next ? prev : next))
     }
-    // Prefer an explicit data-theme the page already has (tests set it before React).
     const boot = domScheme() ?? readStoredScheme()
     if (boot && boot !== stored) {
       if (domScheme()) writeStoredScheme(boot)
@@ -121,7 +118,6 @@ export function ThemeProvider({
     document.body.style.color = theme.colors.ink
   }, [scheme, theme])
   useEffect(() => {
-    // CSP style-src is hash-only; style-src-attr allows focus outlines via the style attribute.
     if (Platform.OS !== "web" || typeof document === "undefined") return
     const sel = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1']), [role='button']"
     const accent = theme.colors.accent

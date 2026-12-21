@@ -1,0 +1,88 @@
+import { useRef, useState } from "react"
+import type { ContextNote, ContextPayload, ContextSuggestion, RuleItem } from "@openboard/api"
+import { Dialog } from "../../components/ui"
+import { ContextDraftPanels } from "../ContextDraft"
+import { PitchEditor } from "./PitchEditor"
+import { RulesPanel } from "../RulesPanel"
+import { SuggestionRows } from "../SuggestionRows"
+import { textOf, type ContextExtra } from "../context-model"
+
+export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, rowErrors, contextVersion, rulesVersion, rulesRev, onDecide, onDeleteNote, onSaved }: {
+  context: (ContextPayload & ContextExtra) | null
+  rules: RuleItem[]
+  ruleSuggestions?: ContextSuggestion[]
+  ruleRefused?: ContextSuggestion[]
+  writeMode: boolean
+  busyId?: string | null
+  actionError?: string | null
+  rowErrors?: Record<string, string>
+  contextVersion: number
+  rulesVersion: number
+  rulesRev: string
+  onDecide: (id: string, action: string, body?: Record<string, unknown>) => void | Promise<boolean>
+  onDeleteNote?: (id: string) => void
+  onSaved?: () => void
+}) {
+  const [draftError, setDraftError] = useState("")
+  const [pending, setPending] = useState<ContextNote | null>(null)
+  const deleteOpener = useRef<HTMLButtonElement | null>(null)
+  const pendingRows = (context?.suggestions ?? []).filter((row) => row.status === "pending" || row.status === "revising")
+  const loaded = context !== null
+  const empty = !textOf(context?.pitch) && !textOf(context?.stage) && !textOf(context?.focus) && !textOf(context?.guidance)
+  const draft = context?.draft ?? null
+  const stale = context?.stale && typeof context.stale.reason === "string" ? context.stale : null
+  const scan = context?.scan ?? { state: "idle" }
+  const scanPending = scan.state === "queued" || scan.state === "running" || draft?.status === "generating"
+  const notes = context?.notes ?? []
+  const busy = Boolean(busyId)
+  const saved = () => onSaved?.()
+  const closeDelete = () => { const node = deleteOpener.current; setPending(null); queueMicrotask(() => node?.focus()) }
+  const remove = () => { if (!pending) return; const id = pending.id; setPending(null); onDeleteNote?.(id) }
+
+  return (
+    <div data-context>
+      {writeMode ? null : (
+        <p className="callout context-banner" role="note">
+          <span className="callout-title"><strong>Read-only link</strong></span>
+          <span>Read-only link: this page was opened with --read-only.</span>
+        </p>
+      )}
+      <ContextDraftPanels write={writeMode} empty={empty} loaded={loaded} stale={stale} draft={draft} scan={scan} pending={scanPending && draft?.status !== "ready"} onError={setDraftError} onSettled={saved} />
+      {draftError ? <p role="alert">{draftError}</p> : null}
+      <PitchEditor context={context} writeMode={writeMode} onSaved={saved} />
+      <section className="card context-notes">
+        <div className="note-head"><h2>Agent notes</h2><span className="count">{notes.length} of 5</span></div>
+        {notes.length >= 5 ? <p className="callout callout-warn">5 of 5 notes. Agents are told to ask you to delete one before they write a new note.</p> : null}
+        {notes.length === 0 ? <p className="empty">No agent notes yet.</p> : (
+          <ul className="note-list">
+            {notes.map((note) => (
+              <li className="note-row" key={note.id} data-note={note.id}>
+                <div>
+                  <strong>{note.title}</strong>
+                  <div className="meta">{note.author} · {note.date}</div>
+                  <p className="clamp">{note.text}</p>
+                  {writeMode ? (
+                    <span data-note-delete={note.id}>
+                      <button type="button" aria-label={`Delete note ${note.title}`} disabled={busy} onClick={(event) => { if (!busyId) { deleteOpener.current = event.currentTarget; event.currentTarget.focus(); setPending(note) } }}>Delete</button>
+                    </span>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <Dialog open={Boolean(pending)} onClose={closeDelete} title="Delete note?" className="dialog" focusSelector='[aria-label="Cancel"]'>
+        <p>{pending ? `“${pending.title}” by ${pending.author}, ${pending.date}. Agents will no longer read it. This cannot be undone.` : ""}</p>
+        <div className="dialog-actions">
+          <button type="button" aria-label="Cancel" onClick={closeDelete}>Cancel</button>
+          <button type="button" className="btn btn-danger" aria-label="Delete note" onClick={remove}>Delete note</button>
+        </div>
+      </Dialog>
+      {actionError ? <p role="alert" className="hot">{actionError}</p> : null}
+      <SuggestionRows mode="context" rows={pendingRows} refused={context?.refused ?? []} write={writeMode} busyId={busyId} version={contextVersion} errors={rowErrors} onAct={onDecide} />
+      <SuggestionRows mode="rules" rows={ruleSuggestions ?? []} refused={ruleRefused ?? []} write={writeMode} busyId={busyId} version={rulesVersion} errors={rowErrors} onAct={onDecide} />
+      <RulesPanel rules={rules} write={writeMode} rev={rulesRev} onSaved={saved} />
+    </div>
+  )
+}

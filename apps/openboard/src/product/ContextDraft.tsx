@@ -31,7 +31,6 @@ export function ContextDraftPanels(props: {
     : []
   const [off, setOff] = useState<{ id: string; fields: string[] }>({ id: "", fields: [] })
   const [busy, setBusy] = useState(false)
-  // Optimistic queued state until /api/context reports scan.queued|running (Preact useScan parity).
   const [asked, setAsked] = useState(false)
   const skipped = off.id === draft?.id ? off.fields : []
   const checked = rows.map((row) => row.field).filter((field) => !skipped.includes(field))

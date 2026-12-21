@@ -34,6 +34,7 @@ test("resolveActiveTab matches the active tab from root paths", () => {
   assert.equal(resolveActiveTab("/product/signals"), null)
   assert.equal(resolveActiveTab("/product/context"), null)
   assert.equal(resolveActiveTab("/stats"), null)
+  assert.equal(resolveActiveTab("/home"), null)
 })
 
 test("search dialog lets Tab move focus and needs actions stay write-gated", () => {

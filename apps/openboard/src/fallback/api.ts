@@ -97,7 +97,6 @@ export async function saveFallback(client: ApiClient, snapshot: FallbackSnapshot
   } catch (error) {
     if (error instanceof ApiError) {
       const next = new Error(error.message) as Error & { code?: string; status?: number }
-      // Body message is human-readable (e.g. ".board/config.yaml changed"); prefer kind/status/code.
       const stale = error.kind === "conflict" || error.status === 409
         || error.message === "settings_stale" || /\bsettings_stale\b/.test(error.message)
       next.code = stale ? "settings_stale" : error.message

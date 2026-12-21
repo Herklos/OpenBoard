@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "react"
-import { Platform, Text, TextInput, View } from "react-native"
 import type { ContextPayload } from "@openboard/api"
-import { useInstances } from "../instances/context"
-import { useTheme } from "../theme"
+import { useInstances } from "../../instances/context"
 import { STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
   type ContextExtra, type ContextFields,
-} from "./context-model"
-import { reconcilePitchLive } from "./pitch-model"
+} from "../context-model"
+
+function reconcilePitchLive(state: { version: number; saved: string; draft: string; dirty: boolean; error: string | null }, remote: { version?: number; pitch?: string | null }) {
+  const next = remote.version ?? 0
+  const pitch = remote.pitch ?? ""
+  if (next < state.version) return state
+  if (state.dirty) {
+    if (next > state.version) return { ...state, error: "Context changed since you loaded it." }
+    return state
+  }
+  return { version: next, saved: pitch, draft: pitch, dirty: false, error: null }
+}
 
 const EMPTY: ContextFields = { pitch: "", stage: "", focus: "", guidance: "" }
 const IDS = ["pitch", "focus", "guidance"] as const
@@ -16,7 +24,7 @@ type Ctx = ContextPayload & ContextExtra
 const isField = (n: Element | null): n is HTMLInputElement | HTMLTextAreaElement =>
   n instanceof HTMLInputElement || n instanceof HTMLTextAreaElement
 
-function readField(id: string, fallback: string): string { if (Platform.OS !== "web") return fallback
+function readField(id: string, fallback: string): string {
   const node = document.getElementById(id)
   return isField(node) ? node.value : fallback
 }
@@ -27,7 +35,7 @@ const fromContext = (ctx: Ctx): ContextFields =>
 export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | null
   writeMode: boolean
   onSaved?: (next: Ctx) => void
-}) { const { theme } = useTheme()
+}) {
   const { client } = useInstances()
   const [fields, setFields] = useState<ContextFields>(EMPTY)
   const [loaded, setLoaded] = useState(false)
@@ -42,18 +50,15 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
   const saveId = useRef(0)
   const fieldsRef = useRef(fields)
   fieldsRef.current = fields
-  const ink = { color: theme.colors.ink }
-  const fieldStyle = { borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control,
-    padding: theme.space[2], ...ink, width: "100%" as const,
-  }
 
-  useEffect(() => { const t = Platform.OS === "web" ? window.setInterval(() => setNow(Date.now()), 30_000) : 0
-    return () => { if (t) window.clearInterval(t) }
+  useEffect(() => {
+    const t = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(t)
   }, [])
 
   useEffect(() => { if (!context) return
     const next = fromContext(context)
-    if (sent.current && fieldsMatch(context, sent.current)) {
+    if (sent.current && fieldsMatch(context, sent.current) && (context.version ?? 0) > version.current) {
       const keep = !fieldsMatch(fieldsRef.current, sent.current)
       version.current = context.version ?? version.current
       synced.current = next; sent.current = null; setSaving(false)
@@ -79,9 +84,7 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
   }
 
   const save = async () => { if (!writeMode || !loaded || saving) return
-    if (problems.length) { if (Platform.OS === "web") document.getElementById(problems[0]!)?.focus()
-      return
-    }
+    if (problems.length) { document.getElementById(problems[0]!)?.focus(); return }
     const next = { pitch: readField("pitch", fields.pitch).trim(),
       stage: fields.stage,
       focus: readField("focus", fields.focus).trim(),
@@ -102,12 +105,15 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
       setReceipt(`Saved · ${String(c.getHours()).padStart(2, "0")}:${String(c.getMinutes()).padStart(2, "0")}`)
       window.setTimeout(() => { if (!sent.current) setReceipt("") }, 3000)
       await new Promise((r) => setTimeout(r, 0))
+      const base = version.current
       for (let t0 = Date.now(); Date.now() - t0 < 12_000;) {
         if (ticket !== saveId.current) return
         const fresh = await client.getContext() as Ctx
         if (ticket !== saveId.current) return
-        if (fieldsMatch(fresh, next)) { const keep = !fieldsMatch(fieldsRef.current, next)
-          version.current = fresh.version ?? version.current
+        const nextVersion = fresh.version ?? 0
+        if (fieldsMatch(fresh, next) && nextVersion > base) {
+          const keep = !fieldsMatch(fieldsRef.current, next)
+          version.current = nextVersion
           const landed = fromContext(fresh)
           synced.current = landed; sent.current = null; setSaving(false)
           if (!keep) { dirty.current = false; setFields(landed) }
@@ -131,23 +137,6 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
   )
   const edit = (id: DraftId, multiline?: boolean) =>
     writeMode ? <Field id={id} value={fields[id]} multiline={multiline} disabled={!loaded} onChange={set(id)} /> : readLine(id)
-
-  if (Platform.OS !== "web") { const gap = theme.space
-    return (
-      <View style={{ gap: gap[2] }}>
-        {IDS.map((id) => (
-          <View key={id} style={{ gap: gap[1] }}>
-            <Text style={{ ...ink, fontWeight: "700" }}>{DRAFT_LABELS[id]}</Text>
-            {writeMode
-              ? <TextInput nativeID={id} accessibilityLabel={DRAFT_LABELS[id]} value={fields[id]} onChangeText={set(id)} multiline={id === "guidance"} style={fieldStyle} />
-              : <Text style={ink}>{fields[id] || "—"}</Text>}
-          </View>
-        ))}
-        <Text style={{ ...ink, fontWeight: "700" }}>Stage</Text>
-        <Text style={ink}>{fields.stage || "—"}</Text>
-      </View>
-    )
-  }
 
   return (
     <div className="card context-form">

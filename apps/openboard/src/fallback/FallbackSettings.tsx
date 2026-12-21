@@ -24,8 +24,6 @@ export function FallbackSettings({ settingsVersion }: { settingsVersion?: string
     void loadFallback(client).then((n) => { if (live) adopt(n) }).catch(() => { if (live) setErr("Couldn't load fallback settings.") })
     return () => { live = false }
   }, [client])
-  // When the parent settings panel saves routing/runner keys, reload after our own write queue
-  // drains so we never stamp a stale parent version over a newer fallback save.
   useEffect(() => {
     if (!settingsVersion || parentVer.current === settingsVersion) return
     parentVer.current = settingsVersion
