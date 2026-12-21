@@ -72,17 +72,25 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
     return () => window.clearInterval(t)
   }, [])
 
+  const land = (fresh: Ctx, next: ContextFields) => {
+    const keep = !fieldsMatch(fieldsRef.current, next)
+    version.current = fresh.version ?? version.current
+    const landed = fromContext(fresh)
+    synced.current = landed; sent.current = null; pendingId.current = null; setSaving(false)
+    if (!keep) { dirty.current = false; setFields(landed) }
+    onSaved?.(fresh)
+    setError("")
+    setReceipt(`Saved · ${new Date().toTimeString().slice(0, 5)}`)
+  }
+
   useEffect(() => { if (!context) return
-    const next = fromContext(context)
     if (!pendingId.current && sent.current && fieldsMatch(context, sent.current) && (context.version ?? 0) > version.current) {
-      const keep = !fieldsMatch(fieldsRef.current, sent.current)
-      version.current = context.version ?? version.current
-      synced.current = next; sent.current = null; setSaving(false)
-      if (!keep) { dirty.current = false; setFields(next) }
+      land(context, sent.current)
       setLoaded(true)
       return
     }
     if (pendingId.current) { setLoaded(true); return }
+    const next = fromContext(context)
     const live = reconcilePitchLive({ version: version.current, saved: synced.current.pitch, draft: fieldsRef.current.pitch,
       dirty: dirty.current || Boolean(sent.current), error: null,
     }, { version: context.version ?? 0, pitch: next.pitch })
@@ -98,17 +106,6 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
     setFields((prev) => ({ ...prev, [key]: value }))
     setError("")
     if (!sent.current) setReceipt("")
-  }
-
-  const land = (fresh: Ctx, next: ContextFields) => {
-    const keep = !fieldsMatch(fieldsRef.current, next)
-    version.current = fresh.version ?? version.current
-    const landed = fromContext(fresh)
-    synced.current = landed; sent.current = null; pendingId.current = null; setSaving(false)
-    if (!keep) { dirty.current = false; setFields(landed) }
-    onSaved?.(fresh)
-    setError("")
-    setReceipt(`Saved · ${new Date().toTimeString().slice(0, 5)}`)
   }
 
   const save = async () => { if (!writeMode || !loaded || saving) return
@@ -139,7 +136,7 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
           sent.current = null; pendingId.current = null; setSaving(false); setError(o.reason || FAIL); return
         }
         if (!o.ok) {
-          sent.current = null; pendingId.current = null; setSaving(false)
+          pendingId.current = null; setSaving(false)
           setError("Save is still waiting on the server"); return
         }
         const fresh = await client.getContext() as Ctx
@@ -161,7 +158,7 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
       }
       if (ticket !== saveId.current) return
       if (!sent.current) { setReceipt(`Saved · ${new Date().toTimeString().slice(0, 5)}`); return }
-      setError("Save is still waiting on the server"); setSaving(false); sent.current = null; pendingId.current = null
+      setError("Save is still waiting on the server"); setSaving(false); pendingId.current = null
     } catch (reason) {
       if (ticket !== saveId.current) return
       sent.current = null; pendingId.current = null; setSaving(false)

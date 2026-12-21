@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ContextPayload, ContextSuggestion, DecisionItem, RuleItem, RulesPayload, SignalItem, StatsPayload } from "@openboard/api"
+import { waitForAction } from "../board/card-model"
 import { useInstances } from "../instances/context"
 import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import type { ContextScan } from "./context-model"
@@ -167,6 +168,13 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         if (row) setRowErrors((prev) => ({ ...prev, [id]: msg }))
         else setActionError(msg)
         return false
+      }
+      if (row && result.requestId) {
+        const o = await waitForAction(() => client.getInbox(), result.requestId)
+        if (!o.ok && o.code !== "pending" && o.code !== "timeout") {
+          setRowErrors((prev) => ({ ...prev, [id]: o.reason || "Action failed" }))
+          return false
+        }
       }
       if (row) setRowErrors((prev) => { if (!prev[id]) return prev; const next = { ...prev }; delete next[id]; return next })
       loadRef.current?.()

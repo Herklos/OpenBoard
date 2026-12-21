@@ -1,6 +1,6 @@
 import type { ApiClient } from "@openboard/api"
 import { ApiError } from "@openboard/api"
-import { waitForAction } from "../board/card-model"
+import { waitForAction } from "../board/card-model.ts"
 
 export type FallbackRole = {
   name: string; model: string; family?: string; independentOf?: string
@@ -28,10 +28,73 @@ type ModelsBody = {
   roles?: Record<string, { model?: string; family?: string; independent_of?: string; providers?: string[] }>
 }
 
+type StallBody = Record<string, unknown>
+const stallQueue: StallBody[] = []
+let flushing = false
+let flushClient: ApiClient | null = null
+let onlineHooked = false
+
 const list = (value: unknown): string[] | null =>
   value == null || !Array.isArray(value) ? null : value.filter((item): item is string => typeof item === "string")
 const modelOf = (entry: string | { model?: string } | undefined) => typeof entry === "string" ? entry : entry?.model || ""
 const familyOf = (entry: string | { family?: string } | undefined) => typeof entry === "object" && entry?.family ? entry.family : ""
+
+function browserOffline(): boolean {
+  return typeof navigator !== "undefined" && navigator.onLine === false
+}
+
+function hookOnlineFlush(): void {
+  if (onlineHooked) return
+  const target = typeof window !== "undefined" && typeof window.addEventListener === "function"
+    ? window
+    : typeof globalThis.addEventListener === "function" ? globalThis : null
+  if (!target) return
+  onlineHooked = true
+  target.addEventListener("online", () => { void flushStallQueue() })
+}
+
+export function stallQueueLength(): number {
+  return stallQueue.length
+}
+
+async function resumePausedRunner(client: ApiClient): Promise<{ status: number; outcome: string }> {
+  await client.postSettingsPause({ paused: false })
+  const settings = await client.getSettings() as SettingsBody & { values?: Record<string, unknown> }
+  if (settings.values?.["runner.enabled"] !== false) return { status: 200, outcome: "" }
+  await client.putSettings({ files: { [settings.path ?? ""]: settings.version ?? "" }, changes: [{ key: "runner.enabled", value: true }] })
+  return { status: 200, outcome: "" }
+}
+
+async function replayStall(client: ApiClient, body: StallBody): Promise<{ status: number }> {
+  if (body.action === "resume_runner") return resumePausedRunner(client)
+  const result = await client.postAction(body)
+  return { status: result.status }
+}
+
+export async function flushStallQueue(client?: ApiClient): Promise<void> {
+  const active = client ?? flushClient
+  if (!active || flushing || browserOffline()) return
+  flushing = true
+  try {
+    while (stallQueue.length && !browserOffline()) {
+      const body = stallQueue[0]!
+      try {
+        const result = await replayStall(active, body)
+        if (result.status !== 202 && result.status !== 200) break
+        stallQueue.shift()
+      } catch {
+        break
+      }
+    }
+  } finally {
+    flushing = false
+  }
+}
+
+function rememberClient(client: ApiClient): void {
+  flushClient = client
+  hookOnlineFlush()
+}
 
 export async function loadFallback(client: ApiClient): Promise<FallbackSnapshot> {
   const [settings, models] = await Promise.all([
@@ -109,29 +172,47 @@ export async function saveFallback(client: ApiClient, snapshot: FallbackSnapshot
 }
 
 export async function resumeRole(client: ApiClient, role: string, model?: string, until?: string, existingId?: string): Promise<{ ok: boolean; reason: string; code?: string; queued?: boolean; requestId?: string }> {
+  rememberClient(client)
+  const body: StallBody = { action: "runner_resume", role, ...(model ? { model } : {}), ...(until ? { until } : {}) }
+  if (!existingId && (browserOffline())) {
+    stallQueue.push(body)
+    return { ok: true, reason: "", queued: true }
+  }
   let id = existingId
   if (!id) {
-    const result = await client.postAction({ action: "runner_resume", role, ...(model ? { model } : {}), ...(until ? { until } : {}) })
-    if (result.status === 200) return { ok: true, reason: "" }
-    id = result.requestId
-    if (result.status !== 202 || !id) return { ok: false, reason: result.outcome || `action ${result.status}`, ...(result.code ? { code: result.code } : {}) }
+    try {
+      const result = await client.postAction(body)
+      if (result.status === 200) return { ok: true, reason: "" }
+      id = result.requestId
+      if (result.status !== 202 || !id) return { ok: false, reason: result.outcome || `action ${result.status}`, ...(result.code ? { code: result.code } : {}) }
+    } catch {
+      stallQueue.push(body)
+      return { ok: true, reason: "", queued: true }
+    }
   }
   const outcome = await waitForAction(() => client.getInbox(), id)
   return outcome.ok ? { ok: true, reason: "" } : { ok: false, reason: outcome.reason, ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.code === "timeout" || outcome.code === "pending" ? { requestId: id } : {}) }
 }
 
-export async function postStall(client: ApiClient, body: Record<string, unknown>): Promise<{ status: number; outcome: string; requestId?: string; code?: string }> {
-  if (body.action === "resume_runner") {
-    try {
-      await client.postSettingsPause({ paused: false })
-      const settings = await client.getSettings() as SettingsBody & { values?: Record<string, unknown> }
-      if (settings.values?.["runner.enabled"] !== false) return { status: 200, outcome: "" }
-      await client.putSettings({ files: { [settings.path ?? ""]: settings.version ?? "" }, changes: [{ key: "runner.enabled", value: true }] })
-      return { status: 200, outcome: "" }
-    } catch (error) {
-      return { status: 500, outcome: error instanceof Error ? error.message : "" }
-    }
+export async function postStall(client: ApiClient, body: Record<string, unknown>): Promise<{ status: number; outcome: string; requestId?: string; code?: string; queued?: boolean }> {
+  rememberClient(client)
+  if (browserOffline()) {
+    stallQueue.push(body)
+    return { status: 202, outcome: "queued", queued: true }
   }
-  const result = await client.postAction(body)
-  return { status: result.status, outcome: result.outcome || "", ...(result.requestId ? { requestId: result.requestId } : {}), ...(result.code ? { code: result.code } : {}) }
+  try {
+    if (body.action === "resume_runner") {
+      const result = await resumePausedRunner(client)
+      return { ...result, queued: false }
+    }
+    const result = await client.postAction(body)
+    return { status: result.status, outcome: result.outcome || "", queued: false, ...(result.requestId ? { requestId: result.requestId } : {}), ...(result.code ? { code: result.code } : {}) }
+  } catch (error) {
+    const network = !(error instanceof ApiError) || error.kind === "network" || error.retryable
+    if (!network) {
+      return { status: error.status ?? 500, outcome: error.message, queued: false, ...(error.message ? { code: error.message } : {}) }
+    }
+    stallQueue.push(body)
+    return { status: 202, outcome: "queued", queued: true }
+  }
 }

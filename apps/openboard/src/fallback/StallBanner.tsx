@@ -104,9 +104,11 @@ export function StallBanner() {
     }
     void (async () => {
       const bad = (who: string, outcome?: string) => fail(`Couldn't resume${who}: ${outcome || "resume failed"}.`)
+      const queued = () => { setSwitched(""); setPhase("queued"); clear() }
       try {
         if (id === "resume_runner") {
           const result = await postStall(client, { action: "resume_runner" })
+          if (result.queued) return queued()
           return result.status !== 200 ? bad("", result.outcome) : ok()
         }
         if (id === "resume_role") {
@@ -114,11 +116,13 @@ export function StallBanner() {
           if (!roles.length) return fail("Couldn't resume: no role to resume.")
           for (const role of roles) {
             const result = await postStall(client, { action: "runner_resume", role })
+            if (result.queued) return queued()
             if (result.status !== 202 && result.status !== 200) return bad(` ${role}`, result.outcome)
           }
           return ok()
         }
         const result = await postStall(client, { action: "runner_resume", role: "usage" })
+        if (result.queued) return queued()
         if (result.status !== 202 && result.status !== 200) return bad("", result.outcome)
         ok()
       } catch {
