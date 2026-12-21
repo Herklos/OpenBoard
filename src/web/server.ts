@@ -51,6 +51,8 @@ import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
+import { isAllowedHost } from "./remote/host.ts"
+import { instancePayload, loadInstanceIdentity, resolveInstanceStateDir } from "./remote/instance.ts"
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
 const VIEW_NAMES = [...SNAPSHOT_VIEWS, "records"] as const
@@ -83,6 +85,7 @@ export type WebOptions = {
   pingMs?: number
   warn?: (line: string) => void
   version?: string
+  stateDir?: string
   plugin?: Buffer
   open?: boolean
   opener?: (url: string) => void | Promise<void>
@@ -191,6 +194,7 @@ function empty(res: ServerResponse, status: number, extra: Record<string, string
 
 export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const root = options.root
+  resolveInstanceStateDir(root, { stateDir: options.stateDir })
   const host = options.host ?? "127.0.0.1"
   const port = options.port ?? 0
   if (options.write && !loopback(host)) throw new Error("Pass --read-only to serve a non-loopback host; write mode is loopback only.")
@@ -454,12 +458,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     inboxDebounce = setTimeout(() => { inboxDebounce = undefined; publishInbox() }, DEBOUNCE_MS)
   }
 
-  const allowedHost = (value: string | undefined, bound: number): boolean => {
-    if (!value) return false
-    const names = new Set([`127.0.0.1:${bound}`, `localhost:${bound}`, `${host}:${bound}`])
-    return names.has(value)
-  }
-
+  let identity: { id: string; fingerprint: string } | undefined
   const clicks = createClicks(() => (options.now ?? (() => new Date()))().getTime(), options.clickMax)
   const clock = () => options.now?.() ?? new Date()
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -843,7 +842,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try {
       const bound = server.address()
       const boundPort = typeof bound === "object" && bound ? bound.port : port
-      if (!allowedHost(req.headers.host, boundPort)) return fail(403)
+      if (!isAllowedHost(req.headers.host, boundPort, host, config.remote.hosts)) return fail(403)
       const method = req.method ?? "GET"
       const url = req.url ?? ""
       const q = url.indexOf("?")
@@ -915,6 +914,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (serveExpo(req, res, path)) return
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
+      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write, remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
         void servePreview(req, res, boardDir, preview[1]!).catch(() => { if (!res.headersSent) empty(res, 500) })

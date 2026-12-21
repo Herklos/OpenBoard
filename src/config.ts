@@ -1,10 +1,10 @@
-// Config loading. The workflow and role YAML shapes are HBoard's, so definitions can be shared.
 import { readdirSync, readFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { isMap, isNode, isScalar, isSeq, parse, parseDocument } from "yaml"
 import { canonicalDomain } from "./domain-alias.ts"
 import { ENV_NAME } from "./sandbox.ts"
+import { parseRemote, type RemoteConfig } from "./web/remote/config.ts"
 
 export type RoleClass = "manager" | "executor" | "validator"
 export type RoleLimits = { max_steps_per_session: number; idle_stop_seconds: number }
@@ -469,8 +469,8 @@ export type Config = {
   families: { contains: string; family: string }[]
   workflows: Record<string, Workflow>
   warnings?: string[]
-  /** Ids from `.board/rules.yaml` when that file exists. */
   rules?: string[]
+  remote: RemoteConfig
 }
 
 const DEFAULT_FAMILIES = [
@@ -803,7 +803,7 @@ export function loadConfig(boardDir: string): Config {
   const observability = parseObservability(raw.observability)
   const warnings = domainRoles.flatMap((source) => ignoredRoleFields(source.file, source.roles, raw.roles))
   const rules = loadRules(boardDir)
-  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds, ...(warnings.length ? { warnings } : {}), ...(rules ? { rules } : {}) }
+  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds, remote: parseRemote(raw.remote), ...(warnings.length ? { warnings } : {}), ...(rules ? { rules } : {}) }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */
