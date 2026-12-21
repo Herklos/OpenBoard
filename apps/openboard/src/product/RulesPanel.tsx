@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"
 import type { RuleItem } from "@openboard/api"
 import { waitForAction } from "../board/card-model"
-import { Dialog } from "../components/ui"
+import { Dialog, Icon } from "../components/ui"
 import { useInstances } from "../instances/context"
-import { ruleScanStatus, type ContextScan } from "./context-model"
+import { effectiveScanOf, ruleScanStatus, type ContextScan } from "./context-model"
 import { captureDisplayedRulesRev } from "./model"
 
 const mark = (r: RuleItem) =>
@@ -14,7 +14,6 @@ const mark = (r: RuleItem) =>
 const tone = (s?: string) => s === "changed" ? "info" : s === "declined" ? "warn" : s === "added" ? "accent" : "neutral"
 const STALE = "Rules changed since you opened this. Reload"
 const SAVE = "Couldn't save. Try again"
-const Ico = () => <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" />
 
 export function RulesPanel({ rules, write, rev, scan, otherBusy, onSaved }: {
   rules: RuleItem[]
@@ -39,12 +38,12 @@ export function RulesPanel({ rules, write, rev, scan, otherBusy, onSaved }: {
   }
   const scanState = scan?.state || "idle"
   useEffect(() => {
-    if (scanState === "queued" || scanState === "running" || scanState === "finished" || scanState === "nothing_new" || scanState === "error" || scanState === "cancelled") {
+    if (scanState === "queued" || scanState === "running") {
       setAsked(false)
       setScanErr("")
     }
   }, [scanState])
-  const effective = asked && (scanState === "idle" || !scan?.state) ? { ...(scan ?? {}), state: "queued" } : (scan ?? { state: "idle" })
+  const effective = effectiveScanOf(scan, asked)
   const status = scanErr ? { text: scanErr, tone: "danger" } : ruleScanStatus(effective, otherBusy === true)
   const scanning = effective.state === "queued" || effective.state === "running"
   const failScan = (msg: string) => {
@@ -60,9 +59,9 @@ export function RulesPanel({ rules, write, rev, scan, otherBusy, onSaved }: {
     void client.postAction({ action: "scan.start", target: "rules" }).then(async (result) => {
       if (result.status !== 202) return failScan(result.outcome || "Couldn't generate.")
       onSaved?.()
-      if (!result.requestId) return
+      if (!result.requestId) { setAsked(false); return }
       const outcome = await waitForAction(() => client.getInbox(), result.requestId)
-      if (outcome.ok) { onSaved?.(); return }
+      if (outcome.ok) { setAsked(false); onSaved?.(); return }
       failScan(outcome.reason || "Couldn't generate.")
     }).catch(() => {
       setAsked(false)
@@ -100,14 +99,15 @@ export function RulesPanel({ rules, write, rev, scan, otherBusy, onSaved }: {
     finally { setBusy(false) }
   }
   const label = scanning ? (effective.state === "queued" ? "Queued…" : "Generating…") : scanErr ? "Try again" : "Generate more"
+  const scanIcon = scanning ? "loader" : scanErr ? "rotate" : "sparkles"
   return (
     <section className="card rules" aria-labelledby="rules-title">
       <header className="card-head">
         <h2 id="rules-title">Rules agents follow</h2>
         {write ? (
           <div className="card-actions">
-            <button type="button" className="btn btn-secondary btn-sm" aria-label={label} disabled={busy || scanning || otherBusy} onClick={startScan}><Ico />{label}</button>
-            <button type="button" className="btn btn-accent btn-sm" aria-label="Add rule" onClick={() => open()}><Ico />Add rule</button>
+            <button type="button" className="btn btn-secondary btn-sm" aria-label={label} disabled={busy || scanning || otherBusy} onClick={startScan}><Icon name={scanIcon} />{label}</button>
+            <button type="button" className="btn btn-accent btn-sm" aria-label="Add rule" onClick={() => open()}><Icon name="plus" />Add rule</button>
           </div>
         ) : null}
         {status.text ? <p className="scan-status" id="rules-scan-status" data-tone={status.tone}><span className="scan-dot" aria-hidden="true" /><span className="txt">{status.text}</span></p> : null}

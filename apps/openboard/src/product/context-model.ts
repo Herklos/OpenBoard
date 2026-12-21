@@ -90,6 +90,17 @@ export function fieldsMatch(body: { pitch?: string | null; stage?: string | null
   return textOf(body.pitch) === sent.pitch && textOf(body.stage) === sent.stage && textOf(body.focus) === sent.focus && textOf(body.guidance) === sent.guidance
 }
 
+const TERMINAL_SCAN = new Set(["finished", "nothing_new", "error", "cancelled"])
+
+/** While a new scan was asked for, treat idle/terminal server state as queued so the UI disables immediately. */
+export function effectiveScanOf(scan: ContextScan | undefined, asked: boolean): ContextScan {
+  const state = scan?.state || "idle"
+  if (asked && (state === "idle" || !scan?.state || TERMINAL_SCAN.has(state))) {
+    return { ...(scan ?? {}), state: "queued" }
+  }
+  return scan ?? { state: "idle" }
+}
+
 export function scanStatusLine(scan: ContextScan, now: number): string {
   const state = scan.state || "idle"
   if (state === "queued") return "Waiting for a free agent"
@@ -109,19 +120,33 @@ function clockish(iso: string | null | undefined): string {
 }
 
 export function ruleScanStatus(scan: ContextScan, otherBusy: boolean): { text: string; tone?: string } {
+  return scanStatusOf("rules", scan, otherBusy)
+}
+
+export function contextScanStatus(scan: ContextScan, otherBusy: boolean): { text: string; tone?: string } {
+  return scanStatusOf("context", scan, otherBusy)
+}
+
+function scanStatusOf(target: "rules" | "context", scan: ContextScan, otherBusy: boolean): { text: string; tone?: string } {
   const state = scan.state || "idle"
-  if (otherBusy && (state === "idle" || !scan.state)) return { text: "Waiting for the context scan to finish" }
+  if (otherBusy && (state === "idle" || !scan.state)) {
+    return { text: target === "rules" ? "Waiting for the context scan to finish" : "Waiting for the rules scan to finish" }
+  }
   if (state === "queued") return { text: "Waiting for a free agent" }
   if (state === "running") {
     const run = [scan.role, scan.model].filter(Boolean).join(" · ")
-    return { text: run ? `Reading the repo and recent send-backs · ${run}` : "Reading the repo and recent send-backs", tone: "live" }
+    const line = target === "rules" ? "Reading the repo and recent send-backs" : "Reading the repo"
+    return { text: run ? `${line} · ${run}` : line, tone: "live" }
   }
   const when = clockish(scan.finishedAt || scan.startedAt)
   if (state === "finished") {
     const n = scan.count ?? 0
-    return { text: n === 1 ? `1 new suggestion below · ${when}` : `${n} new suggestions below · ${when}`, tone: "accent" }
+    const place = target === "rules" ? "below" : "above"
+    return { text: n === 1 ? `1 new suggestion ${place} · ${when}` : `${n} new suggestions ${place} · ${when}`, tone: "accent" }
   }
-  if (state === "nothing_new") return { text: `No new rules to suggest · ${when}`, tone: "ok" }
+  if (state === "nothing_new") {
+    return { text: target === "rules" ? `No new rules to suggest · ${when}` : `Context matches the repo · ${when}`, tone: "ok" }
+  }
   if (state === "error") return { text: `Couldn't generate: ${scan.reason || "the agent stopped before finishing"}.`, tone: "danger" }
   if (state === "cancelled") return { text: `Cancelled · ${when}` }
   return { text: "" }

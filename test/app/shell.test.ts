@@ -276,3 +276,30 @@ test("restart banner clears when an unregistered recovery job rejects after clos
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(recoveryRestarting(), false)
 })
+
+test("restart banner clears when a superseded ticket rejects after a later reset settles", async () => {
+  let rejectFirst!: (reason?: unknown) => void
+  let resolveSecond!: () => void
+  let calls = 0
+  const first = new Promise<void>((_resolve, reject) => { rejectFirst = reject })
+  const second = new Promise<void>((resolve) => { resolveSecond = resolve })
+  const job = registerRecoveryJob(() => {
+    calls += 1
+    return calls === 1 ? first : second
+  })
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  resolveSecond()
+  await second
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), false)
+  rejectFirst(new Error("stale ticket"))
+  await first.then(() => {}, () => {})
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), false)
+  job.stop()
+})

@@ -73,6 +73,7 @@ test("RulesPanel polls a 202 scan.start and clears Queued on refusal", async () 
   assert.match(source, /waitForAction/)
   assert.match(source, /result\.requestId/)
   assert.match(source, /failScan/)
+  assert.match(source, /effectiveScanOf/)
   const { waitForAction } = await import("../../apps/openboard/src/board/card-model.ts")
   let polls = 0
   const outcome = await waitForAction(async () => {
@@ -84,6 +85,45 @@ test("RulesPanel polls a 202 scan.start and clears Queued on refusal", async () 
   assert.ok(polls >= 1)
   const ok = await waitForAction(async () => ({ items: [{ requestId: "req-2", state: "applied" }] }), "req-2", { attempts: 3, delayMs: 1 })
   assert.equal(ok.ok, true)
+})
+
+test("effectiveScanOf treats a rescan from nothing_new as queued so Generate more disables", async () => {
+  const { effectiveScanOf } = await import("../../apps/openboard/src/product/context-model.ts")
+  const terminal = { state: "nothing_new", finishedAt: "2026-12-18T15:27:00.000Z" }
+  assert.equal(effectiveScanOf(terminal, false).state, "nothing_new")
+  assert.equal(effectiveScanOf(terminal, true).state, "queued")
+  assert.equal(effectiveScanOf({ state: "finished", count: 2 }, true).state, "queued")
+  assert.equal(effectiveScanOf({ state: "error" }, true).state, "queued")
+  assert.equal(effectiveScanOf({ state: "idle" }, true).state, "queued")
+  assert.equal(effectiveScanOf({ state: "running" }, true).state, "running")
+  const source = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
+  assert.match(source, /effectiveScanOf\(scan, asked\)/)
+  assert.match(source, /scanning \|\| otherBusy/)
+})
+
+test("ready draft rows place a spacer in the 18px note-row column", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/ContextDraft.tsx", import.meta.url), "utf8")
+  assert.match(source, /className="note-row"/)
+  assert.match(source, /<li className="note-row"[^>]*>\s*<span \/>\s*<div>/)
+  assert.doesNotMatch(source, /Generate from the repo/)
+  assert.doesNotMatch(source, /Update from the repo/)
+  const legacy = readFileSync(new URL("../../src/web/app/context/draft.tsx", import.meta.url), "utf8")
+  assert.match(legacy, /<li class="note-row"[^>]*>\s*<span \/>\s*<div>/)
+})
+
+test("context scan lives on the PitchEditor header and shares asked state with drafts", () => {
+  const section = readFileSync(new URL("../../apps/openboard/src/product/context/ContextSection.tsx", import.meta.url), "utf8")
+  assert.match(section, /effectiveScanOf\(scan, asked\)/)
+  assert.match(section, /scanAction=\{scanAction\}/)
+  assert.match(section, /waitForAction/)
+  assert.match(section, /target: "context"/)
+  const pitch = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
+  assert.match(pitch, /scanAction/)
+  assert.match(pitch, /scan\.label/)
+  assert.doesNotMatch(pitch, /scan\.start/)
+  const draft = readFileSync(new URL("../../apps/openboard/src/product/ContextDraft.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(draft, /scan\.start/)
+  assert.doesNotMatch(draft, /aria-label="Generate from the repo"/)
 })
 
 test("opening a rule edit keeps the displayed snapshot revision when an ack poll is ahead", () => {

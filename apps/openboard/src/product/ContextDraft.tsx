@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
 import { actionErrorMessage } from "../board/card-model"
@@ -31,35 +31,14 @@ export function ContextDraftPanels(props: {
     : []
   const [off, setOff] = useState<{ id: string; fields: string[] }>({ id: "", fields: [] })
   const [busy, setBusy] = useState(false)
-  const [asked, setAsked] = useState(false)
   const skipped = off.id === draft?.id ? off.fields : []
   const checked = rows.map((row) => row.field).filter((field) => !skipped.includes(field))
-  const scanState = props.scan.state || "idle"
-  useEffect(() => {
-    if (scanState === "queued" || scanState === "running" || scanState === "finished" || scanState === "nothing_new" || scanState === "error" || scanState === "cancelled") setAsked(false)
-  }, [scanState])
   if (Platform.OS !== "web") return null
 
   const toggle = (field: string) => {
     const id = draft?.id ?? ""
     const fields = skipped.includes(field) ? skipped.filter((item) => item !== field) : [...skipped, field]
     setOff({ id, fields })
-  }
-
-  const generate = (mode: "fill" | "update") => {
-    if (!props.write || busy) return
-    setBusy(true)
-    setAsked(true)
-    void client.postAction({ action: "scan.start", target: "context" }).then((result) => {
-      setBusy(false)
-      const failed = actionErrorMessage(result)
-      if (failed) { setAsked(false); props.onError(failed); return }
-      props.onSettled()
-    }).catch((reason) => {
-      setBusy(false)
-      setAsked(false)
-      props.onError(reason instanceof Error ? reason.message : "Could not generate")
-    })
   }
 
   const save = () => {
@@ -90,13 +69,12 @@ export function ContextDraftPanels(props: {
     })
   }
 
-  const effectiveScan = asked && (scanState === "idle" || !props.scan.state) ? { ...props.scan, state: "queued" as const } : props.scan
-  const pending = props.pending || asked || effectiveScan.state === "queued" || effectiveScan.state === "running"
+  const pending = props.pending || props.scan.state === "queued" || props.scan.state === "running"
   const generating = draft?.status === "generating" || pending
   const open = !draft && !pending
   const run = [draft?.run.agent, draft?.run.model].filter(Boolean).join(" · ")
-  const scanLine = scanStatusLine(effectiveScan, Date.now())
-  const scanBusy = effectiveScan.state === "queued" || effectiveScan.state === "running"
+  const scanLine = scanStatusLine(props.scan, Date.now())
+  const scanBusy = props.scan.state === "queued" || props.scan.state === "running"
 
   return (
     <>
@@ -104,14 +82,12 @@ export function ContextDraftPanels(props: {
         <div className="callout callout-accent context-banner">
           <span className="callout-title"><strong>No context yet</strong></span>
           <span>Write a pitch, a stage and a focus so every agent starts from the same picture. Nothing is saved until you press Save.</span>
-          <button type="button" aria-label="Generate from the repo" onClick={() => generate("fill")}>Generate from the repo</button>
         </div>
       ) : null}
       {props.write && props.loaded && !props.empty && open && props.stale ? (
         <div className="callout context-banner" role="status">
           <span className="callout-title"><strong>Context may be out of date</strong></span>
           <span>{props.stale.reason}</span>
-          <button type="button" aria-label="Update from the repo" onClick={() => generate("update")}>Update from the repo</button>
         </div>
       ) : null}
       {generating ? (
@@ -133,6 +109,7 @@ export function ContextDraftPanels(props: {
             <ul className="note-list">
               {rows.map((row) => (
                 <li className="note-row" key={row.field}>
+                  <span />
                   <div>
                     <strong>{row.label}</strong>
                     <div className="meta">Now {row.current || "Not set"}</div>

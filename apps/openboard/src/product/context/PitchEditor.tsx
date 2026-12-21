@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { ContextPayload } from "@openboard/api"
+import { Icon } from "../../components/ui"
 import { useInstances } from "../../instances/context"
 import { STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
   type ContextExtra, type ContextFields,
@@ -32,10 +33,19 @@ function readField(id: string, fallback: string): string {
 const fromContext = (ctx: Ctx): ContextFields =>
   ({ pitch: textOf(ctx.pitch), stage: textOf(ctx.stage), focus: textOf(ctx.focus), guidance: textOf(ctx.guidance) })
 
-export function PitchEditor({ context, writeMode, empty, onSaved }: { context: Ctx | null
+export type PitchScanAction = {
+  label: string
+  icon: "sparkles" | "refresh" | "loader" | "rotate"
+  disabled: boolean
+  status?: { text: string; tone?: string }
+  onStart: () => void
+}
+
+export function PitchEditor({ context, writeMode, onSaved, scanAction }: { context: Ctx | null
   writeMode: boolean
   empty?: boolean
   onSaved?: (next: Ctx) => void
+  scanAction?: PitchScanAction
 }) {
   const { client } = useInstances()
   const [fields, setFields] = useState<ContextFields>(EMPTY)
@@ -43,7 +53,6 @@ export function PitchEditor({ context, writeMode, empty, onSaved }: { context: C
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [receipt, setReceipt] = useState("")
-  const [scanBusy, setScanBusy] = useState(false)
   const [now, setNow] = useState(Date.now)
   const sent = useRef<ContextFields | null>(null)
   const version = useRef(0)
@@ -139,31 +148,20 @@ export function PitchEditor({ context, writeMode, empty, onSaved }: { context: C
   )
   const edit = (id: DraftId, multiline?: boolean) =>
     writeMode ? <Field id={id} value={fields[id]} multiline={multiline} disabled={!loaded} onChange={set(id)} /> : readLine(id)
-  const scanLabel = empty ? "Generate from the repo" : "Update from the repo"
-  const startScan = () => {
-    if (!writeMode || scanBusy) return
-    setScanBusy(true)
-    void client.postAction({ action: "scan.start", target: "context" }).then((result) => {
-      setScanBusy(false)
-      if (result.status === 202) { if (context) onSaved?.(context); return }
-      setError(result.outcome || "Couldn't generate.")
-    }).catch((reason) => {
-      setScanBusy(false)
-      setError(reason instanceof Error ? reason.message : FAIL)
-    })
-  }
+  const scan = scanAction
 
   return (
     <div className="card context-form">
       <header className="card-head">
         <h2 id="context-title">Product context</h2>
-        {writeMode ? (
+        {writeMode && scan ? (
           <div className="card-actions">
-            <button type="button" className="btn btn-secondary btn-sm" aria-label={scanLabel} disabled={!loaded || scanBusy} onClick={startScan}>
-              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" />{scanLabel}
+            <button type="button" className="btn btn-secondary btn-sm" aria-label={scan.label} disabled={!loaded || scan.disabled} onClick={scan.onStart}>
+              <Icon name={scan.icon} />{scan.label}
             </button>
           </div>
         ) : null}
+        {scan?.status?.text ? <p className="scan-status" id="context-scan-status" data-tone={scan.status.tone}><span className="scan-dot" aria-hidden="true" /><span className="txt">{scan.status.text}</span></p> : null}
       </header>
       {edit("pitch")}
       <div className="field">
