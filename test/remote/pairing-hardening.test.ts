@@ -136,7 +136,7 @@ test("S2 review hardening: separate admin token, proxied quota isolation + fresh
     const codeLine = out.find((l) => l.startsWith("Pairing code:"))
     assert.ok(codeLine, out.join("\n"))
     const hupCode = codeLine.split(":")[1]!.trim()
-    const afterHup = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: hupCode, device_name: "Late", platform: "web" }))
+    const afterHup = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https" }, JSON.stringify({ code: hupCode, device_name: "Late", platform: "web" }))
     assert.equal(afterHup.status, 401)
   } finally {
     await s.close()

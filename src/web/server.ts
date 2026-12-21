@@ -54,7 +54,7 @@ import { postAttachmentCommit, storagePayload } from "../attachments/storage-htt
 import { attachRemoteWatch, openBoardConfig, refreshRemoteConfig } from "./remote/watch.ts"
 import { isAllowedRequest, isLocalRequest } from "./remote/host.ts"
 import { instancePayload, loadInstanceIdentity } from "./remote/instance.ts"
-import { PairingManager } from "./remote/pairing.ts"; import { ensurePairingStateDir, handlePairRoute, removeWebRuntime, startPairSocket, writeWebRuntime } from "./remote/pair-http.ts"
+import { PairingManager } from "./remote/pairing.ts"; import { bindBoardStateDir, ensurePairingStateDir, handlePairRoute, releaseBoardStateDir, removeWebRuntime, startPairSocket, writeWebRuntime } from "./remote/pair-http.ts"
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
 const VIEW_NAMES = [...SNAPSHOT_VIEWS, "records"] as const
@@ -209,9 +209,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
   const write = Boolean(options.write)
-  const accepted: number[] = []; ensurePairingStateDir(root, { stateDir: options.stateDir }); const pairing = new PairingManager({ root, stateDir: options.stateDir })
+  const accepted: number[] = []; ensurePairingStateDir(root, { stateDir: options.stateDir }); const pairing = new PairingManager({ root, stateDir: options.stateDir }); bindBoardStateDir(root, { stateDir: options.stateDir, runtimeId: pairing.ownerId })
   const pingMs = options.pingMs ?? PING_MS
-  let streams = 0
+  let streams = 0, pairSockError: string | undefined
   let previous = ""
   let workTitles: Record<string, string> = {}
   let workWaiting: WorkWaiting[] = []
@@ -860,7 +860,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && !remoteInvalid && config.remote.hosts.length === 0 && localReq
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
-      if (handlePairRoute(method, path, req, res, { root, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty })) return
+      if (handlePairRoute(method, path, req, res, { root, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, pairSocketError: pairSockError, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty })) return
       if (method === "PUT" && path === "/api/attachment") {
         void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => writeChecks(req, res) }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
@@ -1229,7 +1229,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const bound = server.address()
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
-  const boundAddress = typeof bound === "object" && bound ? bound.address : host; const pairSock = await startPairSocket(() => ({ root, boundPort: actual, boundAddress, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty }), { root, stateDir: options.stateDir, runtimeId: pairing.ownerId, warn: options.warn }); pairing.setOwnerSocket(pairSock.socketPath); const url = `http://${shownHost}:${actual}/#t=${token}`; writeWebRuntime(root, { runtime_id: pairing.ownerId, pid: process.pid, host: boundAddress, port: actual, token: pairing.adminToken, ...(pairSock.socketPath ? { socket: pairSock.socketPath } : {}), ...(pairSock.error ? { socket_error: pairSock.error } : {}) }, { stateDir: options.stateDir, warn: options.warn })
+  const boundAddress = typeof bound === "object" && bound ? bound.address : host; const pairSock = await startPairSocket(() => ({ root, boundPort: actual, boundAddress, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty }), { root, stateDir: options.stateDir, runtimeId: pairing.ownerId, warn: options.warn }); pairSockError = pairSock.error; pairing.setOwnerSocket(pairSock.socketPath); const url = `http://${shownHost}:${actual}/#t=${token}`; writeWebRuntime(root, { runtime_id: pairing.ownerId, pid: process.pid, host: boundAddress, port: actual, token: pairing.adminToken, ...(pairSock.socketPath ? { socket: pairSock.socketPath } : {}), ...(pairSock.error ? { socket_error: pairSock.error } : {}) }, { stateDir: options.stateDir, warn: options.warn })
   configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error })
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {
@@ -1238,7 +1238,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     write: write && !remoteInvalid && config.remote.hosts.length === 0,
     url,
     async close() {
-      await pairSock.close(); await pairing.closeAsync(); removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }); configWatch.close()
+      await pairSock.close(); await pairing.closeAsync(); releaseBoardStateDir(root, pairing.ownerId); removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }); configWatch.close()
       if (poll) clearInterval(poll)
       if (inboxPoll) clearInterval(inboxPoll)
       if (beat) clearInterval(beat)

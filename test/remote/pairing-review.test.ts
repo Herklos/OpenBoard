@@ -132,10 +132,9 @@ test("exchange accepts direct local and trusted HTTPS proxy paths, and rejects e
   const port = (srv.address() as { port: number }).port
   const bodyFor = (code: string) => JSON.stringify({ code, device_name: "Phone", platform: "ios" })
   try {
-    const local = await mgr.startAsync({ access: "read", host: "127.0.0.1", fingerprint: "a".repeat(64) })
-    const direct = await post(port, "/api/pair/exchange", { host: `127.0.0.1:${port}` }, bodyFor(local.code))
-    assert.equal(direct.status, 200, direct.body)
-    assert.equal(typeof (JSON.parse(direct.body) as { token?: string }).token, "string")
+    const direct = await post(port, "/api/pair/exchange", { host: `127.0.0.1:${port}` }, bodyFor("2222-2222"))
+    assert.equal(direct.status, 403, direct.body)
+    assert.equal(JSON.parse(direct.body).error, "tls_required")
 
     const httpsCode = (await mgr.startAsync({ access: "read", host: remote, fingerprint: "a".repeat(64) })).code
     const proxied = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "https" }, bodyFor(httpsCode))

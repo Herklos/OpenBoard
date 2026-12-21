@@ -12,6 +12,7 @@ import { built, tmpProject } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
+const TUNNEL = { host: "mac.tail.ts.net", "x-forwarded-proto": "https" }
 const TMP = realpathSync(tmpdir())
 
 type Res = { status: number; body: string; headers: http.IncomingHttpHeaders }
@@ -211,27 +212,27 @@ test("S2 single live code, cancel, brute-force invalidation, and rate limit", as
     const second = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     assert.notEqual(first.code, second.code)
 
-    const stale = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: first.code, device_name: "Old", platform: "web" }))
+    const stale = await post(s.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: first.code, device_name: "Old", platform: "web" }))
     assert.equal(stale.status, 401)
 
     const cancelled = await post(s.port, "/api/pair/cancel", { authorization: `Bearer ${s.pairToken}` }, "{}")
     assert.equal(cancelled.status, 200)
     assert.equal((JSON.parse(cancelled.body) as { cancelled: boolean }).cancelled, true)
 
-    const afterCancel = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: second.code, device_name: "Late", platform: "web" }))
+    const afterCancel = await post(s.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: second.code, device_name: "Late", platform: "web" }))
     assert.equal(afterCancel.status, 401)
 
     const third = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     for (let i = 0; i < 5; i++) {
-      const wrong = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: "2222-2222", device_name: "Brute", platform: "web" }))
+      const wrong = await post(s.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: "2222-2222", device_name: "Brute", platform: "web" }))
       assert.equal(wrong.status, 401)
     }
-    const afterLock = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: third.code, device_name: "Legit", platform: "web" }))
+    const afterLock = await post(s.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: third.code, device_name: "Legit", platform: "web" }))
     assert.equal(afterLock.status, 401)
 
     let hit429 = false
     for (let i = 0; i < 12; i++) {
-      const r = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: "3333-3333", device_name: "Flood", platform: "web" }))
+      const r = await post(s.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: "3333-3333", device_name: "Flood", platform: "web" }))
       if (r.status === 429) { hit429 = true; break }
     }
     assert.equal(hit429, true, "expected 429 rate limit on repeated exchange attempts")
@@ -253,7 +254,7 @@ test("S2 openboard pair CLI discovers running board and prints pairing payload",
     assert.equal(parsed.access, "decide")
     assert.ok(parsed.link.startsWith("openboard://pair?h=my-mac.ts.net&c="))
 
-    const ex = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: parsed.code, device_name: "CLI Test", platform: "android" }))
+    const ex = await post(s.port, "/api/pair/exchange", { host: "my-mac.ts.net", "x-forwarded-proto": "https" }, JSON.stringify({ code: parsed.code, device_name: "CLI Test", platform: "android" }))
     assert.equal(ex.status, 200, ex.body)
   } finally {
     await s.close()
@@ -278,7 +279,7 @@ test("S2 concurrent exchange allows only one winner and 120s expiry returns 410"
   try {
     const r = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     const results = await Promise.all(
-      Array.from({ length: 5 }, (_, i) => post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: r.code, device_name: `Dev ${i}`, platform: "web" }))),
+      Array.from({ length: 5 }, (_, i) => post(s.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: r.code, device_name: `Dev ${i}`, platform: "web" }))),
     )
     const ok = results.filter((x) => x.status === 200)
     const rejected = results.filter((x) => x.status === 409 || x.status === 429)
@@ -319,16 +320,16 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
     assert.equal(staleCancel.status, 200)
     assert.equal((JSON.parse(staleCancel.body) as { cancelled: boolean }).cancelled, false)
 
-    const badHyphens = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: `${second.code.slice(0, 2)}-${second.code.slice(2)}`, device_name: "Bad", platform: "web" }))
+    const badHyphens = await post(s.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: `${second.code.slice(0, 2)}-${second.code.slice(2)}`, device_name: "Bad", platform: "web" }))
     assert.equal(badHyphens.status, 401)
 
     const huge = JSON.stringify({ code: second.code, device_name: "A".repeat(5000), platform: "web" })
-    const res413 = await post(s.port, "/api/pair/exchange", {}, huge)
+    const res413 = await post(s.port, "/api/pair/exchange", TUNNEL, huge)
     assert.equal(res413.status, 413)
 
     let rateRes: Res | undefined
     for (let i = 0; i < 18; i++) {
-      const r = await post(s.port, "/api/pair/exchange", {}, "{bad json")
+      const r = await post(s.port, "/api/pair/exchange", TUNNEL, "{bad json")
       if (r.status === 429) { rateRes = r; break }
     }
     assert.ok(rateRes, "expected 429 on malformed unauthenticated flood")
@@ -345,10 +346,10 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
   try {
     const started = JSON.parse((await post(sFail.port, "/api/pair/start", { authorization: `Bearer ${sFail.pairToken}` }, JSON.stringify({ access: "decide" }))).body) as { code: string }
     chmodSync(sFail.stateDir, 0o500)
-    const failed = await post(sFail.port, "/api/pair/exchange", {}, JSON.stringify({ code: started.code, device_name: "Retry", platform: "ios" }))
+    const failed = await post(sFail.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: started.code, device_name: "Retry", platform: "ios" }))
     assert.equal(failed.status, 500)
     chmodSync(sFail.stateDir, 0o700)
-    const retried = await post(sFail.port, "/api/pair/exchange", {}, JSON.stringify({ code: started.code, device_name: "Retry", platform: "ios" }))
+    const retried = await post(sFail.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: started.code, device_name: "Retry", platform: "ios" }))
     assert.equal(retried.status, 200, retried.body)
   } finally {
     try { chmodSync(sFail.stateDir, 0o700) } catch { /* restored */ }
@@ -366,7 +367,7 @@ test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead
     chmodSync(s1.stateDir, 0o500)
     await s1.close()
     chmodSync(s1.stateDir, 0o700)
-    const afterFailedClose = await post(s2.port, "/api/pair/exchange", {}, JSON.stringify({ code: r1.code, device_name: "Late", platform: "web" }))
+    const afterFailedClose = await post(s2.port, "/api/pair/exchange", TUNNEL, JSON.stringify({ code: r1.code, device_name: "Late", platform: "web" }))
     assert.equal(afterFailedClose.status, 401)
   } finally {
     try { chmodSync(s1.stateDir, 0o700) } catch { /* restored */ }

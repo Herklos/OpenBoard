@@ -271,10 +271,25 @@ export class PairingManager {
     if (!this.root) this.mem.pairing = emptyPair()
   }
 
+  async admitExchangeAsync(): Promise<{ ok: true } | { ok: false; status: 429; error: "rate_limited"; retryAfterSec: number }> {
+    return this.mutateAsync<{ ok: true } | { ok: false; status: 429; error: "rate_limited"; retryAfterSec: number }>((state) => {
+      const ts = this.now()
+      let dirty = false
+      while (state.attempts.length && ts - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) { state.attempts.shift(); dirty = true }
+      if (state.attempts.length >= PAIR_RATE_LIMIT) {
+        const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts - state.attempts[0]!)) / 1000))
+        return { result: { ok: false as const, status: 429 as const, error: "rate_limited" as const, retryAfterSec }, save: dirty }
+      }
+      state.attempts.push(ts)
+      return { result: { ok: true as const }, save: true }
+    })
+  }
+
   async exchangeDeviceAsync(
     rawCode: unknown,
     input: { name: string; platform: string; origin?: string },
     probeOwner?: (socketPath: string) => Promise<boolean>,
+    opts?: { alreadyAdmitted?: boolean },
   ): Promise<{ ok: true; token: string; device: PublicDevice } | ConsumeError> {
     return this.mutateAsync<{ ok: true; token: string; device: PublicDevice } | ConsumeError>(async (state, devices) => {
       const ts0 = this.now()
@@ -282,13 +297,15 @@ export class PairingManager {
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
       let dirty = false
 
-      while (state.attempts.length && ts0 - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) { state.attempts.shift(); dirty = true }
-      if (state.attempts.length >= PAIR_RATE_LIMIT) {
-        const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts0 - state.attempts[0]!)) / 1000))
-        return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: dirty }
+      if (!opts?.alreadyAdmitted) {
+        while (state.attempts.length && ts0 - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) { state.attempts.shift(); dirty = true }
+        if (state.attempts.length >= PAIR_RATE_LIMIT) {
+          const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts0 - state.attempts[0]!)) / 1000))
+          return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: dirty }
+        }
+        state.attempts.push(ts0)
+        dirty = true
       }
-      state.attempts.push(ts0)
-      dirty = true
 
       if (state.active) {
         let live = ownerLiveSync(state.active, this.ownerId)

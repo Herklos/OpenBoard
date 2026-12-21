@@ -3,8 +3,9 @@ import { closeSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSyn
 import { createConnection } from "node:net"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, sep } from "node:path"
-import { assertHeld, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
-import { LockHeld, processAlive, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
+import { acquireLock, LockHeld } from "../../lock.ts"
+import { assertHeld, canonical, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
+import { instanceStateKey, processAlive, processStart, readPrivateFile, sameProcessStart, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
 
 export type WebRuntimeRecord = {
   version: 1
@@ -68,10 +69,76 @@ export function registerStateDir(stateDir: string, sockDir?: string): boolean {
     const key = createHash("sha256").update(stateDir, "utf8").digest("hex").slice(0, 16)
     const target = join(regDir, `${key}.txt`)
     const tmp = join(regDir, `.${key}.${process.pid}.tmp`)
-    writeFileSync(tmp, stateDir + "\n", { mode: 0o600 })
+    writeFileSync(tmp, JSON.stringify({ dir: stateDir }) + "\n", { mode: 0o600 })
     renameSync(tmp, target)
     return true
   } catch { return false }
+}
+
+type BoardBinding = { runtime_id: string; pid: number; start: string; stateDir: string }
+
+function readBoardRows(file: string): BoardBinding[] {
+  try {
+    const st = lstatSync(file)
+    if (st.isSymbolicLink() || !st.isFile() || !owned(st.uid)) return []
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown; bindings?: unknown }
+    if (parsed.version !== 1 || !Array.isArray(parsed.bindings)) return []
+    return parsed.bindings.filter((item): item is BoardBinding => Boolean(item && typeof item === "object" && typeof item.runtime_id === "string" && typeof item.pid === "number" && typeof item.start === "string" && typeof item.stateDir === "string"))
+  } catch { return [] }
+}
+
+function bindingLive(row: BoardBinding): boolean {
+  if (!processAlive(row.pid)) return false
+  const start = processStart(row.pid)
+  return Boolean(start && sameProcessStart(start, row.start))
+}
+
+function withBoardBindings<T>(root: string, fn: (rows: BoardBinding[]) => { result: T; rows?: BoardBinding[] }): T {
+  const sock = safeFallbackSocketDir(true)
+  if (!sock) throw new Error("Refusing to start: board state directory cannot be recorded.")
+  const dir = join(sock, "boards")
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  const st = lstatSync(dir)
+  if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0) throw new Error("Refusing an unsafe board binding directory.")
+  const deadline = Date.now() + 2000
+  let lock: ReturnType<typeof acquireLock> | undefined
+  for (;;) {
+    try { lock = acquireLock(dir); break }
+    catch (err) {
+      if (!(err instanceof LockHeld) || Date.now() >= deadline) throw err
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+    }
+  }
+  try {
+    const file = join(dir, `${instanceStateKey(root)}.json`)
+    const out = fn(readBoardRows(file).filter(bindingLive))
+    if (out.rows) {
+      const tmp = join(dir, `.${instanceStateKey(root)}.${process.pid}.tmp`)
+      writeFileSync(tmp, JSON.stringify({ version: 1, bindings: out.rows }) + "\n", { mode: 0o600 })
+      renameSync(tmp, file)
+    }
+    return out.result
+  } finally { lock!.release() }
+}
+
+export function bindBoardStateDir(root: string, opts: { stateDir?: string; runtimeId: string; env?: NodeJS.ProcessEnv }): void {
+  let dir: string
+  try { dir = resolveInstanceStateDir(root, opts) } catch { return }
+  const canon = canonical(dir)
+  withBoardBindings(root, (rows) => {
+    const others = rows.filter((row) => row.runtime_id !== opts.runtimeId)
+    for (const row of others) {
+      if (canonical(row.stateDir) !== canon) throw new Error("Refusing to start with a conflicting state directory.")
+    }
+    others.push({ runtime_id: opts.runtimeId, pid: process.pid, start: processStart(process.pid) ?? "unknown", stateDir: dir })
+    return { result: undefined, rows: others }
+  })
+}
+
+export function releaseBoardStateDir(root: string, runtimeId: string): void {
+  try {
+    withBoardBindings(root, (rows) => ({ result: undefined, rows: rows.filter((row) => row.runtime_id !== runtimeId) }))
+  } catch { return }
 }
 
 export function ensurePairingStateDir(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): void {
@@ -96,7 +163,13 @@ function readRegisteredStateDirs(sockDir: string): string[] {
       try {
         const fst = lstatSync(entry)
         if (fst.isSymbolicLink() || !fst.isFile() || !owned(fst.uid)) continue
-        const dir = readFileSync(entry, "utf8").trim()
+        const raw = readFileSync(entry, "utf8")
+        let dir = ""
+        try {
+          const parsed = JSON.parse(raw) as { dir?: unknown }
+          if (parsed && typeof parsed === "object" && typeof parsed.dir === "string") dir = parsed.dir
+        } catch { dir = "" }
+        if (!dir) dir = raw.replace(/\r?\n$/, "")
         if (!dir || !isAbsolute(dir)) continue
         const dst = lstatSync(dir)
         if (!dst.isSymbolicLink() && dst.isDirectory() && owned(dst.uid)) out.push(dir)

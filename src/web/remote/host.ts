@@ -151,66 +151,41 @@ function forwardedAuthorities(headers: IncomingMessage["headers"]): string[] | u
 
 const PROTO = /^[A-Za-z0-9][A-Za-z0-9+.-]*$/
 
-function xProtos(value: string | string[] | undefined): string[] | undefined {
-  if (value === undefined) return []
-  const lines = headerLines(value)
-  if (!lines || lines.length === 0) return
-  const out: string[] = []
-  for (const line of lines) {
-    const parts = splitDelim(line, ",")
-    if (!parts || parts.length === 0) return
-    for (const part of parts) {
-      const token = part.trim()
-      if (!token || !PROTO.test(token)) return
-      out.push(token.toLowerCase())
-    }
-  }
-  return out.length ? out : undefined
+function oneHttpsToken(value: string | string[] | undefined): boolean {
+  if (typeof value !== "string") return false
+  const token = value.trim()
+  return token.length > 0 && !token.includes(",") && PROTO.test(token) && token.toLowerCase() === "https"
 }
 
-function forwardedProtos(value: string | string[] | undefined): Array<string | undefined> | undefined {
-  if (value === undefined) return []
-  const lines = headerLines(value)
-  if (!lines || lines.length === 0) return
-  const out: Array<string | undefined> = []
-  for (const line of lines) {
-    const elements = splitDelim(line, ",")
-    if (!elements) return
-    for (const element of elements) {
-      if (!element.trim()) return
-      const pairs = splitDelim(element, ";")
-      if (!pairs) return
-      let proto: string | undefined
-      let saw = false
-      for (const pair of pairs) {
-        if (!pair.trim()) return
-        const eq = pair.indexOf("=")
-        const key = eq > 0 ? pair.slice(0, eq).trim() : ""
-        const decoded = eq > 0 ? forwardedValue(pair.slice(eq + 1).trim()) : undefined
-        if (!TOKEN.test(key) || decoded === undefined) return
-        saw = true
-        if (key.toLowerCase() !== "proto") continue
-        if (proto !== undefined || !decoded || !PROTO.test(decoded)) return
-        proto = decoded.toLowerCase()
-      }
-      if (!saw) return
-      out.push(proto)
-    }
+function oneForwardedHttps(value: string | string[] | undefined): boolean {
+  if (typeof value !== "string") return false
+  const elements = splitDelim(value, ",")
+  if (!elements || elements.length !== 1 || !elements[0]!.trim()) return false
+  const pairs = splitDelim(elements[0]!, ";")
+  if (!pairs) return false
+  let proto: string | undefined
+  let saw = false
+  for (const pair of pairs) {
+    if (!pair.trim()) return false
+    const eq = pair.indexOf("=")
+    const key = eq > 0 ? pair.slice(0, eq).trim() : ""
+    const decoded = eq > 0 ? forwardedValue(pair.slice(eq + 1).trim()) : undefined
+    if (!TOKEN.test(key) || decoded === undefined) return false
+    saw = true
+    if (key.toLowerCase() !== "proto") continue
+    if (proto !== undefined || !decoded || !PROTO.test(decoded)) return false
+    proto = decoded.toLowerCase()
   }
-  return out.length ? out : undefined
+  return saw && proto === "https"
 }
 
 function httpsProof(headers: IncomingMessage["headers"]): boolean {
   const xRaw = headers["x-forwarded-proto"]
   const fRaw = headers.forwarded
   if (xRaw === undefined && fRaw === undefined) return false
-  const x = xProtos(xRaw)
-  const forwarded = forwardedProtos(fRaw)
-  if (!x || !forwarded) return false
-  if (x.some((proto) => proto !== "https")) return false
-  if (forwarded.some((proto) => proto !== undefined && proto !== "https")) return false
-  if (xRaw === undefined && forwarded.some((proto) => proto === undefined)) return false
-  return x.includes("https") || forwarded.includes("https")
+  if (xRaw !== undefined && !oneHttpsToken(xRaw)) return false
+  if (fRaw !== undefined && !oneForwardedHttps(fRaw)) return false
+  return true
 }
 
 function proxyPrefixed(headers: IncomingMessage["headers"]): boolean {
@@ -226,7 +201,7 @@ export function exchangeTransportOk(
   unixSocket?: boolean,
 ): boolean {
   if (unixSocket) return true
-  if (isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)) return true
+  if (remoteHosts.length === 0) return isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)
   if (!remoteAddress || !isLoopbackAddr(remoteAddress)) return false
   if (!isAllowedRequest(headers, bound, bindHost, remoteHosts, remoteAddress)) return false
   const host = typeof headers.host === "string" ? headers.host : undefined

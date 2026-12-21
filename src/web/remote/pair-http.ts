@@ -4,11 +4,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
 import { exchangeTransportOk, isLocalRequest, isLoopbackAddr } from "./host.ts"
-import { ensurePairingStateDir, isPrivateSocket, probeUnixSocket, readWebRuntime, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
+import { bindBoardStateDir, ensurePairingStateDir, isPrivateSocket, probeUnixSocket, readWebRuntime, releaseBoardStateDir, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
 import { PAIR_RATE_WINDOW_MS, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
 import { LockHeld, PostRenameSyncError } from "./state.ts"
 
-export { ensurePairingStateDir, isPrivateSocket, readWebRuntime, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime }
+export { bindBoardStateDir, ensurePairingStateDir, isPrivateSocket, readWebRuntime, releaseBoardStateDir, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime }
 
 const PAIR_BODY_MAX = 4096
 const NO_STORE = { "Cache-Control": "no-store" }
@@ -33,6 +33,7 @@ export type PairRouteCtx = {
   json: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void
   empty: (res: ServerResponse, status: number, extra?: Record<string, string>) => void
   unixSocket?: boolean
+  pairSocketError?: string
 }
 
 export type PairSocketHandle = {
@@ -85,7 +86,7 @@ function reserveAdmission(boardKey: string, source: string, now = Date.now()): {
 }
 
 function admissionKey(ctx: PairRouteCtx): string {
-  return `${ctx.root}\0${ctx.pairing.ownerId}`
+  return ctx.root
 }
 
 function resetRateWindows(boardKey: string): void {
@@ -124,6 +125,10 @@ export async function startPairSocket(
     }
     if (method === "POST" && path === "/api/pair/cancel") {
       void handleCancel(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
+      return
+    }
+    if (method === "POST" && path === "/api/pair/exchange") {
+      void handleExchange(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
       return
     }
     ctx.empty(res, 404, NO_STORE)
@@ -280,6 +285,7 @@ async function readJsonBody(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (!checkLocalAdmin(req, res, ctx)) return
+  if (ctx.pairSocketError) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const body = await readJsonBody(req, res, ctx)
   if (!body) return
   for (const key of Object.keys(body)) {
@@ -329,6 +335,13 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     return
   }
   try {
+    const admitted = await ctx.pairing.admitExchangeAsync()
+    if (!admitted.ok) {
+      req.pause()
+      ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(admitted.retryAfterSec), Connection: "close" })
+      res.once("finish", () => { req.socket?.destroy() })
+      return
+    }
     const body = await readJsonBody(req, res, ctx)
     if (!body) return
     for (const key of Object.keys(body)) {
@@ -343,7 +356,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     if (!origin.ok) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
 
     const identity = ctx.getIdentity()
-    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket)
+    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket, { alreadyAdmitted: true })
     if (!exchanged.ok) {
       const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : NO_STORE
       if (exchanged.status === 429) {

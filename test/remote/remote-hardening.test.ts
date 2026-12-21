@@ -312,7 +312,7 @@ test("SSE write false stays on hello, reset, changed, and chat changed", async (
   const original = readFileSync(cfg, "utf8")
   writeFileSync(cfg, original + `\nremote:\n  hosts:\n    - "remote.example"\n`)
   const web = await serve(p.dir)
-  const quiet = await serve(p.dir, false)
+  const quiet = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: false, version: VERSION, stateDir: web.stateDir })
   const streams: Array<{ close: () => void }> = []
   try {
     const remote = await openStream(web.port, { ...auth(web.token), host: "remote.example" })
