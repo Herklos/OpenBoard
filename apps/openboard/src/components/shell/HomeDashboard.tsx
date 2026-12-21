@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import { useRouter } from "expo-router"
 import type { LiveAgent } from "@openboard/api"
+import { CardDetailSheet } from "../../board/CardDetailSheet"
 import { SetupCard } from "../../board/SetupCard"
+import { useRouteCard } from "../use-route-card"
 import { useInstances } from "../../instances/context"
 import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../../instances/recovery"
 import { useTheme } from "../../theme"
@@ -59,6 +61,7 @@ export function HomeDashboard() {
   const spend = typeof facts?.spend === "number" ? `$${facts.spend.toFixed(2)}` : (facts?.spend ?? "—")
   const btn = { display: "block" as const, width: "100%" as const, textAlign: "left" as const, background: "none", border: 0, color: ink, cursor: "pointer" as const }
   const h2 = { color: ink, fontWeight: 700 as const, margin: 0 }
+  const { cardId, openCard } = useRouteCard("/home")
   const go = (href: string, e: { preventDefault(): void }) => { e.preventDefault(); r.push(href) }
   return (
     <div data-home="1" style={{ flex: 1, background: c.bg, overflow: "auto", padding: g[4] }}>
@@ -92,6 +95,7 @@ export function HomeDashboard() {
           ) : <p style={{ color: muted }}>No handoff yet.</p>}
         </section>
       </div>
+      <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
     </div>
   )
 }

@@ -52,7 +52,10 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   onApplyRef.current = onApply
   const hdr = () => ({ headers: { Authorization: `Bearer ${token}` } })
   const here = () => (web() && typeof location !== "undefined" ? norm(location.search.slice(1)) : "")
-  const putMine = (next: Row[]) => { try { localStorage.setItem(LOCAL, JSON.stringify(next)) } catch { /* private */ } setMine(next) }
+  const putMine = (next: Row[]) => {
+    try { localStorage.setItem(LOCAL, JSON.stringify(next)); setMine(next); return true }
+    catch { setViewError("Browser storage is unavailable."); return false }
+  }
   const fail = (result: any) => {
     const failed = actionErrorMessage(result)
     if (failed) setViewError(failed)
@@ -117,7 +120,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const keepLocal = (row: Row) => {
     if (!write) return
     setViewError(null)
-    putMine(readLocal().filter((x) => x.name !== row.name).concat([row]))
+    if (!putMine(readLocal().filter((x) => x.name !== row.name).concat([row]))) return
     void client.postAction({ action: "delete_view", name: row.name, base: rev }).then(async (result) => {
       if (fail(result)) return
       await load(undefined, row.name)

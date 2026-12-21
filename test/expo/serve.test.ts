@@ -319,16 +319,42 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     }
     assert.equal(await read("location.pathname"), "/product/context")
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product?filter=recent&filter=queued#t=${token}&record=${cardId}` })
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product?filter=&filter=queued#t=${token}&record=${cardId}` })
     const recDeadline = Date.now() + 20_000
     while (Date.now() < recDeadline) {
       if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('.drawer'))")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(await read("location.pathname"), "/product/signals")
-    assert.deepEqual(await read("new URLSearchParams(location.search).getAll('filter')"), ["recent", "queued"])
+    assert.deepEqual(await read("new URLSearchParams(location.search).getAll('filter')"), ["", "queued"])
     assert.equal(await read("new URLSearchParams(location.search).get('card')"), cardId)
     assert.equal(await read("Boolean(document.querySelector('.drawer'))"), true)
+
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product/signals?filter=recent&filter=queued` })
+    const sigDeadline = Date.now() + 20_000
+    while (Date.now() < sigDeadline) {
+      if (await read("location.pathname === '/product/signals' && !document.querySelector('.drawer') && Boolean(document.querySelector('[data-testid=app-shell]'))")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    await read(`location.hash = "#record=${cardId}"; true`)
+    const sameDeadline = Date.now() + 20_000
+    while (Date.now() < sameDeadline) {
+      if (await read("Boolean(document.querySelector('.drawer'))")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.deepEqual(await read("new URLSearchParams(location.search).getAll('filter')"), ["recent", "queued"])
+    assert.equal(await read("new URLSearchParams(location.search).get('card')"), cardId)
+
+    for (const [hash, expectedPath] of [[ `#screen=home&record=${cardId}`, "/home" ], [ `#/settings&card=${cardId}`, "/settings" ]] as const) {
+      await send("Page.navigate", { url: `http://127.0.0.1:${port}/${hash}` })
+      const d = Date.now() + 20_000
+      while (Date.now() < d) {
+        if (await read(`location.pathname === ${JSON.stringify(expectedPath)} && Boolean(document.querySelector('.drawer'))`)) break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      assert.equal(await read("location.pathname"), expectedPath)
+      assert.equal(await read("Boolean(document.querySelector('.drawer'))"), true)
+    }
 
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/#/stats&card=${cardId}` })
     const statsDeadline = Date.now() + 20_000

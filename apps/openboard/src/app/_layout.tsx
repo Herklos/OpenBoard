@@ -10,15 +10,17 @@ import { ThemeProvider } from "../theme"
 function BootRedirect() {
   const { redirectPath } = useInstances()
   const router = useRouter()
-  useEffect(() => {
-    if (!redirectPath) return
-    const path = consumeRedirect()
-    if (!path) return
+  const navigate = (path: string, dropFilters: boolean) => {
     try {
       const url = new URL(path, location.origin)
+      const samePath = url.pathname === location.pathname
+      const drop = dropFilters && !samePath ? new Set(["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter"]) : null
       const existing = new Set(url.searchParams.keys())
       const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${consumeBootSearch()}`)
-      kept.forEach((value, key) => { if (value && !existing.has(key)) url.searchParams.append(key, value) })
+      kept.forEach((value, key) => {
+        if (!key || existing.has(key) || drop?.has(key)) return
+        url.searchParams.append(key, value)
+      })
       const query = url.searchParams.toString()
       const next = query ? `${url.pathname}?${query}` : url.pathname
       router.replace(next)
@@ -32,30 +34,22 @@ function BootRedirect() {
         window.setTimeout(restore, 0)
       }
     } catch { router.replace(path) }
+  }
+  useEffect(() => {
+    if (!redirectPath) return
+    const path = consumeRedirect()
+    if (!path) return
+    navigate(path, false)
   }, [redirectPath, router])
   useEffect(() => {
     try { document.title = "OpenBoard" } catch { /* document */ }
-    const keep = (path: string) => {
-      try {
-        const url = new URL(path, location.origin)
-        const drop = new Set(["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter"])
-        const existing = new Set(url.searchParams.keys())
-        const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${consumeBootSearch()}`)
-        kept.forEach((value, key) => {
-          if (!value || drop.has(key) || existing.has(key)) return
-          url.searchParams.append(key, value)
-        })
-        const query = url.searchParams.toString()
-        return query ? `${url.pathname}?${query}` : url.pathname
-      } catch { return path }
-    }
     let timer = 0
     const pending = new Set<number>()
     const here = () => router.replace(`${location.pathname}${location.search}` || "/")
     const go = () => {
       const before = location.hash
       const path = scrubLocationHash()
-      if (path) router.replace(keep(path))
+      if (path) navigate(path, true)
       else if (before && !location.hash) here()
       for (const delay of [0, 50]) {
         const id = window.setTimeout(() => { pending.delete(id); scrub() }, delay)
@@ -80,7 +74,6 @@ function BootRedirect() {
   }, [router])
   return null
 }
-
 export default function Layout() {
   return (
     <SafeAreaProvider>

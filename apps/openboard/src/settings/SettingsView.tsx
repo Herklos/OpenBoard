@@ -4,6 +4,8 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import { ApiError } from "@openboard/api"
 import { FallbackSettings } from "../fallback"
 import { useInstances } from "../instances/context"
+import { CardDetailSheet } from "../board/CardDetailSheet"
+import { useRouteCard } from "../components/use-route-card"
 import { useTheme, type SchemePreference } from "../theme"
 import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, storedDensity, writeWebPref } from "./model"
 import { RoutingCard } from "./RoutingCard"
@@ -89,6 +91,7 @@ export function SettingsView() {
   }
   const pill = (selected: boolean, label: string, onClick: () => void) =>
     <button key={label} type="button" role="button" aria-pressed={selected} onClick={onClick} className={selected ? "pill pill-accent" : "pill pill-neutral"}>{label}</button>
+  const { cardId, openCard } = useRouteCard("/settings")
   const hi = parsedFocus.focus === "daily-limit" ? { borderWidth: 2, borderColor: theme.colors.accent } : undefined
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
@@ -129,6 +132,7 @@ export function SettingsView() {
           <div className="card"><h2>Links</h2>{LINKS.map(([label, href]) => <a key={href} href={href} role="link" onClick={(e) => { e.preventDefault(); router.push(href) }}>{label}</a>)}</div>
         </ScrollView>
       </div>
+      <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
     </View>
   )
 }
