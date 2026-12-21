@@ -314,6 +314,41 @@ test("a fifo at the identity path is refused immediately", () => {
   assert.ok(Date.now() - started < 2000)
 })
 
+test("remote snapshot and storage stay read-only on a write-enabled server", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  try {
+    const loopSnap = JSON.parse((await call(web.port, "/api/snapshot", auth(web.token))).body) as { write: boolean }
+    const remoteSnap = JSON.parse((await call(web.port, "/api/snapshot", { ...auth(web.token), host: "remote.example" })).body) as { write: boolean }
+    assert.equal(loopSnap.write, true)
+    assert.equal(remoteSnap.write, false)
+    const loopStore = JSON.parse((await call(web.port, "/api/attachments/storage", auth(web.token))).body) as { write: boolean }
+    const remoteStore = JSON.parse((await call(web.port, "/api/attachments/storage", { ...auth(web.token), host: "remote.example" })).body) as { write: boolean }
+    assert.equal(loopStore.write, true)
+    assert.equal(remoteStore.write, false)
+  } finally { await web.close() }
+})
+
+test("Via and Tailscale headers make a loopback Host remote", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  try {
+    for (const extra of [{ via: "1.1 proxy" }, { "tailscale-user-login": "user@example.com" }]) {
+      const headers = { ...auth(web.token), ...extra }
+      const body = instanceBody((await call(web.port, "/api/instance", headers)).body)
+      assert.equal(body.capabilities.write, false)
+      const denied = await post(web.port, "/api/action", { ...headers, origin: `http://127.0.0.1:${web.port}` }, "{}")
+      assert.equal(denied.status, 403)
+    }
+  } finally { await web.close() }
+})
+
 test("a proxy-rewritten loopback Host cannot write", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)

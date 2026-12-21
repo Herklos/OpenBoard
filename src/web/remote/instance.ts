@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto"
-import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs"
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, statSync, unlinkSync, writeSync } from "node:fs"
 import { homedir } from "node:os"
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 
@@ -49,8 +49,22 @@ function remember(dirs: string[], path: string): void {
   } catch { /* keep the unresolved path */ }
 }
 
+function readSmallFile(path: string, limit = 4096): string | undefined {
+  let fd: number | undefined
+  try {
+    fd = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK)
+    if (!fstatSync(fd).isFile()) return
+    const buf = Buffer.alloc(limit)
+    return buf.toString("utf8", 0, readSync(fd, buf, 0, limit, 0))
+  } catch {
+    return
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
 function gitPointer(link: string): string {
-  return /^gitdir:\s*(.*)$/m.exec(readFileSync(link, "utf8"))?.[1]?.trim() ?? ""
+  return /^gitdir:\s*(.*)$/m.exec(readSmallFile(link) ?? "")?.[1]?.trim() ?? ""
 }
 
 function noteCommon(dirs: string[], base: string): void {
@@ -59,7 +73,7 @@ function noteCommon(dirs: string[], base: string): void {
   try {
     if (!statSync(common).isFile()) return
     remember(dirs, common)
-    const raw = readFileSync(common, "utf8").trim()
+    const raw = readSmallFile(common)?.trim() ?? ""
     if (!raw) return
     remember(dirs, resolve(dirname(common), raw))
     try { remember(dirs, resolve(dirname(realpathSync(common)), raw)) } catch { /* unresolved */ }
@@ -131,7 +145,7 @@ function owned(uid: number): boolean {
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
 const PRIVATE_DIR = "Refusing an instance state directory other users can access."
 
-function mkdirChain(dir: string): boolean {
+function ensurePrivateDir(dir: string): boolean {
   const pending: string[] = []
   let cursor = dir
   while (!existsSync(cursor)) {
@@ -140,15 +154,35 @@ function mkdirChain(dir: string): boolean {
     if (parent === cursor) break
     cursor = parent
   }
+  const home = canonical(homedir())
+  let walk = cursor
+  for (;;) {
+    const linked = lstatSync(walk)
+    const st = linked.isSymbolicLink() ? statSync(walk) : linked
+    const loose = (st.mode & 0o022) !== 0 && (st.mode & 0o1000) === 0
+    const inTree = contained(walk, home) || contained(canonical(walk), home)
+    if (!st.isDirectory() || loose || (inTree && st.uid !== 0 && !owned(st.uid))) throw new Error(PRIVATE_DIR)
+    const parent = dirname(walk)
+    if (parent === walk) break
+    walk = parent
+  }
   let created = false
-  for (const segment of pending.reverse()) {
+  for (const next of pending.reverse()) {
+    if (!lstatSync(dirname(next)).isDirectory()) throw new Error(PRIVATE_DIR)
     try {
-      mkdirSync(segment, { mode: 0o700 })
-      if (segment === dir) created = true
+      mkdirSync(next, { mode: 0o700 })
+      if (next === dir) created = true
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
     }
   }
+  const fd = openSync(dir, DIR_FLAGS)
+  try {
+    const st = fstatSync(fd)
+    if (!st.isDirectory() || !owned(st.uid)) throw new Error(PRIVATE_DIR)
+    if ((st.mode & 0o077) !== 0) fchmodSync(fd, 0o700)
+    if ((fstatSync(fd).mode & 0o077) !== 0 || realpathSync(dir) !== canonical(dir)) throw new Error(PRIVATE_DIR)
+  } finally { closeSync(fd) }
   return created
 }
 
@@ -158,7 +192,7 @@ function openStateDir(dir: string): number {
     fd = openSync(dir, DIR_FLAGS)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-    const created = mkdirChain(dir)
+    const created = ensurePrivateDir(dir)
     fd = openSync(dir, DIR_FLAGS)
     const st = fstatSync(fd)
     if (!st.isDirectory() || !owned(st.uid)) { closeSync(fd); throw new Error(PRIVATE_DIR) }

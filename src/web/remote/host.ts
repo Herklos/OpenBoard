@@ -1,7 +1,7 @@
 import type { IncomingMessage } from "node:http"
 import { dnsName, parseHostToken, type HostToken } from "./config.ts"
 
-const FORWARDED = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "forwarded"]
+const PROXY = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-real-ip", "forwarded", "via"]
 
 function matches(pattern: HostToken, incoming: HostToken): boolean {
   if (pattern.port !== undefined && pattern.port !== incoming.port) return false
@@ -21,7 +21,8 @@ export function isLoopbackHost(value: string | undefined, bound: number, bindHos
 export function isLocalRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string): boolean {
   const value = typeof headers.host === "string" ? headers.host : undefined
   if (!isLoopbackHost(value, bound, bindHost)) return false
-  return FORWARDED.every((name) => headers[name] === undefined)
+  if (PROXY.some((name) => headers[name] !== undefined)) return false
+  return !Object.keys(headers).some((name) => name.startsWith("tailscale-"))
 }
 
 export function isAllowedHost(value: string | undefined, bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {

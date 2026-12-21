@@ -340,6 +340,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     } finally { board.close() }
   }
 
+  const clientSnap = (snap: Snap, remote: boolean) => remote && snap.write ? { ...snap, write: false } : snap
   const writeEvent = (res: ServerResponse, event: string, data: unknown, id?: number) => {
     let payload = JSON.stringify(data)
     if (event === "error" && Buffer.byteLength(payload) > 200) payload = JSON.stringify({ error: "error" })
@@ -431,7 +432,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (!clients.size) return
     const payload = journalOnly ? { seq, ids: [] as string[], views: [] as string[], journal: snap.journal } : { seq, ids, views: touched, journal: snap.journal }
     for (const res of clients) {
-      try { writeEvent(res, "changed", payload, seq) } catch { clients.delete(res) }
+      try { writeEvent(res, "changed", remoteClients.has(res) ? { ...clientSnap(snap, true), ...payload } : payload, seq) } catch { clients.delete(res) }
     }
     if (seq > prevSeq) pushCardEvents(prevSeq)
   }
@@ -458,7 +459,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (inboxDebounce) return
     inboxDebounce = setTimeout(() => { inboxDebounce = undefined; publishInbox() }, DEBOUNCE_MS)
   }
-
   let identity: { id: string; fingerprint: string } | undefined
   const clicks = createClicks(() => (options.now ?? (() => new Date()))().getTime(), options.clickMax)
   const clock = () => options.now?.() ?? new Date()
@@ -851,6 +851,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const q = url.indexOf("?")
       const path = q === -1 ? url : url.slice(0, q)
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
+      const localReq = isLocalRequest(req.headers, boundPort, host); const canWrite = write && localReq
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
       if (method === "PUT" && path === "/api/attachment") {
@@ -917,13 +918,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (serveExpo(req, res, path)) return
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
-      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: write && isLocalRequest(req.headers, boundPort, host), remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
+      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite, remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
         void servePreview(req, res, boardDir, preview[1]!).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
-      if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, write))
+      if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, canWrite))
       const attachment = /^\/api\/attachment\/([^/]+)$/.exec(path)
       if (attachment) return getAttachment(req, res, boardDir, attachment[1]!)
       if (path === "/api/chat") return json(res, 200, chatView(new Date()))
@@ -955,7 +956,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/snapshot") {
         const snap = snapshot({ since: search.get("since") ?? undefined })
         if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
-        return send(res, 200, JSON.stringify(snap), "application/json; charset=utf-8")
+        return send(res, 200, JSON.stringify("write" in snap ? clientSnap(snap, !canWrite) : snap), "application/json; charset=utf-8")
       }
       if (path === "/api/board") {
         const board = Board.openReadOnly(logPath, config)
@@ -980,7 +981,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const snap = snapshot({ view: view[1], kind: search.get("kind") ?? undefined, tag: search.get("tag") ?? undefined, role: search.get("role") ?? undefined, since: search.get("since") ?? undefined, n, status: search.get("status") ?? undefined })
         if ("missing" in snap || "broken" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
         const name = view[1]!
-        return send(res, 200, JSON.stringify(snap.views[name]), "application/json; charset=utf-8")
+        return send(res, 200, JSON.stringify(!canWrite && snap.write ? clientSnap(snap, true).views[name] : snap.views[name]), "application/json; charset=utf-8")
       }
       const record = /^\/api\/record\/([A-Za-z0-9._-]{1,64})$/.exec(decoded)
       if (record) {
@@ -1000,7 +1001,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           } : {}),
         }), "application/json; charset=utf-8")
       }
-      if (trySessionLog(method, path, search, { boardDir, readOnly: !write || !isLocalRequest(req.headers, boundPort, host), show: config.observability.show, roots: [root], keepDays: config.observability.keep_days, res, json, send })) return
+      if (trySessionLog(method, path, search, { boardDir, readOnly: !canWrite, show: config.observability.show, roots: [root], keepDays: config.observability.keep_days, res, json, send })) return
       const sessionPath = /^\/api\/session\/([^/]{1,200})$/.exec(decoded)
       if (sessionPath) {
         try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }
@@ -1079,7 +1080,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if (streams >= MAX_STREAMS) return fail(429)
         streams++
         clients.add(res)
-        if (!isLocalRequest(req.headers, boundPort, host)) remoteClients.add(res)
+        if (!localReq) remoteClients.add(res)
         req.socket?.setTimeout(IDLE_MS)
         res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream; charset=utf-8", "Connection": "keep-alive" })
         const done = () => { streams = Math.max(0, streams - 1); clients.delete(res) }
@@ -1097,7 +1098,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const lastId = typeof last === "string" ? last : undefined
         const sameSeq = lastId !== undefined && lastId !== "" && Number(lastId) === current.seq && seenSeq === current.seq && seenHash !== current.hash
         if (Array.isArray(last) || sameSeq || (asked && (differs(lastId) || differs(after ?? undefined)))) writeEvent(res, "reset", { seq: current.seq })
-        else writeEvent(res, "hello", { seq: current.seq })
+        else writeEvent(res, "hello", !canWrite ? { seq: current.seq, write: false } : { seq: current.seq })
         return
       }
       return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
