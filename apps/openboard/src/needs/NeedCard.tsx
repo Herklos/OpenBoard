@@ -21,7 +21,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   onNavigate?: (route: string) => void
 }) {
   const { theme } = useTheme()
-  const c = theme.colors, f = theme.fonts, ty = theme.typography, sp = theme.space
+  const c = theme.colors, ty = theme.typography, sp = theme.space
   const [note, setNote] = useState("")
   const [noteFor, setNoteFor] = useState("")
   const [confirmFor, setConfirmFor] = useState("")
@@ -32,11 +32,11 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   const writes = actions.filter((a) => a.verb !== "navigate")
   const jumps = actions.filter((a) => a.verb === "navigate" && a.route)
   const meta = needMeta(item)
-  const ink = { color: c.ink, fontFamily: f.sans }
-  const muted = { color: c.ink2, fontFamily: f.sans, fontSize: ty.meta.fontSize, lineHeight: ty.meta.lineHeight }
+  const ink = { color: c.ink }
+  const muted = { color: c.ink2, fontSize: ty.meta.fontSize }
   const gap2 = { gap: sp[2] }, mt2 = { marginTop: sp[2] }, mt3 = { marginTop: sp[3] }, stack = { marginTop: sp[2], gap: 4 }
   const wrap = { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: sp[2] }
-  const input = { borderWidth: 1, borderColor: c.border, borderRadius: theme.radius.control, color: c.ink, padding: sp[2], fontFamily: f.sans }
+  const input = { borderWidth: 1, borderColor: c.border, borderRadius: 8, color: c.ink, padding: sp[2] }
   const goal = item.goal?.trim() ?? ""
   const acceptance = (item.acceptance ?? []).map((row) => row.text?.trim() ?? "").filter(Boolean)
   const options = item.options ?? []
@@ -105,11 +105,11 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
           ))}
         </View>
       ) : null}
-      {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: c.danger, fontFamily: f.sans, ...mt2 }}>{localError}</Text> : null}
+      {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: c.danger, ...mt2 }}>{localError}</Text> : null}
       {writeMode && writes.length && !queued ? (
         <View style={{ ...mt3, ...gap2 }}>
           {noteFor ? <TextInput value={note} onChangeText={setNote} placeholder="Note" accessibilityLabel={`Note for ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
-          {grouped ? <Text style={{ color: c.warn, fontFamily: f.sans }}>Applies to {groupSize} cards</Text> : null}
+          {grouped ? <Text style={{ color: c.warn }}>Applies to {groupSize} cards</Text> : null}
           {confirmFor ? <Text style={ink}>Confirm this choice applies to {groupSize} cards, then press the action again.</Text> : null}
           <View style={wrap}>
             {writes.map((action) => {
@@ -133,12 +133,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
                 })
               }
               if (Platform.OS === "web") {
-                return (
-                  <button key={key} type="button" disabled={busy} data-need-action={action.verb} onClick={run} style={{
-                    minHeight: 32, paddingLeft: 10, paddingRight: 10, borderRadius: 8, border: 0, fontWeight: 600,
-                    color: reject ? c.danger : c.accentInk, background: reject ? c.dangerSoft : accent ? c.accent : c.surface2,
-                  }}>{action.label}</button>
-                )
+                return <button key={key} type="button" disabled={busy} data-need-action={action.verb} onClick={run} className={reject ? "btn btn-danger" : accent ? "btn btn-accent" : "btn btn-secondary"}>{action.label}</button>
               }
               return <Button key={key} size="sm" variant={reject ? "danger" : accent ? "accent" : "secondary"} disabled={busy} onPress={run}>{action.label}</Button>
             })}

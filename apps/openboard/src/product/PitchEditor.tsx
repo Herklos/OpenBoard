@@ -3,8 +3,7 @@ import { Platform, Text, TextInput, View } from "react-native"
 import type { ContextPayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
 import { useTheme } from "../theme"
-import {
-  STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
+import { STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
   type ContextExtra, type ContextFields,
 } from "./context-model"
 import { reconcilePitchLive } from "./pitch-model"
@@ -17,8 +16,7 @@ type Ctx = ContextPayload & ContextExtra
 const isField = (n: Element | null): n is HTMLInputElement | HTMLTextAreaElement =>
   n instanceof HTMLInputElement || n instanceof HTMLTextAreaElement
 
-function readField(id: string, fallback: string): string {
-  if (Platform.OS !== "web") return fallback
+function readField(id: string, fallback: string): string { if (Platform.OS !== "web") return fallback
   const node = document.getElementById(id)
   return isField(node) ? node.value : fallback
 }
@@ -26,12 +24,10 @@ function readField(id: string, fallback: string): string {
 const fromContext = (ctx: Ctx): ContextFields =>
   ({ pitch: textOf(ctx.pitch), stage: textOf(ctx.stage), focus: textOf(ctx.focus), guidance: textOf(ctx.guidance) })
 
-export function PitchEditor({ context, writeMode, onSaved }: {
-  context: Ctx | null
+export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | null
   writeMode: boolean
   onSaved?: (next: Ctx) => void
-}) {
-  const { theme } = useTheme()
+}) { const { theme } = useTheme()
   const { client } = useInstances()
   const [fields, setFields] = useState<ContextFields>(EMPTY)
   const [loaded, setLoaded] = useState(false)
@@ -45,28 +41,24 @@ export function PitchEditor({ context, writeMode, onSaved }: {
   const dirty = useRef(false)
   const fieldsRef = useRef(fields)
   fieldsRef.current = fields
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
-  const fieldStyle = {
-    borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control,
+  const ink = { color: theme.colors.ink }
+  const fieldStyle = { borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control,
     padding: theme.space[2], ...ink, width: "100%" as const,
   }
 
-  useEffect(() => {
-    const t = Platform.OS === "web" ? window.setInterval(() => setNow(Date.now()), 30_000) : 0
+  useEffect(() => { const t = Platform.OS === "web" ? window.setInterval(() => setNow(Date.now()), 30_000) : 0
     return () => { if (t) window.clearInterval(t) }
   }, [])
 
-  useEffect(() => {
-    if (!context) return
+  useEffect(() => { if (!context) return
     const next = fromContext(context)
-    const live = reconcilePitchLive({
-      version: version.current, saved: synced.current.pitch, draft: fieldsRef.current.pitch,
+    const live = reconcilePitchLive({ version: version.current, saved: synced.current.pitch, draft: fieldsRef.current.pitch,
       dirty: dirty.current || Boolean(sent.current), error: null,
     }, { version: context.version ?? 0, pitch: next.pitch })
     version.current = live.version
     if (live.error) setError(live.error)
-    if (sent.current && fieldsMatch(context, sent.current)) {
-      const keep = !fieldsMatch(fieldsRef.current, sent.current)
+    if (sent.current && fieldsMatch(context, sent.current)) { const keep = !fieldsMatch(fieldsRef.current, sent.current)
+      version.current = context.version ?? version.current
       synced.current = next; sent.current = null; setSaving(false)
       if (!keep) { dirty.current = false; setFields(next) }
       setLoaded(true)
@@ -78,21 +70,17 @@ export function PitchEditor({ context, writeMode, onSaved }: {
 
   const problems = contextProblemsOf(fields)
   const serverEmpty = !textOf(context?.pitch) && !textOf(context?.stage) && !textOf(context?.focus) && !textOf(context?.guidance)
-  const set = (key: keyof ContextFields) => (value: string) => {
-    dirty.current = true
+  const set = (key: keyof ContextFields) => (value: string) => { dirty.current = true
     setFields((prev) => ({ ...prev, [key]: value }))
     setError("")
     if (!sent.current) setReceipt("")
   }
 
-  const save = async () => {
-    if (!writeMode || !loaded || saving) return
-    if (problems.length) {
-      if (Platform.OS === "web") document.getElementById(problems[0]!)?.focus()
+  const save = async () => { if (!writeMode || !loaded || saving) return
+    if (problems.length) { if (Platform.OS === "web") document.getElementById(problems[0]!)?.focus()
       return
     }
-    const next = {
-      pitch: readField("pitch", fields.pitch).trim(),
+    const next = { pitch: readField("pitch", fields.pitch).trim(),
       stage: fields.stage,
       focus: readField("focus", fields.focus).trim(),
       guidance: readField("guidance", fields.guidance),
@@ -101,10 +89,8 @@ export function PitchEditor({ context, writeMode, onSaved }: {
     if (contextProblemsOf(next).length) return
     setSaving(true); setError(""); setReceipt("")
     sent.current = next
-    try {
-      const result = await client.postAction(contextEditPayload(version.current, next))
-      if (result.status !== 200 && result.status !== 202) {
-        sent.current = null; setSaving(false)
+    try { const result = await client.postAction(contextEditPayload(version.current, next))
+      if (result.status !== 200 && result.status !== 202) { sent.current = null; setSaving(false)
         setError(result.sentence || result.outcome || FAIL)
         return
       }
@@ -112,10 +98,8 @@ export function PitchEditor({ context, writeMode, onSaved }: {
       setReceipt(`Saved · ${String(c.getHours()).padStart(2, "0")}:${String(c.getMinutes()).padStart(2, "0")}`)
       window.setTimeout(() => { if (!sent.current) setReceipt("") }, 3000)
       await new Promise((r) => setTimeout(r, 0))
-      for (let t0 = Date.now(); Date.now() - t0 < 12_000;) {
-        const fresh = await client.getContext() as Ctx
-        if (fieldsMatch(fresh, next)) {
-          const keep = !fieldsMatch(fieldsRef.current, next)
+      for (let t0 = Date.now(); Date.now() - t0 < 12_000;) { const fresh = await client.getContext() as Ctx
+        if (fieldsMatch(fresh, next)) { const keep = !fieldsMatch(fieldsRef.current, next)
           version.current = fresh.version ?? version.current
           const landed = fromContext(fresh)
           synced.current = landed; sent.current = null; setSaving(false)
@@ -126,8 +110,7 @@ export function PitchEditor({ context, writeMode, onSaved }: {
         await new Promise((r) => setTimeout(r, 200))
       }
       setError("Save is still waiting on the server"); setSaving(false); sent.current = null
-    } catch (reason) {
-      sent.current = null; setSaving(false)
+    } catch (reason) { sent.current = null; setSaving(false)
       setError(reason instanceof Error ? reason.message : FAIL)
     }
   }
@@ -139,8 +122,7 @@ export function PitchEditor({ context, writeMode, onSaved }: {
   const edit = (id: DraftId, multiline?: boolean) =>
     writeMode ? <Field id={id} value={fields[id]} multiline={multiline} disabled={!loaded} onChange={set(id)} /> : readLine(id)
 
-  if (Platform.OS !== "web") {
-    const gap = theme.space
+  if (Platform.OS !== "web") { const gap = theme.space
     return (
       <View style={{ gap: gap[2] }}>
         {IDS.map((id) => (
@@ -182,14 +164,11 @@ export function PitchEditor({ context, writeMode, onSaved }: {
   )
 }
 
-function Field({ id, value, multiline, disabled, onChange }: {
-  id: DraftId; value: string; multiline?: boolean; disabled?: boolean; onChange: (value: string) => void
-}) {
-  const label = DRAFT_LABELS[id], limit = LIMITS[id], over = value.length > limit
+function Field({ id, value, multiline, disabled, onChange }: { id: DraftId; value: string; multiline?: boolean; disabled?: boolean; onChange: (value: string) => void
+}) { const label = DRAFT_LABELS[id], limit = LIMITS[id], over = value.length > limit
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
-  useEffect(() => {
-    const node = document.getElementById(id)
+  useEffect(() => { const node = document.getElementById(id)
     if (!isField(node)) return
     const handle = () => onChangeRef.current(node.value)
     node.addEventListener("input", handle)

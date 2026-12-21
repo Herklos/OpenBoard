@@ -17,10 +17,7 @@ type ChatPayload = {
   write?: boolean
 }
 
-const wrap = { whiteSpace: "pre-wrap" as const }
-const shell = { display: "flex" as const, flexDirection: "column" as const, flex: 1, minHeight: 0, overflow: "hidden" as const }
-const body = { ...wrap, maxHeight: 360, overflow: "auto" as const }
-const compose = { display: "flex" as const, alignItems: "flex-end" as const, gap: 8 }
+
 
 export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { client, token } = useInstances()
@@ -102,7 +99,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   }
   return (
     <Dialog open={open} onClose={onClose} title="Orchestrator" className="drawer" testID="orchestrator" focusSelector="textarea">
-      <div data-orchestrator style={shell}>
+      <div data-orchestrator className="orch">
         <div className="drawer-head" data-orchestrator>
           <div className="drawer-idrow">
             <h2 className="drawer-title">Orchestrator</h2>
@@ -110,7 +107,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
           </div>
           <p className="meta">Proposes changes. Nothing changes until you confirm.</p>
         </div>
-        <div className="drawer-body" role="log" aria-live="polite" tabIndex={0} aria-label="Conversation" style={body}>
+        <div className="drawer-body orch-log" role="log" aria-live="polite" tabIndex={0} aria-label="Conversation">
           {showSuggestions(messages) ? (
             <div className="orch-empty">
               <h3>Ask about the board or ask for a change</h3>
@@ -124,7 +121,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
             </div>
           ) : null}
           {messages.map((m) => (
-            <p key={`${m.at}${m.text}`} className={m.role === "user" ? "bubble bubble-user" : "bubble bubble-assistant"} style={wrap}>{m.text}</p>
+            <p key={`${m.at}${m.text}`} className={m.role === "user" ? "bubble bubble-user" : "bubble bubble-assistant"}>{m.text}</p>
           ))}
           {isReplying ? <p className="bubble bubble-assistant typing">Writing a reply…</p> : null}
           {limited ? <div className="callout callout-warn" role="status">{LIMIT_TEXT}</div> : null}
@@ -154,11 +151,11 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
         <div className="drawer-foot orch-foot">
           {error ? <p role="alert">{error}</p> : null}
           <p role="status">{sent}</p>
-          <div className="orch-compose" style={compose}>
-            <textarea rows={2} aria-label="Message" maxLength={2000} disabled={off} value={draft} onChange={(e) => { setDraft(e.target.value); setSent(""); setError("") }} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send() } }} style={{ flex: 1 }} />
+          <div className="orch-compose">
+            <textarea rows={2} aria-label="Message" maxLength={2000} disabled={off} value={draft} onChange={(e) => { setDraft(e.target.value); setSent(""); setError("") }} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send() } }} />
             <button type="button" disabled={off || !draft.trim()} onClick={send}>Send</button>
           </div>
-          <p className="meta orch-hint" style={{ textAlign: "left" }}>⌘Enter to send · ⌘J opens this panel anywhere</p>
+          <p className="meta orch-hint">⌘Enter to send · ⌘J opens this panel anywhere</p>
         </div>
       </div>
     </Dialog>

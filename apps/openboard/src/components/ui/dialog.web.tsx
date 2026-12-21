@@ -1,11 +1,8 @@
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react"
 import { createPortal } from "react-dom"
-import { Text, View } from "react-native"
 import { attachmentLightboxOpen } from "../../board/attachments"
-import { domClass, webAttrs } from "../../web-attrs"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { useTheme, useViewport } from "../../theme"
-import { dialogStyle } from "./styles"
+import { useViewport } from "../../theme"
 
 const FOCUSABLE = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])"
 const INERT = ["[data-testid='app-shell']"]
@@ -33,14 +30,12 @@ function focusOpener(node: HTMLElement | null) {
   if (node.isConnected) { node.focus(); return }
   const slot = node.closest?.("[data-slot]")?.getAttribute("data-slot")
   const testid = node.getAttribute("data-testid") || node.closest?.("[data-testid]")?.getAttribute("data-testid")
-  const aria = node.getAttribute("aria-label")
   const id = node.id
-  const next = (
-    (slot && document.querySelector(`[data-slot='${slot}'] button, [data-slot='${slot}'] [href], [data-slot='${slot}'] [role='button'], [data-slot='${slot}'] [tabindex]:not([tabindex='-1'])`))
+  const aria = node.getAttribute("aria-label")
+  const next = (slot && document.querySelector(`[data-slot='${slot}'] button, [data-slot='${slot}'] [href], [data-slot='${slot}'] [role='button']`))
     || (testid && document.querySelector(`[data-testid='${testid}']`))
     || (id && document.getElementById(id))
     || (aria && document.querySelector(`[aria-label=${JSON.stringify(aria)}]`))
-  )
   if (next instanceof HTMLElement) next.focus()
 }
 
@@ -57,12 +52,10 @@ export type DialogProps = {
 }
 
 export function Dialog({ open, onClose, title, testID, asSheet, placement = "center", className, focusSelector, children }: DialogProps) {
-  const { theme } = useTheme()
   const { isPhone } = useViewport()
   const insets = useSafeAreaInsets()
   const sheetLayout = asSheet ?? isPhone
   const top = placement === "top"
-  const sheet = dialogStyle(theme, { isPhone: sheetLayout })
   const name = title?.trim() || "Dialog"
   const openerRef = useRef<HTMLElement | null>(null)
   const wasOpen = useRef(false)
@@ -150,46 +143,31 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
     }
   }, [open, name, testID, focusSelector])
   if (!open || typeof document === "undefined") return null
-  const justify = top ? "flex-start" : sheetLayout ? "flex-end" : "center"
-  const panelStyle = sheetLayout
-    ? top
-      ? { marginHorizontal: 0, flex: 1, alignSelf: "stretch" as const, borderTopLeftRadius: 0, borderTopRightRadius: 0, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingBottom: 16 + insets.bottom }
-      : { marginHorizontal: 0, paddingBottom: 16 + insets.bottom }
-    : { marginHorizontal: 16, ...(top ? { marginTop: 80 } : {}) }
   const isDrawer = (className || "").split(/\s+/).includes("drawer")
-  const webLayer = (isDrawer
-    ? { position: "fixed", top: 0, right: 0, bottom: 0, width: 480, maxWidth: "100%", zIndex: 41, marginHorizontal: 0, alignSelf: "flex-end", paddingVertical: 0, paddingHorizontal: 0, borderRadius: 0, borderWidth: 0 }
-    : sheetLayout
-      ? { position: "fixed", left: 0, right: 0, bottom: 0, zIndex: 41, marginHorizontal: 0, alignSelf: "stretch" }
-      : { position: "fixed", top: top ? 80 : "12vh", left: "50%", transform: "translateX(-50%)", zIndex: 41, width: "min(600px, calc(100% - 32px))", maxWidth: 600, marginHorizontal: 0 }) as object
-  const panel = (
-    <View style={{ flex: 1, justifyContent: justify }}>
-      <div className="dialog-back" aria-hidden="true" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 40, background: "rgba(0,0,0,0.45)" }} />
-      <View
-        testID={testID}
-        accessibilityLabel={name}
-        ref={domClass(className || "dialog")}
-        {...webAttrs({ role: "dialog", "aria-modal": "true", "aria-label": name, tabIndex: -1 })}
-        style={[sheet, panelStyle, webLayer as never]}
+  const sheetStyle: CSSProperties | undefined = !isDrawer && sheetLayout
+    ? { left: 0, right: 0, bottom: 0, top: "auto", transform: "none", width: "100%", maxWidth: "none", borderRadius: "14px 14px 0 0", paddingBottom: 16 + insets.bottom }
+    : top ? { top: 80 } : undefined
+  return createPortal(
+    <>
+      <div className="dialog-back" aria-hidden="true" onClick={onClose} />
+      <div
+        data-testid={testID}
+        className={className || "dialog"}
+        role="dialog"
+        aria-modal="true"
+        aria-label={name}
+        tabIndex={-1}
+        style={sheetStyle}
       >
         {isDrawer ? null : (
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: title ? 12 : 0 }}>
-            {title ? (
-              <Text accessibilityRole="header" style={{ flex: 1, color: theme.colors.ink, fontSize: theme.typography.card.fontSize, lineHeight: theme.typography.card.lineHeight }}>
-                {title}
-              </Text>
-            ) : (
-              <View style={{ flex: 1 }} />
-            )}
-            <button type="button" aria-label="Close" onClick={onClose} className="btn btn-ghost btn-sm">Close</button>
-          </View>
+          <>
+            {title ? <h2>{title}</h2> : null}
+            <button type="button" aria-label="Close" onClick={onClose} className="btn btn-ghost btn-sm dialog-x">Close</button>
+          </>
         )}
         {children}
-      </View>
-    </View>
-  )
-  return createPortal(
-    <div style={{ position: "fixed", inset: 0, zIndex: 40, display: "flex", flexDirection: "column" }}>{panel}</div>,
+      </div>
+    </>,
     document.body,
   )
 }

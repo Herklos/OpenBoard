@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type CSSProperties } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
 import { useShellMeta } from "../components/shell/shell-meta"
-import { useTheme } from "../theme"
 import { ATT_ERR_OVER_RECORD, ATT_ERR_TOO_MANY, MAX_FILE_BYTES, MAX_FILES, MAX_RECORD_BYTES, attachmentBytesOk, attachmentCountOk, attachmentHint, type PendingFile } from "./attach-limits"
 import { cancelDetach, clearPendingDetaches, flushPendingDetaches, scheduleDetach, type PendingDetach } from "./attach-pending"
 import { formatBytes, heicCached, isHeicName, lightboxCaption, loadHeicView, tileLabel, type HeicView } from "./attach/heic"
@@ -18,12 +17,9 @@ export const attachmentLightboxOpen = () => lightboxOpen
 
 const auth = (token: string): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {})
 const errMsg = (reason: unknown) => reason instanceof Error ? reason.message : "request failed"
-const white: CSSProperties = { color: "#fff" }
-const lbBtn: CSSProperties = { ...white, background: "transparent", border: "1px solid #fff", padding: "6px 12px" }
-const lbLink: CSSProperties = { ...white, background: "transparent", border: "none", textDecoration: "underline" }
-const thumb: CSSProperties = { maxWidth: 72, maxHeight: 72, display: "block" }
-const lbImg: CSSProperties = { maxWidth: "90vw", maxHeight: "70vh", objectFit: "contain" }
-const lbShell: CSSProperties = { position: "fixed", inset: 0, zIndex: 50, background: "rgba(0,0,0,0.72)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12 }
+const fg: CSSProperties = { color: "#fff" }
+const lbBtn: CSSProperties = { ...fg, background: "transparent", border: "1px solid #fff", padding: "6px 12px" }
+const lbShell: CSSProperties = { position: "fixed", inset: 0, zIndex: 50, background: "#000b", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, ...fg }
 const attUrl = (sha: string) => `/api/attachment/${encodeURIComponent(sha)}`
 const attGet = (sha: string, token: string) => fetch(attUrl(sha), { headers: auth(token) })
 
@@ -82,8 +78,8 @@ const missIcon = (
   </svg>
 )
 
-const xBtn = (name: string, onClick: () => void, style?: CSSProperties) => (
-  <button type="button" className="att-x" aria-label={`Remove ${name}`} style={style} onClick={onClick}>×</button>
+const xBtn = (name: string, onClick: () => void) => (
+  <button type="button" className="att-x" aria-label={`Remove ${name}`} onClick={onClick}>×</button>
 )
 
 export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingFile[]) => void; onBusy?: (up: boolean) => void }) {
@@ -135,7 +131,6 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingF
 export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) {
   const { client, token } = useInstances()
   const { write } = useShellMeta()
-  const { theme } = useTheme()
   const [gone, setGone] = useState<Set<string>>(() => new Set())
   const [pendingTick, setPendingTick] = useState(0)
   const [light, setLightState] = useState<number | null>(null)
@@ -153,7 +148,6 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const undoRef = useRef<(sha?: string) => void>(() => {})
   const rows = mergeFiles(files, added, gone)
   const shots = rows.filter(isShot), others = rows.filter((file) => !isShot(file))
-  const ink: CSSProperties = { color: theme.colors.ink, background: "transparent", border: "none", font: "inherit" }
   const shotKey = shots.map((file) => file.sha256).join("|")
   const previewRef = useRef(previews); previewRef.current = previews
   const localUrlsRef = useRef<string[]>([])
@@ -288,57 +282,66 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const currentHeic = current && isHeicName(current.name) ? heic[current.sha256] : undefined
   const currentCopy = current && currentHeic ? lightboxCaption(current.name, current.bytes ?? 0, currentHeic.state) : undefined
   const download = () => { if (current) void saveAttachment(current.sha256, current.name, token) }
-  const rm = (file: FileRow) => write ? xBtn(file.name, () => remove(file.sha256), ink) : null
+  const rm = (file: FileRow) => write ? xBtn(file.name, () => remove(file.sha256)) : null
   void pendingTick
   return (
-    <div ref={hostRef} aria-label={ATT} tabIndex={0} onKeyDown={undoKey} data-drop={write ? `Drop to attach to ${id}` : undefined} style={ink}>
-      <div style={ink}>{ATT}</div>
+    <div ref={hostRef} aria-label={ATT} tabIndex={0} onKeyDown={undoKey} data-drop={write ? `Drop to attach to ${id}` : undefined}>
+      <div>{ATT}</div>
       {shots.map((file, index) => {
         const heicFile = isHeicName(file.name), view = heicFile ? heic[file.sha256] : undefined
         const nopv = view?.state === "none", size = formatBytes(file.bytes ?? 0)
         const src = nopv ? "" : previews[file.sha256]
         const label = nopv ? `HEIC photo ${size}` : view ? tileLabel(file.name, file.bytes ?? 0, view.state) : file.name
         return (
-          <div key={file.sha256} className="att-c" style={ink}>
-            <button type="button" className={nopv ? "att-th att-nopv" : "att-th"} style={ink} onClick={() => setLight(index)} aria-label={label}>
-              {src ? <img src={src} alt="" style={thumb} /> : null}
+          <div key={file.sha256} className="att-c">
+            <button type="button" className={nopv ? "att-th att-nopv" : "att-th"} onClick={() => {
+              if (heicFile && !heicCached(file.sha256)) {
+                void loadHeicView(file.sha256, token).then((view) => {
+                  if (!liveRef.current) return
+                  setHeic((prev) => ({ ...prev, [file.sha256]: view }))
+                  if (view.url) setPreviews((prev) => prev[file.sha256] ? prev : { ...prev, [file.sha256]: view.url! })
+                })
+              }
+              setLight(index)
+            }} aria-label={label}>
+              {src ? <img src={src} alt="" /> : null}
               {view && (view.state === "preview" || view.state === "original") ? <span className="att-badge" aria-hidden="true">HEIC</span> : null}
               {nopv ? <span className="att-miss" aria-hidden="true">{missIcon}<b>HEIC photo</b>{" "}<span className="meta">{size}</span></span> : null}
-              {heicFile ? null : <span style={ink}>{file.name}</span>}
+              {heicFile ? null : <span>{file.name}</span>}
             </button>
             {rm(file)}
           </div>
         )
       })}
       {others.map((file) => (
-        <div key={file.sha256} className="att-i" style={ink}>
-          <a href={attUrl(file.sha256)} download={file.name} style={ink} onClick={(event) => { event.preventDefault(); void saveAttachment(file.sha256, file.name, token) }}>{file.name}</a>
+        <div key={file.sha256} className="att-i">
+          <a href={attUrl(file.sha256)} download={file.name} onClick={(event) => { event.preventDefault(); void saveAttachment(file.sha256, file.name, token) }}>{file.name}</a>
           {rm(file)}
         </div>
       ))}
       {write ? <input data-attach type="file" aria-label="Add attachment" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) attachFile(file) }} /> : null}
       {[...pendingRef.current.keys()].map((sha) => <button key={sha} type="button" data-toast-undo={sha} onClick={() => undo(sha)}>Undo</button>)}
-      {error ? <p role="alert" style={{ color: theme.colors.danger }}>{error}</p> : null}
+      {error ? <p role="alert" className="fb-hint err">{error}</p> : null}
       {current ? (
-        <div role="dialog" aria-label="Attachment preview" data-lightbox="1" style={{ ...lbShell, color: theme.colors.ink }}>
-          <div style={white}>{`${(light ?? 0) + 1} of ${shots.length}`}</div>
+        <div role="dialog" aria-label="Attachment preview" data-lightbox="1" style={lbShell}>
+          <div style={fg}>{`${(light ?? 0) + 1} of ${shots.length}`}</div>
           {currentHeic?.state === "none" ? (
-            <div className="att-fallback" style={{ ...white, textAlign: "center" }}>
-              <h3 style={white}>{currentCopy?.heading}</h3>
-              <p>{currentCopy?.body}</p>
-              <button type="button" onClick={download} style={lbBtn}>{currentCopy?.download}</button>
+            <div className="att-fallback" style={fg}>
+              <h3 style={fg}>{currentCopy?.heading}</h3>
+              <p style={fg}>{currentCopy?.body}</p>
+              <button type="button" style={lbBtn} onClick={download}>{currentCopy?.download}</button>
             </div>
-          ) : previews[current.sha256] ? <img src={previews[current.sha256]} alt={currentCopy?.alt ?? current.name} style={lbImg} /> : <span style={white}>{current.name}</span>}
+          ) : previews[current.sha256] ? <img className="lb" src={previews[current.sha256]} alt={currentCopy?.alt ?? current.name} /> : <span style={fg}>{current.name}</span>}
           {currentCopy?.line ? (
-            <p className="meta" style={white}>
+            <p className="meta" style={fg}>
               {currentCopy.line}
-              {currentCopy.download && currentHeic?.state === "preview" ? <>{" · "}<button type="button" className="lb-link" onClick={download} style={lbLink}>{currentCopy.download}</button></> : null}
+              {currentCopy.download && currentHeic?.state === "preview" ? <>{" · "}<button type="button" className="lb-link" style={fg} onClick={download}>{currentCopy.download}</button></> : null}
             </p>
           ) : null}
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" data-lb-next onClick={() => setLight(((light ?? 0) + 1) % shots.length)} style={lbBtn}>Next</button>
-            <button type="button" onClick={download} style={lbBtn}>Download</button>
-            <button type="button" data-lb-close onClick={() => setLight(null)} style={lbBtn}>Close</button>
+            <button type="button" data-lb-next style={lbBtn} onClick={() => setLight(((light ?? 0) + 1) % shots.length)}>Next</button>
+            <button type="button" style={lbBtn} onClick={download}>Download</button>
+            <button type="button" data-lb-close style={lbBtn} onClick={() => setLight(null)}>Close</button>
           </div>
         </div>
       ) : null}

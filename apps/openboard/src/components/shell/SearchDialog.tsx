@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react"
 import { Platform, Pressable, Text, TextInput, View } from "react-native"
 import { useRouter } from "expo-router"
 import { useInstances } from "../../instances/context"
-import { useTheme } from "../../theme"
 import { Dialog } from "../ui"
 
 type Hit = { group: "cards" | "agents" | "events" | "notes"; id: string; title: string; meta: string; text: string; href: string }
@@ -25,7 +24,6 @@ function parts(text: string, query: string): { text: string; mark: boolean }[] {
 }
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { theme } = useTheme()
   const { client } = useInstances()
   const router = useRouter()
   const [q, setQ] = useState("")
@@ -91,26 +89,6 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (event.key === "Enter" && shown[active]) { event.preventDefault(); go(shown[active]!.href) }
   }
   if (!open) return null
-  const ink = theme.colors.ink
-  const panel = (
-    <div data-search className="search-panel" style={{ color: ink, fontFamily: theme.fonts.sans }}>
-      <input id="search-q" aria-label="Search" placeholder="Search" value={q} onInput={(event) => setQ((event.target as HTMLInputElement).value)} onKeyDown={onKey} style={{ width: "100%", color: ink, background: theme.colors.surface1, border: `1px solid ${theme.colors.border}`, borderRadius: 8, padding: 8 }} />
-      <div role="tablist">{tabs.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === group} onClick={() => setPicked(tab.id)} style={{ color: ink, background: tab.id === group ? theme.colors.accentSoft : "transparent", border: "none", font: "inherit", cursor: "pointer" }}>{tab.label}</button>)}</div>
-      <div role="listbox" aria-label="Search results">
-        {shown.map((hit, index) => {
-          const snip = parts(hit.text, q), on = index === active
-          return (
-            <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" aria-selected={on} tabIndex={0} onClick={() => go(hit.href)} style={{ display: "block", textAlign: "left", background: on ? theme.colors.accentSoft : "transparent", color: ink, border: 0, font: "inherit", cursor: "pointer", width: "100%" }}>
-              <span style={{ color: ink }}>{`${hit.id} ${hit.title}`}</span>
-              {hit.meta ? <span className="search-meta" style={{ color: theme.colors.ink2 }}>{` ${hit.meta}`}</span> : null}
-              {snip.length ? <span style={{ color: ink }}> {snip.map((part, i) => part.mark ? <mark key={i} style={{ color: ink, background: theme.colors.accentSoft }}>{part.text}</mark> : <span key={i} style={{ color: ink }}>{part.text}</span>)}</span> : null}
-            </button>
-          )
-        })}
-      </div>
-      <p style={{ color: theme.colors.ink2 }}>{`Searching ${loaded} loaded items`}</p>
-    </div>
-  )
   if (Platform.OS !== "web") {
     return (
       <View>
@@ -121,7 +99,23 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   }
   return (
     <Dialog open={open} onClose={onClose} title="Search" testID="search" className="dialog" focusSelector="#search-q" placement="top">
-      {panel}
+      <div data-search className="search-panel">
+        <input id="search-q" className="field" aria-label="Search" placeholder="Search" value={q} onInput={(event) => setQ((event.target as HTMLInputElement).value)} onKeyDown={onKey} />
+        <div role="tablist" className="segmented">{tabs.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === group} onClick={() => setPicked(tab.id)}>{tab.label}</button>)}</div>
+        <div role="listbox" aria-label="Search results">
+          {shown.map((hit, index) => {
+            const snip = parts(hit.text, q), on = index === active
+            return (
+              <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" aria-selected={on} tabIndex={0} className={on ? "search-hit on" : "search-hit"} onClick={() => go(hit.href)}>
+                <span>{`${hit.id} ${hit.title}`}</span>
+                {hit.meta ? <span className="search-meta">{` ${hit.meta}`}</span> : null}
+                {snip.length ? <span className="search-snip"> {snip.map((part, i) => part.mark ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>)}</span> : null}
+              </button>
+            )
+          })}
+        </div>
+        <p className="search-count">{`Searching ${loaded} loaded items`}</p>
+      </div>
     </Dialog>
   )
 }

@@ -23,9 +23,9 @@ export function ActivityView() {
   const [cardId, setCardId] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const data = useActivityData(query)
-  const c = theme.colors, font = theme.fonts.sans, g2 = theme.space[2], g3 = theme.space[3]
-  const ink = { color: c.ink, fontFamily: font }
-  const muted = { color: c.ink2, fontFamily: font, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
+  const c = theme.colors, g2 = theme.space[2], g3 = theme.space[3]
+  const ink = { color: c.ink }
+  const muted = { color: c.ink2, fontSize: theme.typography.meta.fontSize }
   const summary = data.page?.summary
   const groups = groupActivityByDay(data.rows, data.page?.days ?? [])
   const tokens = query.q.split(/\s+/).filter(Boolean)
@@ -142,8 +142,8 @@ export function ActivityView() {
             </Pressable>
           ))}
         </View>
-        <TextInput ref={domClass("search")} value={text} onChangeText={setText} placeholder={Q_LABEL} accessibilityLabel={Q_LABEL} placeholderTextColor={c.ink3} style={{ borderWidth: 1, borderColor: c.border, borderRadius: theme.radius.control, color: c.ink, padding: g2, fontFamily: font, backgroundColor: c.surface1 }} />
-        {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: c.danger, fontFamily: font }}>{data.error}</Text> : null}
+        <TextInput ref={domClass("search")} value={text} onChangeText={setText} placeholder={Q_LABEL} accessibilityLabel={Q_LABEL} placeholderTextColor={c.ink3} style={{ borderWidth: 1, borderColor: c.border, borderRadius: 8, color: c.ink, padding: g2, backgroundColor: c.surface1 }} />
+        {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: c.danger }}>{data.error}</Text> : null}
         {data.loading && !data.rows.length ? <Text style={muted}>Loading…</Text> : null}
         <View {...{ dataSet: { activityChart: "1" } }} style={{ flexDirection: "row", height: 48, alignItems: "flex-end", gap: 2 }}>
           {activityHourBars(summary).map((bar, hour) => (
@@ -165,7 +165,7 @@ export function ActivityView() {
         {!data.loading && groups.length === 0 ? (
           <Card>
             <Text style={{ ...ink, fontWeight: "700" }}>Nothing in this range</Text>
-            <Text style={muted}>Sessions, card changes, and problems will show up here.</Text>
+            <Text style={muted}>Sessions and card changes show up here.</Text>
             {query.range === "24h" ? <Button variant="secondary" onPress={() => setQuery((prev) => ({ ...prev, range: "7d" }))}>Show 7 days</Button> : null}
           </Card>
         ) : null}
@@ -177,7 +177,7 @@ export function ActivityView() {
 }
 
 function FeedRow({ row, ink, muted, gap, avatar, onCard, onSession }: {
-  row: ActivityRow; ink: { color: string; fontFamily: string }; muted: object; gap: number; avatar: string
+  row: ActivityRow; ink: { color: string }; muted: object; gap: number; avatar: string
   onCard: (id: string | null) => void; onSession: (id: string | null) => void
 }) {
   const name = row.who?.name || row.actor, sid = row.session ?? null, log = `View log · ${row.tools?.total ?? row.events ?? 0} steps`
@@ -205,11 +205,11 @@ function FeedRow({ row, ink, muted, gap, avatar, onCard, onSession }: {
 }
 
 function Stat({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
-  const { theme: t } = useTheme(), font = t.fonts.sans
+  const { theme: t } = useTheme()
   const body = (
     <Card padding="compact" style={{ flex: 1 }}>
-      <Text style={{ color: t.colors.ink2, fontFamily: font, fontSize: t.typography.meta.fontSize }}>{label}</Text>
-      <Text style={{ color: t.colors.ink, fontFamily: font, fontWeight: "700", fontSize: t.typography.card.fontSize }}>{value}</Text>
+      <Text style={{ color: t.colors.ink2, fontSize: t.typography.meta.fontSize }}>{label}</Text>
+      <Text style={{ color: t.colors.ink, fontWeight: "700", fontSize: t.typography.card.fontSize }}>{value}</Text>
     </Card>
   )
   return onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={{ flex: 1 }}>{body}</Pressable> : body

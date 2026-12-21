@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
-import { useTheme } from "../theme"
 import { actionErrorMessage } from "./card-model"
 import {
   applyDefaultView,
@@ -30,7 +29,6 @@ function storedQuery(): string {
 }
 
 export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query: string) => void }) {
-  const { theme } = useTheme()
   const { client, token } = useInstances()
   const [open, setOpen] = useState(false)
   const [saved, setSaved] = useState<Row[]>([])
@@ -51,10 +49,6 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const selectedWhileLoading = useRef(false)
   const onApplyRef = useRef(onApply)
   onApplyRef.current = onApply
-  const ink = theme.colors.ink
-  const surf = theme.colors.surface1
-  const btn = { color: ink, background: "transparent", border: "none", padding: 0, font: "inherit", cursor: "pointer", textAlign: "left" as const }
-  const field = { color: ink, background: surf, border: `1px solid ${theme.colors.border}` }
   const hdr = () => ({ headers: { Authorization: `Bearer ${token}` } })
   const here = () => (web() && typeof location !== "undefined" ? norm(location.search.slice(1)) : "")
   const putMine = (next: Row[]) => { localStorage.setItem(LOCAL, JSON.stringify(next)); setMine(next) }
@@ -179,7 +173,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const match = saved.find((row) => norm(row.query) === current) || mine.find((row) => norm(row.query) === current)
   const label = match?.name || (current ? "Filtered" : "All work")
   const save = () => {
-    const el = web() ? document.getElementById("field-name") as HTMLInputElement | null : null
+    const el = document.getElementById("field-name") as HTMLInputElement | null
     const trimmed = (el?.value || name).trim()
     if (!trimmed) return
     setViewError(null)
@@ -251,18 +245,18 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       void load(toast.row.name)
     })
   }
-  const b = (p: Record<string, unknown>, kids: any) => <button type="button" style={btn} {...p}>{kids}</button>
+  const b = (p: Record<string, unknown>, kids: any) => <button type="button" {...p}>{kids}</button>
   const rowBtn = (row: Row, where: Where) => (
     <li key={`${where}:${row.name}`} role="none" style={{ display: "flex" }}>
       {renaming === row.name ? (
-        <input data-view-rename={row.name} aria-label={`Rename ${row.name}`} defaultValue={row.name}
+        <input className="field" data-view-rename={row.name} aria-label={`Rename ${row.name}`} defaultValue={row.name}
           ref={(node) => {
             if (!node) return
             const commit = () => renameRow(row, where, node.value)
             node.addEventListener("blur", commit)
             return () => node.removeEventListener("blur", commit)
           }}
-          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur() }} style={field} />
+          onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur() }} />
       ) : b({ role: "menuitemradio", "data-view": row.name, "aria-checked": label === row.name, onClick: () => pick(row) },
         row.name + (row.query.includes("q=") ? ` search "${new URLSearchParams(row.query).get("q") ?? ""}"` : ""))}
       {b({ role: "menuitem", "data-view-more": row.name, "aria-label": `More actions for ${row.name}`, title: write || where === "browser" ? "" : READ_ONLY, onClick: () => setMore(`${where}:${row.name}`) }, "More")}
@@ -279,10 +273,10 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   )
   const all = saved.concat(mine)
   return (
-    <div className="view-pop" style={{ color: ink }}>
+    <div className="view-pop">
       {b({ "data-marker": "views", "aria-haspopup": "menu", "aria-expanded": open, onClick: () => setOpen((v) => !v) }, `View ${label}`)}
       {open ? (
-        <ul className="menu" role="menu" style={{ color: ink, background: surf }}>
+        <ul className="menu" role="menu">
           {applied && norm(all.find((row) => row.name === applied)?.query ?? storedQuery()) !== current ? (
             <li role="none" data-view-edited>Current: {applied} · 1 filter changed {b({ role: "menuitem", "data-view-reset": "", onClick: () => { const row = all.find((x) => x.name === applied); const query = row?.query || storedQuery(); if (query) onApply(query) } }, "Reset")}</li>
           ) : null}
@@ -292,20 +286,20 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
           {saved.map((row) => rowBtn(row, "board"))}
           {mine.length ? <li role="none">Only in this browser</li> : null}
           {mine.map((row) => rowBtn(row, "browser"))}
-          {loaded && !saved.length && !mine.length ? <li role="none" data-view-hint>No saved views yet. Set board filters, then save here for everyone or only this browser.</li> : null}
+          {loaded && !saved.length && !mine.length ? <li role="none" data-view-hint>No saved views yet. Filter the board, then save.</li> : null}
           <li role="none">{b({ role: "menuitem", "data-save-current": "", onClick: () => { setOpen(false); setAsk(true); setName(""); setWho(canWrite ? "board" : "browser"); setViewError(null) } }, "Save current view...")}</li>
         </ul>
       ) : null}
       {ask ? (
-        <div role="dialog" aria-label="Save view" style={{ color: ink, background: surf }}>
-          <input id="field-name" aria-label="View name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} style={field} />
-          <label style={{ color: ink }}><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
+        <div role="dialog" aria-label="Save view" className="card">
+          <input id="field-name" className="field" aria-label="View name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+          <label><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
           {b({ "data-view-who": "browser", "data-on": who === "browser" ? "1" : "0", onClick: () => setWho("browser") }, "Only in this browser")}
           {b({ "data-view-save": "", onClick: save }, "Save")}
           {viewError ? <p role="alert" data-view-error>{viewError}</p> : null}
         </div>
       ) : null}
-      {!ask && viewError ? <p role="alert" data-view-error style={{ color: theme.colors.danger }}>{viewError}</p> : null}
+      {!ask && viewError ? <p role="alert" data-view-error className="fb-hint err">{viewError}</p> : null}
       {toast ? b({ "data-toast-undo": "", onClick: undoToast }, "Undo") : null}
     </div>
   )

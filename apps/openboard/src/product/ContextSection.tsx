@@ -9,8 +9,7 @@ import { ruleStatusMark, suggestionSummary } from "./model"
 import { contextNoteMode } from "./pitch-model"
 import { textOf, type ContextExtra } from "./context-model"
 
-export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, onDecide, onDeleteNote, onSaved }: {
-  context: (ContextPayload & ContextExtra) | null
+export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, onDecide, onDeleteNote, onSaved }: { context: (ContextPayload & ContextExtra) | null
   rules: RuleItem[]
   ruleSuggestions?: ContextSuggestion[]
   ruleRefused?: ContextSuggestion[]
@@ -20,13 +19,12 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
   onDecide: (id: string, action: "suggestion.approve" | "suggestion.refuse") => void
   onDeleteNote?: (id: string) => void
   onSaved?: () => void
-}) {
-  const { theme } = useTheme()
+}) { const { theme } = useTheme()
   const [draftError, setDraftError] = useState("")
   const [pending, setPending] = useState<ContextNote | null>(null)
   const deleteOpener = useRef<HTMLButtonElement | null>(null)
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans }
+  const ink = { color: theme.colors.ink }
+  const muted = { color: theme.colors.ink2 }
   const title = { ...ink, fontWeight: "700" as const }
   const pendingRows = (context?.suggestions ?? []).filter((row) => row.status === "pending" || row.status === "revising")
   const loaded = context !== null
@@ -35,7 +33,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
   const stale = context?.stale && typeof context.stale.reason === "string" ? context.stale : null
   const scan = context?.scan ?? { state: "idle" }
   const scanPending = scan.state === "queued" || scan.state === "running" || draft?.status === "generating"
-  const noteField = { borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, padding: theme.space[2], color: theme.colors.ink, fontFamily: theme.fonts.sans, minHeight: 64 }
+  const noteField = { borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, padding: theme.space[2], color: theme.colors.ink, minHeight: 64 }
   const notes = context?.notes ?? []
   const busy = Boolean(busyId)
   const edit = contextNoteMode(writeMode) === "edit"

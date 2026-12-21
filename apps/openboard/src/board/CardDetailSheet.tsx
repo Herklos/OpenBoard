@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { Platform, ScrollView, Text, TextInput, View } from "react-native"
 import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
@@ -18,16 +18,16 @@ type Act = { verb: string; option?: string; needsNote: boolean; label: string; t
 const keyOf = (a: { verb: string; option?: string }) => a.option ?? a.verb
 const noteNeed = (a: { verb: string; option?: string; needsNote: boolean }) => a.needsNote && (a.verb === "reject" || a.option === "reject")
 const actKey = (a: Act) => a.option ? `${a.verb}:${a.option}` : a.verb
+const failedReject = new Map<string, string>()
 
-export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | null; onClose: () => void; onOpen?: (id: string) => void }) {
-  const { theme } = useTheme()
+export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | null; onClose: () => void; onOpen?: (id: string) => void }) { const { theme } = useTheme()
   const { detailMode } = useViewport()
   const { write } = useShellMeta()
   const detail = useCardDetail(cardId)
   const record = detail.record
   const c = theme.colors, f = theme.fonts, ty = theme.typography, sp = theme.space
-  const ink = { color: c.ink, fontFamily: f.sans }
-  const meta = { color: c.ink2, fontFamily: f.sans, fontSize: ty.meta.fontSize, lineHeight: ty.meta.lineHeight }
+  const ink = { color: c.ink }
+  const meta = { color: c.ink2, fontSize: ty.meta.fontSize }
   const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }, bold = { ...ink, fontWeight: "700" as const }
   const title = typeof record?.title === "string" ? record.title : cardId ?? "Card"
   const summary = record ? extractCardSummary(record) : ""
@@ -47,21 +47,22 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const gate = useDecision(cardId && showing ? cardId : "", badge)
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
-  const lastReject = useRef("")
-  useEffect(() => { setNoteFor(""); setNote(""); lastReject.current = "" }, [cardId])
-  useEffect(() => { if (actions.length === 0) { setNoteFor(""); setNote("") } }, [actions.length])
+  useEffect(() => { setNoteFor("")
+    setNote(cardId ? failedReject.get(cardId) ?? "" : "")
+  }, [cardId])
+  useEffect(() => { if (actions.length === 0) { setNoteFor(""); setNote(cardId ? failedReject.get(cardId) ?? "" : "") } }, [actions.length, cardId])
   const openLinked = onOpen ?? (() => {})
   const noteTrim = note.trim()
-  const run = (action: Act, asRetry = false) => {
-    if (!cardId || detail.busy) return
+  const run = (action: Act, asRetry = false) => { if (!cardId || detail.busy) return
     const key = keyOf(action)
-    const stored = noteNeed(action) ? noteTrim || (asRetry ? lastReject.current : "") : ""
+    const remembered = failedReject.get(cardId) ?? ""
+    const stored = noteTrim || (asRetry && noteNeed(action) ? remembered : "")
     if (!asRetry && action.needsNote && noteFor !== key) { setNoteFor(key); return }
     if (noteNeed(action) && !stored) { setNoteFor(key); return }
-    if (stored) lastReject.current = stored
+    if (noteNeed(action) && stored) failedReject.set(cardId, stored)
     if (action.verb === "approve" || action.verb === "reject" || asRetry) gate.mark(action.verb === "reject" ? "reject" : "approve")
-    void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(stored ? { note: stored } : {}) })).then((ok) => {
-      if (!ok) return
+    void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(stored ? { note: stored } : {}) })).then((ok) => { if (!ok) return
+      failedReject.delete(cardId)
       setNoteFor(""); setNote("")
     })
   }
@@ -70,7 +71,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
     : null
   const showRetry = Boolean(write && gate.retry && retryAction)
   const locked = (a: Act) => detail.busy !== null || (noteFor === keyOf(a) && noteNeed(a) && !noteTrim)
-  const errText = { color: c.danger, fontFamily: f.sans }
+  const errText = { color: c.danger }
   const errBanner = (msg: string, sm?: boolean) => (
     <View style={gap2}>
       <Text style={errText}>{msg}</Text>
@@ -106,6 +107,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
             <div className="drawer-idrow">
               <span className="idchip">{id}</span>
               <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
+              {Platform.OS === "web" ? <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button> : null}
             </div>
             <p className="vh" role="status" aria-live="polite">{gate.live}</p>
             <View style={{ flexDirection: "row", flexWrap: "wrap", ...gap2 }}>
@@ -114,7 +116,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
               <span className={`pill pill-${gate.pill?.tone ?? (danger ? "danger" : "neutral")}`}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</span>
             </View>
             <Text style={{ ...bold, fontSize: ty.drawer.fontSize, lineHeight: ty.drawer.lineHeight }}>{title}</Text>
-            {summary ? <Text style={{ ...ink, fontSize: ty.body.fontSize, lineHeight: ty.body.lineHeight }}>{summary}</Text> : null}
+            {summary ? <Text style={{ ...ink, fontSize: ty.body.fontSize }}>{summary}</Text> : null}
             {gate.callout ? <DecisionCalloutView callout={gate.callout} /> : null}
             {parked ? (
               <Card tone="warn" padding="compact">
@@ -126,9 +128,8 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
               </Card>
             ) : null}
             {noteFor ? (
-              <TextInput value={note} onChangeText={setNote} accessibilityLabel="Note" placeholder="Note" placeholderTextColor={c.ink3} style={{
-                minHeight: theme.layout.controlH, borderWidth: 1, borderColor: c.border, borderRadius: theme.radius.control,
-                paddingHorizontal: sp[3], paddingVertical: sp[2], color: c.ink, backgroundColor: c.surface1, fontFamily: f.sans, fontSize: ty.body.fontSize,
+              <TextInput value={note} onChangeText={setNote} accessibilityLabel="Note" placeholder="Note" placeholderTextColor={c.ink3} style={{ minHeight: theme.layout.controlH, borderWidth: 1, borderColor: c.border, borderRadius: theme.radius.control,
+                paddingHorizontal: sp[3], paddingVertical: sp[2], color: c.ink, backgroundColor: c.surface1, fontSize: ty.body.fontSize,
               }} />
             ) : null}
             {Platform.OS !== "web" && actions.length ? (

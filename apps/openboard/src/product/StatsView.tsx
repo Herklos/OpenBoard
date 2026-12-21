@@ -9,8 +9,7 @@ import { useStatsData } from "./use-product-data"
 const WINDOWS: { id: StatsSince; label: string }[] = [{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }]
 const TIME = [["working", "Working"], ["you", "Waiting on you"], ["merge", "Merge"], ["held", "Held"]] as const
 
-export function StatsView() {
-  const { theme } = useTheme()
+export function StatsView() { const { theme } = useTheme()
   const router = useRouter()
   const params = useLocalSearchParams<{ since?: string }>()
   const paramSince = normalizeStatsSince(typeof params.since === "string" ? params.since : undefined)
@@ -18,8 +17,8 @@ export function StatsView() {
   useEffect(() => { setSince(paramSince) }, [paramSince])
   const data = useStatsData(since)
   const summary = data.summary
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize }
+  const ink = { color: theme.colors.ink }
+  const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
   const peak = Math.max(1, summary?.dayPeak ?? 1)
   const occMax = Math.max(1, ...(summary?.occupancy ?? [0]))
   const tiles = [

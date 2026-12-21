@@ -10,7 +10,7 @@ import {
   HEADINGS, KIND_ROWS, LINE_FIELDS, composerPayload, kindById, parentKindOf, removedParentNote, type KindId, type TaskType,
 } from "./composer-payload"
 
-const READ_ONLY = "Read-only link: filing needs a page opened without --read-only."
+const READ_ONLY = "Read-only: open without --read-only to file."
 const web = Platform.OS === "web"
 
 let opener: (kind: KindId) => void = () => {}
@@ -123,7 +123,7 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
     }
   }
   const field = (id: string, label: string) => web ? (
-    <label key={id} style={{ display: "block", marginTop: 8 }}>{label}<textarea id={`composer-${id}`} value={value(id)} onChange={(event) => setValue(id, event.target.value)} disabled={!write} /></label>
+    <label key={id} className="field">{label}<textarea id={`composer-${id}`} value={value(id)} onChange={(event) => setValue(id, event.target.value)} disabled={!write} /></label>
   ) : <TextInput key={id} value={value(id)} onChangeText={(next) => setValue(id, next)} accessibilityLabel={label} editable={write} />
   const pickParent = (id: string) => { if (!write) return; setParent(id); setPicking(false); setNote("") }
   const parentOptions = parents.filter((item) => parentWord === "epic" ? item.id.startsWith("E-") : item.id.startsWith("S-"))
@@ -144,7 +144,7 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
         ) : null}
         {row.fields.map((id) => field(id, HEADINGS[id] ?? id))}
         {row.accept ? (web
-          ? <label style={{ display: "block", marginTop: 8 }}>Must be true when done<textarea id="composer-acceptance" aria-label="Must be true when done" value={value("acceptance")} disabled={!write} onChange={(event) => setValue("acceptance", event.target.value)} /></label>
+          ? <label className="field">Must be true when done<textarea id="composer-acceptance" aria-label="Must be true when done" value={value("acceptance")} disabled={!write} onChange={(event) => setValue("acceptance", event.target.value)} /></label>
           : <TextInput value={value("acceptance")} onChangeText={(next) => setValue("acceptance", next)} accessibilityLabel="Must be true when done" multiline editable={write} />
         ) : null}
         {parentWord ? (

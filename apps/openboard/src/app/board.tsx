@@ -9,17 +9,14 @@ import { ViewsMenu } from "../board/ViewsMenu"
 import { useShellMeta } from "../components/shell/shell-meta"
 import { useTheme } from "../theme"
 
-function one(value: string | string[] | undefined): string {
-  return Array.isArray(value) ? value[0] ?? "" : value ?? ""
+function one(value: string | string[] | undefined): string { return Array.isArray(value) ? value[0] ?? "" : value ?? ""
 }
 
-export default function BoardScreen() {
-  const params = useLocalSearchParams()
+export default function BoardScreen() { const params = useLocalSearchParams()
   const router = useRouter()
   const { theme } = useTheme()
   const { write } = useShellMeta()
-  const paramQuery = parseBoardQuery({
-    scope: one(params.scope),
+  const paramQuery = parseBoardQuery({ scope: one(params.scope),
     q: one(params.q),
     epic: one(params.epic),
     agent: one(params.agent),
@@ -42,56 +39,44 @@ export default function BoardScreen() {
   const [roadmap, setRoadmap] = useState({ release: "", released: false })
   const prevParamFilterKeyRef = useRef(defaultFilterKey)
   const prevRoadmapKeyRef = useRef("|0")
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans, fontSize: theme.typography.body.fontSize }
+  const ink = { color: theme.colors.ink, fontSize: theme.typography.body.fontSize }
 
-  useEffect(() => {
-    if (prevParamFilterKeyRef.current !== paramFilterKey) {
-      prevParamFilterKeyRef.current = paramFilterKey
+  useEffect(() => { if (prevParamFilterKeyRef.current !== paramFilterKey) { prevParamFilterKeyRef.current = paramFilterKey
       setQuery(paramQuery)
     }
   }, [paramFilterKey])
 
-  useEffect(() => {
-    if (prevRoadmapKeyRef.current !== roadmapKey) {
-      prevRoadmapKeyRef.current = roadmapKey
+  useEffect(() => { if (prevRoadmapKeyRef.current !== roadmapKey) { prevRoadmapKeyRef.current = roadmapKey
       setRoadmap(paramRoadmap)
     }
   }, [roadmapKey])
 
-  useEffect(() => {
-    setView(paramView)
+  useEffect(() => { setView(paramView)
   }, [paramView])
 
-  useEffect(() => {
-    setCardId(paramCard || null)
+  useEffect(() => { setCardId(paramCard || null)
   }, [paramCard])
 
-  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query, nextRoadmap: typeof roadmap = roadmap) => {
-    router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard, nextRoadmap) })
+  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query, nextRoadmap: typeof roadmap = roadmap) => { router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard, nextRoadmap) })
   }
 
-  const updateQuery = (nextQuery: typeof query) => {
-    setQuery(nextQuery)
+  const updateQuery = (nextQuery: typeof query) => { setQuery(nextQuery)
     syncRoute(view, cardId, nextQuery)
   }
 
-  const selectCard = (id: string | null) => {
-    setCardId(id)
+  const selectCard = (id: string | null) => { setCardId(id)
     syncRoute(view, id, query)
   }
 
-  const switchView = (id: "board" | "roadmap") => {
-    setView(id)
+  const switchView = (id: "board" | "roadmap") => { setView(id)
     syncRoute(id, cardId, query)
   }
 
-  const applyView = (queryText: string) => {
-    const params = new URLSearchParams(queryText)
+  const applyView = (queryText: string) => { const params = new URLSearchParams(queryText)
     const nextView = params.get("view") === "roadmap" || params.get("tab") === "roadmap" ? "roadmap" : "board"
     params.delete("view")
     params.delete("tab")
-    const nextQuery = parseBoardQuery({
-      scope: params.get("scope") ?? "",
+    const nextQuery = parseBoardQuery({ scope: params.get("scope") ?? "",
       q: params.get("q") ?? "",
       epic: params.get("epic") ?? "",
       agent: params.get("agent") ?? "",
@@ -99,8 +84,7 @@ export default function BoardScreen() {
       blocked: params.get("blocked") ?? "",
       done: params.get("done") ?? "",
     })
-    const nextRoadmap = {
-      release: params.get("release") ?? roadmap.release,
+    const nextRoadmap = { release: params.get("release") ?? roadmap.release,
       released: params.get("released") === "1" || params.get("released") === "true" ? true : params.has("released") ? false : roadmap.released,
     }
     const nextCard = params.get("card") || cardId
@@ -121,8 +105,7 @@ export default function BoardScreen() {
       ) : null}
       <SetupCard write={write} />
       <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: theme.space[4], borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
-        {(["board", "roadmap"] as const).map((id) => {
-          const on = view === id
+        {(["board", "roadmap"] as const).map((id) => { const on = view === id
           return (
             <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: on }} aria-selected={on} onPress={() => switchView(id)} style={{ paddingBottom: theme.space[2], borderBottomWidth: 2, borderBottomColor: on ? theme.colors.accent : "transparent" }}>
               <Text style={{ ...ink, fontWeight: on ? "700" : "500", color: on ? theme.colors.ink : theme.colors.ink2 }}>{id === "board" ? "Board" : "Roadmap"}</Text>

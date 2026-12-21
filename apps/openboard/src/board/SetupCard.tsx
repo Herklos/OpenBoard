@@ -15,19 +15,15 @@ const ROWS = [
 
 type Payload = { steps?: { id?: string; done?: boolean }[]; done?: boolean; dismissed?: boolean }
 
-export function SetupCard({ write }: { write: boolean }) {
-  const { theme } = useTheme()
+export function SetupCard({ write }: { write: boolean }) { const { theme } = useTheme()
   const { client, token } = useInstances()
   const [payload, setPayload] = useState<Payload | null>(null)
   const [hide, setHide] = useState(false)
-  const load = () => {
-    if (!token) return
+  const load = () => { if (!token) return
     fetch("/api/setup", { headers: { Authorization: `Bearer ${token}` } }).then((res) => res.json()).then((body: Payload) => setPayload(body)).catch(() => setPayload(null))
   }
-  useEffect(() => {
-    load()
-    return subscribeBoardLive((event) => {
-      if (event.type === "changed" || event.type === "reset" || event.type === "poll") load()
+  useEffect(() => { load()
+    return subscribeBoardLive((event) => { if (event.type === "changed" || event.type === "reset" || event.type === "poll") load()
     })
   }, [token])
   const doneOf = new Map((payload?.steps ?? []).map((step) => [step.id, step.done === true]))
@@ -35,7 +31,7 @@ export function SetupCard({ write }: { write: boolean }) {
   if (hide || !payload || payload.dismissed) return null
   const mode = payload.done || count === ROWS.length ? "done" : "steps"
   const dismiss = () => { if (!write) return; setHide(true); void client.postAction({ action: "setup_dismiss" }).then(() => load()) }
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
+  const ink = { color: theme.colors.ink }
   const link = { color: theme.colors.accent }
   return (
     <View {...{ dataSet: { setup: mode } }} style={{ gap: 8, padding: 12, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, backgroundColor: theme.colors.surface1 }}>
@@ -47,8 +43,7 @@ export function SetupCard({ write }: { write: boolean }) {
           <Text style={ink}>All set</Text>
           <Pressable accessibilityRole="button" accessibilityLabel="Close checklist" disabled={!write} onPress={dismiss}><Text style={ink}>Close checklist</Text></Pressable>
         </View>
-      ) : ROWS.map((row) => {
-        const done = doneOf.get(row.id) === true
+      ) : ROWS.map((row) => { const done = doneOf.get(row.id) === true
         return (
           <View key={row.id} {...{ dataSet: { setupStep: row.id, done: done ? "true" : "false" } }}>
             {Platform.OS === "web" ? (

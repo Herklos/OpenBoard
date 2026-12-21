@@ -27,6 +27,11 @@ export type StorageSummary = {
   count: number
   usageText: string
   location: string
+  commit: boolean | null
+  write: boolean
+  version: string
+  lfs: boolean
+  bytes: number
 }
 
 const ROUTING_LABEL: Record<string, string> = {
@@ -142,7 +147,14 @@ export function buildStorageSummary(input: StoragePayload): StorageSummary {
   const count = input.files ?? 0
   const bytes = input.bytes ?? 0
   const usageText = typeof input.limit === "number" ? `${formatByteSize(bytes)} / ${formatByteSize(input.limit)}` : formatByteSize(bytes)
-  return { modeLabel, count, usageText, location: ".board/attachments" }
+  return {
+    modeLabel, count, usageText, location: ".board/attachments",
+    commit: typeof input.commit === "boolean" ? input.commit : null,
+    write: input.write === true,
+    version: typeof input.version === "string" ? input.version : "",
+    lfs: input.lfs === true,
+    bytes,
+  }
 }
 
 export function parseSettingsFocus(params: { focus?: string | string[]; role?: string | string[] }): { focus: SettingsFocus | null; role: string | null } {

@@ -13,8 +13,7 @@ import { useNeedsData } from "./use-needs-data"
 
 const SECTIONS: NeedSection[] = ["stuck", "approval", "blocked", "question"]
 
-export function NeedsView() {
-  const { theme } = useTheme()
+export function NeedsView() { const { theme } = useTheme()
   const { isPhone } = useViewport()
   const router = useRouter()
   const data = useNeedsData()
@@ -34,20 +33,18 @@ export function NeedsView() {
   const pending = data.items.filter((item) => !queuedIds.has(item.id))
   const oldest = oldestAgeSeconds(pending)
   const count = pending.length
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
+  const ink = { color: theme.colors.ink }
+  const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
   const selected = useMemo(() => data.items.filter((item) => picked.includes(item.id) && isBulkApprovable(item)), [data.items, picked])
   const suggestions = data.suggestions
   const refs = suggestions?.refs ?? []
 
   const toggle = (id: string) => setPicked((prev) => prev.includes(id) ? prev.filter((row) => row !== id) : [...prev, id])
 
-  const approveSelected = () => {
-    if (data.actionsLocked()) return { failed: [] as string[] }
+  const approveSelected = () => { if (data.actionsLocked()) return { failed: [] as string[] }
     const batch = selected
     return runBulkApprove(batch.map((item) => item.id), batch, (item) => data.runAction(needActionKey("approve", item.id), buildApprovePayload(item)))
-      .then(({ failed }) => {
-        setPicked(failed)
+      .then(({ failed }) => { setPicked(failed)
         return { failed }
       })
   }
@@ -64,8 +61,8 @@ export function NeedsView() {
           </Text>
           <Text style={muted}>{count} waiting{oldest !== null ? ` · oldest ${formatAge(oldest)}` : ""}</Text>
         </View>
-        {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.error}</Text> : null}
-        {data.actionError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{data.actionError}</Text> : null}
+        {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
+        {data.actionError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.actionError}</Text> : null}
         {data.loading && !data.items.length ? <Text style={muted}>Loading…</Text> : null}
         {!data.writeMode && !data.loading ? <Text style={muted}>Read-only. Actions are unavailable.</Text> : null}
         {filters.length > 1 ? (
@@ -85,8 +82,7 @@ export function NeedsView() {
             </View>
           </Card>
         ) : null}
-        {showNeeds ? SECTIONS.map((section) => {
-          const rows = visible.filter((item) => classifyNeedSection(item) === section)
+        {showNeeds ? SECTIONS.map((section) => { const rows = visible.filter((item) => classifyNeedSection(item) === section)
           if (!rows.length || (active !== "all" && active !== section)) return null
           return (
             <View key={section} style={{ gap: theme.space[2] }}>
@@ -120,15 +116,13 @@ export function NeedsView() {
   )
 }
 
-function NeedRow({ item, data, picked, onPick, onOpen, onNavigate }: {
-  item: NeedItem
+function NeedRow({ item, data, picked, onPick, onOpen, onNavigate }: { item: NeedItem
   data: ReturnType<typeof useNeedsData>
   picked: boolean
   onPick: (id: string) => void
   onOpen: (id: string) => void
   onNavigate: (route: string) => void
-}) {
-  const queued = data.queued.find((row) => row.targetId === item.id) ?? null
+}) { const queued = data.queued.find((row) => row.targetId === item.id) ?? null
   return (
     <NeedCard
       item={item}

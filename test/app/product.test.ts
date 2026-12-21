@@ -77,6 +77,17 @@ test("PitchEditor preserves edits typed while a save is pending", () => {
   assert.equal((source.match(/fieldsMatch\(fieldsRef\.current/g) || []).length >= 2, true)
 })
 
+test("PitchEditor advances base version on live ack when newer edits are present", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
+  assert.match(source, /sent\.current && fieldsMatch\(context, sent\.current\)/)
+  assert.match(source, /version\.current = context\.version \?\? version\.current/)
+  assert.match(source, /synced\.current = next; sent\.current = null; setSaving\(false\)/)
+  const ack = source.slice(source.indexOf("sent.current && fieldsMatch(context, sent.current)"))
+  const block = ack.slice(0, ack.indexOf("if (!live.dirty)"))
+  assert.ok(block.indexOf("version.current = context.version") < block.indexOf("sent.current = null"))
+  assert.ok(block.indexOf("synced.current = next") < block.indexOf("sent.current = null"))
+})
+
 test("live refresh with the same Context version preserves a dirty Pitch draft", () => {
   const dirty = { version: 3, saved: "Old pitch", draft: "Unsaved draft", dirty: true, error: null }
   const same = reconcilePitchLive(dirty, { version: 3, pitch: "Old pitch" })

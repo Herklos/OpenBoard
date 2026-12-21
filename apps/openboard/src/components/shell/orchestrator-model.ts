@@ -65,4 +65,4 @@ export function confirmBody(proposal: ChatCard): Record<string, unknown> {
   return { action: proposal.action, ...proposal.fields, proposalId: proposal.id, via: "web" }
 }
 
-export const LIMIT_TEXT = "Limit reached: 6 proposals this turn. Confirm or reject these before asking for more. The rest of the plan is in the reply text."
+export const LIMIT_TEXT = "Limit reached: 6 proposals this turn. Confirm or reject these before asking for more."

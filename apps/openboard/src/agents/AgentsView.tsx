@@ -29,8 +29,8 @@ export function AgentsView() {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize }
+  const ink = { color: theme.colors.ink }
+  const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
   const { active, idle } = partitionAgents(data.agents)
   const summary = data.summary
   const go = (role: string) => router.push({ pathname: "/activity", params: { q: role } })

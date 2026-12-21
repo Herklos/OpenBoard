@@ -14,36 +14,30 @@ import { useBoardData } from "./use-board-data"
 
 type Picker = "epic" | "agent" | "type"
 
-function selectedOf(value: string): string[] {
-  return value.split(",").map((item) => item.trim()).filter(Boolean)
+function selectedOf(value: string): string[] { return value.split(",").map((item) => item.trim()).filter(Boolean)
 }
 
-function filterLabel(name: string, value: string): string {
-  const count = selectedOf(value).length
+function filterLabel(name: string, value: string): string { const count = selectedOf(value).length
   return count ? `${name} (${count})` : name
 }
 
-function epicOptions(epics: BoardEpicOption[], noEpic: number): { id: string; label: string; meta?: string }[] {
-  return [
+function epicOptions(epics: BoardEpicOption[], noEpic: number): { id: string; label: string; meta?: string }[] { return [
     ...epics.map((epic) => ({ id: epic.id, label: `${epic.id} ${epic.title}`, meta: epic.draft ? undefined : `${epic.done}/${epic.total}` })),
     { id: "none", label: "No epic", meta: `${noEpic}` },
   ]
 }
 
-function dropChip(query: Required<BoardQuery>, kind: string, value: string): Required<BoardQuery> {
-  const cut = (current: string) => current.split(",").map((item) => item.trim()).filter((item) => item && item !== value).join(",")
+function dropChip(query: Required<BoardQuery>, kind: string, value: string): Required<BoardQuery> { const cut = (current: string) => current.split(",").map((item) => item.trim()).filter((item) => item && item !== value).join(",")
   if (kind === "epic") return { ...query, epic: cut(query.epic) }
   if (kind === "agent") return { ...query, agent: cut(query.agent) }
   if (kind === "type") return { ...query, type: cut(query.type) }
   return { ...query, blocked: false }
 }
 
-export function BoardView({ query, onQuery, onSelect }: {
-  query: Required<BoardQuery>
+export function BoardView({ query, onQuery, onSelect }: { query: Required<BoardQuery>
   onQuery: (next: Required<BoardQuery>) => void
   onSelect: (id: string) => void
-}) {
-  const { theme } = useTheme()
+}) { const { theme } = useTheme()
   const { isPhone } = useViewport()
   const { client } = useInstances()
   const { write } = useShellMeta()
@@ -69,15 +63,12 @@ export function BoardView({ query, onQuery, onSelect }: {
   onSelectRef.current = onSelect
   queryRef.current = query
 
-  useEffect(() => {
-    const next = applySearchResync(textRef.current, searchBase.current, query.q)
+  useEffect(() => { const next = applySearchResync(textRef.current, searchBase.current, query.q)
     searchBase.current = next.baseline
     if (next.text !== textRef.current) setText(next.text)
   }, [query.q])
 
-  useEffect(() => {
-    const handle = setTimeout(() => {
-      const trimmed = text.trim(), current = queryRef.current
+  useEffect(() => { const handle = setTimeout(() => { const trimmed = text.trim(), current = queryRef.current
       if (trimmed === current.q) return
       onQueryRef.current({ ...current, q: trimmed })
     }, 250)
@@ -93,16 +84,13 @@ export function BoardView({ query, onQuery, onSelect }: {
   phoneRef.current = isPhone
   stageRef.current = stage
 
-  useEffect(() => {
-    if (Platform.OS !== "web") return
-    const onKey = (event: KeyboardEvent) => {
-      const target = event.target instanceof Element ? event.target : null
+  useEffect(() => { if (Platform.OS !== "web") return
+    const onKey = (event: KeyboardEvent) => { const target = event.target instanceof Element ? event.target : null
       if (target?.closest("input, textarea, [contenteditable='true']")) return
       if (event.metaKey || event.ctrlKey || event.altKey) return
       if (document.querySelector('[role="dialog"]') || target?.closest('[role="dialog"]')) return
       const stages = columnsRef.current.map((column) => column.stage)
-      if (phoneRef.current && (event.key === "ArrowRight" || event.key === "ArrowLeft")) {
-        event.preventDefault()
+      if (phoneRef.current && (event.key === "ArrowRight" || event.key === "ArrowLeft")) { event.preventDefault()
         const index = Math.max(0, stages.indexOf(stageRef.current))
         const next = stages[index + (event.key === "ArrowRight" ? 1 : -1)]
         if (!next) return
@@ -112,38 +100,30 @@ export function BoardView({ query, onQuery, onSelect }: {
       }
       if (window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 599) return
       const rows = () => (window.innerWidth <= 599 ? columnsRef.current.filter((column) => column.stage === stageRef.current) : columnsRef.current).flatMap((column) => column.cards)
-      if (event.key === "j" || event.key === "ArrowDown") {
-        event.preventDefault()
+      if (event.key === "j" || event.key === "ArrowDown") { event.preventDefault()
         const list = rows()
         setCurrentId((prev) => list[Math.min(list.length - 1, Math.max(0, list.findIndex((card) => card.id === prev) + 1))]?.id ?? prev)
-        try {
-          if (!sessionStorage.getItem("openboard-list-hint")) {
-            sessionStorage.setItem("openboard-list-hint", "1")
+        try { if (!sessionStorage.getItem("openboard-list-hint")) { sessionStorage.setItem("openboard-list-hint", "1")
             setHint(true)
           }
         } catch { /* private */ }
-      } else if (event.key === "k" || event.key === "ArrowUp") {
-        event.preventDefault()
+      } else if (event.key === "k" || event.key === "ArrowUp") { event.preventDefault()
         const list = rows()
-        setCurrentId((prev) => {
-          const index = list.findIndex((card) => card.id === prev)
+        setCurrentId((prev) => { const index = list.findIndex((card) => card.id === prev)
           return list[Math.max(0, index < 0 ? 0 : index - 1)]?.id ?? prev
         })
-      } else if (event.key === "Enter") {
-        setCurrentId((prev) => { if (prev) onSelectRef.current(prev); return prev })
+      } else if (event.key === "Enter") { setCurrentId((prev) => { if (prev) onSelectRef.current(prev); return prev })
       } else if (event.key === "Escape") setCurrentId(null)
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
   }, [])
 
-  useEffect(() => {
-    if (Platform.OS !== "web" || !currentId) return
+  useEffect(() => { if (Platform.OS !== "web" || !currentId) return
     ;(document.querySelector(".bcard[aria-current='true'] a.st") as HTMLElement | null)?.focus()
   }, [currentId, stage])
 
-  useEffect(() => {
-    if (!data) return
+  useEffect(() => { if (!data) return
     const jump = extractCardJump(query.q)
     if (!jump || jumpedQ.current === query.q) return
     const card = [...data.columns, ...data.offscreen.columns].flatMap((column) => column.cards)
@@ -157,26 +137,22 @@ export function BoardView({ query, onQuery, onSelect }: {
   const chips = buildFilterChips(query, titles)
   const active = columns.find((column) => column.stage === stage) ?? columns[0]
   const boardEmpty = data !== null && boardHasNoCards(data.columns, data.offscreen)
-  const c = theme.colors, f = theme.fonts, ty = theme.typography, sp = theme.space, rad = theme.radius
-  const ink = { color: c.ink, fontFamily: f.sans }
-  const meta = { color: c.ink2, fontSize: ty.meta.fontSize, lineHeight: ty.meta.lineHeight }
+  const c = theme.colors, ty = theme.typography, sp = theme.space, rad = theme.radius
+  const ink = { color: c.ink }
+  const meta = { color: c.ink2, fontSize: ty.meta.fontSize }
   const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }
-  const err = { color: c.danger, fontFamily: f.sans }
+  const err = { color: c.danger }
   const doneLabel = (period: typeof query.done) => period === "24h" ? "Last 24 hours" : period === "30d" ? "Last 30 days" : period === "all" ? "All time" : "Last 7 days"
 
-  const act = async (cardId: string, payload: Record<string, unknown>) => {
-    if (!write || busyRef.current) return
+  const act = async (cardId: string, payload: Record<string, unknown>) => { if (!write || busyRef.current) return
     busyRef.current = cardId
     setBusyCard(cardId)
     setActionError(null)
-    try {
-      const failed = actionErrorMessage(await client.postAction(payload))
+    try { const failed = actionErrorMessage(await client.postAction(payload))
       if (failed) setActionError(failed)
       else refresh()
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : "Action failed")
-    } finally {
-      busyRef.current = null
+    } catch (error) { setActionError(error instanceof Error ? error.message : "Action failed")
+    } finally { busyRef.current = null
       setBusyCard(null)
     }
   }
@@ -186,8 +162,7 @@ export function BoardView({ query, onQuery, onSelect }: {
     : picker === "epic" ? epicOptions(options.epics, options.noEpic)
     : (picker === "agent" ? options.agents : options.types).map((id) => ({ id, label: id }))
   const pickerSelected = picker === "epic" ? selectedOf(query.epic) : picker === "agent" ? selectedOf(query.agent) : picker === "type" ? selectedOf(query.type) : []
-  const applyPicker = (next: string[]) => {
-    const value = next.join(",")
+  const applyPicker = (next: string[]) => { const value = next.join(",")
     if (picker === "epic") onQuery({ ...query, epic: value })
     else if (picker === "agent") onQuery({ ...query, agent: value })
     else if (picker === "type") onQuery({ ...query, type: value })
@@ -215,24 +190,20 @@ export function BoardView({ query, onQuery, onSelect }: {
         accessibilityLabel="Filter by title, ID or tag"
         placeholder="Filter by title, ID or tag"
         placeholderTextColor={c.ink3}
-        onSubmitEditing={() => {
-          const trimmed = text.trim()
+        onSubmitEditing={() => { const trimmed = text.trim()
           setText(trimmed)
           const jump = extractCardJump(trimmed)
           if (jump) onSelect(jump)
           onQuery({ ...query, q: trimmed })
         }}
-        style={{
-          height: isPhone ? theme.layout.controlHTouch : theme.layout.controlH,
+        style={{ height: isPhone ? theme.layout.controlHTouch : theme.layout.controlH,
           borderWidth: 1, borderColor: c.border, borderRadius: rad.control,
-          paddingHorizontal: sp[3], color: c.ink, backgroundColor: c.surface1,
-          fontFamily: f.sans, fontSize: ty.body.fontSize,
+          paddingHorizontal: sp[3], color: c.ink, backgroundColor: c.surface1, fontSize: ty.body.fontSize,
         }}
       />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ ...gap2, alignItems: "center" }} {...(isPhone ? { dataSet: { filterSheet: "1" } } : {})}>
         <View accessibilityRole="radiogroup" style={{ flexDirection: "row", ...gap2, alignItems: "center" }}>
-          {SCOPES.map(([id, label]) => {
-            const on = query.scope === id
+          {SCOPES.map(([id, label]) => { const on = query.scope === id
             const count = data?.counts[id] ?? (id === "all" ? data?.total ?? 0 : 0)
             return (
               <Pressable key={id} accessibilityRole="radio" {...{ dataSet: { scope: id } }} accessibilityState={{ selected: on, checked: on }} aria-checked={on} onPress={() => onQuery({ ...query, scope: id })}>
@@ -252,11 +223,11 @@ export function BoardView({ query, onQuery, onSelect }: {
             <Pill tone="neutral">{`Done ${query.done}`}</Pill>
           </Pressable>
           {doneOpen ? (
-            <View {...{ dataSet: { doneMenu: "1" } }} style={{ position: "absolute", top: "100%", left: 0, zIndex: 20, minWidth: 200, marginTop: 4, padding: sp[2], borderRadius: rad.control, backgroundColor: c.surface1, borderWidth: 1, borderColor: c.border, gap: sp[1] }}>
+            <View ref={domClass("menu")} {...{ dataSet: { doneMenu: "1" } }}>
               <Text style={{ ...meta, fontWeight: "700" }}>Done cards shown for</Text>
               {DONE_PERIODS.map((period) => (
                 <Pressable key={period} accessibilityRole="menuitemradio" accessibilityState={{ checked: query.done === period }} {...{ dataSet: { donePeriod: period } }} onPress={() => { onQuery({ ...query, done: period }); setDoneOpen(false) }}>
-                  <Text style={{ ...ink, fontWeight: query.done === period ? "700" : "500" }}>{doneLabel(period)}{data?.done?.counts?.[period] != null ? ` ${data.done.counts[period]}` : ""}</Text>
+                  <Text style={ink}>{doneLabel(period)}{data?.done?.counts?.[period] != null ? ` ${data.done.counts[period]}` : ""}</Text>
                 </Pressable>
               ))}
             </View>

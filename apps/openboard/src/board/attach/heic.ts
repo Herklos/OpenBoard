@@ -31,7 +31,7 @@ export function lightboxCaption(name: string, bytes: number, state: HeicState): 
   return {
     alt: name,
     heading: "No preview for this photo",
-    body: "This browser can't show HEIC photos. Download it to open in your photo app.",
+    body: "Can't preview HEIC here. Download to open it.",
     download: `Download photo · ${size}`,
   }
 }

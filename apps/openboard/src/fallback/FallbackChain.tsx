@@ -88,8 +88,8 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
         </ol>
       ) : (
         <div className="fb-empty">
-          <p>No fallback models. A role that hits quota or an outage stops until you resume it.</p>
-          {chips.length ? <div className="fb-sugg"><span className="meta">From other families:</span>{chips.map((m) => <button key={m} type="button" className="fb-chip" aria-label={`Add ${m}`} onClick={() => add(m)}>{m}</button>)}</div> : null}
+          <p>No fallback models.</p>
+          {chips.length ? <div className="fb-sugg"><span className="meta">Other families:</span>{chips.map((m) => <button key={m} type="button" className="fb-chip" aria-label={`Add ${m}`} onClick={() => add(m)}>{m}</button>)}</div> : null}
         </div>
       )}
       <div className="fb-add">
@@ -99,7 +99,7 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
           {...(label === "Default fallback chain" ? { "data-fallback-add": true } : {})}
           role="combobox" aria-expanded={open && options.length > 0 ? "true" : "false"} aria-controls={listId}
           aria-autocomplete="list" aria-activedescendant={open && active >= 0 && options[active] ? `${listId}-${active}` : undefined}
-          autoComplete="off" spellCheck={false} placeholder="Add model: filter, or type provider/model"
+          autoComplete="off" spellCheck={false} placeholder="provider/model"
           value={query} aria-invalid={hint?.err ? "true" : undefined}
           onChange={(e) => { setQuery(e.currentTarget.value); setOpen(true); setHint(null); setActive(-1) }}
           onFocus={() => setOpen(true)} onKeyDown={onKey}

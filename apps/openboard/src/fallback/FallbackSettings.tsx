@@ -64,13 +64,12 @@ export function FallbackSettings() {
   return (
     <section className="card fb" data-fallback-settings="" aria-labelledby="fallback-heading">
       <div className="vh" aria-live="polite">{live}</div>
-      <div className="fb-head"><h2 id="fallback-heading">Fallback models</h2><span className="pill pill-neutral">Applies to the next session</span></div>
-      <p className="fb-why">A stop on <code>quota</code>, <code>auth</code>, <code>provider_error</code>, or <code>model_unavailable</code> pauses that provider and retries the next model. Other stops suspend the role.</p>
+      <div className="fb-head"><h2 id="fallback-heading">Model & provider fallbacks</h2></div>
       {err ? <p className="fb-hint err">{err} {err.includes("Reload") ? <button type="button" className="linkish" onClick={() => { setErr(""); void loadFallback(client).then(adopt) }}>Reload</button> : null}</p> : null}
       {snap ? (
         <>
           <h3>Default chain <span>· all roles without their own</span></h3>
-          <FallbackChain label="Default fallback chain" models={snap.providers} catalog={snap.catalog} lead="Each role's own model · from .opencode/agents/<role>.md" families={snap.familyRules} bind={(el) => { if (el) scopes.current.set("default", el); else scopes.current.delete("default") }} onChange={(next, announce, focusTo) => apply(next, null, null, announce, focusTo, "default")} />
+          <FallbackChain label="Default fallback chain" models={snap.providers} catalog={snap.catalog} lead="Each role's own model" families={snap.familyRules} bind={(el) => { if (el) scopes.current.set("default", el); else scopes.current.delete("default") }} onChange={(next, announce, focusTo) => apply(next, null, null, announce, focusTo, "default")} />
           <h3>Per-role chains</h3>
           <ul className="fb-roles">
             {snap.roles.map((role) => {
@@ -86,16 +85,15 @@ export function FallbackSettings() {
                   </button>
                   {expanded ? (
                     <div className="fb-body" id={`fallback-role-${role.name}`}>
-                      {role.independentOf ? <div className="fb-note"><p>{role.name} checks {role.independentOf}&apos;s work (<code>independent_of: {role.independentOf}</code>), so it needs a different family than the one that built the card. Fallbacks in the same family are skipped for those cards.</p></div> : null}
                       {role.providers ? (
                         <>
                           <FallbackChain label={`${role.name} fallback chain`} models={role.providers} catalog={snap.catalog} lead={`${shortModel(role.model) || role.name} · ${role.name}'s own model`} warnOf={warn(role)} families={snap.familyRules} fieldId={roleAddFieldId(role.name)} bind={(el) => { if (el) scopes.current.set(role.name, el); else scopes.current.delete(role.name) }} onChange={(next, announce, focusTo) => apply(null, role.name, next, announce, focusTo, role.name)} />
-                          <div><button type="button" className="linkish" onClick={() => apply(null, role.name, null, `${role.name} uses the default chain.`, roleDisclosureId(role.name), role.name)}>Use default chain</button> <span className="fb-saved">· removes <code>roles.{role.name}.providers</code></span></div>
+                          <div><button type="button" className="linkish" onClick={() => apply(null, role.name, null, `${role.name} uses the default chain.`, roleDisclosureId(role.name), role.name)}>Use default chain</button></div>
                         </>
                       ) : (
                         <>
                           <p className="meta">{snap.providers.length ? `Falls back to ${snap.providers.map(shortModel).join(" → ")}.` : "Nothing to fall back to yet."}</p>
-                          <div><button type="button" className="btn btn-secondary" onClick={() => apply(null, role.name, snap.providers.slice(), `${role.name} now has its own chain.`, roleAddFieldId(role.name), role.name)}>Use own chain</button> <span className="fb-saved">starts as a copy of the default chain</span></div>
+                          <div><button type="button" className="btn btn-secondary" onClick={() => apply(null, role.name, snap.providers.slice(), `${role.name} now has its own chain.`, roleAddFieldId(role.name), role.name)}>Use own chain</button></div>
                         </>
                       )}
                     </div>

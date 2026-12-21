@@ -231,7 +231,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
     await chrome.send("Page.navigate", { url: "about:blank" })
     await chrome.until('location.href === "about:blank"')
     await chrome.send("Page.navigate", { url: `${base}/#/product/context&t=${web.token}` })
-    assert.equal(await chrome.until('location.pathname === "/product/context" && document.body.innerText.includes("OpenBoard is a local-first board")'), true, "hash-boot deep link #/product/context navigates to /product/context")
+    assert.equal(await chrome.until('location.pathname === "/product/context" && (document.body.innerText.includes("OpenBoard is a local-first board") || (document.getElementById("pitch")?.value || "").includes("OpenBoard is a local-first board"))'), true, "hash-boot deep link #/product/context navigates to /product/context")
     await assertNoErrors(chrome, "Expo hash-boot deep link", cdpErrors)
 
     // Full 6-configuration matrix (1440/820/390 x dark/light) across all 10 routes + paired card detail open/close on Board
@@ -242,7 +242,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
         for (const route of ROUTES) {
           const expoNeed = [...route.shared, ...route.expoOnly]
           await chrome.send("Page.navigate", { url: `${base}${route.expo}` })
-          const expoReady = await chrome.until(`document.body && document.querySelector('[data-testid="app-shell"]') && getComputedStyle(document.querySelector('[data-testid="app-shell"]')).backgroundColor === ${JSON.stringify(scheme.bg)} && ${expoNeed.map((s) => `document.body.innerText.includes(${JSON.stringify(s)})`).join(" && ")}`)
+          const expoReady = await chrome.until(`(() => { if (!document.body || !document.querySelector('[data-testid="app-shell"]')) return false; if (getComputedStyle(document.querySelector('[data-testid="app-shell"]')).backgroundColor !== ${JSON.stringify(scheme.bg)}) return false; const all = document.body.innerText + " " + [...document.querySelectorAll("input,textarea")].map((e) => e.value).join(" "); return ${expoNeed.map((s) => `all.includes(${JSON.stringify(s)})`).join(" && ")}; })()`)
           assert.equal(expoReady, true, `Expo ${vp.name} ${scheme.name} ${route.name} renders live fixture content`)
           if (route.name === "stats") {
             const matched = await chrome.until(expoFinishedCardsExpr(2))
