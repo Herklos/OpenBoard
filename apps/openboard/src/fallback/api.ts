@@ -106,11 +106,14 @@ export async function saveFallback(client: ApiClient, snapshot: FallbackSnapshot
 
 type PollItem = { requestId?: string; state?: string; message?: string; code?: string; error?: { message?: string; code?: string } | string }
 
-export async function resumeRole(client: ApiClient, role: string, model?: string, until?: string): Promise<{ ok: boolean; reason: string; code?: string; queued?: boolean }> {
-  const result = await client.postAction({ action: "runner_resume", role, ...(model ? { model } : {}), ...(until ? { until } : {}) })
-  if (result.status === 200) return { ok: true, reason: "" }
-  const id = result.requestId
-  if (result.status !== 202 || !id) return { ok: false, reason: result.outcome || `action ${result.status}`, ...(result.code ? { code: result.code } : {}) }
+export async function resumeRole(client: ApiClient, role: string, model?: string, until?: string, existingId?: string): Promise<{ ok: boolean; reason: string; code?: string; queued?: boolean; requestId?: string }> {
+  let id = existingId
+  if (!id) {
+    const result = await client.postAction({ action: "runner_resume", role, ...(model ? { model } : {}), ...(until ? { until } : {}) })
+    if (result.status === 200) return { ok: true, reason: "" }
+    id = result.requestId
+    if (result.status !== 202 || !id) return { ok: false, reason: result.outcome || `action ${result.status}`, ...(result.code ? { code: result.code } : {}) }
+  }
   for (let i = 0; i < 150; i++) {
     await new Promise((d) => setTimeout(d, 80))
     let item: PollItem | undefined
@@ -125,7 +128,7 @@ export async function resumeRole(client: ApiClient, role: string, model?: string
     const code = item.code || (typeof err === "object" ? err?.code : undefined)
     return { ok: false, reason: item.message || (typeof err === "string" ? err : err?.message) || "rejected", ...(code ? { code } : {}) }
   }
-  return { ok: false, code: "timeout", reason: "timed out waiting for the board writer" }
+  return { ok: false, code: "timeout", reason: "timed out waiting for the board writer", requestId: id }
 }
 
 export async function postStall(client: ApiClient, body: Record<string, unknown>): Promise<{ status: number; outcome: string; requestId?: string; code?: string }> {

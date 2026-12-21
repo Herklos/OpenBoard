@@ -82,10 +82,21 @@ test("PitchEditor advances base version on live ack when newer edits are present
   assert.match(source, /sent\.current && fieldsMatch\(context, sent\.current\)/)
   assert.match(source, /version\.current = context\.version \?\? version\.current/)
   assert.match(source, /synced\.current = next; sent\.current = null; setSaving\(false\)/)
-  const ack = source.slice(source.indexOf("sent.current && fieldsMatch(context, sent.current)"))
-  const block = ack.slice(0, ack.indexOf("if (!live.dirty)"))
+  const effect = source.slice(source.indexOf("useEffect(() => { if (!context) return"))
+  const ackAt = effect.indexOf("sent.current && fieldsMatch(context, sent.current)")
+  const liveAt = effect.indexOf("reconcilePitchLive")
+  assert.ok(ackAt >= 0 && liveAt >= 0 && ackAt < liveAt)
+  const block = effect.slice(ackAt, liveAt)
   assert.ok(block.indexOf("version.current = context.version") < block.indexOf("sent.current = null"))
   assert.ok(block.indexOf("synced.current = next") < block.indexOf("sent.current = null"))
+})
+
+test("PitchEditor save uses a monotonic id so an older poll cannot clear a newer save", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/PitchEditor.tsx", import.meta.url), "utf8")
+  assert.match(source, /saveId\.current/)
+  assert.match(source, /const ticket = \+\+saveId\.current/)
+  assert.match(source, /if \(ticket !== saveId\.current\) return/)
+  assert.equal((source.match(/ticket !== saveId\.current/g) || []).length >= 3, true)
 })
 
 test("live refresh with the same Context version preserves a dirty Pitch draft", () => {

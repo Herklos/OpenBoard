@@ -1,8 +1,3 @@
-/**
- * Web-only Animated stand-in. OpenBoard does not animate on web; react-native-screens
- * and expo-router Toast only need createAnimatedComponent / Value / timing / View.
- * Keeps the full react-native-web Animated graph out of the Expo web bundle.
- */
 import React from "react"
 import Image from "react-native-web/dist/exports/Image"
 import ScrollView from "react-native-web/dist/exports/ScrollView"
@@ -10,35 +5,21 @@ import Text from "react-native-web/dist/exports/Text"
 import View from "react-native-web/dist/exports/View"
 
 class Value {
-  constructor(value = 0) {
-    this._value = value
-  }
-  setValue(value) {
-    this._value = value
-  }
+  constructor(value = 0) { this._value = value }
+  setValue(value) { this._value = value }
   setOffset() {}
   flattenOffset() {}
   extractOffset() {}
-  addListener() {
-    return "0"
-  }
+  addListener() { return "0" }
   removeListener() {}
   removeAllListeners() {}
-  stopAnimation(callback) {
-    callback?.(this._value)
-  }
-  resetAnimation(callback) {
-    callback?.(this._value)
-  }
-  interpolate() {
-    return this
-  }
+  stopAnimation(callback) { callback?.(this._value) }
+  resetAnimation(callback) { callback?.(this._value) }
+  interpolate() { return this }
   animate() {}
   stopTracking() {}
   track() {}
-  __getValue() {
-    return this._value
-  }
+  __getValue() { return this._value }
 }
 
 class ValueXY {
@@ -54,50 +35,30 @@ class ValueXY {
   setOffset() {}
   flattenOffset() {}
   extractOffset() {}
-  stopAnimation(callback) {
-    callback?.({ x: this.x.__getValue(), y: this.y.__getValue() })
-  }
-  resetAnimation(callback) {
-    callback?.({ x: this.x.__getValue(), y: this.y.__getValue() })
-  }
-  addListener() {
-    return "0"
-  }
+  stopAnimation(callback) { callback?.({ x: this.x.__getValue(), y: this.y.__getValue() }) }
+  resetAnimation(callback) { callback?.({ x: this.x.__getValue(), y: this.y.__getValue() }) }
+  addListener() { return "0" }
   removeListener() {}
-  getLayout() {
-    return { left: this.x, top: this.y }
-  }
-  getTranslateTransform() {
-    return [{ translateX: this.x }, { translateY: this.y }]
-  }
+  getLayout() { return { left: this.x, top: this.y } }
+  getTranslateTransform() { return [{ translateX: this.x }, { translateY: this.y }] }
 }
 
 const empty = {
-  start(callback) {
-    callback?.({ finished: true })
-  },
+  start(callback) { callback?.({ finished: true }) },
   stop() {},
   reset() {},
   _startNativeLoop() {},
-  _isUsingNativeDriver() {
-    return false
-  },
+  _isUsingNativeDriver() { return false },
 }
 
 function snap(value, config) {
   return {
     ...empty,
     start(callback) {
-      if (value && typeof value.setValue === "function" && config && "toValue" in config) {
-        value.setValue(config.toValue)
-      }
+      if (value && typeof value.setValue === "function" && config && "toValue" in config) value.setValue(config.toValue)
       callback?.({ finished: true })
     },
   }
-}
-
-function createAnimatedComponent(Component) {
-  return Component
 }
 
 const Animated = {
@@ -112,7 +73,7 @@ const Animated = {
   stagger: () => empty,
   loop: (animation) => animation || empty,
   event: () => () => {},
-  createAnimatedComponent,
+  createAnimatedComponent: (Component) => Component,
   View,
   Text,
   Image,

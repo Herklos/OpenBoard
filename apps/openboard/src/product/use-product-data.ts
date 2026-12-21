@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, type ContextPayload, type ContextSuggestion, type DecisionItem, type RuleItem, type RulesPayload, type SignalItem, type StatsPayload } from "@openboard/api"
+import type { ContextPayload, ContextSuggestion, DecisionItem, RuleItem, RulesPayload, SignalItem, StatsPayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { actionResultError, buildStatsSummary, normalizeStatsSince, summarizeContextRules, type ProductScreen, type StatsSince, type StatsSummary } from "./model"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed"
-}
-
-function ignored(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "aborted"
-}
 
 export type ProductData = {
   loading: boolean
@@ -27,10 +19,13 @@ export type ProductData = {
   pendingCount: number
   busyId: string | null
   actionError: string | null
+  rowErrors: Record<string, string>
+  contextVersion: number
+  rulesVersion: number
   refresh: () => void
-  decide: (id: string, action: "suggestion.approve" | "suggestion.refuse") => Promise<void>
+  decide: (id: string, action: string, body?: Record<string, unknown>) => Promise<boolean>
   deleteNote: (id: string) => Promise<void>
-  postSignal: (id: string, body: Record<string, unknown>) => Promise<void>
+  postSignal: (id: string, body: Record<string, unknown>) => Promise<boolean>
 }
 
 export function useProductData(screen: ProductScreen, signalStatus: string, decisionStatus: string): ProductData {
@@ -49,6 +44,9 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
   const [pendingCount, setPendingCount] = useState(0)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
+  const [contextVersion, setContextVersion] = useState(0)
+  const [rulesVersion, setRulesVersion] = useState(0)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown> | undefined) | null>(null)
   const busyRef = useRef<string | null>(null)
   const contextHold = useRef<ContextPayload | null>(null)
@@ -76,20 +74,17 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         if (!live || id !== reqId) return
         contextHold.current = body
         setContext(body)
+        setContextVersion(body.version ?? 0)
         setPendingCount(summarizeContextRules(body, rulesHold.current).pendingSuggestionCount)
       })
-      if (screen === "context") {
-        jobs.push(contextJob.catch((reason: unknown) => {
-          if (!live || id !== reqId || ignored(reason)) throw reason
+      jobs.push(contextJob.catch((reason: unknown) => {
+        if (aborted(reason) || !live || id !== reqId) throw reason
+        if (screen === "context") {
           contextHold.current = null
           setContext(null)
           throw reason instanceof Error && reason.message ? reason : new Error("Could not load context.")
-        }))
-      } else {
-        jobs.push(contextJob.catch((reason: unknown) => {
-          if (ignored(reason)) throw reason
-        }))
-      }
+        }
+      }))
       if (screen === "signals") {
         jobs.push(client.getSignals({ status: signalStatus, signal }).then((body) => {
           if (!live || id !== reqId) return
@@ -111,6 +106,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
           setRules(body.rules ?? [])
           setRuleSuggestions(body.suggestions ?? [])
           setRuleRefused(body.refused ?? [])
+          setRulesVersion(body.versionNum ?? 0)
           setPendingCount(summarizeContextRules(contextHold.current ?? {}, body).pendingSuggestionCount)
         }))
       }
@@ -120,8 +116,8 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         setLoading(false)
         notifyRecovered()
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) return
+        setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
       })
@@ -141,36 +137,64 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     }
   }, [client, booted, screen, signalStatus, decisionStatus])
 
-  const postBody = useCallback(async (id: string, body: Record<string, unknown>) => {
-    if (busyRef.current) return
+  const postBody = useCallback(async (id: string, body: Record<string, unknown>, row = false) => {
+    if (busyRef.current) return false
     busyRef.current = id
     setBusyId(id)
     setActionError(null)
+    if (row) setRowErrors((prev) => (prev[id] ? { ...prev, [id]: "" } : prev))
     try {
       const result = await client.postAction(body)
       const failed = actionResultError(result)
       if (failed) {
-        setActionError(failed)
-        return
+        const stale = result.code === "stale" || /stale|changed since/i.test(`${result.outcome || ""}${failed}`)
+        const target = String((body.expect as { target?: string } | undefined)?.target || "")
+        const msg = stale ? `${target === "rule" ? "Rules" : "Context"} changed since you opened this. Reload` : failed
+        if (row) setRowErrors((prev) => ({ ...prev, [id]: msg }))
+        else setActionError(msg)
+        return false
       }
+      if (row) setRowErrors((prev) => { if (!prev[id]) return prev; const next = { ...prev }; delete next[id]; return next })
       loadRef.current?.()
+      return true
     } catch (reason: unknown) {
-      setActionError(message(reason))
+      const msg = errMsg(reason)
+      if (row) setRowErrors((prev) => ({ ...prev, [id]: msg }))
+      else setActionError(msg)
+      return false
     } finally {
       busyRef.current = null
       setBusyId(null)
     }
   }, [client])
 
-  const decide = useCallback(async (id: string, action: "suggestion.approve" | "suggestion.refuse") => {
-    await postBody(id, { action, id })
-  }, [postBody])
+  const decide = useCallback(async (id: string, action: string, body: Record<string, unknown> = {}) => {
+    const ok = await postBody(id, { action, id, ...body }, true)
+    if (!ok) return false
+    const target = String((body.expect as { target?: string } | undefined)?.target || "")
+    const kind = action === "suggestion.note" ? "note" : action === "suggestion.cancel_revision" ? "cancel" : action === "suggestion.restore" ? "restore" : "gone"
+    const pendingOf = async (): Promise<ContextSuggestion[]> => {
+      if (target === "rule" || (!target && [...(rulesHold.current?.suggestions ?? []), ...(rulesHold.current?.refused ?? [])].some((row) => row.id === id))) {
+        return (await client.getRules()).suggestions ?? []
+      }
+      return (await client.getContext()).suggestions ?? []
+    }
+    for (let i = 0; i < 20; i++) {
+      const left = await pendingOf()
+      const hit = left.find((row) => row.id === id)
+      const ready = kind === "note" || kind === "cancel" ? hit?.status === (kind === "note" ? "revising" : "pending") : kind === "restore" ? Boolean(hit) : !hit
+      if (ready) break
+      await new Promise((resolve) => setTimeout(resolve, 150))
+    }
+    loadRef.current?.()
+    return true
+  }, [postBody, client])
 
   const deleteNote = useCallback(async (id: string) => {
     await postBody(id, { action: "note_delete", id })
   }, [postBody])
 
-  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, pendingCount, busyId, actionError, refresh, decide, deleteNote, postSignal: postBody }
+  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, pendingCount, busyId, actionError, rowErrors, contextVersion, rulesVersion, refresh, decide, deleteNote, postSignal: postBody }
 }
 
 export type StatsData = {
@@ -203,8 +227,8 @@ export function useStatsData(since: StatsSince): StatsData {
         setError(null)
         setLoading(false)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) return
+        setError(errMsg(reason))
         setLoading(false)
       })
     }

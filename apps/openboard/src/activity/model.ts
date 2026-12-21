@@ -17,7 +17,7 @@ export type FetchedSessionLog = { next: number; lines: SessionLogLine[]; reset?:
 export type SessionLogEntry =
   | { kind: "text"; id: string; text: string }
   | { kind: "reasoning"; id: string; text: string; ms?: number }
-  | { kind: "tool"; id: string; tool: string; status: string; target?: string; ms?: number; exit?: number; err?: string; input?: string; output?: string; diff?: string }
+  | { kind: "tool"; id: string; tool: string; status: string; target?: string; ms?: number; exit?: number; err?: string; input?: string; output?: string; diff?: string; cmd?: string }
   | { kind: "step"; id: string; n: number; tokens?: { input?: number; output?: number }; cost?: number }
   | { kind: "cap"; id: string }
 
@@ -187,7 +187,7 @@ export function parseSessionLogEntries(lines: SessionLogLine[]): SessionLogEntry
       continue
     }
     if (line.type === "tool") {
-      const next = { kind: "tool" as const, id: line.id, tool: line.tool, status: line.status, ...defined({ target: line.target, ms: line.ms, exit: line.exit, err: line.err, input: line.input, output: line.output, diff: line.diff }) }
+      const next = { kind: "tool" as const, id: line.id, tool: line.tool, status: line.status, ...defined({ target: line.target, ms: line.ms, exit: line.exit, err: line.err, input: line.input, output: line.output, diff: line.diff, cmd: line.cmd }) }
       if (at === undefined) { index.set(key, entries.length); entries.push(next) }
       else if (entries[at]?.kind === "tool") entries[at] = { ...entries[at], ...next } as SessionLogEntry
       continue

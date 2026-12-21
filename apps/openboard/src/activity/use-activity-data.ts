@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type ActivityPayload, type ActivityRow, type BoardSessionLog, type SessionLogLine, type SessionLogPage } from "@openboard/api"
-import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { beginLoad, beginLoadMore, createActivityLoadState, finishLoadMore, mergeFetchedSessionLog, mergeSessionLogLines, type ActivityQueryState } from "./model"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed"
-}
-
-function ignored(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "aborted"
-}
 
 export type ActivityData = {
   page: ActivityPayload | null
@@ -68,8 +60,8 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
         setError(null)
         setLoading(false)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) return
+        setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
       })
@@ -104,8 +96,8 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
       setPage((prev) => prev ? { ...prev, cursor: next.cursor } : next)
       setError(null)
     }).catch((reason: unknown) => {
-      if (token !== loadState.current.generation || loadState.current.moreToken !== token || ignored(reason)) return
-      setError(message(reason))
+      if (token !== loadState.current.generation || loadState.current.moreToken !== token || aborted(reason)) return
+      setError(errMsg(reason))
     }).finally(() => {
       if (moreAbort.current === request) moreAbort.current = null
       loadState.current = finishLoadMore(loadState.current, token)
@@ -224,7 +216,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       if (mode === "replace") drain()
       else if (merged.retryMore) pull(session, "more")
     }).catch((reason: unknown) => {
-      if (id !== reqRef.current || ignored(reason)) return
+      if (id !== reqRef.current || aborted(reason)) return
       setLoading(false)
       setLoadingMore(false)
       if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
@@ -238,7 +230,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
         setError(null)
         return
       }
-      setError(message(reason))
+      setError(errMsg(reason))
       setStatus((prev) => (prev === "ready" ? prev : "error"))
     })
     return () => { request.abort() }

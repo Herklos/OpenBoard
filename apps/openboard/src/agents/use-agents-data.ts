@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, type LiveAgent, type Snapshot } from "@openboard/api"
-import { registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import type { LiveAgent, Snapshot } from "@openboard/api"
+import { aborted, errMsg, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { extractAgentsSummary, fallbackCountsFor, formatRunnerEvents, type AgentsSummary, type RunnerEventLine } from "./model"
 
@@ -54,8 +54,8 @@ export function useAgentsData() {
         setError(null)
         setLoading(false)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || reason instanceof ApiError && reason.kind === "aborted") return
-        setError(reason instanceof Error ? reason.message : "Request failed")
+        if (!live || id !== reqId || aborted(reason)) return
+        setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
       })

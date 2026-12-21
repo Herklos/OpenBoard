@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
-import { notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { actionErrorMessage, createActionGuard, fetchOlderCardEvents, mergeCardEvents, timelineAfterEventsPage } from "./card-model"
 import { useInstances } from "../instances/context"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed"
-}
-
-function ignored(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "aborted"
-}
 
 function liveCardEvent(value: unknown, cardId: string): CardEvent | null {
   if (!value || typeof value !== "object") return null
@@ -68,8 +60,8 @@ function useTokenResource<T>(
         setLoading(false)
         notifyRecovered()
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) return
+        setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
       })
@@ -109,7 +101,7 @@ export type CardDetailModel = {
   busy: string | null
   refresh: () => void
   loadOlder: () => void
-  runAction: (payload: Record<string, unknown>) => Promise<boolean>
+  runAction: (payload: Record<string, unknown>) => Promise<{ ok: boolean; status?: number }>
 }
 
 export function useCardDetail(cardId: string | null): CardDetailModel {
@@ -195,7 +187,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         setStatus("ready")
         settleError()
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
+        if (!live || id !== reqId || aborted(reason)) return
         recordDone = true
         if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
           hideEventsError = true
@@ -205,7 +197,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
           settleError()
           return
         }
-        recordMsg = message(reason)
+        recordMsg = errMsg(reason)
         setError(recordMsg)
         if (initial) setStatus((prev) => (prev === "ready" ? prev : "error"))
         settleError()
@@ -223,9 +215,9 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         setTruncated(nextTimeline.truncated)
         settleError()
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
+        if (!live || id !== reqId || aborted(reason)) return
         eventsDone = true
-        eventsMsg = message(reason)
+        eventsMsg = errMsg(reason)
         if (initial) setTruncated(false)
         if (!hideEventsError) setError((prev) => recordMsg ?? prev ?? eventsMsg)
         settleError()
@@ -271,31 +263,31 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       setTruncated(result.hasMore)
       olderAfterRef.current = result.nextAfter ?? 0
     }).catch((reason: unknown) => {
-      if (ctrl.signal.aborted || activeCardRef.current !== cardId || ignored(reason)) return
-      setActionError(message(reason))
+      if (ctrl.signal.aborted || activeCardRef.current !== cardId || aborted(reason)) return
+      setActionError(errMsg(reason))
     })
   }, [client, cardId, truncated])
 
   const runAction = useCallback(async (payload: Record<string, unknown>) => {
     const startedFor = actionGuard.current.start(activeCardRef.current)
-    if (!startedFor) return false
+    if (!startedFor) return { ok: false }
     setBusy(typeof payload.action === "string" ? payload.action : "action")
     setActionError(null)
     const current = () => activeCardRef.current === startedFor
     try {
       const result = await client.postAction(payload)
-      if (!current()) return false
+      if (!current()) return { ok: false }
       const failed = actionErrorMessage(result)
       if (failed) {
         setActionError(failed)
-        return false
+        return { ok: false, status: result.status }
       }
       loadRef.current?.(false)
-      return true
+      return { ok: true, status: result.status }
     } catch (reason) {
-      if (!current()) return false
-      setActionError(message(reason))
-      return false
+      if (!current()) return { ok: false }
+      setActionError(errMsg(reason))
+      return { ok: false }
     } finally {
       actionGuard.current.finish(startedFor, activeCardRef.current)
       if (current()) setBusy(null)

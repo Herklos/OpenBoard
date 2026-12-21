@@ -1,0 +1,120 @@
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { Platform, Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native"
+import { domClass } from "../../web-attrs"
+import { useRouter, usePathname } from "expo-router"
+import { bindNewOpen, NewCardDialog } from "./NewCardDialog"
+import { Orchestrator } from "./Orchestrator"
+import { SearchDialog } from "./SearchDialog"
+import { useShellMeta } from "./shell-meta"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { StallBanner } from "../../fallback"
+import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
+import { useInstances } from "../../instances/context"
+import { statusBadge } from "../../instances/store"
+import { useTheme, useViewport } from "../../theme"
+import { Dialog, Pill } from "../ui"
+import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
+
+type ShellPanel = "" | "search" | "new" | "help" | "orchestrator"
+
+function RestartStrip() {
+  const [on, setOn] = useState(recoveryRestarting)
+  useLayoutEffect(() => subscribeRecovery(() => setOn(recoveryRestarting())), [])
+  if (!on) return null
+  return <Text testID="restart" accessibilityRole="alert">Server restarted. Reloading…</Text>
+}
+
+function GhostBtn(props: { label: string; "aria-label"?: string; onPress: () => void; testID?: string; disabled?: boolean; color?: string; weight?: TextStyle["fontWeight"]; role?: "button" | "link" }) {
+  const { theme } = useTheme()
+  return (
+    <Pressable accessibilityRole={props.role ?? "button"} accessibilityLabel={props["aria-label"] ?? props.label}
+      accessibilityState={props.disabled != null ? { disabled: props.disabled } : undefined}
+      disabled={props.disabled} testID={props.testID} onPress={props.onPress}
+      style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2], opacity: props.disabled ? 0.45 : undefined }}>
+      <Text style={{ color: props.color ?? theme.colors.ink, fontWeight: props.weight ?? "600" }}>{props.label}</Text>
+    </Pressable>
+  )
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { theme } = useTheme()
+  const viewport = useViewport()
+  const insets = useSafeAreaInsets()
+  const pathname = usePathname()
+  const router = useRouter()
+  const { active, status } = useInstances()
+  const { needs, write } = useShellMeta()
+  const [panel, setPanel] = useState<ShellPanel>("")
+  const [hydrated, setHydrated] = useState(false)
+  useLayoutEffect(() => { setHydrated(true) }, [])
+  useEffect(() => bindNewOpen(() => setPanel("new")), [])
+  const badge = statusBadge(status)
+  const tab = resolveActiveTab(pathname)
+  const items = getNavItems(viewport.navMode, Platform.OS)
+  const phone = viewport.navMode === "tabs"
+  const go = (href: NavItem["href"]) => router.replace(href)
+  const touch = theme.layout.controlHTouch
+  const { colors, space, radius, layout } = theme
+  const row = theme.typography.row
+  const card = theme.typography.card
+  const meta = theme.typography.meta
+  const brand = (
+    <Pressable accessibilityRole="button" accessibilityLabel="OpenBoard" onPress={() => go("/board")} style={{ minHeight: touch, justifyContent: "center" }}>
+      <Text style={{ color: colors.ink, fontSize: card.fontSize, lineHeight: card.lineHeight, fontWeight: "700" }}>OpenBoard</Text>
+    </Pressable>
+  )
+  const statusPill = <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
+  const tools = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: space[1] }}>
+      <GhostBtn label="Search" onPress={() => setPanel("search")} />
+      <GhostBtn label="New" testID="new" disabled={!write} onPress={() => { if (write) setPanel("new") }} />
+      <GhostBtn label="Ask" aria-label="Ask the orchestrator" onPress={() => setPanel("orchestrator")} />
+    </View>
+  )
+  const tabRow = (phoneBar: boolean) => (
+    <View accessibilityRole="tablist" style={{ flexDirection: "row", alignItems: "center", gap: phoneBar ? 0 : space[1], flexWrap: phoneBar ? "nowrap" : "wrap", ...(phoneBar ? { flex: 1 } : {}) }}>
+      {items.map((item) => {
+        const selected = item.key === tab
+        const label = item.key === "needs" && needs > 0 ? `${item.label} ${needs}` : item.label
+        const pad = phoneBar ? space[1] : space[3]
+        const box: ViewStyle = { flex: phoneBar ? 1 : undefined, minHeight: touch, minWidth: phoneBar ? 0 : touch, paddingHorizontal: pad, alignItems: "center", justifyContent: "center", borderRadius: radius.control, backgroundColor: selected ? colors.accentSoft : colors.bg }
+        return (
+          <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{ selected }} aria-selected={selected} accessibilityLabel={label} onPress={() => go(item.href)} style={box}>
+            <Text style={{ textAlign: "center", color: selected ? colors.accent : colors.ink2, fontSize: row.fontSize, lineHeight: row.lineHeight, fontWeight: selected ? "700" : "500" }}>{label}</Text>
+          </Pressable>
+        )
+      })}
+    </View>
+  )
+  const barStyle: ViewStyle = { paddingTop: insets.top, paddingHorizontal: phone ? space[4] : layout.pagePadX, minHeight: layout.barH + insets.top, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface1, flexDirection: "row", alignItems: "center", gap: space[3] }
+  const endRow: ViewStyle = { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: phone ? space[1] : space[2] }
+  const productOn = tab === null && pathname.includes("/product")
+  return (
+    <View testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={barStyle}>
+        {brand}
+        {phone ? <View style={endRow}>{tools}{statusPill}</View> : (
+          <>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: space[2], flexShrink: 1 }}>
+              <Text numberOfLines={1} style={{ color: colors.ink2, fontSize: meta.fontSize }}>{active.name}</Text>
+              {statusPill}
+            </View>
+            <View style={endRow}>
+              {tools}
+              {tabRow(false)}
+              <GhostBtn label="Product" role="link" color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
+            </View>
+          </>
+        )}
+      </View>
+      <View style={{ flex: 1 }}><RestartStrip /><StallBanner />{children}</View>
+      <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help">
+        <Text>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</Text>
+      </Dialog>
+      <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
+      <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
+      <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
+      {phone ? <View style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingHorizontal: space[2], borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface1 }}>{tabRow(true)}</View> : null}
+    </View>
+  )
+}

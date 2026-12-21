@@ -49,7 +49,7 @@ test("search dialog lets Tab move focus and needs actions stay write-gated", () 
   assert.doesNotMatch(shell, /homeScreen/)
   assert.match(shell, /key\.toLowerCase\(\) === "j"/)
   assert.match(shell, /openPanel\("orchestrator"\)/)
-  assert.match(shell, /hydrated \? "app-shell"/)
+  assert.match(shell, /hydrated \? \{ "data-testid": "app-shell" \}/)
   assert.match(shell, /orchestrator/)
   assert.match(shell, /ask-bar/)
   assert.match(shell, /<Dialog open=\{panel === "help"/)
@@ -131,14 +131,14 @@ test("restart banner stays up until a delayed recovery refresh settles", async (
   unsub()
 })
 
-test("restart banner clears after a failed recovery refresh settles", async () => {
+test("restart banner stays up after a failed recovery refresh", async () => {
   const stop = registerRecoveryJob(async () => {
     throw new Error("refresh failed")
   })
   noteStreamReset()
   assert.equal(recoveryRestarting(), true)
   await new Promise((resolve) => setTimeout(resolve, 20))
-  assert.equal(recoveryRestarting(), false)
+  assert.equal(recoveryRestarting(), true)
   stop()
   const activity = readFileSync(new URL("../../apps/openboard/src/activity/use-activity-data.ts", import.meta.url), "utf8")
   assert.match(activity, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)

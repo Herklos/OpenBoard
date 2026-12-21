@@ -312,7 +312,7 @@ test("card detail clears the note after success and keeps the ready error banner
   const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
   const roadmap = readFileSync(new URL("../../apps/openboard/src/board/RoadmapView.tsx", import.meta.url), "utf8")
   assert.match(sheet, /if \(actions\.length === 0\) \{ setNoteFor\(""\); setNote\(cardId \? failedReject\.get\(cardId\) \?\? "" : ""\) \}/)
-  assert.match(sheet, /if \(!ok\) return\s+failedReject\.delete\(cardId\)\s+setNoteFor\(""\); setNote\(""\)/)
+  assert.match(sheet, /if \(!result\.ok \|\| result\.status !== 200\) return\s+failedReject\.delete\(cardId\)\s+setNoteFor\(""\); setNote\(""\)/)
   assert.match(sheet, /const failedReject = new Map/)
   assert.match(sheet, /noteTrim \|\| \(asRetry && noteNeed\(action\) \? remembered : ""\)/)
   assert.match(hook, /if \(seenCardRef\.current !== cardId\) \{[\s\S]*setStatus\(cardId \? "loading" : "idle"\)\s+setRecord\(null\)\s+setEvents\(\[\]\)\s+setTruncated\(false\)\s+setError\(null\)\s+setActionError\(null\)\s+setBusy\(null\)/)
@@ -441,8 +441,10 @@ test("share polling waits for matching name and normalized query", () => {
   assert.equal(shouldDropLocalAfterShare({ name: "Bugs", query: "scope=bugs" }, updated), true)
   assert.equal(stale.some((x) => x.name === "Bugs"), true)
   const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
-  assert.match(source, /shouldDropLocalAfterShare\(\{ name: want, query: wantQuery \}, list\)/)
+  assert.match(source, /shouldConfirmBoardSave\(\{ name: want, query: wantQuery \}, list/)
   assert.match(source, /load\(row\.name, undefined, row\.query\)/)
+  assert.match(source, /load\(trimmed, undefined, row\.query, afterRev\)/)
+  assert.match(source, /status === 409/)
 })
 
 test("shareLocal preserves a newer browser copy with the same name and a different query", () => {

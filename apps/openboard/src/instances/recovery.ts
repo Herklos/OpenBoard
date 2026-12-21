@@ -2,6 +2,10 @@ import type { BoardLiveEvent } from "@openboard/api"
 
 export type LiveNote = BoardLiveEvent | { type: "poll" }
 
+export const errMsg = (error: unknown) => error instanceof Error ? error.message : "Request failed"
+export const aborted = (error: unknown) =>
+  Boolean(error && typeof error === "object" && (error as { kind?: string }).kind === "aborted")
+
 type Job = () => Promise<unknown>
 const jobs = new Set<Job>()
 const ears = new Set<(event: LiveNote) => void>()
@@ -58,11 +62,11 @@ export function noteStreamReset() {
   restarting = true
   waiting = true
   emit()
-  const pending = [...jobs].map((job) => Promise.resolve().then(() => job()).catch((error: unknown) => error))
-  void Promise.all(pending).then(() => {
+  const pending = [...jobs].map((job) => Promise.resolve().then(() => job()).then(() => true).catch(() => false))
+  void Promise.all(pending).then((oks) => {
     if (ticket !== flight) return
     waiting = false
-    restarting = false
+    if (oks.every(Boolean)) restarting = false
     emit()
   })
 }

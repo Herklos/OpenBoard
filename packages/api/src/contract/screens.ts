@@ -118,6 +118,9 @@ export type ContextSuggestion = {
   title?: string
   field?: string | null
   ref?: string | null
+  source?: string
+  batch?: string | null
+  baseVersion?: number
 }
 
 export type ContextPayload = {
@@ -136,6 +139,7 @@ export type RuleItem = { id: string; text: string; scope?: string; source?: stri
 
 export type RulesPayload = {
   version?: string
+  versionNum?: number
   rules?: RuleItem[]
   suggestions?: ContextSuggestion[]
   refused?: ContextSuggestion[]

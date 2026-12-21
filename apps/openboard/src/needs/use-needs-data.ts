@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, type InboxItem, type NeedItem, type NeedsSuggestions, type SettledView } from "@openboard/api"
+import type { InboxItem, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
-import { refreshShellMeta, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, refreshShellMeta, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed"
-}
-
-function ignored(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "aborted"
-}
 
 export type NeedsData = {
   writeMode: boolean
@@ -74,8 +66,8 @@ export function useNeedsData(): NeedsData {
         setError(null)
         setLoading(false)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) return
+        setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
       })
@@ -115,7 +107,7 @@ export function useNeedsData(): NeedsData {
       refreshShellMeta()
       return true
     } catch (reason) {
-      if (!ignored(reason)) setActionError(message(reason))
+      if (!aborted(reason)) setActionError(errMsg(reason))
       return false
     } finally {
       guard.current.finish(started, key)

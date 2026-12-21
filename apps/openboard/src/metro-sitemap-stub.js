@@ -15,4 +15,16 @@ export function createBaseStackProps() { return {} }
 export function createBaseTabProps() { return {} }
 export function createNativeStackProps() { return {} }
 export function enableLegacyHeaderAppearance() {}
+export function maybeHideSplashScreen() {}
+export function hide() {}
+export function hideAsync() { return Promise.resolve() }
+export function preventAutoHideAsync() { return Promise.resolve() }
+export function cancelSplashScreenAnimationFrame() {}
+export function _internal_maybeHideAsync() { return Promise.resolve(false) }
+export function _internal_preventAutoHideAsync() { return Promise.resolve(false) }
+export function setStatusBarStyle() {}
+export function setStatusBarHidden() {}
+export function setStatusBarNetworkActivityIndicatorVisible() {}
+export function setStatusBarBackgroundColor() {}
+export function setStatusBarTranslucent() {}
 export default function StubRoute() { return null }

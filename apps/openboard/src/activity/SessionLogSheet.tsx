@@ -1,93 +1,80 @@
 import { useState } from "react"
-import { Pressable, ScrollView, Text, View } from "react-native"
-import { Button, Dialog, Pill } from "../components/ui"
-import { useTheme, useViewport } from "../theme"
+import { Dialog } from "../components/ui"
+import { useViewport } from "../theme"
 import { formatCostUsd, formatDurationMs, LEGACY_SESSION_NOTICE, parseSessionLogEntries, sessionGateNotice, type SessionLogEntry } from "./model"
 import { useSessionLog } from "./use-activity-data"
 
+const copyText = (text: string) => { void navigator.clipboard?.writeText(text) }
+const blk = (label: string, text?: string) => text ? (
+  <div className="blk" key={label}>
+    <div className="bh">{label}<button type="button" className="copy" onClick={() => copyText(text)}>Copy</button></div>
+    <pre>{text}</pre>
+  </div>
+) : null
+const stepBits = (entry: Extract<SessionLogEntry, { kind: "step" }>) =>
+  [`Step ${entry.n}`, entry.tokens?.input ? `${entry.tokens.input} in` : "", entry.tokens?.output ? `${entry.tokens.output} out` : "", typeof entry.cost === "number" ? formatCostUsd(entry.cost) : ""].filter(Boolean).join(" · ")
+
 export function SessionLogSheet({ sessionId, onClose }: { sessionId: string | null; onClose: () => void }) {
-  const { theme } = useTheme()
   const { detailMode } = useViewport()
   const log = useSessionLog(sessionId)
   const [openFor, setOpenFor] = useState(sessionId)
   const [open, setOpen] = useState<Record<string, boolean>>({})
-  if (openFor !== sessionId) {
-    setOpenFor(sessionId)
-    setOpen({})
-  }
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
+  if (openFor !== sessionId) { setOpenFor(sessionId); setOpen({}) }
   const head = log.page?.head
   const entries = parseSessionLogEntries(log.lines)
   const meta = head ? [head.role, head.model, head.state, head.steps ? `${head.steps} steps` : "", typeof head.cost === "number" ? formatCostUsd(head.cost) : ""].filter(Boolean).join(" · ") : ""
   const notice = log.page ? sessionGateNotice(log.page.gates) : ""
+  const toggle = (key: string) => setOpen((prev) => ({ ...prev, [key]: !prev[key] }))
+  const render = (entry: SessionLogEntry) => {
+    const key = `${entry.kind}:${entry.id}`, opened = open[key] === true
+    if (entry.kind === "text") return <p key={key}>{entry.text}</p>
+    if (entry.kind === "step") return <p key={key} className="ms">{stepBits(entry)}</p>
+    if (entry.kind === "cap") return null
+    if (entry.kind === "reasoning") {
+      return (
+        <div key={key}>
+          <button type="button" className="tr" aria-expanded={opened ? "true" : "false"} onClick={() => toggle(key)}>{opened ? "Hide thinking" : "Thinking"}{typeof entry.ms === "number" ? ` · ${formatDurationMs(entry.ms)}` : ""}</button>
+          {opened ? <div className="tb">{entry.text}</div> : null}
+        </div>
+      )
+    }
+    const command = entry.cmd || (entry.tool === "bash" ? entry.target : "") || ""
+    return (
+      <div key={key} className="tc" data-st={entry.status === "error" ? "error" : "done"}>
+        <button type="button" className="tc-row" aria-expanded={opened ? "true" : "false"} onClick={() => toggle(key)}>{[entry.tool, command || entry.target, entry.input].filter(Boolean).join(" ")}{typeof entry.ms === "number" ? ` ${formatDurationMs(entry.ms)}` : ""}</button>
+        {opened ? (
+          <div className="pn">
+            {blk("Command", command || undefined)}
+            {blk("Input", entry.input)}
+            {blk("Output", entry.output)}
+            {blk("Diff", entry.diff)}
+            {typeof entry.exit === "number" ? <p className="sln">exit {entry.exit}</p> : null}
+            {entry.err ? <p className="er">{entry.err}</p> : null}
+          </div>
+        ) : null}
+      </div>
+    )
+  }
 
   return (
     <Dialog open={sessionId !== null} asSheet={detailMode === "sheet"} onClose={onClose} title={sessionId ? "Session log" : "Log"} testID="session-log">
-      <ScrollView style={{ maxHeight: 480, flexGrow: 0 }} contentContainerStyle={{ gap: theme.space[2] }}>
-        {meta ? <Text style={muted}>{meta}</Text> : null}
-        {log.page?.readOnly ? <Text style={muted}>Thinking and tool output are hidden on read-only links.</Text> : null}
-        {log.page?.legacy ? <Text style={muted}>{LEGACY_SESSION_NOTICE}</Text> : null}
-        {notice ? <Text style={muted}>{notice}</Text> : null}
-        {log.status === "loading" ? <Text style={muted}>Loading…</Text> : null}
-        {log.status === "missing" ? <Text style={ink}>This log is no longer on the board.</Text> : null}
-        {log.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{log.error}</Text> : null}
-        {entries.map((entry) => (
-          <LogEntry key={`${entry.kind}:${entry.id}`} entry={entry} opened={open[`${entry.kind}:${entry.id}`] === true} onToggle={() => {
-            const key = `${entry.kind}:${entry.id}`
-            setOpen((prev) => ({ ...prev, [key]: !prev[key] }))
-          }} />
-        ))}
+      <div className="slg" style={{ maxHeight: 480, overflow: "auto" }}>
+        {meta ? <p className="meta">{meta}</p> : null}
+        {log.page?.readOnly ? <p className="meta">Thinking and tool output are hidden on read-only links.</p> : null}
+        {log.page?.legacy ? <p className="meta">{LEGACY_SESSION_NOTICE}</p> : null}
+        {notice ? <p className="meta">{notice}</p> : null}
+        {log.status === "loading" ? <p className="meta">Loading…</p> : null}
+        {log.status === "missing" ? <p>This log is no longer on the board.</p> : null}
+        {log.error ? <p role="alert" className="hot">{log.error}</p> : null}
+        {entries.map(render)}
         {log.page?.capped || entries.some((entry) => entry.kind === "cap") ? (
-          <Text style={muted}>Log capped at 2 MB. Later tool calls are listed without output.</Text>
+          <p className="meta">Log capped at 2 MB. Later tool calls are listed without output.</p>
         ) : null}
-        <View style={{ flexDirection: "row", gap: theme.space[2] }}>
-          <Button size="sm" variant="secondary" disabled={log.loading || log.loadingMore} onPress={log.refresh}>Refresh</Button>
-          {log.more ? <Button size="sm" variant="ghost" disabled={log.loading || log.loadingMore} onPress={log.loadMore}>Load more</Button> : null}
-        </View>
-      </ScrollView>
+        <div className="row">
+          <button type="button" className="btn btn-secondary btn-sm" disabled={log.loading || log.loadingMore} onClick={log.refresh}>Refresh</button>
+          {log.more ? <button type="button" className="btn btn-ghost btn-sm" disabled={log.loading || log.loadingMore} onClick={log.loadMore}>Load more</button> : null}
+        </div>
+      </div>
     </Dialog>
-  )
-}
-
-function LogEntry({ entry, opened, onToggle }: { entry: SessionLogEntry; opened: boolean; onToggle: () => void }) {
-  const { theme } = useTheme()
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
-  if (entry.kind === "text") return <Text style={ink}>{entry.text}</Text>
-  if (entry.kind === "step") {
-    const tokens = entry.tokens
-    const bits = [`Step ${entry.n}`, tokens?.input ? `${tokens.input} in` : "", tokens?.output ? `${tokens.output} out` : "", typeof entry.cost === "number" ? formatCostUsd(entry.cost) : ""].filter(Boolean)
-    return <Text style={muted}>{bits.join(" · ")}</Text>
-  }
-  if (entry.kind === "cap") return null
-  if (entry.kind === "reasoning") {
-    return (
-      <View>
-        <Pressable accessibilityRole="button" accessibilityLabel="Toggle reasoning details" accessibilityState={{ expanded: opened }} onPress={onToggle}><Text style={muted}>{opened ? "Hide thinking" : "Thinking"}{typeof entry.ms === "number" ? ` · ${formatDurationMs(entry.ms)}` : ""}</Text></Pressable>
-        {opened ? <Text style={ink}>{entry.text}</Text> : null}
-      </View>
-    )
-  }
-  const tone = entry.status === "error" ? "danger" : entry.status === "running" ? "warn" : "ok"
-  return (
-    <View style={{ gap: 4 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Toggle ${entry.tool} details`} accessibilityState={{ expanded: opened }} onPress={onToggle} style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
-        <Pill tone={tone}>{entry.status}</Pill>
-        <Text style={ink}>{entry.tool}</Text>
-        {entry.target ? <Text style={muted}>{entry.target}</Text> : null}
-        {typeof entry.ms === "number" ? <Text style={muted}>{formatDurationMs(entry.ms)}</Text> : null}
-      </Pressable>
-      {entry.kind === "tool" && (entry.input || entry.output) ? <Text style={ink}>{[entry.input, entry.output].filter(Boolean).join("\n")}</Text> : null}
-      {opened ? (
-        <View style={{ gap: 4 }}>
-          {typeof entry.exit === "number" ? <Text style={muted}>exit {entry.exit}</Text> : null}
-          {entry.err ? <Text style={{ color: theme.colors.danger, fontFamily: theme.fonts.sans }}>{entry.err}</Text> : null}
-          {entry.input ? <Text style={muted}>{entry.input}</Text> : null}
-          {entry.output ? <Text style={ink}>{entry.output}</Text> : null}
-          {entry.diff ? <Text style={muted}>{entry.diff}</Text> : null}
-        </View>
-      ) : null}
-    </View>
   )
 }

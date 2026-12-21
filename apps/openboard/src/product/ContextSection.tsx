@@ -5,21 +5,27 @@ import { Button, Card, Dialog } from "../components/ui"
 import { useTheme } from "../theme"
 import { ContextDraftPanels } from "./ContextDraft"
 import { PitchEditor } from "./PitchEditor"
-import { ruleStatusMark, suggestionSummary } from "./model"
+import { SuggestionRows } from "./SuggestionRows"
+import { ruleStatusMark } from "./model"
 import { contextNoteMode } from "./pitch-model"
 import { textOf, type ContextExtra } from "./context-model"
 
-export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, onDecide, onDeleteNote, onSaved }: { context: (ContextPayload & ContextExtra) | null
+export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, rowErrors, contextVersion, rulesVersion, onDecide, onDeleteNote, onSaved }: {
+  context: (ContextPayload & ContextExtra) | null
   rules: RuleItem[]
   ruleSuggestions?: ContextSuggestion[]
   ruleRefused?: ContextSuggestion[]
   writeMode: boolean
   busyId?: string | null
   actionError?: string | null
-  onDecide: (id: string, action: "suggestion.approve" | "suggestion.refuse") => void
+  rowErrors?: Record<string, string>
+  contextVersion: number
+  rulesVersion: number
+  onDecide: (id: string, action: string, body?: Record<string, unknown>) => void | Promise<boolean>
   onDeleteNote?: (id: string) => void
   onSaved?: () => void
-}) { const { theme } = useTheme()
+}) {
+  const { theme } = useTheme()
   const [draftError, setDraftError] = useState("")
   const [pending, setPending] = useState<ContextNote | null>(null)
   const deleteOpener = useRef<HTMLButtonElement | null>(null)
@@ -40,19 +46,6 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
   const saved = () => onSaved?.()
   const closeDelete = () => { const node = deleteOpener.current; setPending(null); queueMicrotask(() => node?.focus()) }
   const remove = () => { if (!pending) return; const id = pending.id; setPending(null); onDeleteNote?.(id) }
-  const actions = (id: string) => writeMode
-    ? <View style={{ flexDirection: "row", gap: 8 }}><Button size="sm" disabled={busy} onPress={() => { if (!busy) onDecide(id, "suggestion.approve") }}>Accept</Button><Button size="sm" variant="secondary" disabled={busy} onPress={() => { if (!busy) onDecide(id, "suggestion.refuse") }}>Refuse</Button></View>
-    : <Text style={muted}>Read-only.</Text>
-  const list = (heading: string, rows: ContextSuggestion[], emptyLabel: string, showError?: boolean) => (
-    <Card>
-      <Text style={title}>{heading}</Text>
-      {showError && actionError ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{actionError}</Text> : null}
-      {rows.map((row) => <View key={row.id}><Text style={ink}>{suggestionSummary(row)}</Text>{actions(row.id)}</View>)}
-      {rows.length ? null : <Text style={muted}>{emptyLabel}</Text>}
-    </Card>
-  )
-  const refused = (heading: string, rows?: ContextSuggestion[]) =>
-    (rows ?? []).length ? <Card><Text style={title}>{heading}</Text>{rows!.map((row) => <Text key={row.id} style={muted}>{suggestionSummary(row)}</Text>)}</Card> : null
 
   return (
     <View style={{ gap: theme.space[2] }} {...{ dataSet: { context: "1" } }}>
@@ -98,6 +91,9 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
               <button type="button" className="btn btn-danger" aria-label="Delete note" onClick={remove}>Delete note</button>
             </div>
           </Dialog>
+          {actionError ? <p role="alert" className="hot">{actionError}</p> : null}
+          <SuggestionRows mode="context" rows={pendingRows} refused={context?.refused ?? []} write={writeMode} busyId={busyId} version={contextVersion} errors={rowErrors} onAct={onDecide} />
+          <SuggestionRows mode="rules" rows={ruleSuggestions ?? []} refused={ruleRefused ?? []} write={writeMode} busyId={busyId} version={rulesVersion} errors={rowErrors} onAct={onDecide} />
         </div>
       ) : (
         <>
@@ -120,12 +116,16 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
             ))}
             {notes.length ? null : <Text style={muted}>No notes.</Text>}
           </Card>
+          <Card>
+            <Text style={title}>Pending suggestions</Text>
+            <SuggestionRows mode="context" rows={pendingRows} refused={context?.refused ?? []} write={writeMode} busyId={busyId} version={contextVersion} errors={rowErrors} onAct={onDecide} />
+          </Card>
+          <Card>
+            <Text style={title}>Rule suggestions</Text>
+            <SuggestionRows mode="rules" rows={ruleSuggestions ?? []} refused={ruleRefused ?? []} write={writeMode} busyId={busyId} version={rulesVersion} errors={rowErrors} onAct={onDecide} />
+          </Card>
         </>
       )}
-      {list("Pending suggestions", pendingRows, "No pending suggestions.", true)}
-      {refused("Refused", context?.refused)}
-      {list("Rule suggestions", ruleSuggestions ?? [], "No rule suggestions.")}
-      {refused("Refused rules", ruleRefused)}
       <Card>
         <Text style={title}>Rules</Text>
         {rules.map((rule) => (

@@ -39,6 +39,7 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
   const version = useRef(0)
   const synced = useRef<ContextFields>(EMPTY)
   const dirty = useRef(false)
+  const saveId = useRef(0)
   const fieldsRef = useRef(fields)
   fieldsRef.current = fields
   const ink = { color: theme.colors.ink }
@@ -52,18 +53,19 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
 
   useEffect(() => { if (!context) return
     const next = fromContext(context)
-    const live = reconcilePitchLive({ version: version.current, saved: synced.current.pitch, draft: fieldsRef.current.pitch,
-      dirty: dirty.current || Boolean(sent.current), error: null,
-    }, { version: context.version ?? 0, pitch: next.pitch })
-    version.current = live.version
-    if (live.error) setError(live.error)
-    if (sent.current && fieldsMatch(context, sent.current)) { const keep = !fieldsMatch(fieldsRef.current, sent.current)
+    if (sent.current && fieldsMatch(context, sent.current)) {
+      const keep = !fieldsMatch(fieldsRef.current, sent.current)
       version.current = context.version ?? version.current
       synced.current = next; sent.current = null; setSaving(false)
       if (!keep) { dirty.current = false; setFields(next) }
       setLoaded(true)
       return
     }
+    const live = reconcilePitchLive({ version: version.current, saved: synced.current.pitch, draft: fieldsRef.current.pitch,
+      dirty: dirty.current || Boolean(sent.current), error: null,
+    }, { version: context.version ?? 0, pitch: next.pitch })
+    version.current = live.version
+    if (live.error) setError(live.error)
     if (!live.dirty) { synced.current = next; setFields(next) }
     setLoaded(true)
   }, [context])
@@ -87,9 +89,11 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
     }
     setFields(next)
     if (contextProblemsOf(next).length) return
+    const ticket = ++saveId.current
     setSaving(true); setError(""); setReceipt("")
     sent.current = next
     try { const result = await client.postAction(contextEditPayload(version.current, next))
+      if (ticket !== saveId.current) return
       if (result.status !== 200 && result.status !== 202) { sent.current = null; setSaving(false)
         setError(result.sentence || result.outcome || FAIL)
         return
@@ -98,7 +102,10 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
       setReceipt(`Saved · ${String(c.getHours()).padStart(2, "0")}:${String(c.getMinutes()).padStart(2, "0")}`)
       window.setTimeout(() => { if (!sent.current) setReceipt("") }, 3000)
       await new Promise((r) => setTimeout(r, 0))
-      for (let t0 = Date.now(); Date.now() - t0 < 12_000;) { const fresh = await client.getContext() as Ctx
+      for (let t0 = Date.now(); Date.now() - t0 < 12_000;) {
+        if (ticket !== saveId.current) return
+        const fresh = await client.getContext() as Ctx
+        if (ticket !== saveId.current) return
         if (fieldsMatch(fresh, next)) { const keep = !fieldsMatch(fieldsRef.current, next)
           version.current = fresh.version ?? version.current
           const landed = fromContext(fresh)
@@ -109,8 +116,11 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
         }
         await new Promise((r) => setTimeout(r, 200))
       }
+      if (ticket !== saveId.current) return
       setError("Save is still waiting on the server"); setSaving(false); sent.current = null
-    } catch (reason) { sent.current = null; setSaving(false)
+    } catch (reason) {
+      if (ticket !== saveId.current) return
+      sent.current = null; setSaving(false)
       setError(reason instanceof Error ? reason.message : FAIL)
     }
   }

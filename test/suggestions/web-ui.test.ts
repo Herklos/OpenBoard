@@ -58,7 +58,7 @@ test("suggestion rows approve, refuse, note and restore, and stay axe-clean", { 
   }
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
-  const url = `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`
+  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
   const text = async () => String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
   try {
     await page.send("Page.navigate", { url })
@@ -81,7 +81,7 @@ test("suggestion rows approve, refuse, note and restore, and stay axe-clean", { 
     await page.read(`document.querySelector("[data-suggestion='${ids.rule}'] button").click(); true`)
     await waitFor(async () => readdirHas(boardDir), { timeout: 10_000, interval: 50 })
     await drain()
-    const approved = await waitFor(async () => !(await page.read(`document.querySelector("[data-suggestion='${ids.rule}']")`)) && (await text()).includes("Docs snippets use fish"), { timeout: 20_000, interval: 100 })
+    const approved = await waitFor(async () => !(await page.read(`Boolean(document.querySelector("[data-suggestion='${ids.rule}']"))`)) && (await text()).includes("Docs snippets use fish"), { timeout: 20_000, interval: 100 })
     assert.equal(approved, true, await text())
     await page.read(`document.querySelector("[data-suggestion='${ids.focus}'] button[aria-expanded]").click(); true`)
     await page.read(`document.querySelector("#${ids.focus}-note").value = "Say review, not rewrite"; document.querySelector("#${ids.focus}-note").dispatchEvent(new Event("input", { bubbles: true })); true`)
@@ -148,14 +148,14 @@ test("Approve all N approves every suggestion in a scan batch", { skip: skip(fin
     }
   })()
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
     const ready = await waitFor(async () => String(await page.read(`document.body.innerText`) ?? "").includes("Approve all 2"), { timeout: 30_000, interval: 80 })
     assert.equal(ready, true, String(await page.read(`document.body.innerText`) ?? ""))
     await page.read(`(() => { const button = [...document.querySelectorAll("button")].find((item) => item.textContent === "Approve all 2"); button.click(); return true })()`)
     const applied = await waitFor(async () => {
       const pitch = String(await page.read(`document.querySelector("#pitch")?.value || ""`) ?? "")
       const focus = String(await page.read(`document.querySelector("#focus")?.value || ""`) ?? "")
-      const left = await page.read(`document.querySelector("[data-suggestion]")`)
+      const left = await page.read(`Boolean(document.querySelector("[data-suggestion]"))`)
       const stale = String(await page.read(`document.body.innerText`) ?? "").includes("Context changed")
       return pitch === "Pitch from the scan" && focus === "Focus from the scan" && !left && !stale
     }, { timeout: 30_000, interval: 100 })

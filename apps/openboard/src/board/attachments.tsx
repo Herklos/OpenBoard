@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
 import { useShellMeta } from "../components/shell/shell-meta"
@@ -17,11 +17,14 @@ export const attachmentLightboxOpen = () => lightboxOpen
 
 const auth = (token: string): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {})
 const errMsg = (reason: unknown) => reason instanceof Error ? reason.message : "request failed"
-const fg: CSSProperties = { color: "#fff" }
-const lbBtn: CSSProperties = { ...fg, background: "transparent", border: "1px solid #fff", padding: "6px 12px" }
-const lbShell: CSSProperties = { position: "fixed", inset: 0, zIndex: 50, background: "#000b", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 12, ...fg }
 const attUrl = (sha: string) => `/api/attachment/${encodeURIComponent(sha)}`
 const attGet = (sha: string, token: string) => fetch(attUrl(sha), { headers: auth(token) })
+const fg = { color: "#fff" }
+const lbShell = { position: "fixed" as const, inset: 0, zIndex: 50, background: "#000", display: "flex", flexDirection: "column" as const, alignItems: "center", justifyContent: "center", gap: 12, ...fg }
+const lbBtnStyle = { ...fg, background: "transparent", border: "1px solid #fff", padding: "6px 12px" }
+const lbBtn = (label: string, onClick: () => void, extra?: Record<string, string>) => (
+  <button type="button" style={lbBtnStyle} onClick={onClick} {...extra}>{label}</button>
+)
 
 function putFile(file: File, token: string): Promise<{ sha256: string }> {
   return new Promise((resolve, reject) => {
@@ -71,12 +74,7 @@ function postDetach(id: string, sha: string, token: string): void {
   }).catch(() => {})
 }
 
-const missIcon = (
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-    <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="9" cy="9" r="2" />
-    <path d="m21 15-3.5-3.5L12 17l-2.5-2.5L3 21" /><path d="M3 3l18 18" />
-  </svg>
-)
+const missIcon = <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M3 3h18v18H3zM9 9h.01M3 21l6-6 3 3 4-4 5 5M3 3l18 18" /></svg>
 
 const xBtn = (name: string, onClick: () => void) => (
   <button type="button" className="att-x" aria-label={`Remove ${name}`} onClick={onClick}>×</button>
@@ -88,19 +86,28 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingF
   const hostRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => { onChange(rows); onBusy?.(rows.some((row) => row.state === "up")) }, [rows])
   const take = (list: FileList | File[] | null) => {
-    const file = list instanceof FileList ? list[0] : list?.[0]
-    if (!file || rows.some((row) => row.name === file.name && row.state === "up")) return
-    const bad = (note: string) => setRows((prev) => prev.filter((row) => row.name !== file.name).concat([{ name: file.name, state: "bad", note, bytes: file.size }]))
-    if (file.size > MAX_FILE_BYTES) return bad("Over 10 MB")
-    if (!attachmentCountOk(rows)) return bad("Too many files")
-    if (!attachmentBytesOk(rows, file.size)) return bad("Over 25 MB total")
-    onBusy?.(true)
-    setRows((prev) => prev.filter((row) => !(row.name === file.name && row.state !== "done")).concat([{ name: file.name, state: "up", bytes: file.size }]))
-    putFile(file, token).then((body) => {
-      setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "done", sha256: body.sha256, bytes: file.size } : row))
-    }).catch(() => {
-      setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "bad", note: "Upload failed" } : row))
-    })
+    const files = list instanceof FileList ? [...list] : [...(list ?? [])]
+    if (!files.length) return
+    let working = rows.slice()
+    const uploads: File[] = []
+    for (const file of files) {
+      if (working.some((row) => row.name === file.name && row.state === "up")) continue
+      const mark = (note: string) => { working = working.filter((row) => row.name !== file.name).concat([{ name: file.name, state: "bad", note, bytes: file.size }]) }
+      if (file.size > MAX_FILE_BYTES) { mark("Over 10 MB"); continue }
+      if (!attachmentCountOk(working)) { mark("Too many files"); continue }
+      if (!attachmentBytesOk(working, file.size)) { mark("Over 25 MB total"); continue }
+      working = working.filter((row) => !(row.name === file.name && row.state !== "done")).concat([{ name: file.name, state: "up", bytes: file.size }])
+      uploads.push(file)
+    }
+    if (uploads.length) onBusy?.(true)
+    setRows(working)
+    for (const file of uploads) {
+      putFile(file, token).then((body) => {
+        setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "done", sha256: body.sha256, bytes: file.size } : row))
+      }).catch(() => {
+        setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "bad", note: "Upload failed" } : row))
+      })
+    }
   }
   useEffect(() => {
     if (!WEB || !hostRef.current) return
@@ -110,7 +117,7 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingF
   const hint = attachmentHint(rows)
   return (
     <div ref={hostRef} data-drop="Drop to attach">
-      <input data-attach type="file" aria-label="Attach a file" disabled={rows.filter((row) => row.state !== "bad").length >= MAX_FILES} ref={(node) => {
+      <input data-attach type="file" multiple aria-label="Attach a file" disabled={rows.filter((row) => row.state !== "bad").length >= MAX_FILES} ref={(node) => {
         if (!node) return
         const pull = () => { if (!node.files?.length) return; take(node.files); node.value = "" }
         node.addEventListener("change", pull)
@@ -229,23 +236,42 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
     }
   }, [])
   const could = (verb: string, msg: string) => setError(`Could not ${verb}: ${msg}`)
-  const attachFile = (file: File) => {
-    if (!write || file.size > MAX_FILE_BYTES) return
-    if (rows.length >= MAX_FILES) { setError(ATT_ERR_TOO_MANY); return }
-    if (rows.reduce((sum, row) => sum + (row.bytes ?? 0), 0) + file.size > MAX_RECORD_BYTES) { setError(ATT_ERR_OVER_RECORD); return }
-    setError(null)
-    putFile(file, token).then((body) => {
-      setAdded((prev) => prev.some((row) => row.sha256 === body.sha256) ? prev : prev.concat([{ sha256: body.sha256, name: file.name, type: file.type, bytes: file.size }]))
-      const drop = () => setAdded((prev) => prev.filter((row) => row.sha256 !== body.sha256))
-      void client.postAction({ action: "attach", id, files: [{ sha256: body.sha256, name: file.name }] }).then((result) => {
-        const failed = actionErrorMessage(result)
-        if (failed) { drop(); could("attach", failed) }
-      }).catch((reason: unknown) => { drop(); could("attach", errMsg(reason)) })
-    }).catch(() => setError("Could not upload file"))
+  const upRef = useRef({ n: 0, bytes: 0 })
+  const attachFiles = (list: File[]) => {
+    if (!write || !list.length) return
+    let n = rows.length + upRef.current.n
+    let bytes = rows.reduce((sum, row) => sum + (row.bytes ?? 0), 0) + upRef.current.bytes
+    for (const file of list) {
+      if (file.size > MAX_FILE_BYTES) continue
+      if (n >= MAX_FILES) { setError(ATT_ERR_TOO_MANY); break }
+      if (bytes + file.size > MAX_RECORD_BYTES) { setError(ATT_ERR_OVER_RECORD); break }
+      n += 1; bytes += file.size; upRef.current.n += 1; upRef.current.bytes += file.size
+      setError(null)
+      putFile(file, token).then((body) => {
+        upRef.current.n -= 1; upRef.current.bytes -= file.size
+        cancelDetach(pendingRef.current, body.sha256)
+        dropGone(body.sha256)
+        setAdded((prev) => prev.some((row) => row.sha256 === body.sha256) ? prev : prev.concat([{ sha256: body.sha256, name: file.name, type: file.type, bytes: file.size }]))
+        const drop = () => setAdded((prev) => prev.filter((row) => row.sha256 !== body.sha256))
+        void client.postAction({ action: "attach", id, files: [{ sha256: body.sha256, name: file.name }] }).then((result) => {
+          const failed = actionErrorMessage(result)
+          if (failed) { drop(); could("attach", failed) }
+        }).catch((reason: unknown) => { drop(); could("attach", errMsg(reason)) })
+      }).catch(() => { upRef.current.n -= 1; upRef.current.bytes -= file.size; setError("Could not upload file") })
+    }
   }
   useEffect(() => {
+    const present = new Set(files.map((file) => file.sha256))
+    setGone((prev) => {
+      let trim = false
+      const next = new Set<string>()
+      for (const sha of prev) { if (present.has(sha)) next.add(sha); else trim = true }
+      return trim ? next : prev
+    })
+  }, [files])
+  useEffect(() => {
     if (!WEB || !hostRef.current || !write) return
-    return bindSurfaceFiles(hostRef.current, { readOnly: () => !write, onFiles: (list) => { const file = list[0]; if (file) attachFile(file) } })
+    return bindSurfaceFiles(hostRef.current, { readOnly: () => !write, onFiles: (list) => attachFiles(list) })
   }, [write, id, rows, token, client])
   if (!WEB) return null
   const undo = (sha?: string) => {
@@ -256,13 +282,13 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   undoRef.current = undo
   const fireDetach = (target: string) => {
     if (!liveRef.current) { postDetach(id, target, token); return }
-    // Keep the SHA in `gone` until props.files drops it (legacy `hidden`).
     tick()
     const fail = (msg: string) => { dropGone(target); could("remove", msg); tick() }
     void client.postAction({ action: "detach", id, sha256: target }).then((result) => {
       const failed = actionErrorMessage(result)
       if (failed) fail(failed)
-      else setAdded((prev) => prev.filter((file) => file.sha256 !== target))
+      // Keep the SHA in `gone` until the server list drops it (or undo/reattach).
+      else if (goneRef.current.has(target)) setAdded((prev) => prev.filter((file) => file.sha256 !== target))
     }).catch((reason: unknown) => fail(errMsg(reason)))
   }
   const remove = (sha: string) => {
@@ -319,7 +345,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
           {rm(file)}
         </div>
       ))}
-      {write ? <input data-attach type="file" aria-label="Add attachment" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) attachFile(file) }} /> : null}
+      {write ? <input data-attach type="file" multiple aria-label="Add attachment" onChange={(event) => { const list = event.target.files ? [...event.target.files] : []; event.target.value = ""; attachFiles(list) }} /> : null}
       {[...pendingRef.current.keys()].map((sha) => <button key={sha} type="button" data-toast-undo={sha} onClick={() => undo(sha)}>Undo</button>)}
       {error ? <p role="alert" className="fb-hint err">{error}</p> : null}
       {current ? (
@@ -329,7 +355,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
             <div className="att-fallback" style={fg}>
               <h3 style={fg}>{currentCopy?.heading}</h3>
               <p style={fg}>{currentCopy?.body}</p>
-              <button type="button" style={lbBtn} onClick={download}>{currentCopy?.download}</button>
+              {lbBtn(currentCopy?.download || "Download", download)}
             </div>
           ) : previews[current.sha256] ? <img className="lb" src={previews[current.sha256]} alt={currentCopy?.alt ?? current.name} /> : <span style={fg}>{current.name}</span>}
           {currentCopy?.line ? (
@@ -339,9 +365,9 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
             </p>
           ) : null}
           <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" data-lb-next style={lbBtn} onClick={() => setLight(((light ?? 0) + 1) % shots.length)}>Next</button>
-            <button type="button" style={lbBtn} onClick={download}>Download</button>
-            <button type="button" data-lb-close style={lbBtn} onClick={() => setLight(null)}>Close</button>
+            {lbBtn("Next", () => setLight(((light ?? 0) + 1) % shots.length), { "data-lb-next": "" })}
+            {lbBtn("Download", download)}
+            {lbBtn("Close", () => setLight(null), { "data-lb-close": "" })}
           </div>
         </div>
       ) : null}

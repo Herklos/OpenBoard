@@ -44,6 +44,10 @@ export function shouldDropLocalAfterShare(row: ViewRow, boardRows: ViewRow[]): b
   return boardRows.some((item) => item.name === row.name && norm(item.query) === norm(row.query))
 }
 
+export function shouldConfirmBoardSave(row: ViewRow, boardRows: ViewRow[], rev: string, baseRev?: string): boolean {
+  return shouldDropLocalAfterShare(row, boardRows) && (baseRev == null || rev !== baseRev)
+}
+
 export function shouldConfirmBoardDelete(goneName: string, boardRows: ViewRow[]): boolean {
   return !boardRows.some((row) => row.name === goneName)
 }

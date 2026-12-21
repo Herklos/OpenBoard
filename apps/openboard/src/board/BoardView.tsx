@@ -85,14 +85,15 @@ export function BoardView({ query, onQuery, onSelect }: { query: Required<BoardQ
   stageRef.current = stage
 
   useEffect(() => { if (Platform.OS !== "web") return
-    const onKey = (event: KeyboardEvent) => { const target = event.target instanceof Element ? event.target : null
-      if (target?.closest("input, textarea, [contenteditable='true']")) return
-      if (event.metaKey || event.ctrlKey || event.altKey) return
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null
+      if (target?.closest("input, textarea, [contenteditable='true']") || event.metaKey || event.ctrlKey || event.altKey) return
       if (document.querySelector('[role="dialog"]') || target?.closest('[role="dialog"]')) return
       const stages = columnsRef.current.map((column) => column.stage)
-      if (phoneRef.current && (event.key === "ArrowRight" || event.key === "ArrowLeft")) { event.preventDefault()
-        const index = Math.max(0, stages.indexOf(stageRef.current))
-        const next = stages[index + (event.key === "ArrowRight" ? 1 : -1)]
+      const key = event.key
+      if (phoneRef.current && (key === "ArrowRight" || key === "ArrowLeft")) {
+        event.preventDefault()
+        const next = stages[Math.max(0, stages.indexOf(stageRef.current)) + (key === "ArrowRight" ? 1 : -1)]
         if (!next) return
         setPicked(next)
         setCurrentId(columnsRef.current.find((column) => column.stage === next)?.cards[0]?.id ?? null)
@@ -100,20 +101,16 @@ export function BoardView({ query, onQuery, onSelect }: { query: Required<BoardQ
       }
       if (window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 599) return
       const rows = () => (window.innerWidth <= 599 ? columnsRef.current.filter((column) => column.stage === stageRef.current) : columnsRef.current).flatMap((column) => column.cards)
-      if (event.key === "j" || event.key === "ArrowDown") { event.preventDefault()
-        const list = rows()
-        setCurrentId((prev) => list[Math.min(list.length - 1, Math.max(0, list.findIndex((card) => card.id === prev) + 1))]?.id ?? prev)
-        try { if (!sessionStorage.getItem("openboard-list-hint")) { sessionStorage.setItem("openboard-list-hint", "1")
-            setHint(true)
-          }
-        } catch { /* private */ }
-      } else if (event.key === "k" || event.key === "ArrowUp") { event.preventDefault()
-        const list = rows()
-        setCurrentId((prev) => { const index = list.findIndex((card) => card.id === prev)
-          return list[Math.max(0, index < 0 ? 0 : index - 1)]?.id ?? prev
+      if (key === "j" || key === "ArrowDown" || key === "k" || key === "ArrowUp") {
+        event.preventDefault()
+        const list = rows(), down = key === "j" || key === "ArrowDown"
+        setCurrentId((prev) => {
+          const i = list.findIndex((card) => card.id === prev)
+          return list[down ? Math.min(list.length - 1, Math.max(0, i + 1)) : Math.max(0, i < 0 ? 0 : i - 1)]?.id ?? prev
         })
-      } else if (event.key === "Enter") { setCurrentId((prev) => { if (prev) onSelectRef.current(prev); return prev })
-      } else if (event.key === "Escape") setCurrentId(null)
+        if (down) try { if (!sessionStorage.getItem("openboard-list-hint")) { sessionStorage.setItem("openboard-list-hint", "1"); setHint(true) } } catch { /* private */ }
+      } else if (key === "Enter") setCurrentId((prev) => { if (prev) onSelectRef.current(prev); return prev })
+      else if (key === "Escape") setCurrentId(null)
     }
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)

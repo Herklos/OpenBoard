@@ -8,6 +8,7 @@ import {
   mergeViewQuery,
   norm,
   shouldConfirmBoardDelete,
+  shouldConfirmBoardSave,
   shouldDropLocalAfterShare,
   type ViewRow,
 } from "./views-model"
@@ -52,20 +53,28 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const hdr = () => ({ headers: { Authorization: `Bearer ${token}` } })
   const here = () => (web() && typeof location !== "undefined" ? norm(location.search.slice(1)) : "")
   const putMine = (next: Row[]) => { localStorage.setItem(LOCAL, JSON.stringify(next)); setMine(next) }
-  const fail = (result: any) => { const failed = actionErrorMessage(result); if (failed) setViewError(failed); return failed }
-  const load = (want?: string, gone?: string, wantQuery?: string) => {
+  const fail = (result: any) => {
+    const failed = actionErrorMessage(result)
+    if (failed) setViewError(failed)
+    if (result?.status === 409 || result?.code === "stale") void load()
+    return failed
+  }
+  const load = (want?: string, gone?: string, wantQuery?: string, afterRev?: string) => {
     if (!token) return Promise.resolve({ rev: "", list: [] as Row[] })
     return (async () => {
       for (let i = 0, n = want || gone ? 100 : 40; i < n; i++) {
         try {
           const body = await fetch("/api/views", hdr()).then((r) => r.json()) as { saved?: Row[]; rev?: string }
           const list = body.saved ?? []
+          const nextRev = body.rev ?? ""
           const ready = want
-            ? wantQuery != null ? shouldDropLocalAfterShare({ name: want, query: wantQuery }, list) : list.some((x) => x.name === want)
+            ? wantQuery != null
+              ? shouldConfirmBoardSave({ name: want, query: wantQuery }, list, nextRev, afterRev)
+              : list.some((x) => x.name === want)
             : gone ? shouldConfirmBoardDelete(gone, list) : true
           if (ready || i === n - 1) {
-            setSaved(list); setRev(body.rev ?? ""); setLoaded(true)
-            return { rev: body.rev ?? "", list }
+            setSaved(list); setRev(nextRev); setLoaded(true)
+            return { rev: nextRev, list }
           }
         } catch { /* retry */ }
         await new Promise((r) => setTimeout(r, 50))
@@ -184,11 +193,13 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     }
     if (!write) return
     const row = { name: trimmed, query: current || here() }
-    void client.postAction({ action: "save_view", name: trimmed, query: row.query, base: rev }).then((result) => {
+    const base = rev
+    const afterRev = saved.some((x) => x.name === trimmed) ? base : undefined
+    void client.postAction({ action: "save_view", name: trimmed, query: row.query, base }).then((result) => {
       if (fail(result)) return
       setSaved((list) => list.filter((x) => x.name !== trimmed).concat([row]))
       setAsk(false)
-      void load(trimmed)
+      void load(trimmed, undefined, row.query, afterRev)
     })
   }
   const remove = (row: Row, where: Where) => {
@@ -247,7 +258,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   }
   const b = (p: Record<string, unknown>, kids: any) => <button type="button" {...p}>{kids}</button>
   const rowBtn = (row: Row, where: Where) => (
-    <li key={`${where}:${row.name}`} role="none" style={{ display: "flex" }}>
+    <li key={`${where}:${row.name}`} role="none" className="row">
       {renaming === row.name ? (
         <input className="field" data-view-rename={row.name} aria-label={`Rename ${row.name}`} defaultValue={row.name}
           ref={(node) => {

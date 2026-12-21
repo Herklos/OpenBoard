@@ -133,19 +133,19 @@ export function fallbackYamlPreview(input: { providers: string[]; roles?: Record
 }
 function bannerLine2(input: { cause?: string; role: string; provider?: string; model?: string; cardId?: string; fallbackCount?: number; triedCount?: number; parked?: boolean }): { text: string; addLink: boolean } | null {
   const cause = input.cause
-  if (!cause) return null
+  if (!cause || (idleStop(cause) && input.parked)) return null
   const provider = input.provider || providerOf(input.model ?? "") || "provider"
   const short = input.model ? shortModel(input.model) : "model"
-  if (idleStop(cause) && input.parked) return null
+  const line = (text: string, addLink = false) => ({ text: `Last error: ${text}`, addLink })
   if (cause === "quota") {
     const count = input.fallbackCount ?? 0, tried = input.triedCount ?? 0
     const who = count === 0 ? `${input.role} has no fallback models.` : tried >= count ? "every fallback failed too." : tried > 0 ? `${tried} of ${count} fallbacks failed.` : `${input.role} has ${count} fallback${count === 1 ? "" : "s"}.`
-    return { text: `Last error: quota. ${provider} is paused and ${who}`, addLink: count === 0 }
+    return line(`quota. ${provider} is paused and ${who}`, count === 0)
   }
-  if (cause === "auth") return { text: `Last error: auth. ${provider} rejected the login.`, addLink: false }
-  if (cause === "model_unavailable") return { text: `Last error: model_unavailable. opencode doesn't offer ${short}.`, addLink: false }
-  if (cause === "provider_error") return { text: `Last error: provider_error. ${provider} failed.`, addLink: false }
-  if (idleStop(cause)) return { text: `Last error: ${cause} on ${short}.${input.cardId ? ` Resuming now would run ${input.cardId} again.` : ""}`, addLink: false }
+  if (cause === "auth") return line(`auth. ${provider} rejected the login.`)
+  if (cause === "model_unavailable") return line(`model_unavailable. opencode doesn't offer ${short}.`)
+  if (cause === "provider_error") return line(`provider_error. ${provider} failed.`)
+  if (idleStop(cause)) return line(`${cause} on ${short}.${input.cardId ? ` Resuming now would run ${input.cardId} again.` : ""}`)
   return null
 }
 export function focusChainControl(root: { querySelector: (q: string) => Element | null }, name: string): Element | null {
@@ -193,12 +193,12 @@ function trigger(value: unknown): StallTrigger | undefined {
 export function asBlockers(value: unknown): StallBlocker[] {
   if (!Array.isArray(value)) return []
   const out: StallBlocker[] = []
-  const ok = ["suspended", "daily_limit", "paused", "usage_stopped", "offline"] as const
+  const ok = new Set(["suspended", "daily_limit", "paused", "usage_stopped", "offline"])
   for (const item of value) {
     if (!item || typeof item !== "object") continue
     const row = item as Record<string, unknown>
     const reason = row.reason as StallBlocker["reason"]
-    if (!ok.includes(reason as typeof ok[number])) continue
+    if (!ok.has(reason)) continue
     const roles = row.roles === "all" || (Array.isArray(row.roles) && (row.roles as unknown[]).every((r) => typeof r === "string")) ? row.roles as StallBlocker["roles"] : "all"
     const t = trigger(row.triggerCard)
     const b: StallBlocker = {
@@ -283,13 +283,14 @@ function noteOf(b: StallBlocker): string | undefined {
 }
 function buttons(b: StallBlocker, now: Date): { primary?: StripButton; secondary?: StripButton } {
   const inspect = b.triggerCard ? { id: "inspect_card", label: `Inspect ${b.triggerCard.id}` } : undefined
+  const raise = { id: "raise_limit", label: "Raise limit", aria: "Raise limit in Settings" }
   if (b.reason === "suspended") {
     const roles = rolesOf(b), resume = { id: "resume_role", label: roles.length > 1 ? "Resume all" : `Resume ${roles[0] ?? "role"}` }
     return b.triggerCard && !b.triggerCard.parked && inspect ? { primary: inspect, secondary: resume } : { primary: resume, secondary: inspect }
   }
-  if (b.reason === "daily_limit") return { primary: { id: "raise_limit", label: "Raise limit", aria: "Raise limit in Settings" }, secondary: inspect }
+  if (b.reason === "daily_limit") return { primary: raise, secondary: inspect }
   if (b.reason === "paused") return { primary: { id: "resume_runner", label: "Resume runner" } }
-  if (b.reason === "usage_stopped") return { primary: { id: "resume_usage", label: `Resume until ${formatReset(b.resetsAt, now)}` }, secondary: { id: "raise_limit", label: "Raise limit", aria: "Raise limit in Settings" } }
+  if (b.reason === "usage_stopped") return { primary: { id: "resume_usage", label: `Resume until ${formatReset(b.resetsAt, now)}` }, secondary: raise }
   return {}
 }
 export function stallFallbackNote(b: StallBlocker): { text: string; addLink: boolean } | null {
@@ -303,16 +304,15 @@ export function stallFallbackNote(b: StallBlocker): { text: string; addLink: boo
 export function stallStrip(blockers: StallBlocker[], now = new Date()): StripModel | null {
   const ranked = rankBlockers(blockers), blocker = ranked[0]
   if (!blocker) return null
-  const next = ranked[1], acts = buttons(blocker, now)
-  const n = blocker.readyBlockedCount
+  const next = ranked[1], note = noteOf(blocker), n = blocker.readyBlockedCount
   return {
     reason: blocker.reason,
     lead: `${n === 1 ? "1 Ready card" : `${n} Ready cards`} ${blocker.reason === "paused" ? (n === 1 ? "is" : "are") + " waiting." : "can't start."}`,
     cause: causeOf(blocker, now),
-    ...(noteOf(blocker) ? { note: noteOf(blocker) } : {}),
+    ...(note ? { note } : {}),
     ...(next ? { also: causeOf(next, now) } : {}),
     ...(ranked.length > 2 ? { more: ranked.length - 2 } : {}),
-    ...acts,
+    ...buttons(blocker, now),
   }
 }
 

@@ -99,7 +99,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   }
   return (
     <Dialog open={open} onClose={onClose} title="Orchestrator" className="drawer" testID="orchestrator" focusSelector="textarea">
-      <div data-orchestrator className="orch">
+      <div data-orchestrator className="orch" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%" }}>
         <div className="drawer-head" data-orchestrator>
           <div className="drawer-idrow">
             <h2 className="drawer-title">Orchestrator</h2>
@@ -153,7 +153,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
           <p role="status">{sent}</p>
           <div className="orch-compose">
             <textarea rows={2} aria-label="Message" maxLength={2000} disabled={off} value={draft} onChange={(e) => { setDraft(e.target.value); setSent(""); setError("") }} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send() } }} />
-            <button type="button" disabled={off || !draft.trim()} onClick={send}>Send</button>
+            <button type="button" className="btn btn-accent" disabled={off || !draft.trim()} onClick={send}>Send</button>
           </div>
           <p className="meta orch-hint">⌘Enter to send · ⌘J opens this panel anywhere</p>
         </div>

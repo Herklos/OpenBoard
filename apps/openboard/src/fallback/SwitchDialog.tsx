@@ -17,6 +17,8 @@ export function SwitchDialog({ client, request, onClose, onDone }: Props) {
   const [all, setAll] = useState(false), [snap, setSnap] = useState<FallbackSnapshot | null>(null)
   const [err, setErr] = useState(""), [stale, setStale] = useState(false), [busy, setBusy] = useState(false), [mobile, setMobile] = useState(false)
   const [pendingResume, setPendingResume] = useState("")
+  const [pendingRequestId, setPendingRequestId] = useState("")
+  const pendingModelRef = useRef("")
   const role = snap?.roles.find((r) => r.name === request.role)
   const current = snap ? switchShownModel(request.role, snap.roles, snap.overrides, request.model) : request.model || ""
   const fallbacks = role?.effectiveProviders ?? role?.providers ?? snap?.providers ?? []
@@ -78,26 +80,34 @@ export function SwitchDialog({ client, request, onClose, onDone }: Props) {
     if (!model || busy) return
     setBusy(true); setErr("")
     const until = untilClock(request.until)
-    const finish = (text: string, queued?: boolean) => { setBusy(false); setPendingResume(""); onDone(text, queued) }
-    const fail = (reason: string, code?: string) => {
+    const existing = pendingRequestId && pendingModelRef.current === model ? pendingRequestId : undefined
+    if (pendingRequestId && !existing) { setPendingRequestId(""); pendingModelRef.current = "" }
+    const uses = (m: string) => `${request.role} now uses ${shortModel(m)}.`
+    const finish = (text: string, queued?: boolean) => {
+      setBusy(false); setPendingResume(""); setPendingRequestId(""); pendingModelRef.current = ""; onDone(text, queued)
+    }
+    const fail = (reason: string, code?: string, requestId?: string) => {
       setBusy(false)
+      if (code === "timeout" && requestId) { setPendingRequestId(requestId); pendingModelRef.current = model }
+      else { setPendingRequestId(""); pendingModelRef.current = "" }
       if (code === "settings_stale") { setStale(true); setErr("Config changed. Reload"); return }
       if (code === "independence" || /different family/.test(reason)) { setErr(reason.endsWith(".") ? reason : `${reason}.`); return }
       setErr(`Couldn't resume ${request.role}: ${reason}.`)
     }
+    const afterResume = (r: Awaited<ReturnType<typeof resumeRole>>, okText: string) => {
+      if (!r.ok) return fail(r.reason, r.code, r.requestId)
+      if (r.queued) return finish("", true)
+      finish(okText)
+    }
     if (scope === "until") {
-      void resumeRole(client, request.role, model, request.until).then((r) => {
-        if (!r.ok) return fail(r.reason, r.code)
-        if (r.queued) return finish("", true)
-        finish(until ? `Resumed on ${shortModel(model)} until ${until}.` : `${request.role} now uses ${shortModel(model)}.`)
+      void resumeRole(client, request.role, model, request.until, existing).then((r) => {
+        afterResume(r, until ? `Resumed on ${shortModel(model)} until ${until}.` : uses(model))
       }).catch((error) => fail((error as Error).message))
       return
     }
     if (pendingResume) {
-      void resumeRole(client, request.role, pendingResume).then((r) => {
-        if (!r.ok) return fail(r.reason, r.code)
-        if (r.queued) return finish("", true)
-        finish(`${request.role} now uses ${shortModel(pendingResume)}.`)
+      void resumeRole(client, request.role, pendingResume, undefined, existing).then((r) => {
+        afterResume(r, uses(pendingResume))
       }).catch((error) => fail((error as Error).message))
       return
     }
@@ -112,22 +122,25 @@ export function SwitchDialog({ client, request, onClose, onDone }: Props) {
         setSnap(saved)
         setPendingResume(model)
       } catch (error) { return fail((error as Error).message, (error as Error & { code?: string }).code) }
-      const result = await resumeRole(client, request.role, model).catch((error: Error) => {
+      const result = await resumeRole(client, request.role, model, undefined, existing).catch((error: Error) => {
         fail(error.message)
         return null
       })
       if (!result) return
       if (!result.ok) {
-        if (resumeKeepsSettings(result.code)) { setBusy(false); setErr("Saved. Resume is still pending."); return }
+        if (resumeKeepsSettings(result.code)) {
+          if (result.requestId) { setPendingRequestId(result.requestId); pendingModelRef.current = model }
+          setBusy(false); setErr("Saved. Resume is still pending."); return
+        }
         try {
           setSnap(await saveFallback(client, saved, [{ key: `models.${request.role}`, value: prevModel }, { key: `roles.${request.role}.providers`, value: prevProviders }]))
           setPendingResume("")
         }
         catch (error) { return fail((error as Error).message, (error as Error & { code?: string }).code) }
-        return fail(result.reason, result.code)
+        return fail(result.reason, result.code, result.requestId)
       }
       if (result.queued) return finish("", true)
-      finish(`${request.role} now uses ${shortModel(model)}.`)
+      finish(uses(model))
     })()
   }
   const onKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {

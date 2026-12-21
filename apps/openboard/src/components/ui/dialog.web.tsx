@@ -32,10 +32,11 @@ function focusOpener(node: HTMLElement | null) {
   const testid = node.getAttribute("data-testid") || node.closest?.("[data-testid]")?.getAttribute("data-testid")
   const id = node.id
   const aria = node.getAttribute("aria-label")
-  const next = (slot && document.querySelector(`[data-slot='${slot}'] button, [data-slot='${slot}'] [href], [data-slot='${slot}'] [role='button']`))
-    || (testid && document.querySelector(`[data-testid='${testid}']`))
+  const q = (sel: string) => document.querySelector(sel)
+  const next = (slot && q(`[data-slot='${slot}'] button, [data-slot='${slot}'] [href], [data-slot='${slot}'] [role='button']`))
+    || (testid && q(`[data-testid='${testid}']`))
     || (id && document.getElementById(id))
-    || (aria && document.querySelector(`[aria-label=${JSON.stringify(aria)}]`))
+    || (aria && q(`[aria-label=${JSON.stringify(aria)}]`))
   if (next instanceof HTMLElement) next.focus()
 }
 

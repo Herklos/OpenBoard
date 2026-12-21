@@ -122,7 +122,7 @@ export function ruleStatusMark(status?: string): string {
 }
 
 export function suggestionSummary(row: { summary?: string; reason?: string; title?: string; to?: string; target?: string }): string {
-  return row.summary || row.reason || row.title || row.to || row.target || "Suggestion"
+  return row.to || row.title || row.summary || row.target || "Suggestion"
 }
 
 export function formatSignalAge(seconds: number): string {

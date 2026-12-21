@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, type ModelsPayload, type SettingsPayload, type StoragePayload } from "@openboard/api"
+import type { ModelsPayload, SettingsPayload, StoragePayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
-import { notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { buildFallbackRoleRows, buildRoutingSummary, buildRunnerLimitSummary, buildStorageSummary, runnerIsPaused, type FallbackRoleRow, type RoutingSummary, type RunnerLimitSummary, type StorageSummary } from "./model"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed"
-}
-
-function ignored(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "aborted"
-}
 
 export type SettingsData = {
   loading: boolean
@@ -74,8 +66,8 @@ export function useSettingsData(): SettingsData {
         setLoading(false)
         notifyRecovered()
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) return
+        setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
       })

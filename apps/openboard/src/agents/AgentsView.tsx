@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { Platform, Pressable, ScrollView, Text, View } from "react-native"
-import { useRouter } from "expo-router"
+import { useLocalSearchParams, useRouter } from "expo-router"
 import type { LiveAgent } from "@openboard/api"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { SessionLogSheet } from "../activity/SessionLogSheet"
@@ -8,6 +8,8 @@ import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { agentStateLabel, formatAgentElapsed, formatEventOffset, formatFallbackLink, formatLeaseView, isWaiting, partitionAgents, resolveOverrideUntil, untilClock } from "./model"
 import { useAgentsData } from "./use-agents-data"
+
+const param = (v: string | string[] | undefined) => Array.isArray(v) ? v[0] ?? "" : v ?? ""
 
 function FallbackLink(props: { role: string; count: number; color: string; onNative: () => void }) {
   const text = formatFallbackLink(props.count)
@@ -21,14 +23,20 @@ function FallbackLink(props: { role: string; count: number; color: string; onNat
 export function AgentsView() {
   const { theme } = useTheme()
   const router = useRouter()
+  const params = useLocalSearchParams()
   const data = useAgentsData()
   const [now, setNow] = useState(Date.now())
-  const [cardId, setCardId] = useState<string | null>(null)
-  const [sessionId, setSessionId] = useState<string | null>(null)
+  const paramCard = param(params.card), paramSession = param(params.session)
+  const [cardId, setCardId] = useState<string | null>(paramCard || null)
+  const [sessionId, setSessionId] = useState<string | null>(paramSession || null)
+  useEffect(() => { setCardId(paramCard || null) }, [paramCard])
+  useEffect(() => { setSessionId(paramSession || null) }, [paramSession])
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [])
+  const openCard = (id: string | null) => { setCardId(id); router.setParams({ card: id || "" }) }
+  const openSession = (id: string | null) => { setSessionId(id); router.setParams({ session: id || "" }) }
   const ink = { color: theme.colors.ink }
   const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
   const { active, idle } = partitionAgents(data.agents)
@@ -41,7 +49,7 @@ export function AgentsView() {
     ["Runner", summary.runnerOn ? "On" : "Off", summary.capText],
   ] as const
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
+    <View style={{ flex: 1, backgroundColor: theme.colors.bg }} {...{ dataSet: { agents: "1" } }}>
       <ScrollView contentContainerStyle={{ padding: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
         <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Agents</Text>
         {data.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
@@ -55,7 +63,7 @@ export function AgentsView() {
             </Card>
           ))}
         </View>
-        {active.map((agent) => <AgentCard key={agent.role} agent={agent} now={now} count={data.fallbacks ? data.fallbacks[agent.role] ?? 0 : null} until={resolveOverrideUntil(data.overrides, agent.role)} onActivity={() => go(agent.role)} onFallback={() => router.push({ pathname: "/settings", params: { focus: "fallbacks", role: agent.role } })} onCard={() => agent.card?.id && setCardId(agent.card.id)} onLog={() => agent.session ? setSessionId(agent.session) : router.push({ pathname: "/activity", params: { q: agent.role } })} />)}
+        {active.map((agent) => <AgentCard key={agent.role} agent={agent} now={now} count={data.fallbacks ? data.fallbacks[agent.role] ?? 0 : null} until={resolveOverrideUntil(data.overrides, agent.role)} onActivity={() => go(agent.role)} onFallback={() => router.push({ pathname: "/settings", params: { focus: "fallbacks", role: agent.role } })} onCard={() => agent.card?.id && openCard(agent.card.id)} onLog={() => agent.session ? openSession(agent.session) : go(agent.role)} />)}
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Not running</Text>
           {idle.length ? idle.map((agent) => {
@@ -78,8 +86,8 @@ export function AgentsView() {
           <Text style={ink}>{data.runnerEvents.length ? data.runnerEvents.map((line) => line.text).join("\n") : "No runner events."}</Text>
         </Card>
       </ScrollView>
-      <CardDetailSheet cardId={cardId} onClose={() => setCardId(null)} onOpen={setCardId} />
-      <SessionLogSheet sessionId={sessionId} onClose={() => setSessionId(null)} />
+      <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
+      <SessionLogSheet sessionId={sessionId} onClose={() => openSession(null)} />
     </View>
   )
 }
@@ -87,6 +95,8 @@ export function AgentsView() {
 function AgentCard(props: { agent: LiveAgent; now: number; count: number | null; until: string | null; onActivity: () => void; onFallback: () => void; onCard: () => void; onLog: () => void }) {
   const { theme } = useTheme()
   const { agent, now, count, until } = props
+  const c = theme.colors
+  const ink = { color: c.ink }, muted = { color: c.ink2 }
   const lease = formatLeaseView(agent.startedAt, agent.lease?.expiresAt, now)
   const elapsed = agent.state === "running" && agent.startedAt ? formatAgentElapsed(Math.max(0, now - Date.parse(agent.startedAt))) : ""
   const tone = agent.state === "running" ? "ok" : isWaiting(agent) ? "warn" : agent.state === "stopped" ? "danger" : "neutral"
@@ -94,20 +104,20 @@ function AgentCard(props: { agent: LiveAgent; now: number; count: number | null;
   return (
     <Card>
       <Pressable accessibilityRole="button" accessibilityLabel={`Open ${agent.role} activity`} onPress={props.onActivity}>
-        <Text style={{ color: theme.colors.ink, fontWeight: "700" }}>{`${agent.role} · ${agent.card?.id ?? ""} ${agent.card?.title ?? ""}`}</Text>
+        <Text style={{ ...ink, fontWeight: "700" }}>{`${agent.role} · ${agent.card?.id ?? ""} ${agent.card?.title ?? ""}`}</Text>
         <Pill tone={tone}>{agentStateLabel(agent)}</Pill>
-        <Text style={{ color: theme.colors.ink2 }}>{`${agent.model ?? "n/a"} · ${agent.provider ?? "n/a"}${until ? ` until ${untilClock(until)}` : ""}${elapsed ? ` ${elapsed}` : ""}`}</Text>
+        <Text style={muted}>{`${agent.model ?? "n/a"} · ${agent.provider ?? "n/a"}${until ? ` until ${untilClock(until)}` : ""}${elapsed ? ` ${elapsed}` : ""}`}</Text>
       </Pressable>
-      <Text style={{ color: lease.warn ? theme.colors.warn : theme.colors.ink2 }}>{lease.left}</Text>
-      {lease.left !== "no lease" ? <View style={{ width: 72, height: 6, backgroundColor: theme.colors.surface2 }}><View style={{ width: `${Math.round(lease.ratio * 100)}%`, height: 6, backgroundColor: lease.warn ? theme.colors.warn : theme.colors.ok }} /></View> : null}
-      {agent.why ? <Text style={{ color: theme.colors.ink }}>{agent.why}</Text> : null}
-      {events ? <Text style={{ color: theme.colors.ink2 }}>{events}</Text> : null}
+      <Text style={{ color: lease.warn ? c.warn : c.ink2 }}>{lease.left}</Text>
+      {lease.left !== "no lease" ? <View style={{ width: 72, height: 6, backgroundColor: c.surface2 }}><View style={{ width: `${Math.round(lease.ratio * 100)}%`, height: 6, backgroundColor: lease.warn ? c.warn : c.ok }} /></View> : null}
+      {agent.why ? <Text style={ink}>{agent.why}</Text> : null}
+      {events ? <Text style={muted}>{events}</Text> : null}
       <View style={{ flexDirection: "row", gap: theme.space[2] }}>
         <Button size="sm" variant="secondary" onPress={props.onLog}>View log</Button>
         {agent.card?.id ? <Button size="sm" variant="secondary" onPress={props.onCard}>Open card</Button> : null}
         <Button size="sm" variant="ghost" onPress={props.onActivity}>Open activity</Button>
       </View>
-      {count !== null ? <FallbackLink role={agent.role} count={count} color={theme.colors.accent} onNative={props.onFallback} /> : null}
+      {count !== null ? <FallbackLink role={agent.role} count={count} color={c.accent} onNative={props.onFallback} /> : null}
     </Card>
   )
 }

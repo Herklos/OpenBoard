@@ -36,7 +36,17 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   }
   const resolved = context.resolveRequest(context, moduleName, platform)
   const filePath = resolved && resolved.filePath ? resolved.filePath.replaceAll("\\", "/") : ""
-  if (platform === "web" && /react-native(-web)?\/.*\/(VirtualizedList|VirtualizedSectionList|FlatList|SectionList|FillRateHelper|ActivityIndicator|ProgressBar|ProgressViewIOS|RefreshControl|DrawerLayoutAndroid|TouchableNativeFeedback|CheckBox|DatePickerIOS|MaskedViewIOS|PickerIOS|ProgressView|SegmentedControlIOS|SnapshotViewIOS|SwipeableListView|ToastAndroid|ToolbarAndroid|ViewPagerAndroid|InputAccessoryView|KeyboardAvoidingView|Modal|Switch|Picker|ImageBackground|AccessibilityInfo)(\/|$)/.test(filePath)) {
+  if (
+    platform === "web"
+    && (
+      /expo-router\/build\/utils\/splash(?:\.js)?$/.test(filePath)
+      || /expo-splash-screen/.test(filePath)
+      || /expo-status-bar/.test(filePath)
+    )
+  ) {
+    return { type: "sourceFile", filePath: sitemapStub }
+  }
+  if (platform === "web" && /react-native(-web)?\/.*\/(VirtualizedList|VirtualizedSectionList|FlatList|SectionList|FillRateHelper|ActivityIndicator|ProgressBar|ProgressViewIOS|RefreshControl|DrawerLayoutAndroid|TouchableNativeFeedback|CheckBox|DatePickerIOS|MaskedViewIOS|PickerIOS|ProgressView|SegmentedControlIOS|SnapshotViewIOS|SwipeableListView|ToastAndroid|ToolbarAndroid|ViewPagerAndroid|InputAccessoryView|KeyboardAvoidingView|Modal|Switch|Picker|ImageBackground|AccessibilityInfo|PanResponder|StatusBar|Share|Vibration|Clipboard|LayoutAnimation|Easing|BackHandler|LogBox|YellowBox|InteractionManager|Alert)(\/|$)/.test(filePath)) {
     return { type: "sourceFile", filePath: rnStub }
   }
   if (

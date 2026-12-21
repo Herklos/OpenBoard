@@ -51,6 +51,11 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
     setNote(cardId ? failedReject.get(cardId) ?? "" : "")
   }, [cardId])
   useEffect(() => { if (actions.length === 0) { setNoteFor(""); setNote(cardId ? failedReject.get(cardId) ?? "" : "") } }, [actions.length, cardId])
+  useEffect(() => {
+    if (!cardId || !showing || gate.retry || gate.hold || badge === "Needs review" || !failedReject.has(cardId)) return
+    failedReject.delete(cardId)
+    setNote("")
+  }, [cardId, showing, gate.retry, gate.hold, badge])
   const openLinked = onOpen ?? (() => {})
   const noteTrim = note.trim()
   const run = (action: Act, asRetry = false) => { if (!cardId || detail.busy) return
@@ -61,7 +66,8 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
     if (noteNeed(action) && !stored) { setNoteFor(key); return }
     if (noteNeed(action) && stored) failedReject.set(cardId, stored)
     if (action.verb === "approve" || action.verb === "reject" || asRetry) gate.mark(action.verb === "reject" ? "reject" : "approve")
-    void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(stored ? { note: stored } : {}) })).then((ok) => { if (!ok) return
+    void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(stored ? { note: stored } : {}) })).then((result) => {
+      if (!result.ok || result.status !== 200) return
       failedReject.delete(cardId)
       setNoteFor(""); setNote("")
     })

@@ -152,9 +152,10 @@ export function ActivityView() {
         </View>
         {groups.map((group) => {
           const heading = `${formatDayHeading(group.day, today)} · ${group.items} · ${formatCostUsd(group.costUsd)}`
+          const bold = { ...ink, fontWeight: "700" as const }
           return (
             <View key={group.day} style={{ gap: g2 }}>
-              {WEB ? <div style={{ position: "sticky", top: 0, background: c.bg, color: c.ink, fontWeight: 700 }}>{heading}</div> : <Text style={{ ...ink, fontWeight: "700" }}>{heading}</Text>}
+              {WEB ? <div style={{ position: "sticky", top: 0, background: c.bg, color: c.ink, fontWeight: 700 }}>{heading}</div> : <Text style={bold}>{heading}</Text>}
               {group.rows.map((row, index) => (
                 <FeedRow key={`${row.ts}-${row.card ?? ""}-${index}`} row={row} ink={ink} muted={muted} gap={g2} avatar={c.surface2} onCard={setCardId} onSession={setSessionId} />
               ))}
@@ -181,15 +182,16 @@ function FeedRow({ row, ink, muted, gap, avatar, onCard, onSession }: {
   onCard: (id: string | null) => void; onSession: (id: string | null) => void
 }) {
   const name = row.who?.name || row.actor, sid = row.session ?? null, log = `View log · ${row.tools?.total ?? row.events ?? 0} steps`
+  const rowStyle = { flexDirection: "row" as const, gap, alignItems: "center" as const }
   return (
     <Card padding="compact">
-      <View ref={domClass("feed-row")} style={{ flexDirection: "row", gap, alignItems: "flex-start" }}>
+      <View ref={domClass("feed-row")} style={{ ...rowStyle, alignItems: "flex-start" }}>
         {WEB ? <svg aria-hidden="true" width="12" height="12" /> : null}
         <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: avatar, alignItems: "center", justifyContent: "center" }}>
           <Text style={{ ...ink, fontWeight: "700" }}>{name.slice(0, 1).toUpperCase()}</Text>
         </View>
         <View style={{ flex: 1, gap: 4 }}>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap, alignItems: "center" }}>
+          <View style={{ ...rowStyle, flexWrap: "wrap" }}>
             <Text style={ink}>{formatActivitySentence(row)}</Text>
             {row.card ? <Pressable accessibilityRole="button" accessibilityLabel={row.card} onPress={() => onCard(row.card)}>{WEB ? <span>{row.card}</span> : <Pill tone="neutral">{row.card}</Pill>}</Pressable> : null}
             {row.pill ? <Pill tone={row.problem ? "danger" : "info"}>{row.pill.label}</Pill> : null}
