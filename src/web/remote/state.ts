@@ -91,9 +91,23 @@ export function withStateLock<T>(
     const st = lstatSync(lockDir)
     if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0)
       throw new Error("Refusing an unsafe state lock directory.")
+    const lockFile = join(lockDir, ".lock")
+    const assertSafeLockFile = () => {
+      let fd: number
+      try { fd = openSync(lockFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+        throw error
+      }
+      try {
+        const lst = fstatSync(fd)
+        if (!lst.isFile() || !owned(lst.uid)) throw new Error("Refusing an unsafe state lock file.")
+      } finally { closeSync(fd) }
+    }
     const deadline = Date.now() + LOCK_WAIT_MS
     let lock: ReturnType<typeof acquireLock>
     for (;;) {
+      assertSafeLockFile()
       try {
         lock = acquireLock(lockDir)
         break
@@ -103,6 +117,6 @@ export function withStateLock<T>(
       }
     }
     try { return fn(ctx) }
-    finally { lock.release() }
+    finally { try { lock.release() } catch { /* preserve committed result */ } }
   })
 }

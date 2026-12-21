@@ -128,8 +128,9 @@ function parsePair(raw: unknown): PersistedPairState {
   }
 }
 
-function ownerLive(session: ActiveSession, deadOwnerId?: string): boolean {
+function ownerLive(session: ActiveSession, myOwnerId: string, deadOwnerId?: string): boolean {
   if (closedOwners.has(session.owner_id) || (deadOwnerId && session.owner_id === deadOwnerId)) return false
+  if (session.owner_id !== myOwnerId && !session.owner_socket) return false
   if (!processAlive(session.owner_pid)) return false
   const start = processStart(session.owner_pid)
   return Boolean(start && sameProcessStart(start, session.owner_start))
@@ -247,7 +248,7 @@ export class PairingManager {
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
 
       if (state.active) {
-        if (!ownerLive(state.active, opts?.deadOwnerId)) {
+        if (!ownerLive(state.active, this.ownerId, opts?.deadOwnerId)) {
           state.active = undefined
         } else if (ts >= state.active.expiresAt) {
           state.recentExpired = { digest: state.active.digest, retainUntil: state.active.expiresAt + RECENT_RETENTION_MS }

@@ -12,6 +12,7 @@ import { readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAt
 const PAIR_BODY_MAX = 4096
 const NO_STORE = { "Cache-Control": "no-store" }
 const SOURCE_RATE_LIMIT = 15
+const AGGREGATE_RATE_LIMIT = 30
 const SOURCE_MAP_MAX = 256
 const MAX_UNIX_PATH = 104
 
@@ -46,19 +47,23 @@ export type PairSocketHandle = {
   close: () => Promise<void>
 }
 
-const sourceWindows = new WeakMap<PairingManager, Map<string, number[]>>()
+const sourceWindows = new WeakMap<PairingManager, { total: number[]; bySource: Map<string, number[]> }>()
 
-function checkSourceRate(pairing: PairingManager, source: string, now = Date.now()): { ok: true } | { ok: false; retryAfterSec: number } {
-  let map = sourceWindows.get(pairing)
-  if (!map) { map = new Map(); sourceWindows.set(pairing, map) }
+function checkAdmissionRate(pairing: PairingManager, source: string, now = Date.now()): { ok: true } | { ok: false; retryAfterSec: number } {
+  let state = sourceWindows.get(pairing)
+  if (!state) { state = { total: [], bySource: new Map() }; sourceWindows.set(pairing, state) }
+  while (state.total.length && now - state.total[0]! >= PAIR_RATE_WINDOW_MS) state.total.shift()
+  if (state.total.length >= AGGREGATE_RATE_LIMIT) {
+    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - state.total[0]!)) / 1000)) }
+  }
+  const map = state.bySource
   if (map.size >= SOURCE_MAP_MAX && !map.has(source)) {
     for (const [k, list] of map) {
       while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift()
       if (!list.length) map.delete(k)
     }
     if (map.size >= SOURCE_MAP_MAX) {
-      const oldest = map.keys().next().value
-      if (oldest !== undefined) map.delete(oldest)
+      return { ok: false, retryAfterSec: 1 }
     }
   }
   const list = map.get(source) ?? []
@@ -68,6 +73,7 @@ function checkSourceRate(pairing: PairingManager, source: string, now = Date.now
   }
   list.push(now)
   map.set(source, list)
+  state.total.push(now)
   return { ok: true }
 }
 
@@ -179,7 +185,7 @@ export function isPrivateSocket(socketPath: string, stateDir: string): boolean {
 
 function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
   if (!ctx.unixSocket) {
-    if (!isLocalRequest(req.headers, ctx.boundPort, ctx.listenHost, req.socket?.remoteAddress)) {
+    if (!isLocalRequest(req.headers, ctx.boundPort, ctx.listenHost, req.socket?.remoteAddress) || Object.keys(req.headers).some((h) => h.startsWith("proxy-"))) {
       ctx.empty(res, 403, NO_STORE)
       return false
     }
@@ -310,7 +316,7 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   const source = req.socket?.remoteAddress ?? "unknown"
-  const srcRate = checkSourceRate(ctx.pairing, source)
+  const srcRate = checkAdmissionRate(ctx.pairing, source)
   if (!srcRate.ok) {
     req.pause()
     ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(srcRate.retryAfterSec), Connection: "close" })

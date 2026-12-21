@@ -1,4 +1,5 @@
 import http from "node:http"
+import { isIP } from "node:net"
 import { resolve } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
 import { isPrivateSocket, readWebRuntime } from "./pair-http.ts"
@@ -13,10 +14,18 @@ const USAGE = [
 
 type Transport = { kind: "unix"; socketPath: string } | { kind: "tcp"; target: URL }
 
-function isLoopbackHostname(host: string): boolean {
-  if (host === "localhost" || host === "::1" || host === "[::1]") return true
+function isIpv4Loopback(host: string): boolean {
   const parts = host.split(".")
   return parts.length === 4 && parts[0] === "127" && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)
+}
+
+function isLoopbackIp(addr: string): boolean {
+  return addr === "::1" || isIpv4Loopback(addr)
+}
+
+function isLoopbackHostname(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, "")
+  return bare === "localhost" || isLoopbackIp(bare)
 }
 
 function postLocal(transport: Transport, path: string, token: string, body: unknown): Promise<{ status: number; body: string }> {
@@ -27,24 +36,35 @@ function postLocal(transport: Transport, path: string, token: string, body: unkn
     "content-length": String(Buffer.byteLength(payload)),
     connection: "close",
   }
-  const reqOpts: http.RequestOptions = transport.kind === "unix"
-    ? { socketPath: transport.socketPath, path, method: "POST", headers: { host: "localhost", ...headers }, timeout: 10_000 }
-    : {
-        hostname: transport.target.hostname.replace(/^\[|\]$/g, ""),
-        port: Number(transport.target.port || 80),
-        path,
-        method: "POST",
-        headers: { host: transport.target.host, ...headers },
-        timeout: 10_000,
-      }
+  const agent = new http.Agent({ keepAlive: false })
+  let reqOpts: http.RequestOptions
+  if (transport.kind === "unix") {
+    reqOpts = { agent, socketPath: transport.socketPath, path, method: "POST", headers: { host: "localhost", ...headers }, timeout: 10_000 }
+  } else {
+    const rawHost = transport.target.hostname.replace(/^\[|\]$/g, "")
+    const connectHost = rawHost === "localhost" ? "127.0.0.1" : rawHost
+    if (!isIP(connectHost) || !isLoopbackIp(connectHost)) {
+      agent.destroy()
+      return Promise.reject(new Error("Refusing non-loopback destination."))
+    }
+    reqOpts = {
+      agent,
+      hostname: connectHost,
+      port: Number(transport.target.port || 80),
+      path,
+      method: "POST",
+      headers: { host: transport.target.host, ...headers },
+      timeout: 10_000,
+    }
+  }
   return new Promise((resolveReq, reject) => {
     const req = http.request(reqOpts, (res) => {
       const chunks: Buffer[] = []
       res.on("data", (chunk) => chunks.push(chunk))
-      res.on("end", () => resolveReq({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+      res.on("end", () => { agent.destroy(); resolveReq({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }) })
     })
     req.on("timeout", () => req.destroy(new Error("Request timed out.")))
-    req.on("error", reject)
+    req.on("error", (err) => { agent.destroy(); reject(err) })
     req.end(payload)
   })
 }
@@ -137,14 +157,44 @@ export async function runPairCli(
     token ??= found.record.token
   }
 
+  const interactive = !asJson && !noWait && (opts.interactive ?? Boolean(process.stdout.isTTY && process.stdin.isTTY))
+  let interrupted = false
+  let activeSessionId: string | undefined
+  let cancelDone: (() => void) | undefined
+  const cancelSession = async (sessionId: string) => {
+    try {
+      const cancelRes = await postLocal(transport, "/api/pair/cancel", token!, { session_id: sessionId })
+      if (cancelRes.status === 200) {
+        const parsed = JSON.parse(cancelRes.body) as { cancelled?: unknown }
+        if (parsed.cancelled === true) opts.out("Pairing code cancelled.")
+        else opts.out("Pairing code was already used, expired, or replaced.")
+      } else {
+        opts.err(`Could not cancel pairing code (${cancelRes.status}).`)
+      }
+    } catch {
+      opts.err("Could not reach server to cancel pairing code.")
+    }
+  }
+  const onSignal = () => {
+    if (interrupted) return
+    interrupted = true
+    if (activeSessionId) void cancelSession(activeSessionId).finally(() => cancelDone?.())
+  }
+  if (interactive) {
+    process.once("SIGINT", onSignal)
+    process.once("SIGTERM", onSignal)
+  }
+
   let res: { status: number; body: string }
   try {
     res = await postLocal(transport, "/api/pair/start", token, address ? { access, address } : { access })
   } catch (error) {
+    if (interactive) { process.off("SIGINT", onSignal); process.off("SIGTERM", onSignal) }
     opts.err(`Could not reach the local OpenBoard web server at ${label}: ${error instanceof Error ? error.message : String(error)}`)
     return 1
   }
   if (res.status !== 200) {
+    if (interactive) { process.off("SIGINT", onSignal); process.off("SIGTERM", onSignal) }
     opts.err(`Pairing start failed (${res.status}): ${res.body || "error"}`)
     return 1
   }
@@ -155,6 +205,13 @@ export async function runPairCli(
     return 0
   }
 
+  if (interrupted) {
+    process.off("SIGINT", onSignal)
+    process.off("SIGTERM", onSignal)
+    await cancelSession(started.session_id)
+    return 0
+  }
+
   const accessLabel = started.access === "decide" ? "decide (Read and decide)" : "read (Read only)"
   opts.out(`Pairing code: ${started.code}`)
   opts.out(`Access:       ${accessLabel}`)
@@ -162,35 +219,20 @@ export async function runPairCli(
   opts.out(`Link:         ${started.link}`)
   opts.out(`Expires:      ${started.expires_at} (120s, single use)`)
 
-  const interactive = opts.interactive ?? Boolean(process.stdout.isTTY && process.stdin.isTTY)
-  if (noWait || !interactive) return 0
+  if (!interactive) return 0
 
+  activeSessionId = started.session_id
   opts.out("Press Ctrl+C to cancel this pairing code.")
   const waitMs = Math.max(0, Date.parse(started.expires_at) - Date.now())
   await new Promise<void>((resolveWait) => {
-    const timer = setTimeout(() => { cleanup(); resolveWait() }, waitMs)
-    const onSignal = () => {
-      cleanup()
-      void postLocal(transport, "/api/pair/cancel", token!, { session_id: started.session_id })
-        .then((cancelRes) => {
-          if (cancelRes.status === 200) {
-            const parsed = JSON.parse(cancelRes.body) as { cancelled?: unknown }
-            if (parsed.cancelled === true) opts.out("Pairing code cancelled.")
-            else opts.out("Pairing code was already used, expired, or replaced.")
-          } else {
-            opts.err(`Could not cancel pairing code (${cancelRes.status}).`)
-          }
-        })
-        .catch(() => { opts.err("Could not reach server to cancel pairing code.") })
-        .finally(() => resolveWait())
-    }
     const cleanup = () => {
       clearTimeout(timer)
       process.off("SIGINT", onSignal)
       process.off("SIGTERM", onSignal)
     }
-    process.once("SIGINT", onSignal)
-    process.once("SIGTERM", onSignal)
+    const timer = setTimeout(() => { cleanup(); resolveWait() }, waitMs)
+    cancelDone = () => { cleanup(); resolveWait() }
+    if (interrupted) void cancelSession(started.session_id).finally(() => cancelDone?.())
   })
   return 0
 }
