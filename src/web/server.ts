@@ -209,7 +209,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
   const write = Boolean(options.write)
-  const accepted: number[] = []; const pairing = new PairingManager()
+  const accepted: number[] = []; const pairing = new PairingManager({ root, stateDir: options.stateDir })
   const pingMs = options.pingMs ?? PING_MS
   let streams = 0
   let previous = ""
@@ -466,7 +466,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const clock = () => options.now?.() ?? new Date()
   const json = (res: ServerResponse, status: number, body: unknown, extra: Record<string, string> = {}) => {
     clickReplies.get(res)?.({ status, body })
-    return send(res, status, JSON.stringify(body), "application/json; charset=utf-8")
+    return send(res, status, JSON.stringify(body), "application/json; charset=utf-8", extra)
   }
   const staleCard = (id: string, action: string, baseVersion: number | undefined): { code: "card_changed"; cardId: string; version: number; sentence: string } | undefined => {
     if (baseVersion === undefined) return
@@ -860,7 +860,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && !remoteInvalid && config.remote.hosts.length === 0 && localReq
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
-      if (handlePairRoute(method, path, req, res, { root, token, boundPort, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), readLimited, json, empty })) return
+      if (handlePairRoute(method, path, search, req, res, { root, token, boundPort, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty })) return
       if (method === "PUT" && path === "/api/attachment") {
         void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => writeChecks(req, res) }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return

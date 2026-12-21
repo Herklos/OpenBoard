@@ -302,3 +302,93 @@ test("S2 openboard pair CLI fails cleanly when no web server is running", () => 
     dropState(xdg)
   }
 })
+
+test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code syntax, session_id cancel, failed-write retry", async () => {
+  const s = await setup(["*.ts.net"])
+  try {
+    const first = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read" }))).body) as { session_id: string; code: string }
+    const second = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read" }))).body) as { session_id: string; code: string }
+
+    const staleCancel = await post(s.port, "/api/pair/cancel", { authorization: `Bearer ${s.token}` }, JSON.stringify({ session_id: first.session_id }))
+    assert.equal(staleCancel.status, 200)
+    assert.equal((JSON.parse(staleCancel.body) as { cancelled: boolean }).cancelled, false)
+
+    const badHyphens = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: `${second.code.slice(0, 2)}-${second.code.slice(2)}`, device_name: "Bad", platform: "web" }))
+    assert.equal(badHyphens.status, 401)
+
+    const huge = JSON.stringify({ code: second.code, device_name: "A".repeat(5000), platform: "web" })
+    const res413 = await post(s.port, "/api/pair/exchange", {}, huge)
+    assert.equal(res413.status, 413)
+
+    let rateRes: Res | undefined
+    for (let i = 0; i < 12; i++) {
+      const r = await post(s.port, "/api/pair/exchange", {}, "{bad json")
+      if (r.status === 429) { rateRes = r; break }
+    }
+    assert.ok(rateRes, "expected 429 on malformed unauthenticated flood")
+    assert.equal(rateRes.headers["cache-control"], "no-store")
+    assert.ok(Number(rateRes.headers["retry-after"]) >= 1, `expected Retry-After header, got ${rateRes.headers["retry-after"]}`)
+  } finally {
+    await s.close()
+    dropState(s.xdg)
+  }
+
+  const { PairingManager } = await import("../../src/web/remote/pairing.ts")
+  const mgr = new PairingManager()
+  const started = mgr.start({ access: "decide", host: "mac.ts.net", fingerprint: "b".repeat(64) })
+  assert.throws(() => mgr.exchange(started.code, () => { throw new Error("disk full") }), /disk full/)
+  const retry = mgr.exchange(started.code, (access) => ({ ok: access }))
+  assert.equal(retry.ok, true)
+})
+
+test("S2 review hardening: cross-process single live code and CLI listener authentication", async () => {
+  const s1 = await setup(["*.ts.net"])
+  const s2 = await startWeb({ root: s1.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: s1.stateDir })
+  try {
+    const r1 = JSON.parse((await post(s1.port, "/api/pair/start", { authorization: `Bearer ${s1.token}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+    const r2 = JSON.parse((await post(s2.port, "/api/pair/start", { authorization: `Bearer ${s2.token}` }, JSON.stringify({ access: "decide" }))).body) as { code: string }
+    const stale = await post(s1.port, "/api/pair/exchange", {}, JSON.stringify({ code: r1.code, device_name: "Stale", platform: "web" }))
+    assert.equal(stale.status, 401)
+
+    await s1.close()
+    const stillLive = await post(s2.port, "/api/pair/exchange", {}, JSON.stringify({ code: r2.code, device_name: "Phone", platform: "ios" }))
+    assert.equal(stillLive.status, 200, stillLive.body)
+  } finally {
+    await s2.close()
+    dropState(s1.xdg)
+  }
+
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const xdg = freshState()
+  let receivedAuth: string | undefined
+  const impostor = http.createServer((req, res) => {
+    if (req.headers.authorization) receivedAuth = req.headers.authorization
+    res.writeHead(200, { "content-type": "application/json" })
+    res.end(JSON.stringify({ proof: "wrong" }))
+  })
+  await new Promise<void>((r) => impostor.listen(0, "127.0.0.1", () => r()))
+  try {
+    const addr = impostor.address() as { port: number }
+    const { writeWebRuntime } = await import("../../src/web/remote/pair-http.ts")
+    writeWebRuntime(p.dir, { pid: process.pid, host: "127.0.0.1", port: addr.port, token: "secret-board-token" }, { env: { ...process.env, XDG_STATE_HOME: xdg } })
+
+    const err1 = await execFileAsync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "pair", "--json"], {
+      cwd: p.dir,
+      env: { ...process.env, XDG_STATE_HOME: xdg },
+    }).then(() => ({ code: 0, stderr: "" }), (e: { code?: number; stderr?: string }) => ({ code: e.code ?? 1, stderr: e.stderr ?? "" }))
+    assert.equal(err1.code, 1)
+    assert.equal(receivedAuth, undefined, "CLI must never send bearer token to unverified listener")
+
+    const err2 = await execFileAsync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "pair", "--url", `http://127.0.0.1:${addr.port}`, "--json"], {
+      cwd: p.dir,
+      env: { ...process.env, XDG_STATE_HOME: xdg },
+    }).then(() => ({ code: 0, stderr: "" }), (e: { code?: number; stderr?: string }) => ({ code: e.code ?? 1, stderr: e.stderr ?? "" }))
+    assert.equal(err2.code, 1)
+    assert.match(err2.stderr, /requires --token or --token-file/i)
+    assert.equal(receivedAuth, undefined)
+  } finally {
+    await new Promise<void>((r) => impostor.close(() => r()))
+    dropState(xdg)
+  }
+})

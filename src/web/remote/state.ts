@@ -5,6 +5,10 @@ import { assertHeld, assertPublishDir, canonical, openStateDir, owned, resolveIn
 
 export type PrivateStateCtx = { dir: string; dirFd: number; key: string; assertPublish: () => void }
 
+const LOCK_WAIT_MS = 2000
+const LOCK_STALE_MS = 15_000
+const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4))
+
 export function instanceStateKey(root: string): string {
   return createHash("sha256").update(canonical(root)).digest("hex")
 }
@@ -68,4 +72,52 @@ export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, conte
     try { unlinkSync(tmp) } catch { /* gone */ }
     throw error
   }
+}
+
+function pidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0); return true }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM" }
+}
+
+function maybeBreakStaleLock(lockPath: string): void {
+  try {
+    const st = lstatSync(lockPath)
+    if (st.isSymbolicLink() || !st.isFile() || !owned(st.uid)) return
+    const raw = readPrivateFile(lockPath)
+    const pid = raw ? Number(raw.trim()) : NaN
+    if ((Number.isInteger(pid) && !pidAlive(pid)) || Date.now() - st.mtimeMs > LOCK_STALE_MS) {
+      try { unlinkSync(lockPath) } catch { /* raced */ }
+    }
+  } catch { /* gone */ }
+}
+
+export function withStateLock<T>(
+  root: string,
+  opts: { stateDir?: string; env?: NodeJS.ProcessEnv } | undefined,
+  fn: (ctx: PrivateStateCtx) => T,
+): T {
+  return withPrivateStateDir(root, opts, (ctx) => {
+    const lockPath = join(ctx.dir, `${ctx.key}.state.lock`)
+    const deadline = Date.now() + LOCK_WAIT_MS
+    let lockFd: number | undefined
+    for (;;) {
+      ctx.assertPublish()
+      try {
+        lockFd = openSync(lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
+        writeSync(lockFd, `${process.pid}\n`)
+        closeSync(lockFd)
+        lockFd = undefined
+        break
+      } catch (error) {
+        if (lockFd !== undefined) { try { closeSync(lockFd) } catch { /* closed */ } lockFd = undefined }
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+        maybeBreakStaleLock(lockPath)
+        if (Date.now() >= deadline) throw new Error("Timed out waiting for instance state lock.")
+        Atomics.wait(SLEEP_BUF, 0, 0, 10)
+      }
+    }
+    try { return fn(ctx) }
+    finally { try { unlinkSync(lockPath) } catch { /* released */ } }
+  })
 }

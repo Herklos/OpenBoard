@@ -1,15 +1,16 @@
-import { timingSafeEqual } from "node:crypto"
+import { createHash, createHmac, timingSafeEqual } from "node:crypto"
 import { unlinkSync } from "node:fs"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
-import { addDevice } from "./devices.ts"
+import { addDevice, addDeviceInLock } from "./devices.ts"
 import { isLocalRequest } from "./host.ts"
-import { readPrivateFile, withPrivateStateDir, writePrivateFileAtomic } from "./state.ts"
 import { type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
+import { readPrivateFile, withPrivateStateDir, writePrivateFileAtomic } from "./state.ts"
 
 const PAIR_BODY_MAX = 4096
 const NO_STORE = { "Cache-Control": "no-store" }
+const NONCE_RE = /^[0-9a-f]{32,64}$/
 
 export type WebRuntimeRecord = {
   version: 1
@@ -29,15 +30,18 @@ export type PairRouteCtx = {
   stateDir?: string
   pairing: PairingManager
   getIdentity: () => { id: string; fingerprint: string }
-  readLimited: (req: IncomingMessage, max: number) => Promise<Buffer | null>
   json: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void
   empty: (res: ServerResponse, status: number, extra?: Record<string, string>) => void
 }
 
 function sameToken(a: string, b: string): boolean {
-  const ab = Buffer.from(a)
-  const bb = Buffer.from(b)
-  return ab.length === bb.length && timingSafeEqual(ab, bb)
+  const ah = createHash("sha256").update(a, "utf8").digest()
+  const bh = createHash("sha256").update(b, "utf8").digest()
+  return timingSafeEqual(ah, bh)
+}
+
+export function pairVerifyProof(token: string, nonce: string): string {
+  return createHmac("sha256", token).update("openboard-pair-verify:" + nonce, "utf8").digest("hex")
 }
 
 export function writeWebRuntime(root: string, record: Omit<WebRuntimeRecord, "version" | "started_at">, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): void {
@@ -72,7 +76,7 @@ export function readWebRuntime(root: string, opts?: { stateDir?: string; env?: N
   })
 }
 
-function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
+function checkLocalRequest(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
   if (!isLocalRequest(req.headers, ctx.boundPort, ctx.listenHost, req.socket?.remoteAddress)) {
     ctx.empty(res, 403, NO_STORE)
     return false
@@ -87,6 +91,11 @@ function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRou
     ctx.empty(res, 403, NO_STORE)
     return false
   }
+  return true
+}
+
+function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
+  if (!checkLocalRequest(req, res, ctx)) return false
   const header = req.headers.authorization ?? ""
   if (!sameToken(header, `Bearer ${ctx.token}`)) {
     ctx.empty(res, 401, NO_STORE)
@@ -103,15 +112,41 @@ function defaultAddress(remoteHosts: readonly string[], boundPort: number): stri
   return `127.0.0.1:${boundPort}`
 }
 
+function readPairBody(req: IncomingMessage, limit: number): Promise<Buffer | null> {
+  const declared = Number(req.headers["content-length"])
+  if (Number.isFinite(declared) && declared > limit) return Promise.resolve(null)
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = []
+    let total = 0
+    let done = false
+    const finish = (value: Buffer | null) => {
+      if (done) return
+      done = true
+      resolve(value)
+    }
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length
+      if (total > limit) {
+        req.pause()
+        finish(null)
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on("end", () => finish(Buffer.concat(chunks)))
+    req.on("error", (error) => { if (!done) reject(error) })
+  })
+}
+
 async function readJsonBody(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx, allowEmpty = false): Promise<Record<string, unknown> | undefined> {
   let raw: Buffer | null
-  try { raw = await ctx.readLimited(req, PAIR_BODY_MAX) }
+  try { raw = await readPairBody(req, PAIR_BODY_MAX) }
   catch {
     ctx.empty(res, 400, NO_STORE)
     return
   }
   if (raw === null) {
-    ctx.empty(res, 413, NO_STORE)
+    ctx.empty(res, 413, { ...NO_STORE, Connection: "close" })
     return
   }
   if (raw.length === 0) {
@@ -163,8 +198,12 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
   if (!checkLocalAdmin(req, res, ctx)) return
   const body = await readJsonBody(req, res, ctx, true)
   if (!body) return
-  if (Object.keys(body).length > 0) return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
-  ctx.json(res, 200, { cancelled: ctx.pairing.cancel() }, NO_STORE)
+  for (const key of Object.keys(body)) {
+    if (key !== "session_id") return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
+  }
+  if (body.session_id !== undefined && (typeof body.session_id !== "string" || !body.session_id))
+    return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
+  ctx.json(res, 200, { cancelled: ctx.pairing.cancel(body.session_id) }, NO_STORE)
 }
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
@@ -183,22 +222,34 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
   if (!name || !platform) return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
   if (!origin.ok) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
 
-  const consumed = ctx.pairing.consume(body.code, { rateChecked: true })
-  if (!consumed.ok) {
-    const extra = consumed.retryAfterSec ? { ...NO_STORE, "Retry-After": String(consumed.retryAfterSec) } : NO_STORE
-    return ctx.json(res, consumed.status, { error: consumed.error }, extra)
+  const identity = ctx.getIdentity()
+  const exchanged = ctx.pairing.exchange(
+    body.code,
+    (access, lockCtx) => lockCtx
+      ? addDeviceInLock(lockCtx, { name, platform, access, origin: origin.value })
+      : addDevice(ctx.root, { name, platform, access, origin: origin.value }, { stateDir: ctx.stateDir }),
+    { rateChecked: true },
+  )
+  if (!exchanged.ok) {
+    const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec) } : NO_STORE
+    return ctx.json(res, exchanged.status, { error: exchanged.error }, extra)
   }
 
-  const identity = ctx.getIdentity()
-  const created = addDevice(ctx.root, { name, platform, access: consumed.access, origin: origin.value }, { stateDir: ctx.stateDir })
   ctx.json(res, 200, {
-    token: created.token,
-    device: created.device,
+    token: exchanged.value.token,
+    device: exchanged.value.device,
     instance: { id: identity.id, name: basename(ctx.root), fingerprint: identity.fingerprint },
   }, NO_STORE)
 }
 
-export function handlePairRoute(method: string, path: string, req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
+export function handlePairRoute(method: string, path: string, search: URLSearchParams, req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
+  if (method === "GET" && path === "/api/pair/verify") {
+    if (!checkLocalRequest(req, res, ctx)) return true
+    const nonce = search.get("n") ?? ""
+    if (!NONCE_RE.test(nonce)) { ctx.json(res, 400, { error: "invalid" }, NO_STORE); return true }
+    ctx.json(res, 200, { proof: pairVerifyProof(ctx.token, nonce) }, NO_STORE)
+    return true
+  }
   if (method !== "POST") return false
   if (path === "/api/pair/start") {
     void handleStart(req, res, ctx).catch(() => { if (!res.headersSent) ctx.empty(res, 500, NO_STORE) })

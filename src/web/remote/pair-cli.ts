@@ -1,9 +1,10 @@
-import { readFileSync, statSync } from "node:fs"
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 import http from "node:http"
 import { resolve } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
-import { readWebRuntime } from "./pair-http.ts"
+import { pairVerifyProof, readWebRuntime } from "./pair-http.ts"
 import { validateDeviceAccess } from "./pairing.ts"
+import { readPrivateFile } from "./state.ts"
 
 const USAGE = [
   "Usage: openboard pair [--access read|decide] [--address <host[:port]>] [--url <http://127.0.0.1:port>] [--token <token> | --token-file <path>] [--json] [--no-wait]",
@@ -17,20 +18,33 @@ function isLoopbackHostname(host: string): boolean {
   return parts.length === 4 && parts[0] === "127" && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)
 }
 
-function postLocal(target: URL, path: string, token: string, body: unknown): Promise<{ status: number; body: string }> {
-  const payload = JSON.stringify(body)
+function pidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0); return true }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM" }
+}
+
+function sameProof(a: string, b: string): boolean {
+  const ah = createHash("sha256").update(a, "utf8").digest()
+  const bh = createHash("sha256").update(b, "utf8").digest()
+  return timingSafeEqual(ah, bh)
+}
+
+function requestLocal(target: URL, method: "GET" | "POST", path: string, token?: string, body?: unknown): Promise<{ status: number; body: string }> {
+  const payload = body === undefined ? undefined : JSON.stringify(body)
+  const headers: Record<string, string> = { host: target.host }
+  if (token) headers.authorization = `Bearer ${token}`
+  if (payload !== undefined) {
+    headers["content-type"] = "application/json"
+    headers["content-length"] = String(Buffer.byteLength(payload))
+  }
   return new Promise((resolveReq, reject) => {
     const req = http.request({
       hostname: target.hostname.replace(/^\[|\]$/g, ""),
       port: Number(target.port || 80),
       path,
-      method: "POST",
-      headers: {
-        host: target.host,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-        "content-length": String(Buffer.byteLength(payload)),
-      },
+      method,
+      headers,
       timeout: 10_000,
     }, (res) => {
       const chunks: Buffer[] = []
@@ -39,15 +53,27 @@ function postLocal(target: URL, path: string, token: string, body: unknown): Pro
     })
     req.on("timeout", () => req.destroy(new Error("Request timed out.")))
     req.on("error", reject)
-    req.end(payload)
+    if (payload !== undefined) req.end(payload)
+    else req.end()
   })
 }
 
+async function verifyLocalListener(target: URL, token: string): Promise<boolean> {
+  const nonce = randomBytes(16).toString("hex")
+  const res = await requestLocal(target, "GET", `/api/pair/verify?n=${nonce}`)
+  if (res.status !== 200) return false
+  try {
+    const parsed = JSON.parse(res.body) as { proof?: unknown }
+    return typeof parsed.proof === "string" && sameProof(parsed.proof, pairVerifyProof(token, nonce))
+  } catch { return false }
+}
+
 function readTokenFile(root: string, path: string): string {
-  const abs = resolve(root, path)
-  const mode = statSync(abs).mode & 0o777
-  if (mode & 0o077) throw new Error("Refusing a token file that other users can read.")
-  return readFileSync(abs, "utf8").trim()
+  const raw = readPrivateFile(resolve(root, path))
+  if (raw === undefined) throw new Error("Token file not found.")
+  const value = raw.trim()
+  if (!value) throw new Error("Refusing an empty token file.")
+  return value
 }
 
 export async function runPairCli(
@@ -106,15 +132,14 @@ export async function runPairCli(
       return 1
     }
     if (!token) {
-      try { token = readWebRuntime(opts.root, { env })?.token }
-      catch (error) { opts.err(error instanceof Error ? error.message : String(error)); return 1 }
+      opts.err("Explicit --url requires --token or --token-file.")
+      return 1
     }
-    if (!token) { opts.err("Missing board token: pass --token or --token-file."); return 1 }
   } else {
     let runtime: ReturnType<typeof readWebRuntime>
     try { runtime = readWebRuntime(opts.root, { env }) }
     catch (error) { opts.err(error instanceof Error ? error.message : String(error)); return 1 }
-    if (!runtime) {
+    if (!runtime || !pidAlive(runtime.pid)) {
       opts.err("No running OpenBoard web server found for this project. Start it with 'openboard up' or 'openboard web'.")
       return 1
     }
@@ -123,9 +148,20 @@ export async function runPairCli(
     token ??= runtime.token
   }
 
+  try {
+    const ok = await verifyLocalListener(target, token)
+    if (!ok) {
+      opts.err(`Refusing to send credentials: listener at ${target.origin} did not verify as this OpenBoard server.`)
+      return 1
+    }
+  } catch (error) {
+    opts.err(`Could not reach the local OpenBoard web server at ${target.origin}: ${error instanceof Error ? error.message : String(error)}`)
+    return 1
+  }
+
   let res: { status: number; body: string }
   try {
-    res = await postLocal(target, "/api/pair/start", token, address ? { access, address } : { access })
+    res = await requestLocal(target, "POST", "/api/pair/start", token, address ? { access, address } : { access })
   } catch (error) {
     opts.err(`Could not reach the local OpenBoard web server at ${target.origin}: ${error instanceof Error ? error.message : String(error)}`)
     return 1
@@ -136,7 +172,7 @@ export async function runPairCli(
     return 1
   }
 
-  const started = JSON.parse(res.body) as { code: string; link: string; fingerprint: string; access: string; expires_at: string }
+  const started = JSON.parse(res.body) as { session_id: string; code: string; link: string; fingerprint: string; access: string; expires_at: string }
   if (asJson) {
     opts.out(JSON.stringify(started))
     return 0
@@ -158,10 +194,18 @@ export async function runPairCli(
     const timer = setTimeout(() => { cleanup(); resolveWait() }, waitMs)
     const onSignal = () => {
       cleanup()
-      void postLocal(target, "/api/pair/cancel", token!, {}).catch(() => {}).finally(() => {
-        opts.out("Pairing code cancelled.")
-        resolveWait()
-      })
+      void requestLocal(target, "POST", "/api/pair/cancel", token!, { session_id: started.session_id })
+        .then((cancelRes) => {
+          if (cancelRes.status === 200) {
+            const parsed = JSON.parse(cancelRes.body) as { cancelled?: unknown }
+            if (parsed.cancelled === true) opts.out("Pairing code cancelled.")
+            else opts.out("Pairing code was already used, expired, or replaced.")
+          } else {
+            opts.err(`Could not cancel pairing code (${cancelRes.status}).`)
+          }
+        })
+        .catch(() => { opts.err("Could not reach server to cancel pairing code.") })
+        .finally(() => resolveWait())
     }
     const cleanup = () => {
       clearTimeout(timer)

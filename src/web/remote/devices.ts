@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { join } from "node:path"
-import { readPrivateFile, withPrivateStateDir, writePrivateFileAtomic } from "./state.ts"
+import { type PrivateStateCtx, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
 
 export type DeviceAccess = "read" | "decide"
 
@@ -44,10 +44,10 @@ export function readDevices(root: string, opts?: { stateDir?: string; env?: Node
   return withPrivateStateDir(root, opts, (ctx) => parseStore(readPrivateFile(join(ctx.dir, `${ctx.key}.devices.json`))))
 }
 
-export function addDevice(
-  root: string,
+export function addDeviceInLock(
+  ctx: PrivateStateCtx,
   input: { name: string; platform: string; access: DeviceAccess; origin?: string },
-  opts?: { stateDir?: string; env?: NodeJS.ProcessEnv; now?: Date },
+  now = new Date(),
 ): { token: string; device: PublicDevice } {
   const token = generateDeviceToken()
   const record: DeviceRecord = {
@@ -57,16 +57,22 @@ export function addDevice(
     access: input.access,
     ...(input.origin ? { origin: input.origin } : {}),
     token_hash: hashDeviceToken(token),
-    created_at: (opts?.now ?? new Date()).toISOString(),
+    created_at: now.toISOString(),
     last_seen_at: null,
     revoked_at: null,
   }
-  withPrivateStateDir(root, opts, (ctx) => {
-    const file = join(ctx.dir, `${ctx.key}.devices.json`)
-    const devices = parseStore(readPrivateFile(file))
-    devices.push(record)
-    writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 1, devices }, null, 2) + "\n")
-  })
+  const file = join(ctx.dir, `${ctx.key}.devices.json`)
+  const devices = parseStore(readPrivateFile(file))
+  devices.push(record)
+  writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 1, devices }, null, 2) + "\n")
   const { token_hash: _hash, ...device } = record
   return { token, device }
+}
+
+export function addDevice(
+  root: string,
+  input: { name: string; platform: string; access: DeviceAccess; origin?: string },
+  opts?: { stateDir?: string; env?: NodeJS.ProcessEnv; now?: Date },
+): { token: string; device: PublicDevice } {
+  return withStateLock(root, opts, (ctx) => addDeviceInLock(ctx, input, opts?.now ?? new Date()))
 }
