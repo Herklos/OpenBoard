@@ -1,11 +1,12 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../../src/config.ts"
+import { loadInstanceIdentity, resolveInstanceStateDir } from "../../src/web/remote/instance.ts"
 import { built, tmp, tmpProject } from "../helpers.ts"
 
 built()
@@ -43,6 +44,18 @@ function tree(dir: string): Map<string, string> {
 
 function auth(token: string): Record<string, string> {
   return { authorization: `Bearer ${token}` }
+}
+
+function post(port: number, path: string, headers: Record<string, string>, body: string): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method: "POST", headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
 }
 
 async function project(hosts?: string[], stateDir?: string) {
@@ -203,6 +216,74 @@ remote:
   const loaded = loadConfig(dir)
   assert.deepEqual(loaded.remote.hosts, ["*.ts.net", "mac-mini.tail4c2e.ts.net", "my-mac.local", "192.168.1.40:4242"])
   assert.deepEqual(loadConfig(boardConfig("remote: {}\n")).remote.hosts, [])
+})
+
+test("a stateDir inside the checkout or a resolved gitdir is refused", () => {
+  const p = tmpProject()
+  assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: p.dir }))
+  assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: join(p.dir, "state") }))
+  const base = mkdtempSync(join(tmpdir(), "openboard-git-"))
+  const root = join(base, "wt")
+  const gitdir = join(base, "repo.git", "worktrees", "wt")
+  mkdirSync(root)
+  mkdirSync(gitdir, { recursive: true })
+  writeFileSync(join(root, ".git"), "gitdir: ../repo.git/worktrees/wt\n")
+  writeFileSync(join(gitdir, "commondir"), "../..\n")
+  assert.throws(() => resolveInstanceStateDir(root, { stateDir: gitdir }))
+  assert.throws(() => resolveInstanceStateDir(root, { stateDir: join(base, "repo.git") }))
+})
+
+test("a symlink identity or a group-readable state dir is refused", () => {
+  const root = mkdtempSync(join(tmpdir(), "openboard-root-"))
+  const loose = mkdtempSync(join(tmpdir(), "openboard-loose-"))
+  chmodSync(loose, 0o750)
+  assert.throws(() => loadInstanceIdentity(root, { stateDir: loose }))
+  const state = mkdtempSync(join(tmpdir(), "openboard-ident-"))
+  chmodSync(state, 0o700)
+  loadInstanceIdentity(root, { stateDir: state })
+  const name = readdirSync(state).find((entry) => entry.endsWith(".json"))
+  assert.ok(name)
+  const file = join(state, name)
+  const real = join(state, "real.json")
+  renameSync(file, real)
+  symlinkSync(real, file)
+  assert.throws(() => loadInstanceIdentity(root, { stateDir: state }))
+})
+
+test("a remote Host is read-only while loopback can write", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  try {
+    const loop = instanceBody((await call(web.port, "/api/instance", auth(web.token))).body)
+    assert.equal(loop.capabilities.write, true)
+    const remote = instanceBody((await call(web.port, "/api/instance", { ...auth(web.token), host: "remote.example" })).body)
+    assert.equal(remote.capabilities.write, false)
+    const denied = await post(web.port, "/api/action", { ...auth(web.token), host: "remote.example", origin: "http://remote.example" }, "{}")
+    assert.equal(denied.status, 403)
+    const allowed = await post(web.port, "/api/action", { ...auth(web.token), origin: `http://127.0.0.1:${web.port}` }, "{}")
+    assert.notEqual(allowed.status, 403)
+  } finally { await web.close() }
+})
+
+test("expanded and compressed IPv6 remote hosts match", async () => {
+  const loaded = loadConfig(boardConfig(`
+remote:
+  hosts:
+    - "[fd7a:0000:0000:0000::1]"
+    - "[FD7A::1]"
+    - "[fd7a:0000:0000:0000::1]:4242"
+`))
+  assert.deepEqual(loaded.remote.hosts, ["[fd7a::1]", "[fd7a::1]:4242"])
+  const web = await project(["[fd7a:0000:0000:0000::1]"])
+  try {
+    assert.equal(await status(web.port, "[fd7a::1]"), 200)
+    assert.equal(await status(web.port, "[fd7a:0000:0000:0000::1]"), 200)
+    assert.equal(await status(web.port, "[fd7a::2]"), 403)
+  } finally { await web.close() }
 })
 
 test("loadConfig rejects an invalid remote block", () => {

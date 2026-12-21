@@ -39,8 +39,9 @@ export function parseHostToken(value: string, allowWildcard: boolean): HostToken
       if (parsed === undefined) return
       port = parsed
     }
-    const host = lower.slice(1, end)
+    let host = lower.slice(1, end)
     if (isIP(host) !== 6) return
+    try { host = new URL(`http://[${host}]/`).hostname.slice(1, -1) } catch { return }
     return { host, port, wildcard: false, ipv6: true }
   }
   let body = lower

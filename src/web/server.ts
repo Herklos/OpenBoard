@@ -51,7 +51,7 @@ import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
-import { isAllowedHost } from "./remote/host.ts"
+import { isAllowedHost, isLoopbackHost } from "./remote/host.ts"
 import { instancePayload, loadInstanceIdentity, resolveInstanceStateDir } from "./remote/instance.ts"
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
@@ -498,11 +498,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     req.on("error", (error) => { if (!done) reject(error) })
   })
 
+  let boundPort = port
   const writeChecks = (req: IncomingMessage, res: ServerResponse): boolean => {
     const header = req.headers.authorization ?? ""
     if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
     const origin = req.headers.origin
     if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) { empty(res, 403); return false }
+    if (!isLoopbackHost(req.headers.host, boundPort, host)) { empty(res, 403); return false }
     const site = req.headers["sec-fetch-site"]
     if (site !== undefined && site !== "same-origin") { empty(res, 403); return false }
     return true
@@ -841,7 +843,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const fail = (status: number, extra?: Record<string, string>) => empty(res, status, extra)
     try {
       const bound = server.address()
-      const boundPort = typeof bound === "object" && bound ? bound.port : port
+      boundPort = typeof bound === "object" && bound ? bound.port : port
       if (!isAllowedHost(req.headers.host, boundPort, host, config.remote.hosts)) return fail(403)
       const method = req.method ?? "GET"
       const url = req.url ?? ""
@@ -914,7 +916,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (serveExpo(req, res, path)) return
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
-      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write, remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
+      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: write && isLoopbackHost(req.headers.host, boundPort, host), remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
         void servePreview(req, res, boardDir, preview[1]!).catch(() => { if (!res.headersSent) empty(res, 500) })

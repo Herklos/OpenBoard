@@ -9,11 +9,15 @@ function matches(pattern: HostToken, incoming: HostToken): boolean {
   return dnsName(incoming.host.slice(0, -suffix.length))
 }
 
-export function isAllowedHost(value: string | undefined, bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {
+export function isLoopbackHost(value: string | undefined, bound: number, bindHost: string): boolean {
   if (!value) return false
   if (value === `127.0.0.1:${bound}` || value === `localhost:${bound}` || value === `${bindHost}:${bound}`) return true
-  if (bindHost.includes(":") && value === `[${bindHost}]:${bound}`) return true
-  if (remoteHosts.length === 0) return false
+  return bindHost.includes(":") && value === `[${bindHost}]:${bound}`
+}
+
+export function isAllowedHost(value: string | undefined, bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {
+  if (isLoopbackHost(value, bound, bindHost)) return true
+  if (!value || remoteHosts.length === 0) return false
   const incoming = parseHostToken(value, false)
   if (!incoming) return false
   return remoteHosts.some((entry) => {
