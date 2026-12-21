@@ -8,7 +8,8 @@ export default function ProductIndex() {
   const { "#": _hash, ...params } = useLocalSearchParams()
   const router = useRouter()
   useEffect(() => {
-    if (Platform.OS !== "web" || typeof window === "undefined" || redirectPath) return
+    if (Platform.OS !== "web" || typeof window === "undefined") return
+    if (redirectPath && !/^\/product\/?(?:\?|$)/.test(redirectPath)) return
     const search = window.location.search
     router.replace(`/product/signals${search}` as never)
     if (!search) return

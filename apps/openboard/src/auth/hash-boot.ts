@@ -79,7 +79,8 @@ export function hashToAppPath(hash: string, currentPath = ""): string | null {
   if (dscreen || params.has("domain")) return withSession(BOARD, params)
   if (params.has("card")) {
     const stay = currentPath && currentPath !== "/" ? currentPath.split("?")[0] || BOARD : BOARD
-    return withSession(stay === "/" ? BOARD : stay, params)
+    const target = stay === "/product" || stay === "/product/" ? "/product/signals" : stay === "/" ? BOARD : stay
+    return withSession(target, params)
   }
   if (params.has("session")) return withQuery(ACTIVITY, params)
   return null

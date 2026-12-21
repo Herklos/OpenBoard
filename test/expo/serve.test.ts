@@ -1,8 +1,11 @@
 import assert from "node:assert/strict"
 import http from "node:http"
+import { join } from "node:path"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import { test } from "node:test"
 import type { AddressInfo } from "node:net"
+import { loadConfig } from "../../src/config.ts"
+import { Board } from "../../src/store.ts"
 import { serveExpo, xRedirectPath } from "../../src/web/expo/serve.ts"
 import type { ExpoBundle } from "../../src/web/expo/assets.ts"
 import { attachChromePage, built, findChrome, openChromeSession, tmpProject } from "./../helpers.ts"
@@ -43,12 +46,16 @@ function entryScript(html: string) {
 
 let port = 0
 let token = ""
+let cardId = ""
 let close = async () => {}
 
 test.before(async () => {
   built()
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  cardId = board.file({ kind: "spec_row", title: "Signal redirect check" }, "planner").id
+  board.close()
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
   port = web.port
   token = web.token
@@ -312,6 +319,16 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     }
     assert.equal(await read("location.pathname"), "/product/context")
 
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product#t=${token}&record=${cardId}` })
+    const recDeadline = Date.now() + 20_000
+    while (Date.now() < recDeadline) {
+      if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('.drawer'))")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(await read("location.pathname"), "/product/signals")
+    assert.equal(await read("location.search"), `?card=${cardId}`)
+    assert.equal(await read("Boolean(document.querySelector('.drawer'))"), true)
+
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/legacy#t=${token}` })
     const legacyDeadline = Date.now() + 20_000
     while (Date.now() < legacyDeadline) {
@@ -325,11 +342,13 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/product#t=${token}` })
     const memDeadline = Date.now() + 20_000
     while (Date.now() < memDeadline) {
-      if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('[data-testid=app-shell]'))")) break
+      if (await read("location.pathname === '/product/signals' && document.body.innerText.includes('Connected')")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(await read("location.pathname"), "/product/signals")
-    assert.equal(await read("document.body.innerText.includes('Session expired')"), false)
+    assert.equal(await read("document.body.innerText.includes('Connected')"), true)
+    assert.equal(await read("document.body.innerText.includes('Expired')"), false)
+    assert.equal(await read("document.body.innerText.includes('This link has expired')"), false)
     assert.deepEqual(problems, [])
   } finally {
     ws.close()
