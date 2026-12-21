@@ -45,6 +45,7 @@ test("the card drawer on Expo has focus wrap, restore, inert background, and no 
     assert.equal(shape.close, true)
     assert.equal(shape.title, true)
     assert.equal(shape.inert, true)
+    assert.equal(await page.until(`document.activeElement?.id === "card-title"`), true)
     await page.read(`(() => {
       const root = document.querySelector("[data-testid='card-detail']") || document.querySelector("[role='dialog']")
       const list = [...root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")].filter((node) => !node.hasAttribute("disabled"))

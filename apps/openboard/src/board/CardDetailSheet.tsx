@@ -101,7 +101,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   ) : null
 
   return (
-    <Dialog open={cardId !== null} className="drawer" asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? id : "Card"} testID="card-detail">
+    <Dialog open={cardId !== null} className="drawer" asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? id : "Card"} testID="card-detail" focusSelector="#card-title">
       <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ ...gap3, paddingBottom: sp[4] }}>
         {Platform.OS === "web" ? (
           <div className="drawer-idrow">
