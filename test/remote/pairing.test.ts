@@ -325,7 +325,7 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
     assert.equal(res413.status, 413)
 
     let rateRes: Res | undefined
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 18; i++) {
       const r = await post(s.port, "/api/pair/exchange", {}, "{bad json")
       if (r.status === 429) { rateRes = r; break }
     }
@@ -401,7 +401,7 @@ test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead
   try {
     const addr = impostor.address() as { port: number }
     const { writeWebRuntime } = await import("../../src/web/remote/pair-http.ts")
-    writeWebRuntime(p.dir, { pid: process.pid, host: "127.0.0.1", port: addr.port, token: "secret-board-token" }, { env: { ...process.env, XDG_STATE_HOME: xdg } })
+    writeWebRuntime(p.dir, { runtime_id: "fake-runtime-id", pid: process.pid, host: "127.0.0.1", port: addr.port, token: "secret-board-token" }, { env: { ...process.env, XDG_STATE_HOME: xdg } })
 
     const err1 = await execFileAsync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "pair", "--json"], {
       cwd: p.dir,

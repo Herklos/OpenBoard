@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto"
-import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs"
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs"
 import { basename, join } from "node:path"
+import { acquireLock, LockHeld, processAlive, processStart, sameProcessStart } from "../../lock.ts"
 import { assertHeld, assertPublishDir, canonical, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
 
 export type PrivateStateCtx = { dir: string; dirFd: number; key: string; assertPublish: () => void }
@@ -8,14 +9,10 @@ export type PrivateStateCtx = { dir: string; dirFd: number; key: string; assertP
 const LOCK_WAIT_MS = 2000
 const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4))
 
+export { processAlive, processStart, sameProcessStart }
+
 export function instanceStateKey(root: string): string {
   return createHash("sha256").update(canonical(root)).digest("hex")
-}
-
-export function pidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false
-  try { process.kill(pid, 0); return true }
-  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM" }
 }
 
 export function withPrivateStateDir<T>(
@@ -79,59 +76,33 @@ export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, conte
   }
 }
 
-function maybeBreakDeadLock(lockPath: string): void {
-  try {
-    const st = lstatSync(lockPath)
-    if (st.isSymbolicLink() || !st.isFile() || !owned(st.uid)) return
-    const raw = readPrivateFile(lockPath)
-    if (!raw) return
-    const pid = Number(raw.split(":")[0]?.trim())
-    if (Number.isInteger(pid) && pid > 0 && !pidAlive(pid)) {
-      const check = lstatSync(lockPath)
-      if (check.dev === st.dev && check.ino === st.ino) {
-        try { unlinkSync(lockPath) } catch { /* raced */ }
-      }
-    }
-  } catch { /* gone */ }
-}
-
 export function withStateLock<T>(
   root: string,
   opts: { stateDir?: string; env?: NodeJS.ProcessEnv } | undefined,
   fn: (ctx: PrivateStateCtx) => T,
 ): T {
   return withPrivateStateDir(root, opts, (ctx) => {
-    const lockPath = join(ctx.dir, `${ctx.key}.state.lock`)
+    const lockDir = join(ctx.dir, `${ctx.key}.lock.d`)
+    ctx.assertPublish()
+    if (!existsSync(lockDir)) {
+      try { mkdirSync(lockDir, { mode: 0o700 }) }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error }
+    }
+    const st = lstatSync(lockDir)
+    if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0)
+      throw new Error("Refusing an unsafe state lock directory.")
     const deadline = Date.now() + LOCK_WAIT_MS
-    let lockDev = 0
-    let lockIno = 0
-    let lockFd: number | undefined
+    let lock: ReturnType<typeof acquireLock>
     for (;;) {
-      ctx.assertPublish()
       try {
-        lockFd = openSync(lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
-        fchmodSync(lockFd, 0o600)
-        writeSync(lockFd, `${process.pid}:${randomBytes(8).toString("hex")}\n`)
-        const st = fstatSync(lockFd)
-        lockDev = st.dev
-        lockIno = st.ino
-        closeSync(lockFd)
-        lockFd = undefined
+        lock = acquireLock(lockDir)
         break
       } catch (error) {
-        if (lockFd !== undefined) { try { closeSync(lockFd) } catch { /* closed */ } lockFd = undefined }
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-        maybeBreakDeadLock(lockPath)
-        if (Date.now() >= deadline) throw new Error("Timed out waiting for instance state lock.")
+        if (!(error instanceof LockHeld) || Date.now() >= deadline) throw error
         Atomics.wait(SLEEP_BUF, 0, 0, 10)
       }
     }
     try { return fn(ctx) }
-    finally {
-      try {
-        const cur = lstatSync(lockPath)
-        if (cur.dev === lockDev && cur.ino === lockIno) unlinkSync(lockPath)
-      } catch { /* already gone */ }
-    }
+    finally { lock.release() }
   })
 }

@@ -1,7 +1,7 @@
 import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto"
 import { join } from "node:path"
 import { buildDeviceRecord, type DeviceAccess, type DeviceRecord, parseDeviceStore, type PublicDevice } from "./devices.ts"
-import { pidAlive, readPrivateFile, withStateLock, writePrivateFileAtomic } from "./state.ts"
+import { processAlive, processStart, readPrivateFile, sameProcessStart, withStateLock, writePrivateFileAtomic } from "./state.ts"
 
 export const PAIR_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 export const PAIR_CODE_LEN = 8
@@ -14,6 +14,7 @@ const CODE_RE = /^[2-9A-HJ-KM-NP-Za-hj-km-np-z]{4}-?[2-9A-HJ-KM-NP-Za-hj-km-np-z
 const PLATFORMS = new Set(["ios", "android", "web", "macos", "linux", "windows", "cli", "other"])
 const DUMMY_DIGEST = createHash("sha256").update("invalid-pairing-code").digest("hex")
 const closedOwners = new Set<string>()
+const MY_START = processStart(process.pid) ?? "unknown"
 
 export type PairStartResult = {
   session_id: string
@@ -33,7 +34,17 @@ export type ConsumeError = {
 
 export type ConsumeResult = { ok: true; access: DeviceAccess } | ConsumeError
 
-type ActiveSession = { session_id: string; owner_id: string; owner_pid: number; digest: string; access: DeviceAccess; expiresAt: number; failures: number }
+type ActiveSession = {
+  session_id: string
+  owner_id: string
+  owner_pid: number
+  owner_start: string
+  owner_socket?: string
+  digest: string
+  access: DeviceAccess
+  expiresAt: number
+  failures: number
+}
 type PastSession = { digest: string; retainUntil: number }
 type PersistedPairState = {
   active?: ActiveSession
@@ -117,22 +128,29 @@ function parsePair(raw: unknown): PersistedPairState {
   }
 }
 
-function ownerLive(session: ActiveSession): boolean {
-  if (closedOwners.has(session.owner_id)) return false
-  return pidAlive(session.owner_pid)
+function ownerLive(session: ActiveSession, deadOwnerId?: string): boolean {
+  if (closedOwners.has(session.owner_id) || (deadOwnerId && session.owner_id === deadOwnerId)) return false
+  if (!processAlive(session.owner_pid)) return false
+  const start = processStart(session.owner_pid)
+  return Boolean(start && sameProcessStart(start, session.owner_start))
 }
 
 export class PairingManager {
   private readonly now: () => number
   private readonly root?: string
   private readonly stateDir?: string
-  private readonly ownerId = randomUUID()
+  readonly ownerId = randomUUID()
+  private ownerSocket?: string
   private mem: { devices: DeviceRecord[]; pairing: PersistedPairState } = { devices: [], pairing: emptyPair() }
 
   constructor(opts?: { now?: () => number; root?: string; stateDir?: string }) {
     this.now = opts?.now ?? (() => Date.now())
     this.root = opts?.root
     this.stateDir = opts?.stateDir
+  }
+
+  setOwnerSocket(socketPath: string | undefined): void {
+    this.ownerSocket = socketPath
   }
 
   private mutate<T>(fn: (pairing: PersistedPairState, devices: DeviceRecord[]) => { result: T; save: boolean }): T {
@@ -150,6 +168,15 @@ export class PairingManager {
     })
   }
 
+  peekForeignOwner(): { ownerId: string; socketPath: string } | undefined {
+    if (!this.root) return
+    return this.mutate((state) => {
+      const active = state.active
+      if (!active || active.owner_id === this.ownerId || !active.owner_socket) return { result: undefined, save: false }
+      return { result: { ownerId: active.owner_id, socketPath: active.owner_socket }, save: false }
+    })
+  }
+
   start(opts: { access: DeviceAccess; host: string; fingerprint: string }): PairStartResult {
     const code = generatePairCode()
     const normalized = code.replace("-", "")
@@ -160,6 +187,8 @@ export class PairingManager {
         session_id: sessionId,
         owner_id: this.ownerId,
         owner_pid: process.pid,
+        owner_start: MY_START,
+        ...(this.ownerSocket ? { owner_socket: this.ownerSocket } : {}),
         digest: digestHex(normalized),
         access: opts.access,
         expiresAt,
@@ -196,12 +225,16 @@ export class PairingManager {
         state.active = undefined
         return { result: undefined, save: true }
       })
-    } catch { /* closedOwners + pidAlive still enforce cancel-on-close */ }
+    } catch { /* closedOwners + socket liveness + pid/start still enforce cancel-on-close */ }
     if (!this.root) this.mem.pairing = emptyPair()
   }
 
-  checkRateLimit(): { ok: true } | { ok: false; status: 429; error: "rate_limited"; retryAfterSec: number } {
-    return this.mutate<{ ok: true } | { ok: false; status: 429; error: "rate_limited"; retryAfterSec: number }>((state) => {
+  exchangeDevice(
+    rawCode: unknown,
+    input: { name: string; platform: string; origin?: string },
+    opts?: { deadOwnerId?: string },
+  ): { ok: true; token: string; device: PublicDevice } | ConsumeError {
+    return this.mutate<{ ok: true; token: string; device: PublicDevice } | ConsumeError>((state, devices) => {
       const ts = this.now()
       while (state.attempts.length && ts - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) state.attempts.shift()
       if (state.attempts.length >= PAIR_RATE_LIMIT) {
@@ -209,31 +242,12 @@ export class PairingManager {
         return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: false }
       }
       state.attempts.push(ts)
-      return { result: { ok: true }, save: true }
-    })
-  }
-
-  exchangeDevice(
-    rawCode: unknown,
-    input: { name: string; platform: string; origin?: string },
-    opts?: { rateChecked?: boolean },
-  ): { ok: true; token: string; device: PublicDevice } | ConsumeError {
-    return this.mutate<{ ok: true; token: string; device: PublicDevice } | ConsumeError>((state, devices) => {
-      const ts = this.now()
-      if (!opts?.rateChecked) {
-        while (state.attempts.length && ts - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) state.attempts.shift()
-        if (state.attempts.length >= PAIR_RATE_LIMIT) {
-          const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts - state.attempts[0]!)) / 1000))
-          return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: false }
-        }
-        state.attempts.push(ts)
-      }
 
       const normalized = normalizePairCode(rawCode)
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
 
       if (state.active) {
-        if (!ownerLive(state.active)) {
+        if (!ownerLive(state.active, opts?.deadOwnerId)) {
           state.active = undefined
         } else if (ts >= state.active.expiresAt) {
           state.recentExpired = { digest: state.active.digest, retainUntil: state.active.expiresAt + RECENT_RETENTION_MS }
@@ -256,7 +270,7 @@ export class PairingManager {
       if (state.recentUsed) {
         if (ts >= state.recentUsed.retainUntil) state.recentUsed = undefined
         else if (normalized && sameDigestHex(digest, state.recentUsed.digest))
-          return { result: { ok: false, status: 409, error: "code_used" }, save: !opts?.rateChecked }
+          return { result: { ok: false, status: 409, error: "code_used" }, save: true }
       }
 
       if (state.recentExpired) {
@@ -269,8 +283,8 @@ export class PairingManager {
     })
   }
 
-  consume(rawCode: unknown, opts?: { rateChecked?: boolean }): ConsumeResult {
-    const res = this.exchangeDevice(rawCode, { name: "device", platform: "other" }, opts)
+  consume(rawCode: unknown): ConsumeResult {
+    const res = this.exchangeDevice(rawCode, { name: "device", platform: "other" })
     return res.ok ? { ok: true, access: res.device.access } : res
   }
 }

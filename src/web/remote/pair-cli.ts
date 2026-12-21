@@ -1,11 +1,9 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto"
 import http from "node:http"
-import type { Socket } from "node:net"
 import { resolve } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
-import { pairVerifyProof, readWebRuntime } from "./pair-http.ts"
+import { isPrivateSocket, readWebRuntime } from "./pair-http.ts"
 import { validateDeviceAccess } from "./pairing.ts"
-import { pidAlive, readPrivateFile } from "./state.ts"
+import { processAlive, readPrivateFile } from "./state.ts"
 
 const USAGE = [
   "Usage: openboard pair [--access read|decide] [--address <host[:port]>] [--url <http://127.0.0.1:port>] [--token <token> | --token-file <path>] [--json] [--no-wait]",
@@ -13,84 +11,42 @@ const USAGE = [
   "Start a single-use 2-minute pairing code on the running local OpenBoard web server.",
 ].join("\n")
 
+type Transport = { kind: "unix"; socketPath: string } | { kind: "tcp"; target: URL }
+
 function isLoopbackHostname(host: string): boolean {
   if (host === "localhost" || host === "::1" || host === "[::1]") return true
   const parts = host.split(".")
   return parts.length === 4 && parts[0] === "127" && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255)
 }
 
-function connectHostFor(boundHost: string): string {
-  if (boundHost === "::" || boundHost === "::1") return "[::1]"
-  if (boundHost === "0.0.0.0" || !boundHost) return "127.0.0.1"
-  return boundHost.includes(":") ? `[${boundHost}]` : boundHost
-}
-
-function sameProof(a: string, b: string): boolean {
-  const ah = createHash("sha256").update(a, "utf8").digest()
-  const bh = createHash("sha256").update(b, "utf8").digest()
-  return timingSafeEqual(ah, bh)
-}
-
-function sendOnAgent(
-  agent: http.Agent,
-  target: URL,
-  method: "GET" | "POST",
-  path: string,
-  opts: { token?: string; body?: unknown; requireSocket?: Socket; keepAlive?: boolean },
-): Promise<{ status: number; body: string; socket?: Socket }> {
-  const payload = opts.body === undefined ? undefined : JSON.stringify(opts.body)
+function postLocal(transport: Transport, path: string, token: string, body: unknown): Promise<{ status: number; body: string }> {
+  const payload = JSON.stringify(body)
   const headers: Record<string, string> = {
-    host: target.host,
-    connection: opts.keepAlive ? "keep-alive" : "close",
+    authorization: `Bearer ${token}`,
+    "content-type": "application/json",
+    "content-length": String(Buffer.byteLength(payload)),
+    connection: "close",
   }
-  if (opts.token) headers.authorization = `Bearer ${opts.token}`
-  if (payload !== undefined) {
-    headers["content-type"] = "application/json"
-    headers["content-length"] = String(Buffer.byteLength(payload))
-  }
+  const reqOpts: http.RequestOptions = transport.kind === "unix"
+    ? { socketPath: transport.socketPath, path, method: "POST", headers: { host: "localhost", ...headers }, timeout: 10_000 }
+    : {
+        hostname: transport.target.hostname.replace(/^\[|\]$/g, ""),
+        port: Number(transport.target.port || 80),
+        path,
+        method: "POST",
+        headers: { host: transport.target.host, ...headers },
+        timeout: 10_000,
+      }
   return new Promise((resolveReq, reject) => {
-    let usedSocket: Socket | undefined
-    const req = http.request({
-      agent,
-      hostname: target.hostname.replace(/^\[|\]$/g, ""),
-      port: Number(target.port || 80),
-      path,
-      method,
-      headers,
-      timeout: 10_000,
-    }, (res) => {
+    const req = http.request(reqOpts, (res) => {
       const chunks: Buffer[] = []
       res.on("data", (chunk) => chunks.push(chunk))
-      res.on("end", () => resolveReq({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8"), socket: usedSocket }))
-    })
-    req.on("socket", (sock: Socket) => {
-      if (opts.requireSocket && sock !== opts.requireSocket) {
-        req.destroy(new Error("Refusing to send credentials over an unverified reconnect."))
-        return
-      }
-      usedSocket = sock
+      res.on("end", () => resolveReq({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
     })
     req.on("timeout", () => req.destroy(new Error("Request timed out.")))
     req.on("error", reject)
-    if (payload !== undefined) req.end(payload)
-    else req.end()
+    req.end(payload)
   })
-}
-
-async function verifiedPost(target: URL, path: string, token: string, body: unknown): Promise<{ ok: true; status: number; body: string } | { ok: false; reason: "unverified" }> {
-  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 })
-  try {
-    const nonce = randomBytes(16).toString("hex")
-    const verify = await sendOnAgent(agent, target, "GET", `/api/pair/verify?n=${nonce}`, { keepAlive: true })
-    if (verify.status !== 200 || !verify.socket || verify.socket.destroyed) return { ok: false, reason: "unverified" }
-    let proof: unknown
-    try { proof = (JSON.parse(verify.body) as { proof?: unknown }).proof } catch { return { ok: false, reason: "unverified" } }
-    if (typeof proof !== "string" || !sameProof(proof, pairVerifyProof(token, nonce))) return { ok: false, reason: "unverified" }
-    const post = await sendOnAgent(agent, target, "POST", path, { token, body, requireSocket: verify.socket, keepAlive: false })
-    return { ok: true, status: post.status, body: post.body }
-  } finally {
-    agent.destroy()
-  }
 }
 
 function readTokenFile(root: string, path: string): string {
@@ -149,8 +105,10 @@ export async function runPairCli(
     catch (error) { opts.err(error instanceof Error ? error.message : String(error)); return 1 }
   }
 
-  let target: URL
+  let transport: Transport
+  let label: string
   if (urlRaw) {
+    let target: URL
     try { target = new URL(urlRaw) } catch { opts.err("Invalid --url value."); return 1 }
     if (target.protocol !== "http:" || !isLoopbackHostname(target.hostname)) {
       opts.err("Refusing non-loopback --url: pairing must be started on localhost.")
@@ -160,27 +118,30 @@ export async function runPairCli(
       opts.err("Explicit --url requires --token or --token-file.")
       return 1
     }
+    transport = { kind: "tcp", target }
+    label = target.origin
   } else {
-    let runtime: ReturnType<typeof readWebRuntime>
-    try { runtime = readWebRuntime(opts.root, { env }) }
+    let found: ReturnType<typeof readWebRuntime>
+    try { found = readWebRuntime(opts.root, { env }) }
     catch (error) { opts.err(error instanceof Error ? error.message : String(error)); return 1 }
-    if (!runtime || !pidAlive(runtime.pid)) {
+    if (!found || !processAlive(found.record.pid)) {
       opts.err("No running OpenBoard web server found for this project. Start it with 'openboard up' or 'openboard web'.")
       return 1
     }
-    target = new URL(`http://${connectHostFor(runtime.host)}:${runtime.port}`)
-    token ??= runtime.token
+    if (!found.record.socket || !isPrivateSocket(found.record.socket, found.stateDir)) {
+      opts.err("Refusing to send credentials: no authenticated local pairing socket is available.")
+      return 1
+    }
+    transport = { kind: "unix", socketPath: found.record.socket }
+    label = found.record.socket
+    token ??= found.record.token
   }
 
-  let res: Awaited<ReturnType<typeof verifiedPost>>
+  let res: { status: number; body: string }
   try {
-    res = await verifiedPost(target, "/api/pair/start", token, address ? { access, address } : { access })
+    res = await postLocal(transport, "/api/pair/start", token, address ? { access, address } : { access })
   } catch (error) {
-    opts.err(`Could not reach the local OpenBoard web server at ${target.origin}: ${error instanceof Error ? error.message : String(error)}`)
-    return 1
-  }
-  if (!res.ok) {
-    opts.err(`Refusing to send credentials: listener at ${target.origin} did not verify as this OpenBoard server.`)
+    opts.err(`Could not reach the local OpenBoard web server at ${label}: ${error instanceof Error ? error.message : String(error)}`)
     return 1
   }
   if (res.status !== 200) {
@@ -210,9 +171,8 @@ export async function runPairCli(
     const timer = setTimeout(() => { cleanup(); resolveWait() }, waitMs)
     const onSignal = () => {
       cleanup()
-      void verifiedPost(target, "/api/pair/cancel", token!, { session_id: started.session_id })
+      void postLocal(transport, "/api/pair/cancel", token!, { session_id: started.session_id })
         .then((cancelRes) => {
-          if (!cancelRes.ok) { opts.err("Refusing to cancel: listener did not verify."); return }
           if (cancelRes.status === 200) {
             const parsed = JSON.parse(cancelRes.body) as { cancelled?: unknown }
             if (parsed.cancelled === true) opts.out("Pairing code cancelled.")
