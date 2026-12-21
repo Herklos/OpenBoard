@@ -38,10 +38,14 @@ function BootRedirect() {
       } catch { return path }
     }
     let timer = 0
+    const pending = new Set<number>()
     const go = () => {
-      window.clearInterval(timer)
       const path = scrubLocationHash()
       if (path) router.replace(keep(path))
+      for (const delay of [0, 50]) {
+        const id = window.setTimeout(() => { pending.delete(id); scrub() }, delay)
+        pending.add(id)
+      }
     }
     if (Platform.OS !== "web" || typeof window === "undefined" || typeof window.addEventListener !== "function") return
     const closeLight = (event: KeyboardEvent) => {
@@ -57,7 +61,7 @@ function BootRedirect() {
     timer = window.setInterval(scrub, 50)
     const stop = window.setTimeout(() => window.clearInterval(timer), 3000)
     window.addEventListener("hashchange", go)
-    return () => { window.removeEventListener("keydown", closeLight, true); window.clearInterval(timer); window.clearTimeout(stop); window.removeEventListener("hashchange", go) }
+    return () => { window.removeEventListener("keydown", closeLight, true); window.clearInterval(timer); window.clearTimeout(stop); for (const id of pending) window.clearTimeout(id); window.removeEventListener("hashchange", go) }
   }, [router])
   return null
 }

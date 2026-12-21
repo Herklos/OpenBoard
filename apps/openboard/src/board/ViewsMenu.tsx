@@ -133,9 +133,8 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     const filtersOn = () => {
       const boot = sessionStorage.getItem("ob-boot-query") || ""
       if (explicitRouteState(location.search, boot)) {
-        if (!location.hash && boot) {
+        if (!location.hash && boot && explicitRouteState(location.search, "")) {
           try { sessionStorage.removeItem("ob-boot-query") } catch { /* private mode */ }
-          return explicitRouteState(location.search, "")
         }
         return true
       }

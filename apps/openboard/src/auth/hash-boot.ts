@@ -210,7 +210,7 @@ export function scrubBootHash(): boolean {
 export function scrubLocationHash(): string | null {
   const win = gwin()
   if (!win?.location) return null
-  bootHash = ""
+  const raw = win.location.hash
   rememberScreen(win.location.hash)
   const taken = takeHashToken(win.location.hash)
   if (taken.token) {
@@ -218,11 +218,15 @@ export function scrubLocationHash(): string | null {
     publishToken(taken.token, true)
   }
   const path = hashToAppPath(taken.hash, win.location.pathname)
-  if (!taken.token && !path) return null
+  if (!taken.token && !path) {
+    bootHash = ""
+    return null
+  }
+  bootHash = raw
   try {
     if (path) writeBootSearch(asStore(win.sessionStorage), qTail(path))
   } catch { /* keep */ }
-  try { win.history.replaceState(win.history.state, "", `${win.location.pathname}${win.location.search}` || "/") } catch { /* history */ }
+  try { win.history.replaceState(win.history.state, "", dropSearch(win.location.pathname, win.location.search, path) || "/") } catch { /* history */ }
   syncBootQuery(path)
   return path
 }

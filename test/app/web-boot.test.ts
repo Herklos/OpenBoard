@@ -222,6 +222,17 @@ test("scrubBootHash strips only a restored boot hash and scrubLocationHash keeps
     assert.equal(loc.pathname, "/board")
     assert.equal(loc.search, "?x=1")
     assert.equal(loc.hash, "")
+    loc.search = "?scope=features&x=1"
+    loc.hash = "#/board"
+    assert.equal(mod.scrubLocationHash(), "/board")
+    assert.equal(loc.search, "?x=1")
+    assert.equal(loc.hash, "")
+    loc.hash = "#token=later-tok"
+    assert.equal(mod.scrubLocationHash(), null)
+    assert.equal(loc.hash, "")
+    loc.hash = "#token=later-tok"
+    assert.equal(mod.scrubBootHash(), true)
+    assert.equal(loc.hash, "")
   } finally {
     if (previous === undefined) delete (globalThis as { window?: unknown }).window
     else (globalThis as { window?: unknown }).window = previous

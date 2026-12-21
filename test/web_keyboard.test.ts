@@ -96,9 +96,10 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     })()`
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
-    await ready(page, `document.querySelector("h1")?.textContent?.includes("Board")`)
+    await ready(page, `location.pathname === "/home" && document.querySelector("h1")?.textContent?.includes("Home")`)
     await page.read(`sessionStorage.removeItem("openboard-list-hint"); true`)
     await page.read(key("?"))
+    await ready(page, `Boolean(document.querySelector(".dialog"))`)
     const sheet = await page.read(`(() => {
       const dialog = document.querySelector(".dialog")
       const text = dialog?.innerText ?? ""
