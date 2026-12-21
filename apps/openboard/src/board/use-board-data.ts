@@ -211,7 +211,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         }
         recordMsg = errMsg(reason)
         setError(recordMsg)
-        if (initial) setStatus((prev) => (prev === "ready" ? prev : "error"))
+        setStatus((prev) => (prev === "ready" ? prev : "error"))
         settleError()
         if (initial && live && id === reqId) window.setTimeout(() => { if (live && id === reqId) void load(false) }, 250)
         return { err: reason }

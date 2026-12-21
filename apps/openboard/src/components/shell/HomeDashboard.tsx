@@ -1,15 +1,18 @@
 import { useEffect, useState } from "react"
 import { useRouter } from "expo-router"
 import type { LiveAgent } from "@openboard/api"
+import { SetupCard } from "../../board/SetupCard"
 import { useInstances } from "../../instances/context"
 import { subscribeBoardLive } from "../../instances/recovery"
 import { useTheme } from "../../theme"
+import { useShellMeta } from "./shell-meta"
 
 type Facts = { sessions?: number; limit?: number; done?: number; failures?: number; spend?: number | string }
 type Handoff = { id?: string; text?: string; role?: string }
 
 export function HomeDashboard() {
   const { theme: t } = useTheme(), r = useRouter(), { client, token, booted } = useInstances()
+  const { write } = useShellMeta()
   const [facts, setFacts] = useState<Facts | null>(null)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [running, setRunning] = useState<LiveAgent[]>([])
@@ -40,6 +43,7 @@ export function HomeDashboard() {
     <div data-home="1" style={{ flex: 1, background: c.bg, overflow: "auto", padding: g[4] }}>
       <div style={{ display: "grid", gap: g[3], maxWidth: 960, margin: "0 auto" }}>
         <h1 style={{ ...h2, fontSize: 28 }}>Home</h1>
+        <SetupCard write={write} />
         {error ? <p role="alert" style={{ color: c.danger }}>{error}</p> : null}
         <a href="/stats" className="card" style={{ padding: g[2], textDecoration: "none", color: "inherit" }} onClick={(e) => go("/stats", e)}>
           <h2 style={h2}>Today</h2>

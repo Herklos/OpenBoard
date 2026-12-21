@@ -3,7 +3,7 @@ import http from "node:http"
 import { brotliDecompressSync, gunzipSync } from "node:zlib"
 import { test } from "node:test"
 import type { AddressInfo } from "node:net"
-import { serveExpo } from "../../src/web/expo/serve.ts"
+import { serveExpo, xRedirectPath } from "../../src/web/expo/serve.ts"
 import type { ExpoBundle } from "../../src/web/expo/assets.ts"
 import { attachChromePage, built, findChrome, openChromeSession, tmpProject } from "./../helpers.ts"
 
@@ -85,14 +85,33 @@ test("GET /legacy and /legacy/ serve Preact UI with Preact CSP", async () => {
   assert.match(String(legacyJs.headers["content-type"] ?? ""), /javascript/)
 })
 
-test("GET /x, /x/, and /x/* redirect to / and keep only the query string", async () => {
+test("xRedirectPath keeps exported Expo routes and blocks protocol-relative targets", () => {
+  assert.equal(xRedirectPath("/x"), "/")
+  assert.equal(xRedirectPath("/x/"), "/")
+  assert.equal(xRedirectPath("/x/activity"), "/activity")
+  assert.equal(xRedirectPath("/x/product"), "/product")
+  assert.equal(xRedirectPath("/x/home"), "/home")
+  assert.equal(xRedirectPath("/x/no-such-route"), "/")
+  assert.equal(xRedirectPath("/x//evil.com"), "/")
+  assert.equal(xRedirectPath("/x/..%2f.."), "/")
+})
+
+test("GET /x, /x/, and /x/* preserve exported routes and reject open redirects", async () => {
   for (const [from, to] of [
     ["/x", "/"],
     ["/x/", "/"],
-    ["/x/board", "/"],
+    ["/x/board", "/board"],
+    ["/x/home", "/home"],
+    ["/x/activity?range=7d", "/activity?range=7d"],
+    ["/x/agents", "/agents"],
+    ["/x/product", "/product"],
+    ["/x/settings", "/settings"],
+    ["/x/stats", "/stats"],
+    ["/x/needs", "/needs"],
+    ["/x/product/signals", "/product/signals"],
     ["/x/no-such-route", "/"],
     ["/x//evil.com", "/"],
-    ["/x/board?view=roadmap", "/?view=roadmap"],
+    ["/x/board?view=roadmap", "/board?view=roadmap"],
     ["/x//evil.com?a=1", "/?a=1"],
   ] as const) {
     const res = await call(port, from)

@@ -5,7 +5,14 @@ export const ATT_ERR_TOO_MANY = "That record would hold too many attachments."
 export const ATT_ERR_OVER_RECORD = "Those attachments are over the 25 MB record limit."
 const WAIT_UP = "Waiting for uploads to finish…"
 
-export type PendingFile = { name: string; state: "up" | "done" | "bad"; sha256?: string; note?: string; bytes?: number }
+export type PendingFile = { id: string; name: string; state: "up" | "done" | "bad"; sha256?: string; note?: string; bytes?: number }
+
+let fileSeq = 0
+export const nextPendingId = () => `f${++fileSeq}`
+
+export function finishPendingUpload(rows: PendingFile[], id: string, patch: Pick<PendingFile, "state"> & Partial<PendingFile>): PendingFile[] {
+  return rows.map((row) => row.id === id && row.state === "up" ? { ...row, ...patch } : row)
+}
 
 export function attachmentCountOk(rows: PendingFile[]): boolean {
   return rows.filter((row) => row.state !== "bad").length < MAX_FILES

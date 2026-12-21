@@ -321,11 +321,11 @@ test("a linked card opens in the same drawer and Back returns to the previous ca
       }
       assert.equal(text, expected)
     }
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&card=${encodeURIComponent(task.id)}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&card=${encodeURIComponent(task.id)}` })
     await waitTitle("Linked task")
     await page.read(`([...document.querySelectorAll(".lrow")].find((node) => node.textContent.includes(${JSON.stringify(spec.id)})))?.click(); true`)
     await waitTitle("Linked spec")
-    assert.match(String(await page.read(`location.hash`)), new RegExp(`card=${spec.id}`))
+    assert.match(String(await page.read(`location.href`)), new RegExp(`card=${spec.id}`))
     await page.read(`history.back(); true`)
     await waitTitle("Linked task")
   } finally {

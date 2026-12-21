@@ -70,6 +70,10 @@ export default function BoardScreen() { const params = useLocalSearchParams()
     syncRoute(view, id, query)
   }
 
+  const openLinked = (id: string) => { setCardId(id)
+    router.push({ pathname: "/board", params: serializeBoardParams(query, view, id, roadmap) })
+  }
+
   const switchView = (id: "board" | "roadmap") => { setView(id)
     syncRoute(id, cardId, query)
   }
@@ -116,7 +120,7 @@ export default function BoardScreen() { const params = useLocalSearchParams()
         })}
       </View>
       {view === "board" ? <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} /> : <RoadmapView release={roadmap.release} released={roadmap.released} onChange={(next) => { setRoadmap(next); syncRoute(view, cardId, query, next) }} />}
-      <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} onOpen={selectCard} />
+      <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} onOpen={openLinked} />
     </View>
   )
 }

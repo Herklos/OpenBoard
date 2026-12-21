@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { Platform, Pressable, Text, View } from "react-native"
 import { linkGroups } from "./groups"
 
 export function LinkedSection({
@@ -13,6 +14,19 @@ export function LinkedSection({
   const groups = linkGroups(relations, selfDone)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const total = groups.reduce((sum, group) => sum + group.rows.length, 0)
+  if (Platform.OS !== "web") {
+    const rows = groups.flatMap((group) => group.rows)
+    return (
+      <View style={{ gap: 8 }}>
+        <Text style={{ fontWeight: "700" }}>Linked</Text>
+        {rows.length === 0 ? <Text>No links to or from this card.</Text> : rows.map((row) => (
+          <Pressable key={row.id} accessibilityRole="button" onPress={() => onOpen(row.id)}>
+            <Text>{`${row.id} · ${row.title}`}</Text>
+          </Pressable>
+        ))}
+      </View>
+    )
+  }
   return (
     <section className="drawer-section">
       <div className="section-head"><h3>Linked</h3>{total > 0 ? <span>{total}</span> : null}</div>

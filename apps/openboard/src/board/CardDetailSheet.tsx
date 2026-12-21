@@ -110,20 +110,33 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
         {showing && record && cardId ? <AttachmentList id={cardId} files={Array.isArray(record.attachments) ? record.attachments as { sha256: string; name: string; type?: string; bytes?: number }[] : []} /> : null}
         {showing && record ? (
           <View style={gap3}>
-            <div className="drawer-idrow">
-              <span className="idchip">{id}</span>
-              <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
-              {Platform.OS === "web" ? <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button> : null}
-            </div>
-            <p className="vh" role="status" aria-live="polite">{gate.live}</p>
+            {Platform.OS === "web" ? (
+              <>
+                <div className="drawer-idrow">
+                  <span className="idchip">{id}</span>
+                  <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
+                  <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button>
+                </div>
+                <p className="vh" role="status" aria-live="polite">{gate.live}</p>
+              </>
+            ) : null}
             <View style={{ flexDirection: "row", flexWrap: "wrap", ...gap2 }}>
               <Pill>{id}</Pill>
               {kind ? <Pill tone="info">{kind}</Pill> : null}
-              <span className={`pill pill-${gate.pill?.tone ?? (danger ? "danger" : "neutral")}`}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</span>
+              {Platform.OS === "web" ? (
+                <span className={`pill pill-${gate.pill?.tone ?? (danger ? "danger" : "neutral")}`}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</span>
+              ) : (
+                <Pill tone={gate.pill?.tone ?? (danger ? "danger" : "neutral")}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</Pill>
+              )}
             </View>
             <Text style={{ ...bold, fontSize: ty.drawer.fontSize, lineHeight: ty.drawer.lineHeight }}>{title}</Text>
             {summary ? <Text style={{ ...ink, fontSize: ty.body.fontSize }}>{summary}</Text> : null}
-            {gate.callout ? <DecisionCalloutView callout={gate.callout} /> : null}
+            {gate.callout ? (Platform.OS === "web" ? <DecisionCalloutView callout={gate.callout} /> : (
+              <Card tone="warn" padding="compact">
+                <Text style={bold}>{gate.callout.title}</Text>
+                <Text style={ink}>{gate.callout.body}</Text>
+              </Card>
+            )) : null}
             {parked ? (
               <Card tone="warn" padding="compact">
                 <Text style={{ ...ink, fontWeight: "600" }}>Parked</Text>

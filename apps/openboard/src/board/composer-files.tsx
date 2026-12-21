@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
-import { MAX_FILE_BYTES, MAX_FILES, attachmentBytesOk, attachmentCountOk, attachmentHint, type PendingFile } from "./attach-limits"
+import { MAX_FILE_BYTES, MAX_FILES, attachmentBytesOk, attachmentCountOk, attachmentHint, finishPendingUpload, nextPendingId, type PendingFile } from "./attach-limits"
 import { putFile } from "./attach/upload"
 import { bindSurfaceFiles } from "./attach/surface"
 
@@ -19,23 +19,24 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingF
     const files = list instanceof FileList ? [...list] : [...(list ?? [])]
     if (!files.length) return
     let working = rows.slice()
-    const uploads: File[] = []
+    const uploads: { file: File; id: string }[] = []
     for (const file of files) {
       if (working.some((row) => row.name === file.name && row.state === "up")) continue
-      const mark = (note: string) => { working = working.filter((row) => row.name !== file.name).concat([{ name: file.name, state: "bad", note, bytes: file.size }]) }
+      const mark = (note: string) => { working = working.filter((row) => row.name !== file.name).concat([{ id: nextPendingId(), name: file.name, state: "bad", note, bytes: file.size }]) }
       if (file.size > MAX_FILE_BYTES) { mark("Over 10 MB"); continue }
       if (!attachmentCountOk(working)) { mark("Too many files"); continue }
       if (!attachmentBytesOk(working, file.size)) { mark("Over 25 MB total"); continue }
-      working = working.filter((row) => !(row.name === file.name && row.state !== "done")).concat([{ name: file.name, state: "up", bytes: file.size }])
-      uploads.push(file)
+      const id = nextPendingId()
+      working = working.filter((row) => !(row.name === file.name && row.state !== "done")).concat([{ id, name: file.name, state: "up", bytes: file.size }])
+      uploads.push({ file, id })
     }
     if (uploads.length) onBusy?.(true)
     setRows(working)
-    for (const file of uploads) {
+    for (const { file, id } of uploads) {
       putFile(file, token).then((body) => {
-        setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "done", sha256: body.sha256, bytes: file.size } : row))
+        setRows((prev) => finishPendingUpload(prev, id, { state: "done", sha256: body.sha256, bytes: file.size }))
       }).catch(() => {
-        setRows((prev) => prev.map((row) => row.name === file.name && row.state === "up" ? { ...row, state: "bad", note: "Upload failed" } : row))
+        setRows((prev) => finishPendingUpload(prev, id, { state: "bad", note: "Upload failed" }))
       })
     }
   }
@@ -55,9 +56,9 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingF
         return () => { node.removeEventListener("change", pull); window.clearInterval(timer) }
       }} />
       {rows.map((row) => (
-        <div key={`${row.state}:${row.name}`} className="att-i" data-s={row.state === "bad" ? undefined : row.state}>
+        <div key={row.id} className="att-i" data-s={row.state === "bad" ? undefined : row.state}>
           <span>{row.note ?? row.name}</span>
-          {xBtn(row.name, () => setRows((prev) => prev.filter((item) => item !== row)))}
+          {xBtn(row.name, () => setRows((prev) => prev.filter((item) => item.id !== row.id)))}
         </div>
       ))}
       {hint ? <p id="composer-hint">{hint}</p> : null}

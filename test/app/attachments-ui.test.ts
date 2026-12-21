@@ -7,27 +7,49 @@ import {
   attachmentBytesOk,
   attachmentCountOk,
   attachmentSetBlocked,
+  finishPendingUpload,
+  nextPendingId,
 } from "../../apps/openboard/src/board/attach-limits.ts"
 import { cancelDetach, clearPendingDetaches, flushPendingDetaches, scheduleDetach } from "../../apps/openboard/src/board/attach-pending.ts"
 
 test("composer attachment limits reject an 11th file and a 25 MiB total", () => {
   assert.equal(MAX_FILES, 10)
   assert.equal(MAX_RECORD_BYTES, 25 * 1024 * 1024)
-  const nine = Array.from({ length: 9 }, (_, i) => ({ name: `f${i}`, state: "done" as const, bytes: 9 * 1024 * 1024, sha256: String(i) }))
+  const nine = Array.from({ length: 9 }, (_, i) => ({ id: `id${i}`, name: `f${i}`, state: "done" as const, bytes: 9 * 1024 * 1024, sha256: String(i) }))
   assert.equal(attachmentCountOk(nine), true)
-  assert.equal(attachmentCountOk(nine.concat([{ name: "x", state: "done", bytes: 1 }])), false)
+  assert.equal(attachmentCountOk(nine.concat([{ id: "x", name: "x", state: "done", bytes: 1 }])), false)
   assert.equal(attachmentBytesOk(nine.slice(0, 2)), true)
   assert.equal(attachmentBytesOk(nine.slice(0, 3)), false)
   assert.equal(attachmentSetBlocked(nine.slice(0, 3)), "Those attachments are over the 25 MB record limit.")
-  assert.equal(attachmentSetBlocked([{ name: "a", state: "bad", note: "Too many files" }]), null)
-  assert.equal(attachmentSetBlocked(nine.slice(0, 2).concat([{ name: "a", state: "bad", note: "Over 10 MB", bytes: 11 * 1024 * 1024 }])), null)
+  assert.equal(attachmentSetBlocked([{ id: "a", name: "a", state: "bad", note: "Too many files" }]), null)
+  assert.equal(attachmentSetBlocked(nine.slice(0, 2).concat([{ id: "a", name: "a", state: "bad", note: "Over 10 MB", bytes: 11 * 1024 * 1024 }])), null)
   const attachments = readFileSync(new URL("../../apps/openboard/src/board/attachments.tsx", import.meta.url), "utf8")
   assert.match(attachments, /MAX_RECORD_BYTES/)
   const composer = readFileSync(new URL("../../apps/openboard/src/board/composer-files.tsx", import.meta.url), "utf8")
   assert.match(composer, /attachmentCountOk/)
   assert.match(composer, /attachmentBytesOk/)
+  assert.match(composer, /finishPendingUpload/)
+  assert.match(composer, /nextPendingId/)
   const dialog = readFileSync(new URL("../../apps/openboard/src/components/shell/NewCardDialog.tsx", import.meta.url), "utf8")
   assert.match(dialog, /attachmentSetBlocked/)
+})
+
+test("composer upload completion matches by client id after remove and re-add same name", () => {
+  const firstId = nextPendingId()
+  const secondId = nextPendingId()
+  assert.notEqual(firstId, secondId)
+  let rows = [{ id: firstId, name: "same.txt", state: "up" as const, bytes: 10 }]
+  rows = rows.filter((row) => row.id !== firstId)
+  rows = rows.concat([{ id: secondId, name: "same.txt", state: "up", bytes: 20 }])
+  rows = finishPendingUpload(rows, firstId, { state: "done", sha256: "OLD", bytes: 10 })
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0]?.id, secondId)
+  assert.equal(rows[0]?.state, "up")
+  assert.equal(rows[0]?.sha256, undefined)
+  rows = finishPendingUpload(rows, secondId, { state: "done", sha256: "NEW", bytes: 20 })
+  assert.equal(rows[0]?.state, "done")
+  assert.equal(rows[0]?.sha256, "NEW")
+  assert.equal(rows[0]?.bytes, 20)
 })
 
 test("pending attachment removals keep independent timers and flush on unmount", () => {

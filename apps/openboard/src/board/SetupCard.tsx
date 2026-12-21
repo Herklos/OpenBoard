@@ -30,9 +30,15 @@ export function SetupCard({ write }: { write: boolean }) { const { theme } = use
   const count = ROWS.filter((row) => doneOf.get(row.id)).length
   if (hide || !payload || payload.dismissed) return null
   const mode = payload.done || count === ROWS.length ? "done" : "steps"
-  const dismiss = () => { if (!write) return; setHide(true); void client.postAction({ action: "setup_dismiss" }).then(() => load()) }
+  const dismiss = () => { if (!write) return
+    void client.postAction({ action: "setup_dismiss" }).then((result) => {
+      if (result.status !== 202 && result.status !== 200) return
+      setHide(true)
+      load()
+    })
+  }
   const ink = { color: theme.colors.ink }
-  const link = { color: theme.colors.accent }
+  const link = { color: theme.colors.accent, textDecorationLine: "underline" as const }
   return (
     <View {...{ dataSet: { setup: mode } }} style={{ gap: 8, padding: 12, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, backgroundColor: theme.colors.surface1 }}>
       <Text accessibilityRole="header" style={{ ...ink, fontWeight: "700" }}>Set up this board</Text>
@@ -58,7 +64,11 @@ export function SetupCard({ write }: { write: boolean }) { const { theme } = use
           </View>
         )
       })}
-      <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" disabled={!write} onPress={dismiss}><Text style={ink}>Dismiss</Text></Pressable>
+      {Platform.OS === "web" ? (
+        <button type="button" aria-label="Dismiss" disabled={!write} onClick={dismiss} style={{ ...ink, background: "transparent", border: "none", padding: 0, textAlign: "left", cursor: write ? "pointer" : "default" }}>Dismiss</button>
+      ) : (
+        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" disabled={!write} onPress={dismiss}><Text style={ink}>Dismiss</Text></Pressable>
+      )}
       {write ? null : <Text {...{ dataSet: { setupNote: "1" } }} style={ink}>Read-only link: commands still copy; Dismiss needs a page opened without --read-only.</Text>}
     </View>
   )
