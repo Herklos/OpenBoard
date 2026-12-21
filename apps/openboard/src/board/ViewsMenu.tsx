@@ -64,7 +64,10 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     return (async () => {
       for (let i = 0, n = want || gone ? 100 : 40; i < n; i++) {
         try {
-          const body = await fetch("/api/views", hdr()).then((r) => r.json()) as { saved?: Row[]; rev?: string }
+          const body = await fetch("/api/views", hdr()).then((r) => {
+            if (!r.ok) throw new Error()
+            return r.json()
+          }) as { saved?: Row[]; rev?: string }
           const list = body.saved ?? []
           const nextRev = body.rev ?? ""
           const ready = want

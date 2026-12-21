@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { ApiError } from "../../packages/api/src/index.ts"
@@ -282,4 +282,16 @@ test("tokenless local client fails with a terminal expired error", async () => {
     () => client.getActivity(),
     (error: unknown) => error instanceof ApiError && error.kind === "expired" && error.message === "This link has expired",
   )
+})
+
+test("expo metro keeps console.error and stubs unused web router modules", () => {
+  const metro = readFileSync(new URL("../../apps/openboard/metro.config.js", import.meta.url), "utf8")
+  assert.match(metro, /drop_console:\s*\[[^\]]*["']log["']/)
+  assert.match(metro, /["']warn["']/)
+  assert.doesNotMatch(metro, /drop_console:\s*true\b/)
+  assert.doesNotMatch(metro, /drop_console:\s*\[[^\]]*["']error["']/)
+  assert.match(metro, /StackClient/)
+  assert.match(metro, /WEB_UNUSED_EXPORTS/)
+  assert.match(metro, /\.\/views\/Splash/)
+  assert.match(metro, /metro-screens-stub|react-native-screens/)
 })

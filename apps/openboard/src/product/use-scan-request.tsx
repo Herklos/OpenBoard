@@ -44,8 +44,11 @@ export function useScanRequest(opts: {
     if (!LIVE.has(state)) return
     if ((state === "queued" || state === "running") && askedRef.current === "cancel") return
     setAsked("")
+    if (state === "queued" || state === "running") {
+      watch.current = null
+      return
+    }
     setErr("")
-    if (state === "queued" || state === "running") watch.current = null
   }, [state])
   useEffect(() => () => { op.current++; watch.current = null }, [])
 

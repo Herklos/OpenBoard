@@ -59,6 +59,7 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
   const [receipt, setReceipt] = useState("")
   const [now, setNow] = useState(Date.now)
   const sent = useRef<ContextFields | null>(null)
+  const pendingId = useRef<string | null>(null)
   const version = useRef(0)
   const synced = useRef<ContextFields>(EMPTY)
   const dirty = useRef(false)
@@ -73,7 +74,7 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
 
   useEffect(() => { if (!context) return
     const next = fromContext(context)
-    if (sent.current && fieldsMatch(context, sent.current) && (context.version ?? 0) > version.current) {
+    if (!pendingId.current && sent.current && fieldsMatch(context, sent.current) && (context.version ?? 0) > version.current) {
       const keep = !fieldsMatch(fieldsRef.current, sent.current)
       version.current = context.version ?? version.current
       synced.current = next; sent.current = null; setSaving(false)
@@ -98,6 +99,16 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
     if (!sent.current) setReceipt("")
   }
 
+  const land = (fresh: Ctx, next: ContextFields) => {
+    const keep = !fieldsMatch(fieldsRef.current, next)
+    version.current = fresh.version ?? version.current
+    const landed = fromContext(fresh)
+    synced.current = landed; sent.current = null; pendingId.current = null; setSaving(false)
+    if (!keep) { dirty.current = false; setFields(landed) }
+    onSaved?.(fresh)
+    setReceipt(`Saved · ${new Date().toTimeString().slice(0, 5)}`)
+  }
+
   const save = async () => { if (!writeMode || !loaded || saving) return
     if (problems.length) { document.getElementById(problems[0]!)?.focus(); return }
     const next = { pitch: readField("pitch", fields.pitch).trim(),
@@ -111,42 +122,47 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
     setSaving(true); setError(""); setReceipt("")
     const sentVersion = version.current
     sent.current = next
+    pendingId.current = null
     try { const result = await client.postAction(contextEditPayload(sentVersion, next))
       if (ticket !== saveId.current) return
-      if (result.status !== 200 && result.status !== 202) { sent.current = null; setSaving(false)
+      if (result.status !== 200 && result.status !== 202) { sent.current = null; pendingId.current = null; setSaving(false)
         setError(result.sentence || result.outcome || FAIL)
+        return
+      }
+      if (result.requestId) {
+        pendingId.current = result.requestId
+        const o = await waitForAction(() => client.getInbox(), result.requestId)
+        if (ticket !== saveId.current) return
+        if (!o.ok && o.code !== "pending" && o.code !== "timeout") {
+          sent.current = null; pendingId.current = null; setSaving(false); setError(o.reason || FAIL); return
+        }
+        if (!o.ok) {
+          sent.current = null; pendingId.current = null; setSaving(false)
+          setError("Save is still waiting on the server"); return
+        }
+        const fresh = await client.getContext() as Ctx
+        if (ticket !== saveId.current) return
+        land(fresh, next)
         return
       }
       await new Promise((r) => setTimeout(r, 0))
       for (let t0 = Date.now(); Date.now() - t0 < 12_000;) {
         if (ticket !== saveId.current) return
         if (!sent.current) { setSaving(false); break }
-        if (result.requestId) {
-          const o = await waitForAction(() => client.getInbox(), result.requestId, { attempts: 1, delayMs: 0 })
-          if (ticket !== saveId.current) return
-          if (!o.ok && o.code !== "pending" && o.code !== "timeout") {
-            sent.current = null; setSaving(false); setError(o.reason || FAIL); return
-          }
-        }
         const fresh = await client.getContext() as Ctx
         if (ticket !== saveId.current) return
         const nextVersion = fresh.version ?? 0
         if (fieldsMatch(fresh, next) && nextVersion > sentVersion) {
-          const keep = !fieldsMatch(fieldsRef.current, next)
-          version.current = nextVersion
-          const landed = fromContext(fresh)
-          synced.current = landed; sent.current = null; setSaving(false)
-          if (!keep) { dirty.current = false; setFields(landed) }
-          onSaved?.(fresh); break
+          land(fresh, next); return
         }
         await new Promise((r) => setTimeout(r, 200))
       }
       if (ticket !== saveId.current) return
       if (!sent.current) { setReceipt(`Saved · ${new Date().toTimeString().slice(0, 5)}`); return }
-      setError("Save is still waiting on the server"); setSaving(false); sent.current = null
+      setError("Save is still waiting on the server"); setSaving(false); sent.current = null; pendingId.current = null
     } catch (reason) {
       if (ticket !== saveId.current) return
-      sent.current = null; setSaving(false)
+      sent.current = null; pendingId.current = null; setSaving(false)
       setError(reason instanceof Error ? reason.message : FAIL)
     }
   }

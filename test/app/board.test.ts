@@ -508,6 +508,8 @@ test("board-view delete reconciles against the authoritative list and restores U
   const load = source.slice(loadAt, source.indexOf("useEffect(() => {", loadAt))
   assert.match(load, /ok:\s*true/)
   assert.match(load, /ok:\s*false/)
+  assert.match(load, /if\s*\(\s*!r(?:es)?\.ok\s*\)\s*throw/)
+  assert.ok(load.indexOf("if (!") < load.indexOf(".json()"))
 })
 
 test("explicit Roadmap and release links are not overridden by saved defaults", () => {
