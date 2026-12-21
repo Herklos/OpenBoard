@@ -74,6 +74,7 @@ export function maskReadOnly(line: LogLine, gates: LogGates): LogLine {
     delete next.cmd
     delete next.clipped
     delete next.detail
+    delete next.meta
     return next
   }
   return line

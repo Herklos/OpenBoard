@@ -51,7 +51,7 @@ import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
-import { isAllowedHost, isLocalRequest } from "./remote/host.ts"
+import { isAllowedRequest, isLocalRequest } from "./remote/host.ts"
 import { instancePayload, loadInstanceIdentity, resolveInstanceStateDir } from "./remote/instance.ts"
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
@@ -218,8 +218,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let lastJournal: "live" | "stopped" = "stopped"
   let seenSeq = -1
   let seenHash = ""
-  const clients = new Set<ServerResponse>()
-  const remoteClients = new WeakSet<ServerResponse>()
+  const clients = new Set<ServerResponse>(), remoteClients = new WeakSet<ServerResponse>(), clientHeaders = new WeakMap<ServerResponse, IncomingMessage["headers"]>()
 
   function snapshot(): Snap | { broken: true }
   function snapshot(filters: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number; status?: string }): Snap | { missing: true } | { broken: true }
@@ -519,7 +518,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     return true
   }
 
-  const chatView = (now: Date) => {
+  const chatView = (now: Date, writable = write) => {
     const waiting = waitingItems(boardDir)
     const overlay = inboxOverlay(boardDir, now)
     const { messages, proposals, resolutions } = chat.read()
@@ -562,7 +561,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           if (targetChanged(board, proposal)) return { ...proposal, state: "Stale", reason: "target_changed" }
           return { ...proposal, state: "Pending" }
         }),
-        write,
+        write: writable,
       }
     } finally { board.close() }
   }
@@ -845,7 +844,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try {
       const bound = server.address()
       boundPort = typeof bound === "object" && bound ? bound.port : port
-      if (!isAllowedHost(req.headers.host, boundPort, host, config.remote.hosts)) return fail(403)
+      if (!isAllowedRequest(req.headers, boundPort, host, config.remote.hosts)) return fail(403)
       const method = req.method ?? "GET"
       const url = req.url ?? ""
       const q = url.indexOf("?")
@@ -927,7 +926,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, canWrite))
       const attachment = /^\/api\/attachment\/([^/]+)$/.exec(path)
       if (attachment) return getAttachment(req, res, boardDir, attachment[1]!)
-      if (path === "/api/chat") return json(res, 200, chatView(new Date()))
+      if (path === "/api/chat") return json(res, 200, chatView(new Date(), canWrite))
       if (path === "/api/settings") return json(res, 200, settingsPayload(root))
       if (path === "/api/models") { void modelsPayload(root, process.env).then((body) => json(res, 200, body), () => { if (!res.headersSent) empty(res, 500) }); return }
       if (path === "/api/rules") return json(res, 200, rulesApi(boardDir, logPath, config))
@@ -1079,11 +1078,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         }
         if (streams >= MAX_STREAMS) return fail(429)
         streams++
-        clients.add(res)
+        clients.add(res); clientHeaders.set(res, req.headers)
         if (!localReq) remoteClients.add(res)
         req.socket?.setTimeout(IDLE_MS)
         res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream; charset=utf-8", "Connection": "keep-alive" })
-        const done = () => { streams = Math.max(0, streams - 1); clients.delete(res) }
+        const done = () => { streams = Math.max(0, streams - 1); clients.delete(res); clientHeaders.delete(res) }
         req.on("close", done)
         const current = snapshot()
         if ("broken" in current) { writeEvent(res, "error", { error: "journal" }); return }
@@ -1230,6 +1229,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     onConfig(next, changed) {
       if (!changed.length) return
       config = next
+      for (const res of [...clients]) { const saved = clientHeaders.get(res); if (saved && !isAllowedRequest(saved, actual, host, config.remote.hosts)) { clients.delete(res); clientHeaders.delete(res); res.end() } }
       publish(true)
     },
   })

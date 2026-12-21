@@ -333,6 +333,82 @@ test("remote snapshot and storage stay read-only on a write-enabled server", asy
   } finally { await web.close() }
 })
 
+test("GET /api/chat reports write false for a remote Host", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  try {
+    const loop = JSON.parse((await call(web.port, "/api/chat", auth(web.token))).body) as { write: boolean }
+    const remote = JSON.parse((await call(web.port, "/api/chat", { ...auth(web.token), host: "remote.example" })).body) as { write: boolean }
+    assert.equal(loop.write, true)
+    assert.equal(remote.write, false)
+  } finally { await web.close() }
+})
+
+test("X-Forwarded-Host cannot bypass remote.hosts", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n${REMOTE_HOSTS.map((host) => `    - ${JSON.stringify(host)}`).join("\n")}\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  try {
+    const loop = `127.0.0.1:${web.port}`
+    const denied = await call(web.port, "/api/instance", { ...auth(web.token), host: loop, "x-forwarded-host": "evil.example" })
+    assert.equal(denied.status, 403)
+    const allowed = await call(web.port, "/api/instance", { ...auth(web.token), host: loop, "x-forwarded-host": "mac.tail.ts.net" })
+    assert.equal(allowed.status, 200)
+    assert.equal(instanceBody(allowed.body).capabilities.write, false)
+  } finally { await web.close() }
+})
+
+function openStream(port: number, headers: Record<string, string>): Promise<{ closed: Promise<boolean>; close: () => void }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path: "/api/stream", method: "GET", headers }, (res) => {
+      let settled = false
+      const closed = new Promise<boolean>((done) => {
+        const finish = (value: boolean) => { if (!settled) { settled = true; done(value) } }
+        res.on("end", () => finish(true))
+        res.on("aborted", () => finish(true))
+        res.on("close", () => finish(true))
+      })
+      res.on("data", () => resolve({ closed, close: () => req.destroy() }))
+    })
+    req.on("error", reject)
+    req.end()
+  })
+}
+
+test("removing a remote host closes SSE streams that used it", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const remote = await openStream(web.port, { ...auth(web.token), host: "mac.tail.ts.net" })
+    const loop = await openStream(web.port, auth(web.token))
+    streams.push(remote, loop)
+    writeFileSync(cfg, base + `\nremote:\n  hosts: []\n`)
+    const ended = await Promise.race([
+      remote.closed.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1500)),
+    ])
+    assert.equal(ended, true)
+    const loopEnded = await Promise.race([
+      loop.closed.then(() => true),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 200)),
+    ])
+    assert.equal(loopEnded, false)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
+
 test("Via and Tailscale headers make a loopback Host remote", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)

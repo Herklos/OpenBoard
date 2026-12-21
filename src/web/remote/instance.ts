@@ -145,17 +145,9 @@ function owned(uid: number): boolean {
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
 const PRIVATE_DIR = "Refusing an instance state directory other users can access."
 
-function ensurePrivateDir(dir: string): boolean {
-  const pending: string[] = []
-  let cursor = dir
-  while (!existsSync(cursor)) {
-    pending.push(cursor)
-    const parent = dirname(cursor)
-    if (parent === cursor) break
-    cursor = parent
-  }
+function assertSafeAncestors(dir: string): void {
   const home = canonical(homedir())
-  let walk = cursor
+  let walk = dir
   for (;;) {
     const linked = lstatSync(walk)
     const st = linked.isSymbolicLink() ? statSync(walk) : linked
@@ -166,6 +158,18 @@ function ensurePrivateDir(dir: string): boolean {
     if (parent === walk) break
     walk = parent
   }
+}
+
+function ensurePrivateDir(dir: string): boolean {
+  const pending: string[] = []
+  let cursor = dir
+  while (!existsSync(cursor)) {
+    pending.push(cursor)
+    const parent = dirname(cursor)
+    if (parent === cursor) break
+    cursor = parent
+  }
+  assertSafeAncestors(cursor)
   let created = false
   for (const next of pending.reverse()) {
     if (!lstatSync(dirname(next)).isDirectory()) throw new Error(PRIVATE_DIR)
@@ -193,12 +197,14 @@ function openStateDir(dir: string): number {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
     const created = ensurePrivateDir(dir)
+    assertSafeAncestors(dir)
     fd = openSync(dir, DIR_FLAGS)
     const st = fstatSync(fd)
     if (!st.isDirectory() || !owned(st.uid)) { closeSync(fd); throw new Error(PRIVATE_DIR) }
     if (created && (st.mode & 0o077) !== 0) fchmodSync(fd, 0o700)
     return fd
   }
+  try { assertSafeAncestors(dir) } catch (error) { closeSync(fd); throw error }
   return fd
 }
 

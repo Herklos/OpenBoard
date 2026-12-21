@@ -35,3 +35,25 @@ export function isAllowedHost(value: string | undefined, bound: number, bindHost
     return pattern ? matches(pattern, incoming) : false
   })
 }
+
+function headerText(value: string | string[] | undefined): string | undefined {
+  return typeof value === "string" ? value : Array.isArray(value) ? value[0] : undefined
+}
+
+function forwardedAuthorities(headers: IncomingMessage["headers"]): string[] {
+  const found: string[] = []
+  const direct = headerText(headers["x-forwarded-host"])
+  if (direct !== undefined) found.push(direct.split(",")[0]?.trim() ?? "")
+  const forwarded = headerText(headers.forwarded)
+  if (forwarded !== undefined) {
+    const match = /(?:^|;)\s*host=\s*("?)([^";]+)\1/i.exec(forwarded.split(",")[0] ?? "")
+    if (match) found.push(match[2].trim())
+  }
+  return found
+}
+
+export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {
+  const host = typeof headers.host === "string" ? headers.host : undefined
+  if (!isAllowedHost(host, bound, bindHost, remoteHosts)) return false
+  return forwardedAuthorities(headers).every((value) => isAllowedHost(value, bound, bindHost, remoteHosts))
+}
