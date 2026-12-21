@@ -69,7 +69,10 @@ export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, conte
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
     }
     renameSync(tmp, file)
-    try { fsyncSync(ctx.dirFd) } catch { /* dir fsync unsupported */ }
+    try { fsyncSync(ctx.dirFd) } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code !== "EINVAL" && code !== "EBADF" && code !== "EROFS" && code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw error
+    }
   } catch (error) {
     if (!closed) try { closeSync(fd) } catch { /* closed */ }
     try { unlinkSync(tmp) } catch { /* gone */ }

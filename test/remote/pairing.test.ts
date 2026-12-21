@@ -281,9 +281,11 @@ test("S2 concurrent exchange allows only one winner and 120s expiry returns 410"
       Array.from({ length: 5 }, (_, i) => post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: r.code, device_name: `Dev ${i}`, platform: "web" }))),
     )
     const ok = results.filter((x) => x.status === 200)
-    const used = results.filter((x) => x.status === 409)
+    const rejected = results.filter((x) => x.status === 409 || x.status === 429)
     assert.equal(ok.length, 1, `expected exactly 1 success, got ${ok.length}`)
-    assert.equal(used.length, 4, `expected 4 code_used, got ${used.length}`)
+    assert.equal(rejected.length, 4, `expected 4 rejected (409/429), got ${rejected.length}`)
+    mgr.close()
+    await assert.rejects(() => mgr.startAsync({ access: "read", host: "mac.ts.net", fingerprint: "a".repeat(64) }), /closed/i)
   } finally {
     await s.close()
     dropState(s.xdg)

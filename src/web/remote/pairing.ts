@@ -185,6 +185,7 @@ export class PairingManager {
   }
 
   private applyStart(state: PersistedPairState, opts: { access: DeviceAccess; host: string; fingerprint: string }): PairStartResult {
+    if (closedOwners.has(this.ownerId)) throw new Error("Pairing manager is closed.")
     const code = generatePairCode()
     const normalized = code.replace("-", "")
     const sessionId = randomUUID()

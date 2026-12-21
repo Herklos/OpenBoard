@@ -1,32 +1,25 @@
 import { createHash, timingSafeEqual } from "node:crypto"
-import { chmodSync, lstatSync, unlinkSync } from "node:fs"
+import { chmodSync, unlinkSync } from "node:fs"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
-import { createConnection } from "node:net"
 import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
-import { isLocalRequest } from "./host.ts"
-import { owned } from "./instance.ts"
+import { isLocalRequest, isLoopbackAddr } from "./host.ts"
+import { isPrivateSocket, probeUnixSocket, readWebRuntime, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
 import { PAIR_RATE_WINDOW_MS, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
-import { LockHeld, processAlive, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
+import { LockHeld, withPrivateStateDir } from "./state.ts"
+
+export { isPrivateSocket, readWebRuntime, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime }
 
 const PAIR_BODY_MAX = 4096
 const NO_STORE = { "Cache-Control": "no-store" }
 const SOURCE_RATE_LIMIT = 15
 const AGGREGATE_RATE_LIMIT = 30
 const MAX_INFLIGHT = 8
+const MAX_SOURCE_INFLIGHT = 2
+const BODY_TIMEOUT_MS = 5000
+const MAX_RAW_HEADERS = 100
 const SOURCE_MAP_MAX = 256
 const MAX_UNIX_PATH = 104
-
-export type WebRuntimeRecord = {
-  version: 1
-  runtime_id: string
-  pid: number
-  host: string
-  port: number
-  token: string
-  socket?: string
-  started_at: string
-}
 
 export type PairRouteCtx = {
   root: string
@@ -48,12 +41,13 @@ export type PairSocketHandle = {
   close: () => Promise<void>
 }
 
-const admissionState = new WeakMap<PairingManager, { inflight: number; total: number[]; bySource: Map<string, number[]> }>()
+const admissionState = new WeakMap<PairingManager, { inflight: number; sourceInflight: Map<string, number>; total: number[]; bySource: Map<string, number[]> }>()
 
 function reserveAdmission(pairing: PairingManager, source: string, now = Date.now()): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
   let state = admissionState.get(pairing)
-  if (!state) { state = { inflight: 0, total: [], bySource: new Map() }; admissionState.set(pairing, state) }
-  if (state.inflight >= MAX_INFLIGHT) return { ok: false, retryAfterSec: 1 }
+  if (!state) { state = { inflight: 0, sourceInflight: new Map(), total: [], bySource: new Map() }; admissionState.set(pairing, state) }
+  const curSrc = state.sourceInflight.get(source) ?? 0
+  if (state.inflight >= MAX_INFLIGHT || curSrc >= MAX_SOURCE_INFLIGHT) return { ok: false, retryAfterSec: 1 }
   while (state.total.length && now - state.total[0]! >= PAIR_RATE_WINDOW_MS) state.total.shift()
   if (state.total.length >= AGGREGATE_RATE_LIMIT) {
     return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - state.total[0]!)) / 1000)) }
@@ -75,24 +69,25 @@ function reserveAdmission(pairing: PairingManager, source: string, now = Date.no
   map.set(source, list)
   state.total.push(now)
   state.inflight++
+  state.sourceInflight.set(source, curSrc + 1)
   let released = false
-  return { ok: true, release: () => { if (!released) { released = true; state!.inflight = Math.max(0, state!.inflight - 1) } } }
+  return {
+    ok: true,
+    release: () => {
+      if (released) return
+      released = true
+      state!.inflight = Math.max(0, state!.inflight - 1)
+      const left = (state!.sourceInflight.get(source) ?? 1) - 1
+      if (left <= 0) state!.sourceInflight.delete(source)
+      else state!.sourceInflight.set(source, left)
+    },
+  }
 }
 
 function sameToken(a: string, b: string): boolean {
   const ah = createHash("sha256").update(a, "utf8").digest()
   const bh = createHash("sha256").update(b, "utf8").digest()
   return timingSafeEqual(ah, bh)
-}
-
-function probeUnixSocket(socketPath: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const sock = createConnection(socketPath)
-    const done = (alive: boolean) => { sock.removeAllListeners(); sock.destroy(); resolve(alive) }
-    sock.setTimeout(200, () => done(false))
-    sock.once("connect", () => done(true))
-    sock.once("error", () => done(false))
-  })
 }
 
 export async function startPairSocket(
@@ -145,58 +140,6 @@ export async function startPairSocket(
   }
 }
 
-function parseRuntimeList(raw: string | undefined): WebRuntimeRecord[] {
-  if (!raw) return []
-  try {
-    const parsed = JSON.parse(raw) as { version?: unknown; records?: unknown }
-    const list = parsed.version === 2 && Array.isArray(parsed.records) ? parsed.records : parsed.version === 1 ? [parsed] : []
-    return list.filter((item): item is WebRuntimeRecord =>
-      Boolean(item && typeof item === "object" && typeof item.runtime_id === "string" && typeof item.pid === "number" && typeof item.host === "string" && typeof item.port === "number" && typeof item.token === "string"),
-    )
-  } catch { return [] }
-}
-
-export function writeWebRuntime(root: string, record: Omit<WebRuntimeRecord, "version" | "started_at">, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): void {
-  try {
-    withStateLock(root, opts, (ctx) => {
-      const file = join(ctx.dir, `${ctx.key}.web.json`)
-      const existing = parseRuntimeList(readPrivateFile(file)).filter((r) => r.runtime_id !== record.runtime_id && processAlive(r.pid))
-      existing.push({ version: 1, ...record, started_at: new Date().toISOString() })
-      writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 2, records: existing }) + "\n")
-    })
-  } catch { /* keep state dir errors scoped to pairing/instance endpoints */ }
-}
-
-export function removeWebRuntime(root: string, runtimeId: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): void {
-  try {
-    withStateLock(root, opts, (ctx) => {
-      const file = join(ctx.dir, `${ctx.key}.web.json`)
-      const remaining = parseRuntimeList(readPrivateFile(file)).filter((r) => r.runtime_id !== runtimeId && processAlive(r.pid))
-      if (!remaining.length) unlinkSync(file)
-      else writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 2, records: remaining }) + "\n")
-    })
-  } catch { /* best effort cleanup */ }
-}
-
-export function readWebRuntime(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): { record: WebRuntimeRecord; stateDir: string } | undefined {
-  return withPrivateStateDir(root, opts, (ctx) => {
-    const records = parseRuntimeList(readPrivateFile(join(ctx.dir, `${ctx.key}.web.json`)))
-    for (let i = records.length - 1; i >= 0; i--) {
-      const rec = records[i]!
-      if (processAlive(rec.pid)) return { record: rec, stateDir: ctx.dir }
-    }
-    return
-  })
-}
-
-export function isPrivateSocket(socketPath: string, stateDir: string): boolean {
-  if (!socketPath.startsWith(stateDir + "/")) return false
-  try {
-    const st = lstatSync(socketPath)
-    return st.isSocket() && owned(st.uid) && (st.mode & 0o077) === 0
-  } catch { return false }
-}
-
 function handleRouteError(res: ServerResponse, ctx: PairRouteCtx, err: unknown): void {
   if (res.headersSent) return
   if (err instanceof LockHeld) {
@@ -207,6 +150,10 @@ function handleRouteError(res: ServerResponse, ctx: PairRouteCtx, err: unknown):
 }
 
 function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
+  if (req.rawHeaders.length > MAX_RAW_HEADERS) {
+    ctx.empty(res, 431, NO_STORE)
+    return false
+  }
   if (!ctx.unixSocket) {
     if (!isLocalRequest(req.headers, ctx.boundPort, ctx.listenHost, req.socket?.remoteAddress) || Object.keys(req.headers).some((h) => h.startsWith("proxy-"))) {
       ctx.empty(res, 403, NO_STORE)
@@ -241,42 +188,54 @@ function defaultAddress(remoteHosts: readonly string[], boundAddress: string, bo
   return boundAddress.includes(":") ? `[${boundAddress}]:${boundPort}` : `${boundAddress}:${boundPort}`
 }
 
-function readPairBody(req: IncomingMessage, limit: number): Promise<Buffer | null> {
+function readPairBody(req: IncomingMessage, limit: number): Promise<Buffer | "too_large" | "timeout"> {
   const declared = Number(req.headers["content-length"])
-  if (Number.isFinite(declared) && declared > limit) return Promise.resolve(null)
+  if (Number.isFinite(declared) && declared > limit) return Promise.resolve("too_large")
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     let total = 0
     let done = false
-    const finish = (value: Buffer | null) => {
+    const timer = setTimeout(() => {
       if (done) return
       done = true
+      req.pause()
+      resolve("timeout")
+    }, BODY_TIMEOUT_MS)
+    const finish = (value: Buffer | "too_large" | "timeout") => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
       resolve(value)
     }
     req.on("data", (chunk: Buffer) => {
       total += chunk.length
       if (total > limit) {
         req.pause()
-        finish(null)
+        finish("too_large")
         return
       }
       chunks.push(chunk)
     })
     req.on("end", () => finish(Buffer.concat(chunks)))
-    req.on("error", (error) => { if (!done) reject(error) })
+    req.on("error", (error) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      reject(error)
+    })
   })
 }
 
 async function readJsonBody(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx, allowEmpty = false): Promise<Record<string, unknown> | undefined> {
-  let raw: Buffer | null
+  let raw: Buffer | "too_large" | "timeout"
   try { raw = await readPairBody(req, PAIR_BODY_MAX) }
   catch {
     ctx.empty(res, 400, NO_STORE)
     return
   }
-  if (raw === null) {
+  if (raw === "too_large" || raw === "timeout") {
     req.pause()
-    ctx.empty(res, 413, { ...NO_STORE, Connection: "close" })
+    ctx.empty(res, raw === "too_large" ? 413 : 408, { ...NO_STORE, Connection: "close" })
     res.once("finish", () => { req.socket?.destroy() })
     return
   }
@@ -322,7 +281,6 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
   }
   const identity = ctx.getIdentity()
   const result = await ctx.pairing.startAsync({ access, host, fingerprint: identity.fingerprint })
-  admissionState.delete(ctx.pairing)
   ctx.json(res, 200, result, NO_STORE)
 }
 
@@ -339,7 +297,11 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 }
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
-  const source = req.socket?.remoteAddress ?? "unknown"
+  const peer = req.socket?.remoteAddress
+  if (peer !== undefined && !isLoopbackAddr(peer)) {
+    return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
+  }
+  const source = peer ?? "unknown"
   const slot = reserveAdmission(ctx.pairing, source)
   if (!slot.ok) {
     req.pause()
