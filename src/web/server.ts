@@ -219,7 +219,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let lastJournal: "live" | "stopped" = "stopped"
   let seenSeq = -1
   let seenHash = ""
-  const clients = new Set<ServerResponse>(), remoteClients = new WeakSet<ServerResponse>(), clientHeaders = new WeakMap<ServerResponse, IncomingMessage["headers"]>(), yamlStamp = { v: "" }
+  const clients = new Set<ServerResponse>(), remoteClients = new WeakSet<ServerResponse>(), clientHeaders = new WeakMap<ServerResponse, { headers: IncomingMessage["headers"]; remoteAddress?: string }>(), yamlStamp = { v: "" }
 
   function snapshot(): Snap | { broken: true }
   function snapshot(filters: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number; status?: string }): Snap | { missing: true } | { broken: true }
@@ -341,7 +341,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   }
 
   const clientSnap = (snap: Snap, remote: boolean) => remote && snap.write ? { ...snap, write: false } : snap
-  const sseData = (res: ServerResponse, data: Record<string, unknown>) => !write || remoteInvalid || config.remote.hosts.length > 0 || remoteClients.has(res) ? { ...data, write: false } : data
+  const sseData = (res: ServerResponse, data: Record<string, unknown>) => ({ ...data, write: write && !remoteInvalid && config.remote.hosts.length === 0 && !remoteClients.has(res) })
   const writeEvent = (res: ServerResponse, event: string, data: unknown, id?: number) => {
     refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); if (!clients.has(res)) return
     let payload = JSON.stringify(data)
@@ -851,7 +851,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try {
       const bound = server.address()
       boundPort = typeof bound === "object" && bound ? bound.port : port; refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
-      if (!isAllowedRequest(req.headers, boundPort, host, config.remote.hosts)) return fail(403)
+      if (!isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress)) return fail(403)
       const method = req.method ?? "GET"
       const url = req.url ?? ""
       const q = url.indexOf("?")
@@ -1085,7 +1085,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         }
         if (streams >= MAX_STREAMS) return fail(429)
         streams++
-        clients.add(res); clientHeaders.set(res, req.headers)
+        clients.add(res); clientHeaders.set(res, { headers: req.headers, remoteAddress: req.socket?.remoteAddress })
         if (!localReq) remoteClients.add(res)
         req.socket?.setTimeout(IDLE_MS)
         res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream; charset=utf-8", "Connection": "keep-alive" })

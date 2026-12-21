@@ -27,38 +27,47 @@ export function attachRemoteWatch(opts: {
   port: number
   listenHost: string
   clients: Set<ServerResponse>
-  clientHeaders: WeakMap<ServerResponse, IncomingMessage["headers"]>
+  clientHeaders: WeakMap<ServerResponse, { headers: IncomingMessage["headers"]; remoteAddress?: string }>
   publish: (full: boolean) => void
   warn?: (line: string) => void
   setInvalid: (invalid: boolean) => void
 }) {
+  let wasWritable = !opts.initialFailure && opts.getConfig().remote.hosts.length === 0
   const apply = (hosts: string[]) => {
     opts.setConfig({ ...opts.getConfig(), remote: { hosts } })
     for (const res of [...opts.clients]) {
       const saved = opts.clientHeaders.get(res)
-      if (saved && !isAllowedRequest(saved, opts.port, opts.listenHost, hosts)) {
+      if (saved && !isAllowedRequest(saved.headers, opts.port, opts.listenHost, hosts, saved.remoteAddress)) {
         opts.clients.delete(res)
         opts.clientHeaders.delete(res)
         res.end()
       }
     }
   }
+  const noteWritable = (writable: boolean) => {
+    const changed = writable !== wasWritable
+    wasWritable = writable
+    return changed
+  }
   return watchConfig(opts.boardDir, opts.getConfig(), {
     initialFailure: opts.initialFailure,
     agentsDir: opts.agentsDir,
     onAgents() { opts.publish(true) },
-    onConfig(next, changed) {
+    onConfig(next, changed, recovered) {
       opts.setInvalid(false)
       const hostsChanged = !isDeepStrictEqual(opts.getConfig().remote.hosts, next.remote.hosts)
+      const writeabilityChanged = noteWritable(next.remote.hosts.length === 0)
       opts.setConfig(next)
       if (hostsChanged || next.remote.hosts.length > 0) apply(next.remote.hosts)
-      if (changed.length) opts.publish(true)
+      if (changed.length || recovered || writeabilityChanged) opts.publish(true)
     },
     onFailed() {
       const hosts = loadRemoteHosts(opts.boardDir)
-      if (hosts) { opts.setInvalid(false); apply(hosts); return }
+      const writeabilityChanged = noteWritable(Boolean(hosts && hosts.length === 0))
+      if (hosts) { opts.setInvalid(false); apply(hosts); if (writeabilityChanged) opts.publish(true); return }
       opts.setInvalid(true)
       apply([])
+      if (writeabilityChanged) opts.publish(true)
     },
     onError(message) { opts.warn?.(message) },
   })

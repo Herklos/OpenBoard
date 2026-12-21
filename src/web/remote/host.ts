@@ -26,8 +26,7 @@ export function isLocalRequest(headers: IncomingMessage["headers"], bound: numbe
   return !Object.keys(headers).some((name) => name.startsWith("x-forwarded-") || name.startsWith("tailscale-") || PROXY.includes(name))
 }
 
-export function isAllowedHost(value: string | undefined, bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {
-  if (isLoopbackHost(value, bound, bindHost)) return true
+export function matchesRemoteHost(value: string | undefined, remoteHosts: readonly string[]): boolean {
   if (!value || remoteHosts.length === 0) return false
   const incoming = parseHostToken(value, false)
   if (!incoming) return false
@@ -35,6 +34,11 @@ export function isAllowedHost(value: string | undefined, bound: number, bindHost
     const pattern = parseHostToken(entry, true)
     return pattern ? matches(pattern, incoming) : false
   })
+}
+
+export function isAllowedHost(value: string | undefined, bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {
+  if (isLoopbackHost(value, bound, bindHost)) return true
+  return matchesRemoteHost(value, remoteHosts)
 }
 
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
@@ -122,9 +126,11 @@ function forwardedAuthorities(headers: IncomingMessage["headers"]): string[] | u
   return [...direct, ...forwarded]
 }
 
-export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {
+export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[], remoteAddress?: string): boolean {
   const host = typeof headers.host === "string" ? headers.host : undefined
   if (!isAllowedHost(host, bound, bindHost, remoteHosts)) return false
   const forwarded = forwardedAuthorities(headers)
-  return forwarded !== undefined && forwarded.every((value) => isAllowedHost(value, bound, bindHost, remoteHosts))
+  if (!forwarded || !forwarded.every((value) => isAllowedHost(value, bound, bindHost, remoteHosts))) return false
+  if (isLocalRequest(headers, bound, bindHost, remoteAddress)) return true
+  return [host, ...forwarded].some((value) => !!value && !isLoopbackHost(value, bound, bindHost) && matchesRemoteHost(value, remoteHosts))
 }

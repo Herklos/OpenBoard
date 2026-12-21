@@ -216,8 +216,7 @@ test("Via and Tailscale headers make a loopback Host remote", async () => {
   try {
     for (const extra of [{ via: "1.1 proxy" }, { "tailscale-user-login": "user@example.com" }]) {
       const headers = { ...auth(web.token), ...extra }
-      const body = instanceBody((await call(web.port, "/api/instance", headers)).body)
-      assert.equal(body.capabilities.write, false)
+      assert.equal((await call(web.port, "/api/instance", headers)).status, 403)
       const denied = await post(web.port, "/api/action", { ...headers, origin: `http://127.0.0.1:${web.port}` }, "{}")
       assert.equal(denied.status, 403)
     }
@@ -232,8 +231,7 @@ test("a proxy-rewritten loopback Host cannot write", async () => {
   const web = await serve(p.dir)
   try {
     const forwarded = { ...auth(web.token), "x-forwarded-for": "100.64.0.2" }
-    const body = instanceBody((await call(web.port, "/api/instance", forwarded)).body)
-    assert.equal(body.capabilities.write, false)
+    assert.equal((await call(web.port, "/api/instance", forwarded)).status, 403)
     const denied = await post(web.port, "/api/action", { ...forwarded, origin: `http://127.0.0.1:${web.port}` }, "{}")
     assert.equal(denied.status, 403)
   } finally { await web.close() }
@@ -466,7 +464,7 @@ test("loopback read-only still builds a HEIF preview and remote hosts stay cache
   try {
     const local = await call(quiet.port, preview, auth(quiet.token))
     assert.ok(local.status === 200 || local.status === 404)
-    assert.equal(existsSync(join(board, "cache", ".gitignore")), true)
+    assert.equal(existsSync(join(board, "cache", ".gitignore")), local.status === 200)
   } finally { await quiet.close() }
   writeFileSync(join(board, "config.yaml"), readFileSync(join(board, "config.yaml"), "utf8") + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
   rmSync(join(board, "cache"), { recursive: true, force: true })

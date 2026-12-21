@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -9,8 +10,8 @@ import { previewPath } from "../../src/attachments/preview.ts"
 import { putBytes, putStream } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
-import { parseRemote } from "../../src/web/remote/config.ts"
-import { built, tmpProject } from "../helpers.ts"
+import { loadRemoteHosts, parseRemote } from "../../src/web/remote/config.ts"
+import { built, ROOT, tmpProject } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -260,4 +261,108 @@ test("putStream stops writing further chunks when allowCommit flips false", asyn
   assert.deepEqual(existsSync(tmp) ? readdirSync(tmp) : [], [])
   assert.match((await pending).message, /Read-only/)
   assert.deepEqual(readdirSync(join(board, "attachments")).filter((name) => !name.startsWith(".")), [])
+})
+
+test("loadRemoteHosts returns undefined when config.yaml cannot be stat'd", () => {
+  const root = mkdtempSync(join(tmpdir(), "openboard-eacces-"))
+  const board = join(root, "board")
+  mkdirSync(board)
+  writeFileSync(join(board, "config.yaml"), "remote:\n  hosts: []\n")
+  chmodSync(board, 0o000)
+  try { assert.equal(loadRemoteHosts(board), undefined) } finally {
+    chmodSync(board, 0o700)
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a proxy-rewritten loopback Host is rejected without an allowlisted authority", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const web = await serve(p.dir)
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const loop = `127.0.0.1:${web.port}`
+    const proxied = { ...auth(web.token), host: loop, "x-forwarded-for": "100.64.0.2" }
+    assert.equal((await call(web.port, "/api/snapshot", proxied)).status, 403)
+    writeFileSync(cfg, `${base}remote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+    assert.equal((await call(web.port, "/api/snapshot", proxied)).status, 403)
+    const stream = await openStream(web.port, { ...auth(web.token), host: loop, "x-forwarded-host": "mac.tail.ts.net" })
+    streams.push(stream)
+    await untilIncludes(stream, "event: hello")
+    writeFileSync(cfg, base)
+    assert.equal(await closedWithin(stream, 1500), true)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
+
+test("openboard up --no-opencode with invalid remote.hosts starts read-only", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, `${readFileSync(cfg, "utf8")}remote:\n  hosts:\n    - 15\n`)
+  let out = ""
+  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "up", "--port", "0", "--no-opencode"], { cwd: p.dir, env: process.env, stdio: ["ignore", "pipe", "pipe"] })
+  child.stdout?.on("data", (chunk) => { out += chunk })
+  child.stderr?.on("data", (chunk) => { out += chunk })
+  try {
+    const deadline = Date.now() + 8_000
+    while (!/web: http/.test(out) && child.exitCode === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.match(out, /web: http/)
+    assert.equal(child.exitCode, null)
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM")
+      await new Promise((resolve) => child.once("exit", resolve))
+    }
+  }
+})
+
+test("a loopback SSE client hears write false when remote.hosts breaks and write true when it is restored", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const web = await serve(p.dir)
+  const streams: Array<{ close: () => void; text: () => string }> = []
+  const lastWrite = (text: string) => [...text.matchAll(/"write":(true|false)/g)].at(-1)?.[1]
+  try {
+    const stream = await openStream(web.port, auth(web.token))
+    streams.push(stream)
+    await untilIncludes(stream, "event: hello")
+    assert.equal(lastWrite(stream.text()), "true")
+    writeFileSync(cfg, `${base}remote:\n  hosts:\n    - 15\n`)
+    assert.equal((await call(web.port, "/api/snapshot", auth(web.token))).status, 200)
+    const broke = Date.now() + 2_000
+    while (lastWrite(stream.text()) !== "false" && Date.now() < broke) await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(lastWrite(stream.text()), "false")
+    writeFileSync(cfg, base)
+    assert.equal((await call(web.port, "/api/snapshot", auth(web.token))).status, 200)
+    const back = Date.now() + 2_000
+    while (lastWrite(stream.text()) !== "true" && Date.now() < back) await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(lastWrite(stream.text()), "true")
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
+
+test("preview conversion writes nothing under .board when allowWrite flips false", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const heif = Buffer.alloc(16)
+  heif.write("ftyp", 4, "ascii")
+  heif.write("heic", 8, "ascii")
+  const blob = putBytes(board, heif)
+  const script = join(p.dir, "convert-deny.mjs")
+  writeFileSync(script, `import { writeFileSync } from "node:fs"; writeFileSync(process.argv[2], Buffer.from([0xff,0xd8,0xff,0]));\n`)
+  let allow = true
+  const path = await previewPath(board, blob.sha256, [{ bin: process.execPath, args: (_blob: string, out: string) => { allow = false; return [script, out] } }], { allowWrite: () => allow })
+  assert.equal(path, undefined)
+  assert.equal(existsSync(join(board, "cache")), false)
+  assert.equal(existsSync(join(board, "cache", "previews")), false)
 })

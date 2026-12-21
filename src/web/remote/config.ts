@@ -111,7 +111,7 @@ export function parseRemoteSafe(raw: unknown, onError?: (error: Error) => void):
 
 export function loadRemoteHosts(boardDir: string): string[] | undefined {
   const path = join(boardDir, "config.yaml")
-  if (!hasConfigFile(path)) return []
+  try { if (!hasConfigFile(path)) return [] } catch { return }
   let raw: unknown
   try { raw = parse(readFileSync(path, "utf8"), { prettyErrors: false }) } catch { return }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return

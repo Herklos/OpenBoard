@@ -115,7 +115,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
   const boardDir = join(root, ".board")
   let logLevel: UpLogLevel = opts.logLevel ?? "normal"
   if (!opts.logPinned) {
-    try { logLevel = loadConfig(boardDir).observability.terminal } catch { /* banner still starts */ }
+    try { logLevel = loadConfig(boardDir, { onRemoteError: () => {} }).observability.terminal } catch { /* banner still starts */ }
   }
   const secrets = [process.env.OPENCODE_SERVER_PASSWORD ?? ""]
   const clean = (value: unknown) => logText(value, undefined, secrets)
@@ -195,7 +195,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
     return 1
   }
 
-  const formatBoard = Board.openReadOnly(join(logDir, "events.ndjson"), loadConfig(boardDir))
+  const formatBoard = Board.openReadOnly(join(logDir, "events.ndjson"), loadConfig(boardDir, { onRemoteError: () => {} }))
   try {
     const refusal = formatBoard.formatRefusal()
     if (refusal) {
@@ -211,7 +211,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
   }
   const domains = logLevel === "quiet" ? [] : listDomains(root, templates)
   const domainTitles = new Map(domains.map(({ name, title }) => [name, title]))
-  const config = logLevel === "quiet" ? undefined : loadConfig(boardDir)
+  const config = logLevel === "quiet" ? undefined : loadConfig(boardDir, { onRemoteError: () => {} })
   const roleNames = config ? Object.keys(config.roles) : []
   const models = config ? readAgentModels(root, configuredAgentNames(roleNames)) : {}
   const startup = async () => {

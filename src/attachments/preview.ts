@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
-import { closeSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { closeSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import type { IncomingMessage, ServerResponse } from "node:http"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { blobPath } from "./store.ts"
 
@@ -73,19 +74,23 @@ function cachedPreview(boardDir: string, sha: string): string | undefined {
 async function convert(boardDir: string, sha: string, tools: PreviewTool[], opts?: { allowWrite?: () => boolean }): Promise<string | undefined> {
   const blob = heifBlob(boardDir, sha)
   if (!blob) return
-  ensureCache(boardDir)
   const dest = join(boardDir, "cache", "previews", `${sha}.jpg`)
   try { if (lstatSync(dest).isFile() && jpegOk(dest)) return dest } catch { /* convert */ }
-  const tmp = join(boardDir, "cache", "previews", `${sha}.${process.pid}.tmp.jpg`)
+  const stage = mkdtempSync(join(tmpdir(), "openboard-preview-"))
+  const tmp = join(stage, "out.jpg")
   try {
     for (const tool of tools) {
       rmSync(tmp, { force: true })
       const result = await run(tool.bin, tool.args(blob, tmp))
       if (result === "enoent") continue
-      if (result === "ok" && jpegOk(tmp)) { if (opts?.allowWrite && !opts.allowWrite()) return; renameSync(tmp, dest); return dest }
-      break
+      if (result !== "ok" || !jpegOk(tmp)) break
+      if (opts?.allowWrite && !opts.allowWrite()) return
+      ensureCache(boardDir)
+      const staged = join(boardDir, "cache", "previews", `${sha}.${process.pid}.tmp.jpg`)
+      try { copyFileSync(tmp, staged); renameSync(staged, dest) } catch { rmSync(staged, { force: true }); return }
+      return dest
     }
-  } catch { /* discard */ } finally { rmSync(tmp, { force: true }) }
+  } catch { /* discard */ } finally { rmSync(stage, { recursive: true, force: true }) }
   if (opts?.allowWrite && !opts.allowWrite()) return
   rmSync(dest, { force: true })
   return
