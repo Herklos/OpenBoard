@@ -860,7 +860,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && !remoteInvalid && config.remote.hosts.length === 0 && localReq
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
-      if (handlePairRoute(method, path, search, req, res, { root, token, boundPort, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty })) return
+      if (handlePairRoute(method, path, search, req, res, { root, token, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty })) return
       if (method === "PUT" && path === "/api/attachment") {
         void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => writeChecks(req, res) }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
@@ -1229,7 +1229,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const bound = server.address()
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
-  const url = `http://${shownHost}:${actual}/#t=${token}`; writeWebRuntime(root, { pid: process.pid, host, port: actual, token }, { stateDir: options.stateDir })
+  const url = `http://${shownHost}:${actual}/#t=${token}`; writeWebRuntime(root, { pid: process.pid, host: typeof bound === "object" && bound ? bound.address : host, port: actual, token }, { stateDir: options.stateDir })
   configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error })
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {

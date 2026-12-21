@@ -303,7 +303,11 @@ test("S2 openboard pair CLI fails cleanly when no web server is running", () => 
   }
 })
 
-test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code syntax, session_id cancel, failed-write retry", async () => {
+test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code syntax, session_id cancel, atomic failed-write retry", async () => {
+  const { normalizePairCode } = await import("../../src/web/remote/pairing.ts")
+  assert.equal(normalizePairCode("7KQM-4F2L"), undefined, "L is excluded from PAIR_ALPHABET")
+  assert.equal(normalizePairCode("7kqm4f2x"), "7KQM4F2X")
+
   const s = await setup(["*.ts.net"])
   try {
     const first = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read" }))).body) as { session_id: string; code: string }
@@ -327,35 +331,61 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
     }
     assert.ok(rateRes, "expected 429 on malformed unauthenticated flood")
     assert.equal(rateRes.headers["cache-control"], "no-store")
+    assert.equal(rateRes.headers.connection, "close")
     assert.ok(Number(rateRes.headers["retry-after"]) >= 1, `expected Retry-After header, got ${rateRes.headers["retry-after"]}`)
   } finally {
     await s.close()
     dropState(s.xdg)
   }
 
-  const { PairingManager } = await import("../../src/web/remote/pairing.ts")
-  const mgr = new PairingManager()
-  const started = mgr.start({ access: "decide", host: "mac.ts.net", fingerprint: "b".repeat(64) })
-  assert.throws(() => mgr.exchange(started.code, () => { throw new Error("disk full") }), /disk full/)
-  const retry = mgr.exchange(started.code, (access) => ({ ok: access }))
-  assert.equal(retry.ok, true)
+  const sFail = await setup(["*.ts.net"])
+  const { chmodSync } = await import("node:fs")
+  try {
+    const started = JSON.parse((await post(sFail.port, "/api/pair/start", { authorization: `Bearer ${sFail.token}` }, JSON.stringify({ access: "decide" }))).body) as { code: string }
+    chmodSync(sFail.stateDir, 0o500)
+    const failed = await post(sFail.port, "/api/pair/exchange", {}, JSON.stringify({ code: started.code, device_name: "Retry", platform: "ios" }))
+    assert.equal(failed.status, 500)
+    chmodSync(sFail.stateDir, 0o700)
+    const retried = await post(sFail.port, "/api/pair/exchange", {}, JSON.stringify({ code: started.code, device_name: "Retry", platform: "ios" }))
+    assert.equal(retried.status, 200, retried.body)
+  } finally {
+    try { chmodSync(sFail.stateDir, 0o700) } catch { /* restored */ }
+    await sFail.close()
+    dropState(sFail.xdg)
+  }
 })
 
-test("S2 review hardening: cross-process single live code and CLI listener authentication", async () => {
+test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead-PID lock recovery, and listener auth", async () => {
+  const { chmodSync } = await import("node:fs")
   const s1 = await setup(["*.ts.net"])
   const s2 = await startWeb({ root: s1.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: s1.stateDir })
   try {
     const r1 = JSON.parse((await post(s1.port, "/api/pair/start", { authorization: `Bearer ${s1.token}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
-    const r2 = JSON.parse((await post(s2.port, "/api/pair/start", { authorization: `Bearer ${s2.token}` }, JSON.stringify({ access: "decide" }))).body) as { code: string }
-    const stale = await post(s1.port, "/api/pair/exchange", {}, JSON.stringify({ code: r1.code, device_name: "Stale", platform: "web" }))
-    assert.equal(stale.status, 401)
-
+    chmodSync(s1.stateDir, 0o500)
     await s1.close()
-    const stillLive = await post(s2.port, "/api/pair/exchange", {}, JSON.stringify({ code: r2.code, device_name: "Phone", platform: "ios" }))
-    assert.equal(stillLive.status, 200, stillLive.body)
+    chmodSync(s1.stateDir, 0o700)
+    const afterFailedClose = await post(s2.port, "/api/pair/exchange", {}, JSON.stringify({ code: r1.code, device_name: "Late", platform: "web" }))
+    assert.equal(afterFailedClose.status, 401)
   } finally {
+    try { chmodSync(s1.stateDir, 0o700) } catch { /* restored */ }
     await s2.close()
     dropState(s1.xdg)
+  }
+
+  const p6 = tmpProject()
+  assert.equal(p6.cli(["init"]).code, 0)
+  const xdg6 = freshState()
+  const s6 = await startWeb({ root: p6.dir, host: "::1", port: 0, version: "0.13.0-s2", stateDir: join(xdg6, "openboard", "instances") })
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "pair", "--json"], {
+      cwd: p6.dir,
+      env: { ...process.env, XDG_STATE_HOME: xdg6 },
+    })
+    const parsed = JSON.parse(stdout) as { link: string }
+    assert.ok(parsed.link.startsWith(`openboard://pair?h=${encodeURIComponent(`[::1]:${s6.port}`)}&c=`), parsed.link)
+  } finally {
+    await s6.close()
+    dropState(xdg6)
   }
 
   const p = tmpProject()

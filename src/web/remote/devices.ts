@@ -18,7 +18,11 @@ export type DeviceRecord = {
 
 export type PublicDevice = Omit<DeviceRecord, "token_hash">
 
-type DeviceStoreFile = { version: 1; devices: DeviceRecord[] }
+export type DeviceStoreFile = {
+  version: 1
+  devices: DeviceRecord[]
+  pairing?: unknown
+}
 
 export function hashDeviceToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex")
@@ -28,8 +32,8 @@ export function generateDeviceToken(): string {
   return "obd_" + randomBytes(32).toString("base64url")
 }
 
-function parseStore(raw: string | undefined): DeviceRecord[] {
-  if (raw === undefined) return []
+export function parseDeviceStore(raw: string | undefined): DeviceStoreFile {
+  if (raw === undefined) return { version: 1, devices: [] }
   const parsed = JSON.parse(raw) as Partial<DeviceStoreFile>
   if (!parsed || typeof parsed !== "object" || parsed.version !== 1 || !Array.isArray(parsed.devices))
     throw new Error("Refusing an invalid device store.")
@@ -37,18 +41,13 @@ function parseStore(raw: string | undefined): DeviceRecord[] {
     if (!item || typeof item !== "object" || typeof item.id !== "string" || typeof item.token_hash !== "string" || !/^[0-9a-f]{64}$/.test(item.token_hash))
       throw new Error("Refusing an invalid device store entry.")
   }
-  return parsed.devices
+  return { version: 1, devices: parsed.devices, ...(parsed.pairing !== undefined ? { pairing: parsed.pairing } : {}) }
 }
 
-export function readDevices(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): DeviceRecord[] {
-  return withPrivateStateDir(root, opts, (ctx) => parseStore(readPrivateFile(join(ctx.dir, `${ctx.key}.devices.json`))))
-}
-
-export function addDeviceInLock(
-  ctx: PrivateStateCtx,
+export function buildDeviceRecord(
   input: { name: string; platform: string; access: DeviceAccess; origin?: string },
   now = new Date(),
-): { token: string; device: PublicDevice } {
+): { token: string; record: DeviceRecord; device: PublicDevice } {
   const token = generateDeviceToken()
   const record: DeviceRecord = {
     id: randomUUID(),
@@ -61,12 +60,12 @@ export function addDeviceInLock(
     last_seen_at: null,
     revoked_at: null,
   }
-  const file = join(ctx.dir, `${ctx.key}.devices.json`)
-  const devices = parseStore(readPrivateFile(file))
-  devices.push(record)
-  writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 1, devices }, null, 2) + "\n")
   const { token_hash: _hash, ...device } = record
-  return { token, device }
+  return { token, record, device }
+}
+
+export function readDevices(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): DeviceRecord[] {
+  return withPrivateStateDir(root, opts, (ctx) => parseDeviceStore(readPrivateFile(join(ctx.dir, `${ctx.key}.devices.json`))).devices)
 }
 
 export function addDevice(
@@ -74,5 +73,12 @@ export function addDevice(
   input: { name: string; platform: string; access: DeviceAccess; origin?: string },
   opts?: { stateDir?: string; env?: NodeJS.ProcessEnv; now?: Date },
 ): { token: string; device: PublicDevice } {
-  return withStateLock(root, opts, (ctx) => addDeviceInLock(ctx, input, opts?.now ?? new Date()))
+  return withStateLock(root, opts, (ctx: PrivateStateCtx) => {
+    const file = join(ctx.dir, `${ctx.key}.devices.json`)
+    const store = parseDeviceStore(readPrivateFile(file))
+    const built = buildDeviceRecord(input, opts?.now ?? new Date())
+    store.devices.push(built.record)
+    writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n")
+    return { token: built.token, device: built.device }
+  })
 }

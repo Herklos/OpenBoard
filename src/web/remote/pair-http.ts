@@ -3,7 +3,6 @@ import { unlinkSync } from "node:fs"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
-import { addDevice, addDeviceInLock } from "./devices.ts"
 import { isLocalRequest } from "./host.ts"
 import { type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
 import { readPrivateFile, withPrivateStateDir, writePrivateFileAtomic } from "./state.ts"
@@ -25,6 +24,7 @@ export type PairRouteCtx = {
   root: string
   token: string
   boundPort: number
+  boundAddress: string
   listenHost: string
   remoteHosts: readonly string[]
   stateDir?: string
@@ -104,12 +104,14 @@ function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRou
   return true
 }
 
-function defaultAddress(remoteHosts: readonly string[], boundPort: number): string {
+function defaultAddress(remoteHosts: readonly string[], boundAddress: string, boundPort: number): string {
   for (const entry of remoteHosts) {
     const parsed = parseHostToken(entry, true)
     if (parsed && !parsed.wildcard) return formatHostToken(parsed)
   }
-  return `127.0.0.1:${boundPort}`
+  if (boundAddress === "::" || boundAddress === "::1") return `[::1]:${boundPort}`
+  if (boundAddress === "0.0.0.0" || !boundAddress) return `127.0.0.1:${boundPort}`
+  return boundAddress.includes(":") ? `[${boundAddress}]:${boundPort}` : `${boundAddress}:${boundPort}`
 }
 
 function readPairBody(req: IncomingMessage, limit: number): Promise<Buffer | null> {
@@ -146,7 +148,9 @@ async function readJsonBody(req: IncomingMessage, res: ServerResponse, ctx: Pair
     return
   }
   if (raw === null) {
+    req.pause()
     ctx.empty(res, 413, { ...NO_STORE, Connection: "close" })
+    res.once("finish", () => { req.socket?.destroy() })
     return
   }
   if (raw.length === 0) {
@@ -183,7 +187,7 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
   if (!access) return ctx.json(res, 400, { error: "invalid_access" }, NO_STORE)
   let host: string
   if (body.address === undefined) {
-    host = defaultAddress(ctx.remoteHosts, ctx.boundPort)
+    host = defaultAddress(ctx.remoteHosts, ctx.boundAddress, ctx.boundPort)
   } else {
     const parsed = typeof body.address === "string" ? parseHostToken(body.address.trim(), false) : undefined
     if (!parsed) return ctx.json(res, 400, { error: "invalid_address" }, NO_STORE)
@@ -208,7 +212,12 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   const limited = ctx.pairing.checkRateLimit()
-  if (!limited.ok) return ctx.json(res, limited.status, { error: limited.error }, { ...NO_STORE, "Retry-After": String(limited.retryAfterSec) })
+  if (!limited.ok) {
+    req.pause()
+    ctx.json(res, limited.status, { error: limited.error }, { ...NO_STORE, "Retry-After": String(limited.retryAfterSec), Connection: "close" })
+    res.once("finish", () => { req.socket?.destroy() })
+    return
+  }
   const body = await readJsonBody(req, res, ctx)
   if (!body) return
   for (const key of Object.keys(body)) {
@@ -223,21 +232,15 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
   if (!origin.ok) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
 
   const identity = ctx.getIdentity()
-  const exchanged = ctx.pairing.exchange(
-    body.code,
-    (access, lockCtx) => lockCtx
-      ? addDeviceInLock(lockCtx, { name, platform, access, origin: origin.value })
-      : addDevice(ctx.root, { name, platform, access, origin: origin.value }, { stateDir: ctx.stateDir }),
-    { rateChecked: true },
-  )
+  const exchanged = ctx.pairing.exchangeDevice(body.code, { name, platform, origin: origin.value }, { rateChecked: true })
   if (!exchanged.ok) {
-    const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec) } : NO_STORE
+    const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : NO_STORE
     return ctx.json(res, exchanged.status, { error: exchanged.error }, extra)
   }
 
   ctx.json(res, 200, {
-    token: exchanged.value.token,
-    device: exchanged.value.device,
+    token: exchanged.token,
+    device: exchanged.device,
     instance: { id: identity.id, name: basename(ctx.root), fingerprint: identity.fingerprint },
   }, NO_STORE)
 }
