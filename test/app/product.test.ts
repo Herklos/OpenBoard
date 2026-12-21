@@ -69,11 +69,13 @@ test("RulesPanel saves with the revision captured when the dialog opens", () => 
 })
 
 test("RulesPanel polls a 202 scan.start and clears Queued on refusal", async () => {
+  const hook = readFileSync(new URL("../../apps/openboard/src/product/use-scan-request.tsx", import.meta.url), "utf8")
   const source = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
-  assert.match(source, /waitForAction/)
-  assert.match(source, /result\.requestId/)
-  assert.match(source, /failScan/)
-  assert.match(source, /effectiveScanOf/)
+  assert.match(source, /useScanRequest/)
+  assert.match(hook, /waitForAction/)
+  assert.match(hook, /result\.requestId/)
+  assert.match(hook, /code === "pending"/)
+  assert.match(hook, /scan\.cancel/)
   const { waitForAction } = await import("../../apps/openboard/src/board/card-model.ts")
   let polls = 0
   const outcome = await waitForAction(async () => {
@@ -87,6 +89,35 @@ test("RulesPanel polls a 202 scan.start and clears Queued on refusal", async () 
   assert.equal(ok.ok, true)
 })
 
+test("waitForAction keeps a still-queued inbox item as pending instead of a hard timeout", async () => {
+  const { waitForAction } = await import("../../apps/openboard/src/board/card-model.ts")
+  const pending = await waitForAction(async () => ({ items: [{ requestId: "q-1", state: "queued" }] }), "q-1", { attempts: 3, delayMs: 1 })
+  assert.equal(pending.ok, false)
+  assert.equal(pending.code, "pending")
+  const missing = await waitForAction(async () => ({ items: [] }), "gone", { attempts: 2, delayMs: 1 })
+  assert.equal(missing.ok, false)
+  assert.equal(missing.code, "timeout")
+  const hook = readFileSync(new URL("../../apps/openboard/src/product/use-scan-request.tsx", import.meta.url), "utf8")
+  assert.match(hook, /o\.code === "pending" \|\| o\.code === "timeout"/)
+  assert.doesNotMatch(hook, /failScan/)
+})
+
+test("Rules and Context scan headers expose Cancel while queued or running", () => {
+  const rules = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
+  const pitch = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
+  const section = readFileSync(new URL("../../apps/openboard/src/product/context/ContextSection.tsx", import.meta.url), "utf8")
+  const hook = readFileSync(new URL("../../apps/openboard/src/product/use-scan-request.tsx", import.meta.url), "utf8")
+  assert.match(rules, /ScanStatus/)
+  assert.match(rules, /req\.showCancel \? req\.cancel/)
+  assert.match(pitch, /ScanStatus/)
+  assert.match(pitch, /scan\?\.showCancel \? scan\.onCancel/)
+  assert.match(section, /showCancel: req\.showCancel/)
+  assert.match(section, /onCancel: req\.cancel/)
+  assert.match(hook, /action: "scan\.cancel"/)
+  assert.match(hook, /className="link-btn"/)
+  assert.match(hook, /showCancel: opts\.write && \(view\.state === "queued" \|\| view\.state === "running"\)/)
+})
+
 test("effectiveScanOf treats a rescan from nothing_new as queued so Generate more disables", async () => {
   const { effectiveScanOf } = await import("../../apps/openboard/src/product/context-model.ts")
   const terminal = { state: "nothing_new", finishedAt: "2026-12-18T15:27:00.000Z" }
@@ -96,9 +127,10 @@ test("effectiveScanOf treats a rescan from nothing_new as queued so Generate mor
   assert.equal(effectiveScanOf({ state: "error" }, true).state, "queued")
   assert.equal(effectiveScanOf({ state: "idle" }, true).state, "queued")
   assert.equal(effectiveScanOf({ state: "running" }, true).state, "running")
+  const hook = readFileSync(new URL("../../apps/openboard/src/product/use-scan-request.tsx", import.meta.url), "utf8")
+  assert.match(hook, /effectiveScanOf\(opts\.scan, asked === "start"\)/)
   const source = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
-  assert.match(source, /effectiveScanOf\(scan, asked\)/)
-  assert.match(source, /scanning \|\| otherBusy/)
+  assert.match(source, /req\.busy \|\| otherBusy/)
 })
 
 test("ready draft rows place a spacer in the 18px note-row column", () => {
@@ -113,10 +145,12 @@ test("ready draft rows place a spacer in the 18px note-row column", () => {
 
 test("context scan lives on the PitchEditor header and shares asked state with drafts", () => {
   const section = readFileSync(new URL("../../apps/openboard/src/product/context/ContextSection.tsx", import.meta.url), "utf8")
-  assert.match(section, /effectiveScanOf\(scan, asked\)/)
+  assert.match(section, /useScanRequest/)
   assert.match(section, /scanAction=\{scanAction\}/)
-  assert.match(section, /waitForAction/)
   assert.match(section, /target: "context"/)
+  const hook = readFileSync(new URL("../../apps/openboard/src/product/use-scan-request.tsx", import.meta.url), "utf8")
+  assert.match(hook, /waitForAction/)
+  assert.match(hook, /effectiveScanOf\(opts\.scan, asked === "start"\)/)
   const pitch = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
   assert.match(pitch, /scanAction/)
   assert.match(pitch, /scan\.label/)

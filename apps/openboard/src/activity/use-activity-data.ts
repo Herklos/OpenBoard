@@ -140,6 +140,8 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   const fbRef = useRef<number | undefined>(undefined)
   const reqRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   const seenRef = useRef(sessionId)
   if (seenRef.current !== sessionId) {
     seenRef.current = sessionId
@@ -160,7 +162,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
     setStatus(sessionId ? "loading" : "idle")
   }
 
-  const pull = useCallback((session: string, mode: "replace" | "more") => {
+  const pull = useCallback((session: string, mode: "replace" | "more", asRecovery = false) => {
     const id = ++reqRef.current
     abortRef.current?.abort()
     const request = new AbortController()
@@ -196,13 +198,13 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       setLines(linesRef.current)
       if (needMore) pull(session, "more")
     }
-    client.getSessionLog(session, {
+    const done = client.getSessionLog(session, {
       after: mode === "more" ? from : undefined,
       gen: genRef.current,
       fb: fbRef.current,
       signal: request.signal,
     }).then((next) => {
-      if (id !== reqRef.current) return
+      if (id !== reqRef.current) { staleRecovery(asRecovery); return }
       const merged = mergeFetchedSessionLog(afterRef.current, linesRef.current, from, next, mode === "replace", genRef.current ?? "")
       linesRef.current = merged.lines
       afterRef.current = merged.cursor
@@ -216,10 +218,11 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       setStatus("ready")
       setLoading(false)
       setLoadingMore(false)
+      notifyRecovered(jobIdRef.current)
       if (mode === "replace") drain()
       else if (merged.retryMore) pull(session, "more")
     }).catch((reason: unknown) => {
-      if (id !== reqRef.current || aborted(reason)) return
+      if (id !== reqRef.current || aborted(reason)) { staleRecovery(asRecovery, reason); return }
       setLoading(false)
       setLoadingMore(false)
       if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
@@ -231,18 +234,20 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
         setLines([])
         setMore(false)
         setError(null)
+        notifyRecovered(jobIdRef.current)
         return
       }
       setError(errMsg(reason))
       setStatus((prev) => (prev === "ready" ? prev : "error"))
+      if (asRecovery) throw reason
     })
-    return () => { request.abort() }
+    return { abort: () => { request.abort() }, done }
   }, [client])
 
   useEffect(() => {
     if (!sessionId) return
-    const stop = pull(sessionId, "replace")
-    return () => { reqRef.current += 1; abortRef.current?.abort(); abortRef.current = null; stop() }
+    const { abort } = pull(sessionId, "replace")
+    return () => { reqRef.current += 1; abortRef.current?.abort(); abortRef.current = null; abort() }
   }, [pull, sessionId])
 
   const refresh = useCallback(() => {
@@ -257,16 +262,13 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   useEffect(() => {
     if (!sessionId || !token) return
     const session = sessionId
+    loadRef.current = (asRecovery = false) => pull(session, "replace", asRecovery).done
     const off = subscribeBoardLive((event) => {
       if (event.type === "hello") {
         if (pageRef.current) pull(session, "more")
         return
       }
-      if (event.type === "reset") {
-        if (genRef.current) refresh()
-        else if (pageRef.current) pull(session, "more")
-        return
-      }
+      if (event.type === "reset") return
       if (event.type === "poll") {
         const state = pageRef.current?.head.state
         if (pageRef.current && !(state && state !== "running")) pull(session, "more")
@@ -290,7 +292,9 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       }
       pull(session, "more")
     })
-    return () => { off() }
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
+    return () => { off(); job.stop(); loadRef.current = null }
   }, [pull, refresh, sessionId, token])
 
   const loadMore = useCallback(() => {

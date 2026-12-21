@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "react"
 import type { ContextNote, ContextPayload, ContextSuggestion, RuleItem } from "@openboard/api"
 import { useLocalSearchParams } from "expo-router"
-import { waitForAction } from "../../board/card-model"
 import { Dialog, Icon } from "../../components/ui"
-import { useInstances } from "../../instances/context"
 import { ContextDraftPanels } from "../ContextDraft"
 import { PitchEditor } from "./PitchEditor"
 import { RulesPanel } from "../RulesPanel"
 import { SuggestionRows } from "../SuggestionRows"
-import { contextScanStatus, effectiveScanOf, textOf, type ContextExtra, type ContextScan } from "../context-model"
+import { textOf, type ContextExtra, type ContextScan } from "../context-model"
+import { useScanRequest } from "../use-scan-request"
 
 function noteParam(value: string | string[] | undefined): string {
   return typeof value === "string" ? value : Array.isArray(value) ? value[0] ?? "" : ""
@@ -32,13 +31,10 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, r
   onDeleteNote?: (id: string) => void
   onSaved?: () => void
 }) {
-  const { client } = useInstances()
   const params = useLocalSearchParams<{ note?: string | string[] }>()
   const selected = noteParam(params.note)
   const [openId, setOpenId] = useState(selected)
   const [draftError, setDraftError] = useState("")
-  const [asked, setAsked] = useState(false)
-  const [scanErr, setScanErr] = useState("")
   const [pending, setPending] = useState<ContextNote | null>(null)
   const deleteOpener = useRef<HTMLButtonElement | null>(null)
   useEffect(() => { if (selected) setOpenId(selected) }, [selected])
@@ -49,51 +45,16 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, r
   const stale = context?.stale && typeof context.stale.reason === "string" ? context.stale : null
   const scan = context?.scan ?? { state: "idle" }
   const otherBusy = context?.otherScanBusy === true || rulesOtherBusy === true
-  const scanState = scan.state || "idle"
-  useEffect(() => {
-    if (scanState === "queued" || scanState === "running") {
-      setAsked(false)
-      setScanErr("")
-    }
-  }, [scanState])
-  const effective = effectiveScanOf(scan, asked)
-  const scanning = effective.state === "queued" || effective.state === "running"
-  const scanPending = asked || scanning || draft?.status === "generating"
+  const saved = () => onSaved?.()
+  const req = useScanRequest({ target: "context", scan, otherBusy, write: writeMode, empty, onSaved: saved, onFail: setDraftError })
   const notes = context?.notes ?? []
   const busy = Boolean(busyId)
-  const saved = () => onSaved?.()
   const closeDelete = () => { const node = deleteOpener.current; setPending(null); queueMicrotask(() => node?.focus()) }
   const remove = () => { if (!pending) return; const id = pending.id; setPending(null); onDeleteNote?.(id) }
-  const failScan = (msg: string) => {
-    setAsked(false)
-    setScanErr(msg)
-    setDraftError(msg)
-  }
-  const startScan = () => {
-    if (!writeMode || scanning || otherBusy) return
-    setScanErr("")
-    setDraftError("")
-    setAsked(true)
-    void client.postAction({ action: "scan.start", target: "context" }).then(async (result) => {
-      if (result.status !== 202) return failScan(result.outcome || "Couldn't generate.")
-      saved()
-      if (!result.requestId) { setAsked(false); return }
-      const outcome = await waitForAction(() => client.getInbox(), result.requestId)
-      if (outcome.ok) { setAsked(false); saved(); return }
-      failScan(outcome.reason || "Couldn't generate.")
-    }).catch((reason) => {
-      failScan(reason instanceof Error ? reason.message : "Couldn't generate.")
-    })
-  }
-  const scanLabel = scanning ? (effective.state === "queued" ? "Queued…" : "Generating…") : scanErr ? "Try again" : empty ? "Generate from the repo" : "Update from the repo"
-  const scanIcon = scanning ? "loader" as const : scanErr ? "rotate" as const : empty ? "sparkles" as const : "refresh" as const
-  const scanStatus = scanErr ? { text: scanErr, tone: "danger" } : contextScanStatus(effective, otherBusy)
   const scanAction = {
-    label: scanLabel,
-    icon: scanIcon,
-    disabled: scanning || otherBusy,
-    status: scanStatus.text ? scanStatus : undefined,
-    onStart: startScan,
+    label: req.label, icon: req.icon, disabled: req.busy || otherBusy,
+    status: req.status.text ? req.status : undefined,
+    showCancel: req.showCancel, onStart: () => { setDraftError(""); req.start() }, onCancel: req.cancel,
   }
 
   return (
@@ -104,7 +65,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, r
           <span>Read-only link: this page was opened with --read-only.</span>
         </p>
       )}
-      <ContextDraftPanels write={writeMode} empty={empty} loaded={loaded} stale={stale} draft={draft} scan={effective} pending={scanPending && draft?.status !== "ready"} onError={setDraftError} onSettled={saved} />
+      <ContextDraftPanels write={writeMode} empty={empty} loaded={loaded} stale={stale} draft={draft} scan={req.effective} pending={(req.busy || draft?.status === "generating") && draft?.status !== "ready"} onError={setDraftError} onSettled={saved} />
       {draftError ? <p role="alert">{draftError}</p> : null}
       <PitchEditor context={context} writeMode={writeMode} empty={empty} onSaved={saved} scanAction={scanAction} />
       <section className="card context-notes">
@@ -125,7 +86,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, r
                       role="button"
                       tabIndex={0}
                       aria-expanded={open ? "true" : "false"}
-                      aria-label={open ? `Collapse note ${note.title}` : `Expand note ${note.title}`}
+                      aria-label={`${open ? "Collapse" : "Expand"} note ${note.title}: ${note.text}`}
                       onClick={() => setOpenId(open ? "" : note.id)}
                       onKeyDown={(event) => {
                         if (event.key === "Enter" || event.key === " ") {
@@ -156,7 +117,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, r
       {actionError ? <p role="alert" className="hot">{actionError}</p> : null}
       <SuggestionRows mode="context" rows={pendingRows} refused={context?.refused ?? []} write={writeMode} busyId={busyId} version={contextVersion} errors={rowErrors} onAct={onDecide} />
       <SuggestionRows mode="rules" rows={ruleSuggestions ?? []} refused={ruleRefused ?? []} write={writeMode} busyId={busyId} version={rulesVersion} errors={rowErrors} onAct={onDecide} />
-      <RulesPanel rules={rules} write={writeMode} rev={rulesRev} scan={rulesScan} otherBusy={rulesOtherBusy || scanning} onSaved={saved} />
+      <RulesPanel rules={rules} write={writeMode} rev={rulesRev} scan={rulesScan} otherBusy={rulesOtherBusy || req.busy} onSaved={saved} />
     </div>
   )
 }

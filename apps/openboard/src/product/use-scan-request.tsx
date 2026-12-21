@@ -1,0 +1,92 @@
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import { waitForAction } from "../board/card-model"
+import { useInstances } from "../instances/context"
+import { subscribeBoardLive } from "../instances/recovery"
+import { contextScanStatus, effectiveScanOf, ruleScanStatus, type ContextScan } from "./context-model"
+
+const SAVE = "Couldn't save. Try again"
+const LIVE = new Set(["queued", "running", "finished", "nothing_new", "error", "cancelled"])
+
+export function ScanStatus({ id, text, tone, onCancel }: { id: string; text?: string; tone?: string; onCancel?: () => void }): ReactNode {
+  if (!text) return null
+  return (
+    <p className="scan-status" id={id} data-tone={tone}>
+      <span className="scan-dot" aria-hidden="true" /><span className="txt">{text}</span>
+      {onCancel ? <button type="button" className="link-btn" onClick={onCancel}>Cancel</button> : null}
+    </p>
+  )
+}
+
+export function useScanRequest(opts: {
+  target: "rules" | "context"
+  scan?: ContextScan
+  otherBusy?: boolean
+  write: boolean
+  empty?: boolean
+  onSaved?: () => void
+  onFail?: (msg: string) => void
+}) {
+  const { client } = useInstances()
+  const [asked, setAsked] = useState<"" | "start" | "cancel">("")
+  const [err, setErr] = useState("")
+  const watch = useRef<string | null>(null)
+  const saved = useRef(opts.onSaved)
+  const failCb = useRef(opts.onFail)
+  saved.current = opts.onSaved
+  failCb.current = opts.onFail
+  const state = opts.scan?.state || "idle"
+  const other = opts.otherBusy === true
+
+  useEffect(() => {
+    if (!LIVE.has(state)) return
+    setAsked("")
+    setErr("")
+    if (state === "queued" || state === "running") watch.current = null
+  }, [state])
+  useEffect(() => () => { watch.current = null }, [])
+
+  const cancelling = asked === "cancel" && (state === "queued" || state === "running")
+  const view = cancelling ? { ...effectiveScanOf(opts.scan, false), state: "cancelling" } : effectiveScanOf(opts.scan, asked === "start")
+  const busy = view.state === "queued" || view.state === "running" || view.state === "cancelling"
+
+  const fail = (msg: string) => { setAsked(""); watch.current = null; setErr(msg); failCb.current?.(msg) }
+  const settle = (id: string, o: { ok: boolean; reason: string; code?: string }) => {
+    if (watch.current !== id) return
+    if (o.ok) { setAsked(""); watch.current = null; saved.current?.(); return }
+    if (o.code === "pending" || o.code === "timeout") return
+    fail(o.reason || "Couldn't generate.")
+  }
+
+  useEffect(() => subscribeBoardLive((ev) => {
+    const id = watch.current
+    if (!id || (ev.type !== "poll" && ev.type !== "inbox" && ev.type !== "changed")) return
+    void waitForAction(() => client.getInbox(), id, { attempts: 2, delayMs: 0 }).then((o) => settle(id, o))
+  }), [client])
+
+  const start = () => {
+    if (!opts.write || busy || other) return
+    setErr("")
+    setAsked("start")
+    void client.postAction({ action: "scan.start", target: opts.target }).then(async (result) => {
+      if (result.status !== 202) return fail(result.outcome || "Couldn't generate.")
+      saved.current?.()
+      if (!result.requestId) { setAsked(""); return }
+      watch.current = result.requestId
+      settle(result.requestId, await waitForAction(() => client.getInbox(), result.requestId))
+    }).catch(() => fail(SAVE))
+  }
+
+  const cancel = () => {
+    setAsked("cancel")
+    void client.postAction({ action: "scan.cancel", target: opts.target, ...(opts.scan?.taskId ? { id: opts.scan.taskId } : {}) }).then(() => saved.current?.())
+  }
+
+  const status = err ? { text: err, tone: "danger" as const } : (opts.target === "rules" ? ruleScanStatus : contextScanStatus)(view, other)
+  const label = busy ? (view.state === "queued" ? "Queued…" : view.state === "cancelling" ? "Cancelling…" : "Generating…") : err ? "Try again" : opts.target === "rules" ? "Generate more" : opts.empty ? "Generate from the repo" : "Update from the repo"
+  const icon = (busy ? "loader" : err ? "rotate" : opts.target === "context" && !opts.empty ? "refresh" : "sparkles") as "loader" | "rotate" | "refresh" | "sparkles"
+
+  return {
+    err, effective: view, busy, start, cancel, label, icon, status,
+    showCancel: opts.write && (view.state === "queued" || view.state === "running"),
+  }
+}

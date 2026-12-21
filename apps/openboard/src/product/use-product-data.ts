@@ -223,35 +223,41 @@ export function useStatsData(since: StatsSince): StatsData {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [summary, setSummary] = useState<StatsSummary | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
 
   useEffect(() => {
     if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      client.getStats({ since: normalizeStatsSince(since), signal: request.signal }).then((body: StatsPayload) => {
-        if (!live || id !== reqId) return
+      return client.getStats({ since: normalizeStatsSince(since), signal: request.signal }).then((body: StatsPayload) => {
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         setSummary(buildStatsSummary(body))
         setError(null)
         setLoading(false)
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || aborted(reason)) return
+        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
-    load()
+    void load()
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
     return () => {
       live = false
       loadRef.current = null
       inFlight?.abort()
+      job.stop()
     }
   }, [client, booted, since])
 

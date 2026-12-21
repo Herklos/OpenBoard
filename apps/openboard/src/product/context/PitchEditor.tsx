@@ -5,6 +5,7 @@ import { useInstances } from "../../instances/context"
 import { STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
   type ContextExtra, type ContextFields,
 } from "../context-model"
+import { ScanStatus } from "../use-scan-request"
 
 function reconcilePitchLive(state: { version: number; saved: string; draft: string; dirty: boolean; error: string | null }, remote: { version?: number; pitch?: string | null }) {
   const next = remote.version ?? 0
@@ -38,7 +39,9 @@ export type PitchScanAction = {
   icon: "sparkles" | "refresh" | "loader" | "rotate"
   disabled: boolean
   status?: { text: string; tone?: string }
+  showCancel?: boolean
   onStart: () => void
+  onCancel?: () => void
 }
 
 export function PitchEditor({ context, writeMode, onSaved, scanAction }: { context: Ctx | null
@@ -161,7 +164,7 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
             </button>
           </div>
         ) : null}
-        {scan?.status?.text ? <p className="scan-status" id="context-scan-status" data-tone={scan.status.tone}><span className="scan-dot" aria-hidden="true" /><span className="txt">{scan.status.text}</span></p> : null}
+        <ScanStatus id="context-scan-status" text={scan?.status?.text} tone={scan?.status?.tone} onCancel={scan?.showCancel ? scan.onCancel : undefined} />
       </header>
       {edit("pitch")}
       <div className="field">

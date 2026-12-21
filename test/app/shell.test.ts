@@ -150,6 +150,13 @@ test("restart banner stays up after a failed recovery refresh until that job rec
   assert.match(activity, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
   assert.match(activity, /notifyRecovered\(jobIdRef\.current\)/)
   assert.match(activity, /job\.stop\(\)/)
+  assert.match(activity, /useSessionLog[\s\S]*registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
+  assert.match(activity, /staleRecovery\(asRecovery/)
+  const stats = readFileSync(new URL("../../apps/openboard/src/product/use-product-data.ts", import.meta.url), "utf8")
+  assert.match(stats, /export function useStatsData[\s\S]*registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
+  assert.match(stats, /export function useStatsData[\s\S]*notifyRecovered\(jobIdRef\.current\)/)
+  assert.match(stats, /export function useStatsData[\s\S]*staleRecovery\(asRecovery/)
+  assert.match(stats, /export function useStatsData[\s\S]*job\.stop\(\)/)
   const agents = readFileSync(new URL("../../apps/openboard/src/agents/use-agents-data.ts", import.meta.url), "utf8")
   assert.match(agents, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
   assert.match(agents, /notifyRecovered\(jobIdRef\.current\)/)
@@ -302,4 +309,26 @@ test("restart banner clears when a superseded ticket rejects after a later reset
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(recoveryRestarting(), false)
   job.stop()
+})
+
+test("stats and open session log recovery jobs hold the restart banner until settled", async () => {
+  let resolveStats!: () => void
+  let resolveLog!: () => void
+  const statsWork = new Promise<void>((resolve) => { resolveStats = resolve })
+  const logWork = new Promise<void>((resolve) => { resolveLog = resolve })
+  const stats = registerRecoveryJob(() => statsWork)
+  const log = registerRecoveryJob(() => logWork)
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  resolveStats()
+  await statsWork
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), true)
+  resolveLog()
+  await logWork
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), false)
+  stats.stop()
+  log.stop()
 })

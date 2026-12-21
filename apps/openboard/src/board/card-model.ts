@@ -14,18 +14,21 @@ export async function waitForAction(
 ): Promise<{ ok: boolean; reason: string; code?: string }> {
   const attempts = opts?.attempts ?? 150
   const delayMs = opts?.delayMs ?? 80
+  let pending = false
   for (let i = 0; i < attempts; i++) {
     await new Promise((d) => setTimeout(d, delayMs))
     let item: PollItem | undefined
     try { item = ((await getInbox()).items ?? []).find((row) => row.requestId === requestId) } catch { continue }
-    if (!item || item.state === "queued") continue
+    if (!item || item.state === "queued") { if (item) pending = true; continue }
     if (item.state === "done" || item.state === "applied") return { ok: true, reason: "" }
-    if (item.state !== "refused") continue
+    if (item.state !== "refused") { pending = true; continue }
     const err = item.error
     const code = item.code || (typeof err === "object" ? err?.code : undefined)
     return { ok: false, reason: item.message || (typeof err === "string" ? err : err?.message) || "rejected", ...(code ? { code } : {}) }
   }
-  return { ok: false, code: "timeout", reason: "timed out waiting for the board writer" }
+  return pending
+    ? { ok: false, code: "pending", reason: "still queued" }
+    : { ok: false, code: "timeout", reason: "timed out waiting for the board writer" }
 }
 
 export function extractCardSummary(record: Record<string, unknown>): string {

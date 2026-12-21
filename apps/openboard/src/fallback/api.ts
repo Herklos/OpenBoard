@@ -117,7 +117,7 @@ export async function resumeRole(client: ApiClient, role: string, model?: string
     if (result.status !== 202 || !id) return { ok: false, reason: result.outcome || `action ${result.status}`, ...(result.code ? { code: result.code } : {}) }
   }
   const outcome = await waitForAction(() => client.getInbox(), id)
-  return outcome.ok ? { ok: true, reason: "" } : { ok: false, reason: outcome.reason, ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.code === "timeout" ? { requestId: id } : {}) }
+  return outcome.ok ? { ok: true, reason: "" } : { ok: false, reason: outcome.reason, ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.code === "timeout" || outcome.code === "pending" ? { requestId: id } : {}) }
 }
 
 export async function postStall(client: ApiClient, body: Record<string, unknown>): Promise<{ status: number; outcome: string; requestId?: string; code?: string }> {

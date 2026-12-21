@@ -133,6 +133,7 @@ function scanStatusOf(target: "rules" | "context", scan: ContextScan, otherBusy:
     return { text: target === "rules" ? "Waiting for the context scan to finish" : "Waiting for the rules scan to finish" }
   }
   if (state === "queued") return { text: "Waiting for a free agent" }
+  if (state === "cancelling") return { text: "Cancelling the scan" }
   if (state === "running") {
     const run = [scan.role, scan.model].filter(Boolean).join(" · ")
     const line = target === "rules" ? "Reading the repo and recent send-backs" : "Reading the repo"
