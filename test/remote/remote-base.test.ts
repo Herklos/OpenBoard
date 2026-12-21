@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -283,6 +284,72 @@ remote:
     assert.equal(await status(web.port, "[fd7a::1]"), 200)
     assert.equal(await status(web.port, "[fd7a:0000:0000:0000::1]"), 200)
     assert.equal(await status(web.port, "[fd7a::2]"), 403)
+  } finally { await web.close() }
+})
+
+test("a symlinked .git target is refused as stateDir", () => {
+  const base = mkdtempSync(join(tmpdir(), "openboard-gitlink-"))
+  const root = join(base, "wt")
+  const git = join(base, "real.git")
+  mkdirSync(root)
+  mkdirSync(git)
+  symlinkSync(git, join(root, ".git"))
+  assert.throws(() => resolveInstanceStateDir(root, { stateDir: git }))
+  assert.throws(() => resolveInstanceStateDir(root, { stateDir: join(root, ".git") }))
+})
+
+test("a fifo at the identity path is refused immediately", () => {
+  const root = mkdtempSync(join(tmpdir(), "openboard-root-"))
+  const state = mkdtempSync(join(tmpdir(), "openboard-fifo-"))
+  chmodSync(state, 0o700)
+  loadInstanceIdentity(root, { stateDir: state })
+  const name = readdirSync(state).find((entry) => entry.endsWith(".json"))
+  assert.ok(name)
+  const file = join(state, name)
+  unlinkSync(file)
+  try { execFileSync("mkfifo", [file], { stdio: "ignore" }) }
+  catch { return }
+  const started = Date.now()
+  assert.throws(() => loadInstanceIdentity(root, { stateDir: state }))
+  assert.ok(Date.now() - started < 2000)
+})
+
+test("a proxy-rewritten loopback Host cannot write", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  try {
+    const forwarded = { ...auth(web.token), "x-forwarded-for": "100.64.0.2" }
+    const body = instanceBody((await call(web.port, "/api/instance", forwarded)).body)
+    assert.equal(body.capabilities.write, false)
+    const denied = await post(web.port, "/api/action", { ...forwarded, origin: `http://127.0.0.1:${web.port}` }, "{}")
+    assert.equal(denied.status, 403)
+  } finally { await web.close() }
+})
+
+test("a remote session log masks reasoning and output on a write-enabled server", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\nobservability:\n  show: [reasoning, output]\n`)
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  try {
+    const dir = join(p.dir, ".board", "state", "sessions")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, "ses_remote.ndjson"), [
+      JSON.stringify({ ts: "2026-06-03T00:00:02.000Z", id: "r", type: "reasoning", start: true, add: "secret thought" }),
+      JSON.stringify({ ts: "2026-06-03T00:00:03.000Z", id: "t", type: "tool", tool: "bash", status: "completed", target: "npm test", output: "hidden-output" }),
+      "",
+    ].join("\n"))
+    const http = JSON.parse((await call(web.port, "/api/session/ses_remote/log", { ...auth(web.token), host: "remote.example" })).body)
+    assert.equal(http.readOnly, true)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "reasoning").add, undefined)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").output, undefined)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").target, "npm test")
   } finally { await web.close() }
 })
 

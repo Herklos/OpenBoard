@@ -34,7 +34,7 @@ import { setupView } from "../setup.ts"
 import { boardTab } from "../action/board-tab.ts"
 import { decisionsView, pulseFromBoard, signalsView, viewsFromBoard } from "../views.ts"
 import { readActivity, type ActivityLine } from "../activity.ts"
-import { sessionDirStamp, trySessionLog, watchSessionLogs } from "../session-log/route.ts"
+import { sessionDirStamp, stripReadOnlyEvent, trySessionLog, watchSessionLogs } from "../session-log/route.ts"
 import { cardEvents } from "../observe.ts"
 import { mergeFeed, sessionView, visibleActivity, withJournalSentences } from "./feed.ts"
 import { renderToday, renderWorking, todayFacts, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
@@ -51,7 +51,7 @@ import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
-import { isAllowedHost, isLoopbackHost } from "./remote/host.ts"
+import { isAllowedHost, isLocalRequest } from "./remote/host.ts"
 import { instancePayload, loadInstanceIdentity, resolveInstanceStateDir } from "./remote/instance.ts"
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
@@ -219,6 +219,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let seenSeq = -1
   let seenHash = ""
   const clients = new Set<ServerResponse>()
+  const remoteClients = new WeakSet<ServerResponse>()
 
   function snapshot(): Snap | { broken: true }
   function snapshot(filters: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number; status?: string }): Snap | { missing: true } | { broken: true }
@@ -504,7 +505,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
     const origin = req.headers.origin
     if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) { empty(res, 403); return false }
-    if (!isLoopbackHost(req.headers.host, boundPort, host)) { empty(res, 403); return false }
+    if (!isLocalRequest(req.headers, boundPort, host)) { empty(res, 403); return false }
     const site = req.headers["sec-fetch-site"]
     if (site !== undefined && site !== "same-origin") { empty(res, 403); return false }
     return true
@@ -916,7 +917,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (serveExpo(req, res, path)) return
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
-      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: write && isLoopbackHost(req.headers.host, boundPort, host), remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
+      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: write && isLocalRequest(req.headers, boundPort, host), remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
         void servePreview(req, res, boardDir, preview[1]!).catch(() => { if (!res.headersSent) empty(res, 500) })
@@ -999,7 +1000,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           } : {}),
         }), "application/json; charset=utf-8")
       }
-      if (trySessionLog(method, path, search, { boardDir, readOnly: !write, show: config.observability.show, roots: [root], keepDays: config.observability.keep_days, res, json, send })) return
+      if (trySessionLog(method, path, search, { boardDir, readOnly: !write || !isLocalRequest(req.headers, boundPort, host), show: config.observability.show, roots: [root], keepDays: config.observability.keep_days, res, json, send })) return
       const sessionPath = /^\/api\/session\/([^/]{1,200})$/.exec(decoded)
       if (sessionPath) {
         try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }
@@ -1078,6 +1079,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if (streams >= MAX_STREAMS) return fail(429)
         streams++
         clients.add(res)
+        if (!isLocalRequest(req.headers, boundPort, host)) remoteClients.add(res)
         req.socket?.setTimeout(IDLE_MS)
         res.writeHead(200, { ...SECURITY, "Content-Type": "text/event-stream; charset=utf-8", "Connection": "keep-alive" })
         const done = () => { streams = Math.max(0, streams - 1); clients.delete(res) }
@@ -1165,7 +1167,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try { actWatch = watch(activityDir, () => publishActivity()); actWatch.unref() } catch { /* the poll reads the directory once it exists */ }
   }
   armActivity()
-  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", event) } catch { clients.delete(res) } } }, { readOnly: () => !write, roots: [root], show: () => config.observability.show })
+  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", remoteClients.has(res) ? stripReadOnlyEvent(event, config.observability.show) : event) } catch { clients.delete(res) } } }, { readOnly: () => !write, roots: [root], show: () => config.observability.show })
   const chatStamp = () => {
     try {
       const stat = statSync(chat.path)
