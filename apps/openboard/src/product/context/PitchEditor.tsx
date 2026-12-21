@@ -82,6 +82,7 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
       setLoaded(true)
       return
     }
+    if (pendingId.current) { setLoaded(true); return }
     const live = reconcilePitchLive({ version: version.current, saved: synced.current.pitch, draft: fieldsRef.current.pitch,
       dirty: dirty.current || Boolean(sent.current), error: null,
     }, { version: context.version ?? 0, pitch: next.pitch })
@@ -106,6 +107,7 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
     synced.current = landed; sent.current = null; pendingId.current = null; setSaving(false)
     if (!keep) { dirty.current = false; setFields(landed) }
     onSaved?.(fresh)
+    setError("")
     setReceipt(`Saved · ${new Date().toTimeString().slice(0, 5)}`)
   }
 

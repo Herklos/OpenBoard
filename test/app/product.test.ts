@@ -511,6 +511,27 @@ test("PitchEditor confirms by requestId and ignores live field snapshots while w
   assert.match(save, /(?:pendingId|pendingReq|watchReq)\.current = null/)
 })
 
+test("PitchEditor defers conflict feedback while a queued save is pending and clears error on land", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
+  const effect = source.slice(source.indexOf("useEffect(() => { if (!context) return"), source.indexOf("const problems"))
+  const liveAt = effect.indexOf("reconcilePitchLive")
+  assert.ok(liveAt >= 0)
+  const beforeLive = effect.slice(0, liveAt)
+  assert.match(beforeLive, /if\s*\(\s*(?:pendingId|pendingReq|watchReq)\.current\s*\)/)
+  assert.match(beforeLive, /setLoaded\(true\)/)
+  const deferAt = beforeLive.search(/if\s*\(\s*(?:pendingId|pendingReq|watchReq)\.current\s*\)/)
+  const deferBlock = beforeLive.slice(deferAt, liveAt)
+  assert.match(deferBlock, /setLoaded\(true\)/)
+  assert.match(deferBlock, /return/)
+  assert.doesNotMatch(deferBlock, /setError/)
+  const landAt = source.indexOf("const land = ")
+  assert.ok(landAt >= 0)
+  const land = source.slice(landAt, source.indexOf("const save = async"))
+  assert.match(land, /setError\(""\)/)
+  assert.match(land, /setReceipt\(`Saved/)
+  assert.ok(land.indexOf('setError("")') < land.indexOf("setReceipt(`Saved"))
+})
+
 test("Pitch save treats live ack before poll as done", () => {
   const alreadyAcked = (sent: unknown) => sent == null
   assert.equal(alreadyAcked(null), true)
