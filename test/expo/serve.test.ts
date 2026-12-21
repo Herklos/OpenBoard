@@ -295,14 +295,14 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.equal(await read("Boolean(document.querySelector('[data-testid=app-shell]'))"), true)
     assert.deepEqual(await read("window.__csp || []"), [])
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/x/product?filter=recent` })
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/x/product?filter=recent&filter=queued&p=%252F` })
     const productDeadline = Date.now() + 20_000
     while (Date.now() < productDeadline) {
       if (await read("location.pathname === '/product/signals'")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(await read("location.pathname"), "/product/signals")
-    assert.equal(await read("location.search"), "?filter=recent")
+    assert.equal(await read("location.search"), "?filter=recent&filter=queued&p=%252F")
 
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/legacy#t=${token}` })
     const legacyDeadline = Date.now() + 20_000

@@ -111,8 +111,8 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
         })
         if (down) try { if (!sessionStorage.getItem("openboard-list-hint")) { sessionStorage.setItem("openboard-list-hint", "1"); setHint(true) } } catch { /* private */ }
       } else if (key === "Enter") {
-        const active = document.activeElement
-        if (active && active !== document.body && active !== document.documentElement && !active.closest(".bcard[aria-current='true']")) return
+        if (!document.activeElement?.matches(".bcard[aria-current='true'] a.st")) return
+        event.preventDefault()
         setCurrentId((prev) => { if (prev) onSelectRef.current(prev); return prev })
       }
       else if (key === "Escape") setCurrentId(null)
