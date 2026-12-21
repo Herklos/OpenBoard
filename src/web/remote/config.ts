@@ -1,4 +1,7 @@
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { join } from "node:path"
 import { isIP } from "node:net"
+import { parse } from "yaml"
 
 export type RemoteConfig = { hosts: string[] }
 
@@ -88,4 +91,23 @@ export function parseRemote(raw: unknown): RemoteConfig {
     if (!hosts.includes(host)) hosts.push(host)
   }
   return { hosts }
+}
+
+export function loadRemoteHosts(boardDir: string): string[] | undefined {
+  const path = join(boardDir, "config.yaml")
+  if (!existsSync(path)) return []
+  let raw: unknown
+  try { raw = parse(readFileSync(path, "utf8"), { prettyErrors: false }) } catch { return }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return
+  try { return parseRemote((raw as { remote?: unknown }).remote).hosts } catch { return }
+}
+
+export function changedRemoteHosts(boardDir: string, stamp: { v: string }): string[] | undefined {
+  let next = ""
+  try { const st = statSync(join(boardDir, "config.yaml"), { bigint: true }); next = `${st.ino}:${st.ctimeNs}:${st.mtimeNs}:${st.size}` } catch { /* missing */ }
+  if (next === stamp.v) return
+  const hosts = loadRemoteHosts(boardDir)
+  if (hosts === undefined) return
+  stamp.v = next
+  return hosts
 }

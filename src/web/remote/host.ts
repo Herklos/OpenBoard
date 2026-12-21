@@ -1,7 +1,8 @@
 import type { IncomingMessage } from "node:http"
 import { dnsName, parseHostToken, type HostToken } from "./config.ts"
 
-const PROXY = ["x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "x-real-ip", "forwarded", "via"]
+const PROXY = ["x-real-ip", "forwarded", "via", "cf-connecting-ip", "true-client-ip", "fly-client-ip"]
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"])
 
 function matches(pattern: HostToken, incoming: HostToken): boolean {
   if (pattern.port !== undefined && pattern.port !== incoming.port) return false
@@ -18,11 +19,11 @@ export function isLoopbackHost(value: string | undefined, bound: number, bindHos
   return bindHost.includes(":") && value === `[${bindHost}]:${bound}`
 }
 
-export function isLocalRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string): boolean {
+export function isLocalRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteAddress?: string): boolean {
+  if (remoteAddress !== undefined && !LOOPBACK.has(remoteAddress)) return false
   const value = typeof headers.host === "string" ? headers.host : undefined
   if (!isLoopbackHost(value, bound, bindHost)) return false
-  if (PROXY.some((name) => headers[name] !== undefined)) return false
-  return !Object.keys(headers).some((name) => name.startsWith("tailscale-"))
+  return !Object.keys(headers).some((name) => name.startsWith("x-forwarded-") || name.startsWith("tailscale-") || PROXY.includes(name))
 }
 
 export function isAllowedHost(value: string | undefined, bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {

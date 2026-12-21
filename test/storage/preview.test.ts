@@ -1,10 +1,10 @@
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { servePreview } from "../../src/attachments/preview.ts"
-import { putBytes, storeBytes } from "../../src/attachments/store.ts"
+import { blobPath, putBytes, storeBytes } from "../../src/attachments/store.ts"
 import { tmpProject } from "../helpers.ts"
 
 const heif = Buffer.alloc(16)
@@ -100,4 +100,20 @@ test("a read-only preview serves only an existing jpeg and writes nothing", asyn
   assert.equal(hit.body().equals(jpeg), true)
   assert.equal(runs, 0)
   assert.equal(readFileSync(dest).equals(jpeg), true)
+})
+
+test("a read-only preview is 404 after the original blob is deleted", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const blob = putBytes(board, heif)
+  const dest = join(board, "cache", "previews", `${blob.sha256}.jpg`)
+  mkdirSync(join(board, "cache", "previews"), { recursive: true })
+  writeFileSync(dest, jpeg)
+  rmSync(blobPath(board, blob.sha256)!)
+  const hit = response()
+  await servePreview(req, hit as unknown as ServerResponse, board, blob.sha256, [], { readOnly: true })
+  assert.equal(hit.status, 404)
+  assert.equal(hit.headers["cache-control"], "no-store")
+  assert.equal(existsSync(dest), true)
 })

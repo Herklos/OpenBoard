@@ -11,6 +11,7 @@ type WatchOptions = {
   beforeLoad?: () => void
   onConfig: (config: Config, changed: string[], recovered: boolean) => void
   onError?: (error: string) => void
+  onFailed?: () => void
   onAgents?: (files: string[], modelChanges: string[]) => void
 }
 
@@ -99,6 +100,7 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
     } catch (error) {
       previous = undefined
       const message = logText(error instanceof Error ? error.message : String(error))
+      options.onFailed?.()
       if (message !== failure) {
         failure = message
         options.onError?.(message)

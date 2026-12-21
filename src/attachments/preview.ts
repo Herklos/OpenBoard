@@ -52,17 +52,27 @@ function ensureCache(boardDir: string) {
   writeFileSync(ignore, "*\n")
 }
 
+function heifBlob(boardDir: string, sha: string): string | undefined {
+  const blob = blobPath(boardDir, sha)
+  if (!blob) return
+  let fd: number | undefined
+  try {
+    fd = openSync(blob, "r")
+    const head = Buffer.alloc(16)
+    const n = readSync(fd, head, 0, 16, 0)
+    return isHeif(head.subarray(0, n)) ? blob : undefined
+  } catch { return } finally { if (fd !== undefined) closeSync(fd) }
+}
+
 function cachedPreview(boardDir: string, sha: string): string | undefined {
+  if (!heifBlob(boardDir, sha)) return
   const dest = join(boardDir, "cache", "previews", `${sha}.jpg`)
   try { if (lstatSync(dest).isFile() && jpegOk(dest)) return dest } catch { return }
 }
 
 async function convert(boardDir: string, sha: string, tools: PreviewTool[]): Promise<string | undefined> {
-  const blob = blobPath(boardDir, sha)
+  const blob = heifBlob(boardDir, sha)
   if (!blob) return
-  let head: Buffer
-  try { head = readFileSync(blob).subarray(0, 16) } catch { return }
-  if (!isHeif(head)) return
   ensureCache(boardDir)
   const dest = join(boardDir, "cache", "previews", `${sha}.jpg`)
   try { if (lstatSync(dest).isFile() && jpegOk(dest)) return dest } catch { /* convert */ }

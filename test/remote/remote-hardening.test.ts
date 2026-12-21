@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
-import { isAllowedRequest } from "../../src/web/remote/host.ts"
+import { isAllowedRequest, isLocalRequest } from "../../src/web/remote/host.ts"
 import { loadInstanceIdentity } from "../../src/web/remote/instance.ts"
 import { built, tmp, tmpProject } from "../helpers.ts"
 
@@ -102,6 +102,63 @@ function eventData(text: string, name: string) {
 }
 
 const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promise.race([stream.closed.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))])
+
+test("a non-loopback socket or a proxy client header is not local", () => {
+  const headers = { host: "127.0.0.1:4242" }
+  assert.equal(isLocalRequest(headers, 4242, "127.0.0.1", "127.0.0.1"), true)
+  assert.equal(isLocalRequest(headers, 4242, "127.0.0.1", "::1"), true)
+  assert.equal(isLocalRequest(headers, 4242, "127.0.0.1", "::ffff:127.0.0.1"), true)
+  assert.equal(isLocalRequest(headers, 4242, "127.0.0.1"), true)
+  for (const address of ["192.168.1.20", "::ffff:10.0.0.2", "10.1.1.1"]) assert.equal(isLocalRequest(headers, 4242, "127.0.0.1", address), false)
+  for (const name of ["x-forwarded-proto", "cf-connecting-ip", "true-client-ip", "fly-client-ip"]) assert.equal(isLocalRequest({ ...headers, [name]: "1" }, 4242, "127.0.0.1", "127.0.0.1"), false)
+})
+
+test("removing a remote host is a 403 on the next activity or instance request", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  try {
+    const remote = { ...auth(web.token), host: "mac.tail.ts.net" }
+    assert.equal((await call(web.port, "/api/instance", remote)).status, 200)
+    writeFileSync(cfg, base + `\nremote:\n  hosts: []\n`)
+    const activity = await call(web.port, "/api/activity", remote)
+    const instance = await call(web.port, "/api/instance", remote)
+    assert.equal(activity.status, 403)
+    assert.equal(activity.body, "")
+    assert.equal(instance.status, 403)
+    assert.equal(instance.body, "")
+  } finally { await web.close() }
+})
+
+test("an invalid runner still revokes a removed host and its SSE stream", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const remote = { ...auth(web.token), host: "mac.tail.ts.net" }
+    const stream = await openStream(web.port, remote)
+    streams.push(stream)
+    await untilIncludes(stream, "event: hello")
+    writeFileSync(cfg, base.replace("enabled: true", "enabled: \"no\"") + `\nremote:\n  hosts: []\n`)
+    assert.equal(await closedWithin(stream, 1500), true)
+    const activity = await call(web.port, "/api/activity", remote)
+    const instance = await call(web.port, "/api/instance", remote)
+    assert.equal(activity.status, 403)
+    assert.equal(activity.body, "")
+    assert.equal(instance.status, 403)
+    assert.equal((await call(web.port, "/api/activity", auth(web.token))).status, 200)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
 
 test("X-Forwarded-Host cannot bypass remote.hosts", async () => {
   const p = tmpProject()

@@ -51,6 +51,7 @@ import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
+import { changedRemoteHosts, loadRemoteHosts } from "./remote/config.ts"
 import { isAllowedRequest, isLocalRequest } from "./remote/host.ts"
 import { instancePayload, loadInstanceIdentity, resolveInstanceStateDir } from "./remote/instance.ts"
 const GENESIS = "0".repeat(64)
@@ -499,13 +500,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     req.on("error", (error) => { if (!done) reject(error) })
   })
 
-  let boundPort = port
+  let boundPort = port; const yamlStamp = { v: "" }; let applyRemoteHosts = (_hosts: string[]) => {}
   const writeChecks = (req: IncomingMessage, res: ServerResponse): boolean => {
     const header = req.headers.authorization ?? ""
     if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
     const origin = req.headers.origin
     if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) { empty(res, 403); return false }
-    if (!isLocalRequest(req.headers, boundPort, host)) { empty(res, 403); return false }
+    if (!isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress)) { empty(res, 403); return false }
     const site = req.headers["sec-fetch-site"]
     if (site !== undefined && site !== "same-origin") { empty(res, 403); return false }
     return true
@@ -844,14 +845,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const fail = (status: number, extra?: Record<string, string>) => empty(res, status, extra)
     try {
       const bound = server.address()
-      boundPort = typeof bound === "object" && bound ? bound.port : port
+      boundPort = typeof bound === "object" && bound ? bound.port : port; const nextHosts = changedRemoteHosts(boardDir, yamlStamp); if (nextHosts) applyRemoteHosts(nextHosts)
       if (!isAllowedRequest(req.headers, boundPort, host, config.remote.hosts)) return fail(403)
       const method = req.method ?? "GET"
       const url = req.url ?? ""
       const q = url.indexOf("?")
       const path = q === -1 ? url : url.slice(0, q)
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
-      const localReq = isLocalRequest(req.headers, boundPort, host); const canWrite = write && localReq
+      const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && localReq
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
       if (method === "PUT" && path === "/api/attachment") {
@@ -1224,14 +1225,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const shownHost = loopback(host) ? "127.0.0.1" : host
   const url = `http://${shownHost}:${actual}/#t=${token}`
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
-  const applyConfig = (next: typeof config) => {
-    config = next
-    for (const res of [...clients]) { const saved = clientHeaders.get(res); if (saved && !isAllowedRequest(saved, actual, host, config.remote.hosts)) { clients.delete(res); clientHeaders.delete(res); res.end() } }
-  }
+  applyRemoteHosts = (hosts: string[]) => { config = { ...config, remote: { hosts } }; for (const res of [...clients]) { const saved = clientHeaders.get(res); if (saved && !isAllowedRequest(saved, actual, host, hosts)) { clients.delete(res); clientHeaders.delete(res); res.end() } } }
   configWatch = watchConfig(boardDir, config, {
     agentsDir: join(root, ".opencode", "agents"),
     onAgents() { publish(true) },
-    onConfig(next, changed) { applyConfig(next); if (changed.length) publish(true) },
+    onConfig(next, changed) { config = next; applyRemoteHosts(next.remote.hosts); if (changed.length) publish(true) },
+    onFailed() { const hosts = loadRemoteHosts(boardDir); if (hosts) applyRemoteHosts(hosts) },
   })
   return {
     port: actual,
