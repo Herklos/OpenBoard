@@ -173,6 +173,19 @@ test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncE
   const defaultObDir = join(TMP, ".local", "state", "openboard")
   assert.ok(credentialReadPaths(altEnv).includes(defaultObDir), "sandbox must still protect default HOME openboard state dir when XDG_STATE_HOME differs")
   assert.ok(protectedPaths(TMP, altEnv).includes(defaultObDir), "sandbox must still protect default HOME openboard state dir for writes when XDG_STATE_HOME differs")
+  // Separate web and plugin XDG_STATE_HOME: running server's stateDir is still protected in plugin sandbox
+  const webSrv = await setup()
+  try {
+    const pluginEnv = { ...process.env, HOME: TMP, XDG_STATE_HOME: join(TMP, "plugin-different-xdg") }
+    assert.ok(credentialReadPaths(pluginEnv).includes(webSrv.stateDir), "plugin sandbox must deny reading web server's custom XDG stateDir")
+    assert.ok(protectedPaths(webSrv.dir, pluginEnv).includes(webSrv.stateDir), "plugin sandbox must deny writing web server's custom XDG stateDir")
+  } finally {
+    await webSrv.close()
+    dropState(webSrv.xdg)
+  }
+  // openboard pair --help works outside an initialized project
+  const helpOut = await execFileAsync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "pair", "--help"], { cwd: TMP })
+  assert.match(helpOut.stdout, /openboard pair/)
 
   // Post-rename dir fsync EIO throws PostRenameSyncError while EINVAL succeeds
   const { PostRenameSyncError, withPrivateStateDir, writePrivateFileAtomic } = await import("../../src/web/remote/state.ts")

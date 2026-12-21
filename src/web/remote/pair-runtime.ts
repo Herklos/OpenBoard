@@ -1,4 +1,4 @@
-import { closeSync, lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs"
+import { closeSync, lstatSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join } from "node:path"
@@ -43,8 +43,48 @@ export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false): 
     for (const d of dirs) { try { mkdirSync(d, { recursive: true, mode: 0o700 }) } catch { /* ignore */ } }
   }
   const sock = safeFallbackSocketDir(create)
-  if (sock) dirs.add(sock)
+  if (sock) {
+    dirs.add(sock)
+    for (const extra of readRegisteredStateDirs(sock)) dirs.add(extra)
+  }
   return [...dirs]
+}
+
+function registerStateDir(stateDir: string): void {
+  const sock = safeFallbackSocketDir(true)
+  if (!sock) return
+  const regFile = join(sock, "state-dirs.json")
+  try {
+    let entries: { dir: string; pid: number }[] = []
+    try {
+      const st = lstatSync(regFile)
+      if (!st.isSymbolicLink() && st.isFile() && owned(st.uid)) {
+        const parsed = JSON.parse(readFileSync(regFile, "utf8")) as unknown
+        if (Array.isArray(parsed)) entries = parsed.filter((e): e is { dir: string; pid: number } => Boolean(e && typeof e.dir === "string" && typeof e.pid === "number" && processAlive(e.pid)))
+      }
+    } catch { /* fresh */ }
+    if (!entries.some((e) => e.dir === stateDir && e.pid === process.pid)) entries.push({ dir: stateDir, pid: process.pid })
+    writeFileSync(regFile, JSON.stringify(entries) + "\n", { mode: 0o600 })
+  } catch { /* best-effort registry */ }
+}
+
+function readRegisteredStateDirs(sockDir: string): string[] {
+  const regFile = join(sockDir, "state-dirs.json")
+  try {
+    const st = lstatSync(regFile)
+    if (st.isSymbolicLink() || !st.isFile() || !owned(st.uid)) return []
+    const parsed = JSON.parse(readFileSync(regFile, "utf8")) as unknown
+    if (!Array.isArray(parsed)) return []
+    const out: string[] = []
+    for (const e of parsed) {
+      if (!e || typeof e.dir !== "string" || typeof e.pid !== "number" || !processAlive(e.pid)) continue
+      try {
+        const dst = lstatSync(e.dir)
+        if (!dst.isSymbolicLink() && dst.isDirectory() && owned(dst.uid)) out.push(e.dir)
+      } catch { /* gone */ }
+    }
+    return out
+  } catch { return [] }
 }
 
 export function shortSocketDir(): string {
@@ -96,6 +136,7 @@ export function writeWebRuntime(root: string, record: Omit<WebRuntimeRecord, "ve
         const existing = parseRuntimeList(readPrivateFile(file)).filter((r) => r.runtime_id !== record.runtime_id && processAlive(r.pid))
         existing.push({ version: 1, ...record, started_at: new Date().toISOString() })
         writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 2, records: existing }) + "\n")
+        registerStateDir(ctx.dir)
       })
       return
     } catch (err) {
@@ -151,4 +192,11 @@ export function resolvePairSocketPath(opts: { root: string; stateDir?: string; r
     error = err instanceof Error ? err.message : String(err)
   }
   return path ? { path } : { error: error ?? "could not resolve private pairing socket path" }
+}
+
+export function isPrimaryRuntime(root: string, runtimeId: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): boolean {
+  try {
+    const found = readWebRuntime(root, opts)
+    return !found || found.record.runtime_id === runtimeId
+  } catch { return true }
 }

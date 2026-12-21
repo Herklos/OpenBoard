@@ -124,6 +124,7 @@ const HELP = `openboard ${version}
   openboard inbox [--clear-rejected]
   openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--open]
                                         board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; --open opens the printed URL in the default browser; default port 0, host 127.0.0.1
+  openboard pair [--access read|decide] [--address <host[:port]>] [--json] [--no-wait]
   openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose | -v]
                                         start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|normal|verbose overrides .board/config.yaml observability.terminal (default normal)
 
@@ -149,7 +150,6 @@ function expiredLease(board: Board, r: BoardRecord, now: Date): string | undefin
 }
 
 const DEV_TREE_EDITS = "Edits to src/ reload the plugin and end the builder's session. Set roles.builder.isolation: worktree."
-
 function devTreeEdits(root: string): boolean {
   if (!devPluginEntry(root)) return false
   try {
