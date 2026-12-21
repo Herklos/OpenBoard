@@ -39,6 +39,7 @@ export async function postAttachmentCommit(req: IncomingMessage, res: ServerResp
   empty: Empty
   writeChecks: (req: IncomingMessage, res: ServerResponse) => boolean
   acceptWrite: (res: ServerResponse) => boolean
+  writeAllowed?: () => boolean
   readLimited: (req: IncomingMessage, limit: number) => Promise<Buffer | null>
 }): Promise<void> {
   if (!deps.writeChecks(req, res)) return
@@ -56,6 +57,7 @@ export async function postAttachmentCommit(req: IncomingMessage, res: ServerResp
     deps.json(res, 400, { error: "invalid" })
     return
   }
+  if (deps.writeAllowed && !deps.writeAllowed()) { if (!res.headersSent) deps.empty(res, 403); return }
   try {
     const saved = setAttachmentsCommit(deps.root, payload.commit, payload.version)
     deps.json(res, 200, { ...storagePayload(deps.root, deps.boardDir, deps.write), ...saved })

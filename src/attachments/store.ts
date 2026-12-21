@@ -105,7 +105,7 @@ export function putFile(boardDir: string, source: string): PutResult {
   return commitTemp(boardDir, tmp, bytes, head.subarray(0, headN), hash.digest("hex"))
 }
 
-export function putStream(boardDir: string, input: Readable, declared: number): Promise<PutResult> {
+export function putStream(boardDir: string, input: Readable, declared: number, allowCommit?: () => boolean): Promise<PutResult> {
   if (declared === 0) return Promise.reject(new BoardError("empty", "File is empty."))
   if (declared > MAX_FILE_BYTES) return Promise.reject(new BoardError("too_large", "File is larger than 10 MiB."))
   const tmp = begin(boardDir)
@@ -131,7 +131,10 @@ export function putStream(boardDir: string, input: Readable, declared: number): 
     })
     input.on("end", () => {
       try { closeSync(output) } catch { /* closed */ }
-      try { resolve(commitTemp(boardDir, tmp, bytes, head.subarray(0, headN), hash.digest("hex"))) } catch (error) { reject(error) }
+      try {
+        if (allowCommit && !allowCommit()) { rmSync(tmp, { force: true }); reject(new BoardError("read_only", "Read-only.")); return }
+        resolve(commitTemp(boardDir, tmp, bytes, head.subarray(0, headN), hash.digest("hex")))
+      } catch (error) { reject(error) }
     })
     input.on("error", fail)
   })

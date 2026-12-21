@@ -51,7 +51,8 @@ import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
-import { configYamlChanged, loadRemoteHosts } from "./remote/config.ts"
+import { configYamlChanged } from "./remote/config.ts"
+import { attachRemoteWatch } from "./remote/watch.ts"
 import { isAllowedRequest, isLocalRequest } from "./remote/host.ts"
 import { instancePayload, loadInstanceIdentity, resolveInstanceStateDir } from "./remote/instance.ts"
 const GENESIS = "0".repeat(64)
@@ -341,7 +342,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   }
 
   const clientSnap = (snap: Snap, remote: boolean) => remote && snap.write ? { ...snap, write: false } : snap
-  const sseData = (res: ServerResponse, data: Record<string, unknown>) => !write || config.remote.hosts.length > 0 || remoteClients.has(res) ? { ...data, write: false } : data
+  const sseData = (res: ServerResponse, data: Record<string, unknown>) => !write || remoteInvalid || config.remote.hosts.length > 0 || remoteClients.has(res) ? { ...data, write: false } : data
   const writeEvent = (res: ServerResponse, event: string, data: unknown, id?: number) => {
     let payload = JSON.stringify(data)
     if (event === "error" && Buffer.byteLength(payload) > 200) payload = JSON.stringify({ error: "error" })
@@ -500,13 +501,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     req.on("error", (error) => { if (!done) reject(error) })
   })
 
-  let boundPort = port; const yamlStamp = { v: "" }; let applyRemoteHosts = (_hosts: string[]) => {}
+  let boundPort = port; const yamlStamp = { v: "" }; let remoteInvalid = false
   const writeChecks = (req: IncomingMessage, res: ServerResponse): boolean => {
+    if (configYamlChanged(boardDir, yamlStamp)) configWatch?.reload()
     const header = req.headers.authorization ?? ""
     if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
     const origin = req.headers.origin
     if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) { empty(res, 403); return false }
-    if (config.remote.hosts.length > 0 || !isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress)) { empty(res, 403); return false }
+    if (remoteInvalid || config.remote.hosts.length > 0 || !isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress)) { empty(res, 403); return false }
     const site = req.headers["sec-fetch-site"]
     if (site !== undefined && site !== "same-origin") { empty(res, 403); return false }
     return true
@@ -617,6 +619,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if (refusal) return json(res, 409, { error: refusal.code, message: refusal.message, next: refusal.next })
       } finally { guard.close() }
     }
+    if (!writeChecks(req, res)) return
     if (isChat) {
       if (Object.keys(payload).length !== 1 || !isChatText(payload.text)) return json(res, 400, { error: "invalid" })
       const queued = deposit(boardDir, "chat", { text: payload.text }, undefined, new Date(), "web")
@@ -813,12 +816,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     } catch { return json(res, 400, { error: "invalid" }) }
     if (pause) {
       if (typeof payload.paused !== "boolean" || Object.keys(payload).length !== 1) return json(res, 400, { error: "invalid" })
+      if (!writeChecks(req, res)) return
       return json(res, 200, setPaused(root, payload.paused))
     }
     const files = payload.files
     const changes = payload.changes
     if ((files !== undefined && (!files || typeof files !== "object" || Array.isArray(files))) || !Array.isArray(changes))
       return json(res, 400, { error: "invalid" })
+    if (!writeChecks(req, res)) return
     try {
       const result = writeSettings(root, {
         files: files as Record<string, string> | undefined,
@@ -852,15 +857,15 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const q = url.indexOf("?")
       const path = q === -1 ? url : url.slice(0, q)
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
-      const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && config.remote.hosts.length === 0 && localReq
+      const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && !remoteInvalid && config.remote.hosts.length === 0 && localReq
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
       if (method === "PUT" && path === "/api/attachment") {
-        void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite }).catch(() => { if (!res.headersSent) empty(res, 500) })
+        void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => writeChecks(req, res) }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       if (method === "POST" && path === "/api/attachments/commit") {
-        void postAttachmentCommit(req, res, { root, boardDir, write, json, empty, writeChecks, acceptWrite, readLimited }).catch(() => { if (!res.headersSent) empty(res, 500) })
+        void postAttachmentCommit(req, res, { root, boardDir, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => writeChecks(req, res), readLimited }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       if ((method === "PUT" && path === "/api/settings") || (method === "POST" && path === "/api/settings/pause")) {
@@ -922,7 +927,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite, remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
-        void servePreview(req, res, boardDir, preview[1]!, undefined, { readOnly: !canWrite }).catch(() => { if (!res.headersSent) empty(res, 500) })
+        void servePreview(req, res, boardDir, preview[1]!, undefined, { readOnly: !localReq || config.remote.hosts.length > 0 || remoteInvalid }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, canWrite))
@@ -1169,7 +1174,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try { actWatch = watch(activityDir, () => publishActivity()); actWatch.unref() } catch { /* the poll reads the directory once it exists */ }
   }
   armActivity()
-  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", !write || config.remote.hosts.length > 0 || remoteClients.has(res) ? stripReadOnlyEvent(event, config.observability.show) : event) } catch { clients.delete(res) } } }, { readOnly: () => !write || config.remote.hosts.length > 0, roots: [root], show: () => config.observability.show })
+  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", !write || remoteInvalid || config.remote.hosts.length > 0 || remoteClients.has(res) ? stripReadOnlyEvent(event, config.observability.show) : event) } catch { clients.delete(res) } } }, { readOnly: () => !write || remoteInvalid || config.remote.hosts.length > 0, roots: [root], show: () => config.observability.show })
   const chatStamp = () => {
     try {
       const stat = statSync(chat.path)
@@ -1225,17 +1230,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const shownHost = loopback(host) ? "127.0.0.1" : host
   const url = `http://${shownHost}:${actual}/#t=${token}`
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
-  applyRemoteHosts = (hosts: string[]) => { config = { ...config, remote: { hosts } }; for (const res of [...clients]) { const saved = clientHeaders.get(res); if (saved && !isAllowedRequest(saved, actual, host, hosts)) { clients.delete(res); clientHeaders.delete(res); res.end() } } }
-  configWatch = watchConfig(boardDir, config, {
-    agentsDir: join(root, ".opencode", "agents"),
-    onAgents() { publish(true) },
-    onConfig(next, changed) { const hostsChanged = !isDeepStrictEqual(config.remote.hosts, next.remote.hosts); config = next; if (hostsChanged || next.remote.hosts.length > 0) applyRemoteHosts(next.remote.hosts); if (changed.length) publish(true) },
-    onFailed() { const hosts = loadRemoteHosts(boardDir); if (hosts) applyRemoteHosts(hosts) },
-  })
+  configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid } })
   return {
     port: actual,
     token,
-    write,
+    write: write && config.remote.hosts.length === 0,
     url,
     async close() {
       configWatch.close()

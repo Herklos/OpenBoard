@@ -21,6 +21,7 @@ export async function putAttachment(req: IncomingMessage, res: ServerResponse, d
   empty: Empty
   writeChecks: (req: IncomingMessage, res: ServerResponse) => boolean
   acceptWrite: (res: ServerResponse) => boolean
+  writeAllowed?: () => boolean
 }): Promise<void> {
   if (!deps.writeChecks(req, res)) return
   if (!deps.write) { deps.empty(res, 403); return }
@@ -44,9 +45,11 @@ export async function putAttachment(req: IncomingMessage, res: ServerResponse, d
   }
   if (!deps.acceptWrite(res)) return
   try {
-    const put = await putStream(deps.boardDir, req, declared)
+    const put = await putStream(deps.boardDir, req, declared, deps.writeAllowed)
     deps.json(res, put.created ? 201 : 200, { sha256: put.sha256, name, type: put.type, bytes: put.bytes })
   } catch (error) {
+    if (res.headersSent) return
+    if (error instanceof BoardError && error.code === "read_only") { deps.empty(res, 403); return }
     if (error instanceof BoardError && error.code === "store_full") deps.json(res, 507, { error: error.code, message: error.message })
     else if (error instanceof BoardError && error.code === "too_large") deps.empty(res, 413)
     else if (error instanceof BoardError && error.code === "empty") deps.empty(res, 400)

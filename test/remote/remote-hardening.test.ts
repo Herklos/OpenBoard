@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
+import { putBytes } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
 import { isAllowedRequest, isLocalRequest } from "../../src/web/remote/host.ts"
@@ -103,10 +104,10 @@ function eventData(text: string, name: string) {
 
 const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promise.race([stream.closed.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))])
 
-async function serve(root: string, write = true) {
+async function serve(root: string, write = true, warn?: (line: string) => void) {
   const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
   try {
-    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write, version: VERSION, stateDir })
+    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write, version: VERSION, stateDir, warn })
     return { stateDir, ...web, async close() { try { await web.close() } finally { rmSync(stateDir, { recursive: true, force: true }) } } }
   } catch (error) {
     rmSync(stateDir, { recursive: true, force: true })
@@ -401,4 +402,114 @@ test("loadConfig rejects an invalid remote block", () => {
   for (const yaml of bad) {
     assert.throws(() => loadConfig(boardConfig(yaml)), Error, yaml)
   }
+})
+
+const heif = Buffer.alloc(16)
+heif.write("ftyp", 4, "ascii")
+heif.write("heic", 8, "ascii")
+
+function hold(port: number, method: string, path: string, headers: Record<string, string>, body: string): { result: Promise<Res>; finish: () => void } {
+  let done!: (value: Res) => void
+  let fail!: (error: unknown) => void
+  const result = new Promise<Res>((resolve, reject) => { done = resolve; fail = reject })
+  const payload = Buffer.from(body)
+  const req = http.request({ hostname: "127.0.0.1", port, path, method, headers: { host: `127.0.0.1:${port}`, "content-length": String(payload.length), ...headers } }, (res) => {
+    const chunks: Buffer[] = []
+    res.on("data", (chunk) => chunks.push(chunk))
+    res.on("end", () => done({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+  })
+  req.on("error", fail)
+  req.flushHeaders()
+  return { result, finish: () => req.end(payload) }
+}
+
+test("an invalid remote config fails closed and a valid config restores writes", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const warnings: string[] = []
+  const web = await serve(p.dir, true, (line) => warnings.push(line))
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const remote = { ...auth(web.token), host: "mac.tail.ts.net" }
+    const stream = await openStream(web.port, remote)
+    streams.push(stream)
+    await untilIncludes(stream, "event: hello")
+    writeFileSync(cfg, "remote: [\n")
+    assert.equal((await call(web.port, "/api/activity", remote)).status, 403)
+    assert.equal(await closedWithin(stream, 1500), true)
+    const origin = `http://127.0.0.1:${web.port}`
+    const denied = await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))
+    assert.equal(denied.status, 403)
+    assert.equal(instanceBody((await call(web.port, "/api/instance", auth(web.token))).body).capabilities.write, false)
+    assert.equal((await call(web.port, "/api/activity", remote)).status, 403)
+    assert.equal(warnings.length, 1)
+    writeFileSync(cfg, base)
+    const allowed = await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))
+    assert.equal(allowed.status, 202)
+    assert.equal(warnings.length, 1)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
+
+test("loopback read-only still builds a HEIF preview and remote hosts stay cache-only", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const blob = putBytes(board, heif)
+  const preview = `/api/attachment/${blob.sha256}/preview`
+  const quiet = await serve(p.dir, false)
+  try {
+    const local = await call(quiet.port, preview, auth(quiet.token))
+    assert.ok(local.status === 200 || local.status === 404)
+    assert.equal(existsSync(join(board, "cache", ".gitignore")), true)
+  } finally { await quiet.close() }
+  writeFileSync(join(board, "config.yaml"), readFileSync(join(board, "config.yaml"), "utf8") + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  rmSync(join(board, "cache"), { recursive: true, force: true })
+  const web = await serve(p.dir, true)
+  try {
+    const remote = await call(web.port, preview, auth(web.token))
+    assert.equal(remote.status, 404)
+    assert.equal(existsSync(join(board, "cache", ".gitignore")), false)
+  } finally { await web.close() }
+})
+
+test("startWeb reports write false when remote hosts are configured", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await serve(p.dir, true)
+  try { assert.equal(web.write, false) } finally { await web.close() }
+})
+
+test("an in-flight write is rejected once remote hosts are configured", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const web = await serve(p.dir, true)
+  try {
+    const origin = `http://127.0.0.1:${web.port}`
+    const chat = hold(web.port, "POST", "/api/chat", { ...auth(web.token), origin, "content-type": "application/json" }, JSON.stringify({ text: "hello" }))
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+    chat.finish()
+    assert.equal((await chat.result).status, 403)
+    const inbox = join(p.dir, ".board", "inbox")
+    assert.deepEqual(readdirSync(inbox).filter((name) => name.endsWith(".json")), [])
+    writeFileSync(cfg, base)
+    assert.equal((await call(web.port, "/api/activity", auth(web.token))).status, 200)
+    const upload = hold(web.port, "PUT", "/api/attachment", { ...auth(web.token), origin }, "abcd")
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+    upload.finish()
+    assert.equal((await upload.result).status, 403)
+    const stored = join(p.dir, ".board", "attachments")
+    assert.deepEqual(existsSync(stored) ? readdirSync(stored).filter((name) => !name.startsWith(".")) : [], [])
+  } finally { await web.close() }
 })
