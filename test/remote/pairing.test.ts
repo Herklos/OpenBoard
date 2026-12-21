@@ -495,6 +495,10 @@ test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncE
   const sockDir = shortSocketDir(env)
   assert.ok(credentialReadPaths(env).includes(sockDir), "sandbox must deny reading fallback socket dir")
   assert.ok(protectedPaths(TMP, env).includes(sockDir), "sandbox must deny writing fallback socket dir")
+  const altEnv = { ...process.env, HOME: TMP, XDG_STATE_HOME: join(TMP, "alt-xdg-state") }
+  const defaultObDir = join(TMP, ".local", "state", "openboard")
+  assert.ok(credentialReadPaths(altEnv).includes(defaultObDir), "sandbox must still protect default HOME openboard state dir when XDG_STATE_HOME differs")
+  assert.ok(protectedPaths(TMP, altEnv).includes(defaultObDir), "sandbox must still protect default HOME openboard state dir for writes when XDG_STATE_HOME differs")
 
   // Post-rename dir fsync EIO throws PostRenameSyncError while EINVAL succeeds
   const { PostRenameSyncError, withPrivateStateDir, writePrivateFileAtomic } = await import("../../src/web/remote/state.ts")

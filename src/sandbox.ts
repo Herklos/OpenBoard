@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"; import { safeFallbackSocketDir } from "./web/remote/pair-runtime.ts"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"; import { openboardProtectedDirs } from "./web/remote/pair-runtime.ts"
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
@@ -41,7 +41,7 @@ export const openboardStateDir = (env: NodeJS.ProcessEnv): string => join(env.XD
 export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.platform): string[] {
   const home = env.HOME ?? "/nonexistent"
   const paths = [
-    ...opencodeDirs(env), openboardStateDir(env), ...((d) => (d ? [d] : []))(safeFallbackSocketDir(env, false)),
+    ...opencodeDirs(env), ...openboardProtectedDirs(env, false),
     join(home, ".ssh"),
     join(home, ".gnupg"),
     join(home, ".aws"),
@@ -75,9 +75,9 @@ export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: 
 
 /** Directories and files an agent's shell and file tools must not write. */
 export function protectedPaths(root: string, env: NodeJS.ProcessEnv): string[] {
-  const opencode = opencodeDirs(env), obState = openboardStateDir(env), obSock = safeFallbackSocketDir(env, true)
-  for (const d of opencode) mkdirSync(d, { recursive: true }); mkdirSync(obState, { recursive: true, mode: 0o700 })
-  return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...opencode, obState, ...(obSock ? [obSock] : [])]
+  const opencode = opencodeDirs(env), obDirs = openboardProtectedDirs(env, true)
+  for (const d of opencode) mkdirSync(d, { recursive: true })
+  return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...opencode, ...obDirs]
 }
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`

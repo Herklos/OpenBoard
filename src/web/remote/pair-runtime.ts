@@ -1,9 +1,9 @@
 import { closeSync, lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
-import { dirname, join } from "node:path"
+import { dirname, isAbsolute, join } from "node:path"
 import { assertHeld, openStateDir, owned } from "./instance.ts"
-import { processAlive, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
+import { LockHeld, processAlive, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
 
 export type WebRuntimeRecord = {
   version: 1
@@ -32,6 +32,21 @@ export function safeFallbackSocketDir(env: NodeJS.ProcessEnv = process.env, crea
     if (!create) return dir
     try { mkdirSync(dir, { mode: 0o700 }); return dir } catch { return undefined }
   }
+}
+
+export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false): string[] {
+  const home = env.HOME ?? "/nonexistent"
+  const xdgState = env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? join(env.XDG_STATE_HOME, "openboard") : undefined
+  const defaultState = join(home, ".local", "state", "openboard")
+  const dirs = new Set<string>([defaultState, ...(xdgState ? [xdgState] : [])])
+  if (create) {
+    for (const d of dirs) { try { mkdirSync(d, { recursive: true, mode: 0o700 }) } catch { /* ignore */ } }
+  }
+  const s1 = safeFallbackSocketDir(env, create)
+  if (s1) dirs.add(s1)
+  const s2 = safeFallbackSocketDir({ HOME: env.HOME }, false)
+  if (s2) dirs.add(s2)
+  return [...dirs]
 }
 
 export function shortSocketDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -77,15 +92,24 @@ function parseRuntimeList(raw: string | undefined): WebRuntimeRecord[] {
   } catch { return [] }
 }
 
-export function writeWebRuntime(root: string, record: Omit<WebRuntimeRecord, "version" | "started_at">, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): void {
-  try {
-    withStateLock(root, opts, (ctx) => {
-      const file = join(ctx.dir, `${ctx.key}.web.json`)
-      const existing = parseRuntimeList(readPrivateFile(file)).filter((r) => r.runtime_id !== record.runtime_id && processAlive(r.pid))
-      existing.push({ version: 1, ...record, started_at: new Date().toISOString() })
-      writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 2, records: existing }) + "\n")
-    })
-  } catch { /* keep state dir errors scoped to pairing/instance endpoints */ }
+export function writeWebRuntime(root: string, record: Omit<WebRuntimeRecord, "version" | "started_at">, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv; warn?: (msg: string) => void }): void {
+  let lastErr: unknown
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      withStateLock(root, opts, (ctx) => {
+        const file = join(ctx.dir, `${ctx.key}.web.json`)
+        const existing = parseRuntimeList(readPrivateFile(file)).filter((r) => r.runtime_id !== record.runtime_id && processAlive(r.pid))
+        existing.push({ version: 1, ...record, started_at: new Date().toISOString() })
+        writePrivateFileAtomic(ctx, file, JSON.stringify({ version: 2, records: existing }) + "\n")
+      })
+      return
+    } catch (err) {
+      lastErr = err
+      if (!(err instanceof LockHeld) || attempt === 3) break
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (attempt + 1))
+    }
+  }
+  opts?.warn?.(`pairing discovery unavailable: ${lastErr instanceof Error ? lastErr.message : String(lastErr)}`)
 }
 
 export function removeWebRuntime(root: string, runtimeId: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): void {

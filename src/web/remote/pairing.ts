@@ -264,6 +264,7 @@ export class PairingManager {
       const ts0 = this.now()
       const normalized = normalizePairCode(rawCode)
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
+      let dirty = false
 
       if (state.active) {
         while (state.attempts.length && ts0 - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) state.attempts.shift()
@@ -272,6 +273,7 @@ export class PairingManager {
           return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: false }
         }
         state.attempts.push(ts0)
+        dirty = true
 
         let live = ownerLiveSync(state.active, this.ownerId)
         if (live && state.active.owner_id !== this.ownerId && state.active.owner_socket && probeOwner) {
@@ -300,18 +302,18 @@ export class PairingManager {
       const ts = this.now()
 
       if (state.recentUsed) {
-        if (ts >= state.recentUsed.retainUntil) state.recentUsed = undefined
+        if (ts >= state.recentUsed.retainUntil) { state.recentUsed = undefined; dirty = true }
         else if (normalized && sameDigestHex(digest, state.recentUsed.digest))
-          return { result: { ok: false, status: 409, error: "code_used" }, save: true }
+          return { result: { ok: false, status: 409, error: "code_used" }, save: dirty }
       }
 
       if (state.recentExpired) {
-        if (ts >= state.recentExpired.retainUntil) state.recentExpired = undefined
+        if (ts >= state.recentExpired.retainUntil) { state.recentExpired = undefined; dirty = true }
         else if (normalized && sameDigestHex(digest, state.recentExpired.digest))
-          return { result: { ok: false, status: 410, error: "code_expired" }, save: true }
+          return { result: { ok: false, status: 410, error: "code_expired" }, save: dirty }
       }
 
-      return { result: { ok: false, status: 401, error: "invalid_code" }, save: true }
+      return { result: { ok: false, status: 401, error: "invalid_code" }, save: dirty }
     })
   }
 
