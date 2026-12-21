@@ -146,6 +146,13 @@ function assertOutside(stateDir: string, root: string): void {
   for (const wt of linkedWorktreeRoots(gits)) {
     if (contained(stateDir, wt)) throw new Error("Refusing an instance state directory inside a linked worktree.")
   }
+  let cur = stateDir
+  while (true) {
+    if (existsSync(join(cur, ".git"))) throw new Error("Refusing an instance state directory inside a Git checkout.")
+    const parent = dirname(cur)
+    if (parent === cur) break
+    cur = parent
+  }
 }
 
 export function resolveInstanceStateDir(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): string {

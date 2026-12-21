@@ -433,18 +433,16 @@ test("S2 review hardening: separate admin token, proxied quota isolation + fresh
     const cancelWithBoardToken = await post(s.port, "/api/pair/cancel", { authorization: `Bearer ${s.token}` }, "{}")
     assert.equal(cancelWithBoardToken.status, 401)
 
-    // 2. Proxied clients have isolated per-source quotas and fresh pairing start clears stale rate windows
+    // 2. Forwarding headers cannot spoof per-source quota, and fresh pairing start clears stale rate windows
     for (let i = 0; i < 15; i++) {
       await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "alice@example.com" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "A", platform: "web" }))
     }
-    const aliceBlocked = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "alice@example.com" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "A", platform: "web" }))
-    assert.equal(aliceBlocked.status, 429)
-    const bobNotBlocked = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "bob@example.com" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "B", platform: "web" }))
-    assert.equal(bobNotBlocked.status, 401)
+    const spoofedBlocked = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "bob@example.com", "x-forwarded-for": "10.0.0.99" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "B", platform: "web" }))
+    assert.equal(spoofedBlocked.status, 429)
 
     const fresh = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
-    const aliceFresh = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "alice@example.com" }, JSON.stringify({ code: fresh.code, device_name: "Alice Phone", platform: "ios" }))
-    assert.equal(aliceFresh.status, 200)
+    const freshOk = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net" }, JSON.stringify({ code: fresh.code, device_name: "Alice Phone", platform: "ios" }))
+    assert.equal(freshOk.status, 200)
 
     // 3. SIGHUP in interactive CLI cancels the active pairing code
     const { runPairCli } = await import("../../src/web/remote/pair-cli.ts")
@@ -487,5 +485,65 @@ test("S2 review hardening: separate admin token, proxied quota isolation + fresh
   } finally {
     await sLong.close()
     dropState(baseLong)
+  }
+})
+
+test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncError, enclosing git checkout refused, and unconfirmed cancel exits 1", async () => {
+  const { credentialReadPaths, protectedPaths } = await import("../../src/sandbox.ts")
+  const { shortSocketDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const env = { ...process.env, HOME: TMP, XDG_STATE_HOME: TMP }
+  const sockDir = shortSocketDir(env)
+  assert.ok(credentialReadPaths(env).includes(sockDir), "sandbox must deny reading fallback socket dir")
+  assert.ok(protectedPaths(TMP, env).includes(sockDir), "sandbox must deny writing fallback socket dir")
+
+  // Post-rename dir fsync EIO throws PostRenameSyncError while EINVAL succeeds
+  const { PostRenameSyncError, withPrivateStateDir, writePrivateFileAtomic } = await import("../../src/web/remote/state.ts")
+  const xdg = freshState()
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  try {
+    const stateDir = join(xdg, "openboard", "instances")
+    withPrivateStateDir(p.dir, { stateDir }, (ctx) => {
+      const f1 = join(ctx.dir, "ok.json")
+      writePrivateFileAtomic(ctx, f1, "ok\n", () => { const e = new Error("einval") as NodeJS.ErrnoException; e.code = "EINVAL"; throw e })
+      assert.equal(readFileSync(f1, "utf8"), "ok\n")
+      const f2 = join(ctx.dir, "eio.json")
+      assert.throws(
+        () => writePrivateFileAtomic(ctx, f2, "committed\n", () => { const e = new Error("eio") as NodeJS.ErrnoException; e.code = "EIO"; throw e }),
+        (err: unknown) => err instanceof PostRenameSyncError,
+      )
+      assert.equal(readFileSync(f2, "utf8"), "committed\n")
+    })
+
+    // State directory inside an unrelated Git checkout is refused
+    const otherRepo = join(xdg, "unrelated-repo")
+    const { mkdirSync } = await import("node:fs")
+    mkdirSync(join(otherRepo, ".git"), { recursive: true })
+    const { resolveInstanceStateDir } = await import("../../src/web/remote/instance.ts")
+    assert.throws(() => resolveInstanceStateDir(p.dir, { stateDir: join(otherRepo, "state") }), /Git checkout/i)
+  } finally {
+    dropState(xdg)
+  }
+
+  // Unconfirmed cancel on signal returns exit code 1
+  const s = await setup()
+  try {
+    const { runPairCli } = await import("../../src/web/remote/pair-cli.ts")
+    const errs: string[] = []
+    const code = await runPairCli(["--access", "read"], {
+      root: s.dir,
+      out: (line) => {
+        if (line.startsWith("Press Ctrl+C")) {
+          void s.close().then(() => process.emit("SIGHUP"))
+        }
+      },
+      err: (line) => errs.push(line),
+      env: { ...process.env, XDG_STATE_HOME: s.xdg },
+      interactive: true,
+    })
+    assert.equal(code, 1, errs.join("\n"))
+  } finally {
+    await s.close().catch(() => {})
+    dropState(s.xdg)
   }
 })

@@ -1,4 +1,4 @@
-import { closeSync, lstatSync, unlinkSync } from "node:fs"
+import { closeSync, lstatSync, realpathSync, unlinkSync } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -17,10 +17,16 @@ export type WebRuntimeRecord = {
   started_at: string
 }
 
-export function shortSocketDir(): string {
+function canonTmp(dir: string): string {
+  try { return realpathSync(dir) } catch { return dir }
+}
+
+export function shortSocketDir(env: NodeJS.ProcessEnv = process.env): string {
   const uid = process.getuid?.() ?? 0
-  const base = join(tmpdir(), `ob-p-${uid}`)
-  return Buffer.byteLength(base) <= 84 ? base : `/tmp/ob-p-${uid}`
+  const rawTmp = env.TMPDIR && env.TMPDIR.startsWith("/") ? env.TMPDIR : tmpdir()
+  const base = join(canonTmp(rawTmp), `ob-p-${uid}`)
+  if (Buffer.byteLength(base) <= 84) return base
+  return join(canonTmp("/tmp"), `ob-p-${uid}`)
 }
 
 export function isPrivateSocket(socketPath: string, stateDir: string): boolean {

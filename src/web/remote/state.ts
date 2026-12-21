@@ -11,6 +11,13 @@ const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4))
 
 export { LockHeld, processAlive, processStart, sameProcessStart }
 
+export class PostRenameSyncError extends Error {
+  constructor(cause?: unknown) {
+    super("State file was renamed, but directory sync failed.", { cause })
+    this.name = "PostRenameSyncError"
+  }
+}
+
 export function instanceStateKey(root: string): string {
   return createHash("sha256").update(canonical(root)).digest("hex")
 }
@@ -44,7 +51,7 @@ export function readPrivateFile(file: string): string | undefined {
   } finally { closeSync(fd) }
 }
 
-export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, content: string): void {
+export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, content: string, syncDir: (fd: number) => void = fsyncSync): void {
   ctx.assertPublish()
   const tmp = join(ctx.dir, `.${basename(file)}.${randomBytes(6).toString("hex")}.tmp`)
   const buf = Buffer.from(content, "utf8")
@@ -69,9 +76,9 @@ export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, conte
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
     }
     renameSync(tmp, file)
-    try { fsyncSync(ctx.dirFd) } catch (error) {
+    try { syncDir(ctx.dirFd) } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
-      if (code !== "EINVAL" && code !== "EBADF" && code !== "EROFS" && code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw error
+      if (code !== "EINVAL" && code !== "EBADF" && code !== "EROFS" && code !== "ENOTSUP" && code !== "EOPNOTSUPP") throw new PostRenameSyncError(error)
     }
   } catch (error) {
     if (!closed) try { closeSync(fd) } catch { /* closed */ }

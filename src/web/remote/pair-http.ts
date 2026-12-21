@@ -6,7 +6,7 @@ import { formatHostToken, parseHostToken } from "./config.ts"
 import { isLocalRequest, isLoopbackAddr } from "./host.ts"
 import { isPrivateSocket, probeUnixSocket, readWebRuntime, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
 import { PAIR_RATE_WINDOW_MS, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
-import { LockHeld } from "./state.ts"
+import { LockHeld, PostRenameSyncError } from "./state.ts"
 
 export { isPrivateSocket, readWebRuntime, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime }
 
@@ -91,20 +91,6 @@ function resetRateWindows(pairing: PairingManager): void {
   state.bySource.clear()
 }
 
-function exchangeSource(req: IncomingMessage, peer: string): string {
-  if (isLoopbackAddr(peer)) {
-    const tsUser = req.headers["tailscale-user-login"]
-    if (typeof tsUser === "string" && tsUser.trim()) return `ts:${tsUser.trim().toLowerCase().slice(0, 128)}`
-    const xff = req.headers["x-forwarded-for"]
-    const raw = Array.isArray(xff) ? xff[xff.length - 1] : xff
-    if (typeof raw === "string") {
-      const hop = raw.split(",").map((s) => s.trim()).filter(Boolean).pop()
-      if (hop) return `xff:${hop.slice(0, 128)}`
-    }
-  }
-  return peer
-}
-
 function sameToken(a: string, b: string): boolean {
   const ah = createHash("sha256").update(a, "utf8").digest()
   const bh = createHash("sha256").update(b, "utf8").digest()
@@ -165,6 +151,10 @@ function handleRouteError(res: ServerResponse, ctx: PairRouteCtx, err: unknown):
   if (res.headersSent) return
   if (err instanceof LockHeld) {
     ctx.json(res, 503, { error: "busy" }, { ...NO_STORE, "Retry-After": "1" })
+    return
+  }
+  if (err instanceof PostRenameSyncError) {
+    ctx.json(res, 503, { error: "commit_uncertain" }, NO_STORE)
     return
   }
   ctx.empty(res, 500, NO_STORE)
@@ -323,7 +313,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
   if (!ctx.unixSocket && (!peer || !isLoopbackAddr(peer))) {
     return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
   }
-  const source = peer ? exchangeSource(req, peer) : "unknown"
+  const source = peer ?? "unknown"
   const slot = reserveAdmission(ctx.pairing, source)
   if (!slot.ok) {
     req.pause()

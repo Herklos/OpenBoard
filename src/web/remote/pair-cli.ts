@@ -122,25 +122,39 @@ export async function runPairCli(
   const interactive = !asJson && !noWait && (opts.interactive ?? Boolean(process.stdout.isTTY && process.stdin.isTTY))
   let interrupted = false
   let activeSessionId: string | undefined
+  let activeExpiresAt = 0
+  let cancelConfirmed = true
   let cancelDone: (() => void) | undefined
-  const cancelSession = async (sessionId: string) => {
-    try {
-      const cancelRes = await postUnix(socketPath, "/api/pair/cancel", token, { session_id: sessionId })
-      if (cancelRes.status === 200) {
-        const parsed = JSON.parse(cancelRes.body) as { cancelled?: unknown }
-        if (parsed.cancelled === true) opts.out("Pairing code cancelled.")
-        else opts.out("Pairing code was already used, expired, or replaced.")
-      } else {
-        opts.err(`Could not cancel pairing code (HTTP ${cancelRes.status}).`)
+  const cancelSession = async (sessionId: string, expiresAtMs: number): Promise<boolean> => {
+    const delays = [0, 150, 300, 600]
+    let lastErr = "Could not reach server to cancel pairing code."
+    for (let i = 0; i < delays.length; i++) {
+      if (i > 0) {
+        const left = expiresAtMs - Date.now()
+        if (left <= 0) { opts.out("Pairing code already expired."); return true }
+        await new Promise((r) => setTimeout(r, Math.min(delays[i]!, left)))
       }
-    } catch {
-      opts.err("Could not reach server to cancel pairing code.")
+      try {
+        const cancelRes = await postUnix(socketPath, "/api/pair/cancel", token, { session_id: sessionId })
+        if (cancelRes.status === 200) {
+          const parsed = JSON.parse(cancelRes.body) as { cancelled?: unknown }
+          if (parsed.cancelled === true) opts.out("Pairing code cancelled.")
+          else opts.out("Pairing code was already used, expired, or replaced.")
+          return true
+        }
+        lastErr = `Could not cancel pairing code (HTTP ${cancelRes.status}).`
+        if (cancelRes.status !== 503) break
+      } catch {
+        lastErr = "Could not reach server to cancel pairing code."
+      }
     }
+    opts.err(lastErr)
+    return false
   }
   const onSignal = () => {
     if (interrupted) return
     interrupted = true
-    if (activeSessionId) void cancelSession(activeSessionId).finally(() => cancelDone?.())
+    if (activeSessionId) void cancelSession(activeSessionId, activeExpiresAt).then((ok) => { cancelConfirmed = ok }).finally(() => cancelDone?.())
   }
   const detachSignals = () => { for (const sig of SIGNALS) process.off(sig, onSignal) }
   if (interactive) { for (const sig of SIGNALS) process.once(sig, onSignal) }
@@ -170,10 +184,11 @@ export async function runPairCli(
     return 0
   }
 
+  const expiresAtMs = Date.parse(started.expires_at)
   if (interrupted) {
     detachSignals()
-    await cancelSession(started.session_id)
-    return 0
+    const ok = await cancelSession(started.session_id, expiresAtMs)
+    return ok ? 0 : 1
   }
 
   const accessLabel = started.access === "decide" ? "decide (Read and decide)" : "read (Read only)"
@@ -186,8 +201,9 @@ export async function runPairCli(
   if (!interactive) return 0
 
   activeSessionId = started.session_id
+  activeExpiresAt = expiresAtMs
   opts.out("Press Ctrl+C to cancel this pairing code.")
-  const waitMs = Math.max(0, Date.parse(started.expires_at) - Date.now())
+  const waitMs = Math.max(0, expiresAtMs - Date.now())
   await new Promise<void>((resolveWait) => {
     const cleanup = () => {
       clearTimeout(timer)
@@ -195,7 +211,7 @@ export async function runPairCli(
     }
     const timer = setTimeout(() => { cleanup(); resolveWait() }, waitMs)
     cancelDone = () => { cleanup(); resolveWait() }
-    if (interrupted) void cancelSession(started.session_id).finally(() => cancelDone?.())
+    if (interrupted) void cancelSession(started.session_id, expiresAtMs).then((ok) => { cancelConfirmed = ok }).finally(() => cancelDone?.())
   })
-  return 0
+  return interrupted && !cancelConfirmed ? 1 : 0
 }
