@@ -102,6 +102,7 @@ const browserEnv = (): BootEnv | null => {
 export type WebBoot = { token: string; redirectPath: string | null }
 
 let browserBoot: WebBoot | null = null
+let bootHash = ""
 const tokenListeners = new Set<(token: string) => void>()
 
 export function subscribeSessionToken(listener: (token: string) => void): () => void {
@@ -165,6 +166,7 @@ export function bootWebSession(env?: BootEnv): WebBoot {
   } else {
     try { token = live.storage.getItem(TOKEN_KEY) ?? "" } catch { token = "" }
   }
+  if (!env) bootHash = taken.token || redirectPath ? live.location.hash : ""
   if (taken.token || redirectPath) {
     const next = dropSearch(live.location.pathname, live.location.search, redirectPath)
     writeBootSearch(live.storage, qTail(redirectPath))
@@ -198,9 +200,17 @@ export function consumeRedirect(): string | null {
 
 if (typeof window !== "undefined") bootWebSession()
 
+export function scrubBootHash(): boolean {
+  const win = gwin()
+  if (!bootHash || !win?.location || win.location.hash !== bootHash) return false
+  try { win.history.replaceState(win.history.state, "", `${win.location.pathname}${win.location.search}` || "/") } catch { /* history */ }
+  return true
+}
+
 export function scrubLocationHash(): string | null {
   const win = gwin()
   if (!win?.location) return null
+  bootHash = ""
   rememberScreen(win.location.hash)
   const taken = takeHashToken(win.location.hash)
   if (taken.token) {
@@ -209,20 +219,10 @@ export function scrubLocationHash(): string | null {
   }
   const path = hashToAppPath(taken.hash, win.location.pathname)
   if (!taken.token && !path) return null
-  let next = (path ?? `${win.location.pathname}${win.location.search}`).split("#")[0] || "/"
   try {
-    if (path) {
-      const hashed = new URL(path, "http://local")
-      if (!hasAny(hashed.searchParams, DROP)) {
-        const url = new URL(`${win.location.pathname}${win.location.search}` || "/", "http://local")
-        for (const key of DROP) url.searchParams.delete(key)
-        const q = url.searchParams.toString()
-        next = `${hashed.pathname}${q ? `?${q}` : ""}`
-      } else next = path.split("#")[0] || "/"
-      writeBootSearch(asStore(win.sessionStorage), qTail(path))
-    }
+    if (path) writeBootSearch(asStore(win.sessionStorage), qTail(path))
   } catch { /* keep */ }
-  try { win.history.replaceState(win.history.state, "", next) } catch { /* history */ }
+  try { win.history.replaceState(win.history.state, "", `${win.location.pathname}${win.location.search}` || "/") } catch { /* history */ }
   syncBootQuery(path)
   return path
 }

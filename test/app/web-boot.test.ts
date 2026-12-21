@@ -179,6 +179,55 @@ test("browser boot is once and redirect survives until consumeRedirect", () => {
   }
 })
 
+test("scrubBootHash strips only a restored boot hash and scrubLocationHash keeps pathname", async () => {
+  const store = new Map<string, string>()
+  const loc = { pathname: "/board", search: "?x=1", hash: "#/needs&t=boot-tok" }
+  const initial = loc.hash
+  const win = {
+    location: loc,
+    history: {
+      state: { idx: 1 },
+      replaceState: (_data: unknown, _title: string, url: string) => {
+        const next = new URL(url || "/", "http://local")
+        loc.pathname = next.pathname
+        loc.search = next.search
+        loc.hash = next.hash
+      },
+    },
+    sessionStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+      removeItem: (key: string) => { store.delete(key) },
+    },
+  }
+  const previous = (globalThis as { window?: unknown }).window
+  ;(globalThis as { window?: unknown }).window = win
+  try {
+    const mod = await import(`../../apps/openboard/src/auth/hash-boot.ts?scrub-boot=1`)
+    const boot = mod.bootWebSession()
+    assert.equal(boot.token, "boot-tok")
+    assert.equal(boot.redirectPath, "/needs")
+    assert.equal(loc.pathname, "/board")
+    assert.equal(loc.hash, "")
+    loc.hash = initial
+    assert.equal(mod.scrubBootHash(), true)
+    assert.equal(loc.hash, "")
+    assert.equal(loc.pathname, "/board")
+    assert.equal(loc.search, "?x=1")
+    loc.hash = "#/product/context"
+    assert.equal(mod.scrubBootHash(), false)
+    assert.equal(loc.hash, "#/product/context")
+    assert.equal(loc.pathname, "/board")
+    assert.equal(mod.scrubLocationHash(), "/product/context")
+    assert.equal(loc.pathname, "/board")
+    assert.equal(loc.search, "?x=1")
+    assert.equal(loc.hash, "")
+  } finally {
+    if (previous === undefined) delete (globalThis as { window?: unknown }).window
+    else (globalThis as { window?: unknown }).window = previous
+  }
+})
+
 test("local instance store defaults and error status mapping", () => {
   const local = createLocalInstance("")
   assert.equal(local.id, "local")

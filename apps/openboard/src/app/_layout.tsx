@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { Platform } from "react-native"
 import { Slot, useRouter } from "expo-router"
 import { SafeAreaProvider } from "react-native-safe-area-context"
-import { consumeBootSearch, consumeRedirect, scrubLocationHash } from "../auth/hash-boot"
+import { consumeBootSearch, consumeRedirect, scrubBootHash, scrubLocationHash } from "../auth/hash-boot"
 import { AppShell } from "../components/shell"
 import { InstanceProvider, useInstances } from "../instances/context"
 import { ThemeProvider } from "../theme"
@@ -37,7 +37,9 @@ function BootRedirect() {
         return query ? `${url.pathname}?${query}` : url.pathname
       } catch { return path }
     }
+    let timer = 0
     const go = () => {
+      window.clearInterval(timer)
       const path = scrubLocationHash()
       if (path) router.replace(keep(path))
     }
@@ -50,9 +52,9 @@ function BootRedirect() {
       window.dispatchEvent(new Event("ob-close-light"))
     }
     window.addEventListener("keydown", closeLight, true)
-    const scrub = () => { if (location.hash) go() }
+    const scrub = () => { scrubBootHash() }
     scrub()
-    const timer = window.setInterval(scrub, 50)
+    timer = window.setInterval(scrub, 50)
     const stop = window.setTimeout(() => window.clearInterval(timer), 3000)
     window.addEventListener("hashchange", go)
     return () => { window.removeEventListener("keydown", closeLight, true); window.clearInterval(timer); window.clearTimeout(stop); window.removeEventListener("hashchange", go) }
