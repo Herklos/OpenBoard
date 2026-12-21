@@ -304,6 +304,14 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.equal(await read("location.pathname"), "/product/signals")
     assert.equal(await read("location.search"), "?filter=recent&filter=queued&p=%252F")
 
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product#t=${token}&dscreen=context` })
+    const ctxDeadline = Date.now() + 20_000
+    while (Date.now() < ctxDeadline) {
+      if (await read("location.pathname === '/product/context'")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(await read("location.pathname"), "/product/context")
+
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/legacy#t=${token}` })
     const legacyDeadline = Date.now() + 20_000
     while (Date.now() < legacyDeadline) {
@@ -312,6 +320,16 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     }
     assert.equal(await read("Boolean(document.querySelector('#app .shell, #app .board'))"), true)
     assert.deepEqual(await read("window.__csp || []"), [])
+
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: `Object.defineProperty(window, "sessionStorage", { configurable: true, get() { throw new DOMException("blocked", "SecurityError") } })` })
+    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product#t=${token}` })
+    const memDeadline = Date.now() + 20_000
+    while (Date.now() < memDeadline) {
+      if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('[data-testid=app-shell]'))")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(await read("location.pathname"), "/product/signals")
+    assert.equal(await read("document.body.innerText.includes('Session expired')"), false)
     assert.deepEqual(problems, [])
   } finally {
     ws.close()
