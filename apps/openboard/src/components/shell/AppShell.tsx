@@ -82,6 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [panel, setPanel] = useState<ShellPanel>("")
   const [more, setMore] = useState(false)
   const moreRef = useRef<HTMLButtonElement>(null)
+  const moreMenuRef = useRef<HTMLDivElement>(null)
   const [hydrated, setHydrated] = useState(false)
   const panelRef = useRef(panel)
   const writeRef = useRef(write)
@@ -103,15 +104,27 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => bindNewOpen(() => setPanel("new")), [])
   useEffect(() => {
     if (!more || typeof window === "undefined") return
+    const items = () => [...(moreMenuRef.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])]
+    const initial = items().find((el) => el.getAttribute("aria-checked") === "true") ?? items()[0]
+    initial?.focus()
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return
+      const list = items()
+      if (event.key === "Escape") {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        setMore(false)
+        moreRef.current?.focus()
+        return
+      }
+      if (!list.length || (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Home" && event.key !== "End")) return
       event.preventDefault()
-      event.stopPropagation()
-      setMore(false)
-      moreRef.current?.focus()
+      event.stopImmediatePropagation()
+      const index = list.indexOf(document.activeElement as HTMLElement)
+      const next = event.key === "Home" ? 0 : event.key === "End" ? list.length - 1 : event.key === "ArrowDown" ? (index < 0 ? 0 : (index + 1) % list.length) : (index <= 0 ? list.length - 1 : index - 1)
+      list[next]?.focus()
     }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
+    window.addEventListener("keydown", onKey, true)
+    return () => window.removeEventListener("keydown", onKey, true)
   }, [more])
   const badge = statusBadge(status)
   useEffect(() => {
@@ -195,7 +208,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav className="bottom" data-bottom aria-label="Primary" style={{ display: "flex", paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingInline: space[2], borderTop: `1px solid ${colors.border}`, background: colors.surface1 }}>
           {tabRow(true)}
           <button type="button" ref={moreRef} aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((value) => !value)}>More</button>
-          {more ? <div role="menu" style={{ position: "fixed", right: space[2], bottom: 56 + insets.bottom + space[2], zIndex: 30, display: "flex", flexDirection: "column", minWidth: 168, padding: space[1], borderRadius: 10, border: `1px solid ${colors.border}`, backgroundColor: colors.surface1, boxShadow: "0 8px 24px rgba(0,0,0,0.28)" }}>{([["Home", "/home"], ["Product", "/product/signals"], ["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => <button key={label} type="button" role="menuitemradio" aria-checked={href === "/product/signals" ? pathname.startsWith("/product") : pathname === href} onClick={() => { setMore(false); router.push(href) }} style={{ flex: "0 0 auto", width: "100%", minWidth: 0, display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "flex-start", minHeight: 36, font: "500 14px/20px var(--font-sans)", textAlign: "left", whiteSpace: "nowrap" }}>{label}</button>)}</div> : null}
+          {more ? <div ref={moreMenuRef} role="menu" style={{ position: "fixed", right: space[2], bottom: 56 + insets.bottom + space[2], zIndex: 30, display: "flex", flexDirection: "column", minWidth: 168, padding: space[1], borderRadius: 10, border: `1px solid ${colors.border}`, backgroundColor: colors.surface1, boxShadow: "0 8px 24px rgba(0,0,0,0.28)" }}>{([["Home", "/home"], ["Product", "/product/signals"], ["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => <button key={label} type="button" role="menuitemradio" aria-checked={href === "/product/signals" ? pathname.startsWith("/product") : pathname === href} onClick={() => { setMore(false); router.push(href) }} style={{ flex: "0 0 auto", width: "100%", minWidth: 0, display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "flex-start", minHeight: 36, font: "500 14px/20px var(--font-sans)", textAlign: "left", whiteSpace: "nowrap" }}>{label}</button>)}</div> : null}
         </nav>
       ) : null}
     </div>

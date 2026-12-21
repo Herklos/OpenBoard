@@ -149,14 +149,27 @@ const screenPath = (pathname: string) => {
   return trimmed
 }
 
-function dropSearch(pathname: string, search: string, redirectPath: string | null, keepSamePath = false): string {
+export function bareOverlayHash(hash: string): boolean {
+  const raw = hash.startsWith("#") ? hash.slice(1) : hash
+  if (!raw || raw.includes("/")) return false
+  const params = new URLSearchParams(raw)
+  let marker = false
+  for (const key of new Set(params.keys())) {
+    if (key === "t" || key === "token") continue
+    if (!marker && (key === "card" || key === "record")) { marker = true; continue }
+    return false
+  }
+  return marker
+}
+
+function dropSearch(pathname: string, search: string, redirectPath: string | null, keepSamePath = false, retainFilters = false): string {
   let next = `${pathname}${search}`
   try {
     const url = new URL(next || "/", "http://local")
     const target = redirectPath ? new URL(redirectPath, "http://local") : null
-    if (target && !hasAny(target.searchParams, DROP) && (!keepSamePath || screenPath(target.pathname) !== screenPath(url.pathname))) {
-      for (const key of DROP) url.searchParams.delete(key)
-    }
+    const same = !!target && screenPath(target.pathname) === screenPath(url.pathname)
+    const drop = !!target && (keepSamePath ? !hasAny(target.searchParams, DROP) && !same : !(retainFilters && same))
+    if (drop) for (const key of DROP) url.searchParams.delete(key)
     const q = url.searchParams.toString()
     next = `${pathname}${q ? `?${q}` : ""}`
   } catch { /* keep */ }
@@ -239,7 +252,8 @@ export function scrubLocationHash(): string | null {
   try {
     if (path) writeBootSearch(asStore(win.sessionStorage), qTail(path))
   } catch { /* keep */ }
-  try { win.history.replaceState(win.history.state, "", dropSearch(win.location.pathname, win.location.search, path) || "/") } catch { /* history */ }
+  const retain = bareOverlayHash(raw) || bareOverlayHash(taken.hash)
+  try { win.history.replaceState(win.history.state, "", dropSearch(win.location.pathname, win.location.search, path, false, retain) || "/") } catch { /* history */ }
   syncBootQuery(path)
   return path
 }

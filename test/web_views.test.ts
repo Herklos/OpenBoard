@@ -552,3 +552,41 @@ test("a malformed saved-view entry does not crash Board", { skip: chromeBrowserS
     await page.close()
   }
 })
+
+test("Save view focuses the name field and returns focus on Cancel or Escape", { skip: chromeBrowserSkip() }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  const wait = async (expression: string) => {
+    const until = Date.now() + 15_000
+    while (Date.now() < until) {
+      if (await page.read(expression)) return
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.fail(expression)
+  }
+  const openSave = async () => {
+    await page.read(`document.querySelector("[data-marker='views']")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[data-save-current]"))`)
+    await page.read(`document.querySelector("[data-save-current]")?.click(); true`)
+    await wait(`document.activeElement?.id === "field-name"`)
+    assert.equal(await page.read(`Boolean([...document.querySelectorAll("[role='dialog'] button")].some((node) => (node.textContent || "").trim() === "Cancel"))`), true)
+  }
+  try {
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    await wait(`Boolean(document.querySelector("[data-testid='app-shell']") && document.querySelector("h1")?.textContent?.includes("Board") && document.querySelector("[data-marker='views']"))`)
+    await openSave()
+    await page.read(`([...document.querySelectorAll("[role='dialog'] button")].find((node) => (node.textContent || "").trim() === "Cancel")).click(); true`)
+    await wait(`document.querySelector("[role='dialog']") === null && document.activeElement?.matches("[data-marker='views']")`)
+    await openSave()
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    await wait(`document.querySelector("[role='dialog']") === null && document.activeElement?.matches("[data-marker='views']")`)
+  } finally {
+    await page.close()
+  }
+})

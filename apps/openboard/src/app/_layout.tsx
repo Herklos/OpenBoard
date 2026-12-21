@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { Platform } from "react-native"
 import { Slot, useRouter } from "expo-router"
 import { SafeAreaProvider } from "react-native-safe-area-context"
-import { consumeBootSearch, consumeRedirect, scrubBootHash, scrubLocationHash } from "../auth/hash-boot"
+import { bareOverlayHash, consumeBootSearch, consumeRedirect, scrubBootHash, scrubLocationHash } from "../auth/hash-boot"
 import { AppShell } from "../components/shell"
 import { InstanceProvider, useInstances } from "../instances/context"
 import { ThemeProvider } from "../theme"
@@ -13,8 +13,7 @@ function BootRedirect() {
   const navigate = (path: string, dropFilters: boolean) => {
     try {
       const url = new URL(path, location.origin)
-      const samePath = url.pathname === location.pathname
-      const drop = dropFilters && !samePath ? new Set(["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter"]) : null
+      const drop = dropFilters ? new Set(["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter"]) : null
       const existing = new Set(url.searchParams.keys())
       const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${consumeBootSearch()}`)
       kept.forEach((value, key) => {
@@ -49,7 +48,7 @@ function BootRedirect() {
     const go = () => {
       const before = location.hash
       const path = scrubLocationHash()
-      if (path) navigate(path, true)
+      if (path) navigate(path, !bareOverlayHash(before))
       else if (before && !location.hash) here()
       for (const delay of [0, 50]) {
         const id = window.setTimeout(() => { pending.delete(id); scrub() }, delay)

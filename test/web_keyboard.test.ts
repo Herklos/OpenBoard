@@ -253,6 +253,43 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
   }
 })
 
+test("phone More menu keeps arrow keys off the board", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  board.file({ kind: "spec_row", title: "Alpha draft" }, "planner")
+  board.file({ kind: "spec_row", title: "Beta draft" }, "planner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  const press = async (keyName: string, code: string, vk: number) => {
+    const enter = keyName === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...enter })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
+  }
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
+    await ready(page, `document.querySelectorAll(".bcard").length >= 2 && Boolean(document.querySelector("[aria-label='More']"))`)
+    await page.read(`document.querySelector("[aria-label='More']").focus(); true`)
+    await press("Enter", "Enter", 13)
+    await ready(page, `document.activeElement?.getAttribute("role") === "menuitemradio"`)
+    const first = String(await page.read(`document.activeElement?.textContent?.trim() || ""`))
+    await press("ArrowDown", "ArrowDown", 40)
+    const next = String(await page.read(`document.activeElement?.textContent?.trim() || ""`))
+    assert.equal(await page.read(`document.activeElement?.getAttribute("role")`), "menuitemradio")
+    assert.notEqual(next, first)
+    assert.equal(await page.read(`document.activeElement?.closest(".bcard") === null`), true)
+    await press("Escape", "Escape", 27)
+    await ready(page, `document.querySelector("[role='menu']") === null && document.activeElement?.getAttribute("aria-label") === "More"`)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
 test("phone bottom nav stays on screen at 500px", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)

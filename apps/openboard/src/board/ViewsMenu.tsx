@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
+import { Dialog } from "../components/ui"
 import { useInstances } from "../instances/context"
 import { actionErrorMessage } from "./card-model"
 import {
@@ -49,6 +50,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const [renaming, setRenaming] = useState("")
   const [toast, setToast] = useState<{ row: Row; where: Where } | null>(null)
   const [viewError, setViewError] = useState<string | null>(null)
+  const viewsBtnRef = useRef<HTMLButtonElement>(null)
   const bootDefaultOnce = useRef(false)
   const selectedWhileLoading = useRef(false)
   const onApplyRef = useRef(onApply)
@@ -269,6 +271,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       void load(toast.row.name)
     })
   }
+  const closeAsk = () => { setAsk(false); setViewError(null); queueMicrotask(() => viewsBtnRef.current?.focus()) }
   const b = (p: Record<string, unknown>, kids: any) => <button type="button" {...p}>{kids}</button>
   const rowBtn = (row: Row, where: Where) => (
     <li key={`${where}:${row.name}`} role="none" className="row">
@@ -298,7 +301,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const all = saved.concat(mine)
   return (
     <div className="view-pop">
-      {b({ "data-marker": "views", "aria-haspopup": "menu", "aria-expanded": open, onClick: () => setOpen((v) => !v) }, `View ${label}`)}
+      {b({ "data-marker": "views", ref: viewsBtnRef, "aria-haspopup": "menu", "aria-expanded": open, onClick: () => setOpen((v) => !v) }, `View ${label}`)}
       {open ? (
         <ul className="menu" role="menu">
           {applied && norm(all.find((row) => row.name === applied)?.query ?? storedQuery()) !== current ? (
@@ -311,18 +314,17 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
           {mine.length ? <li role="none">Only in this browser</li> : null}
           {mine.map((row) => rowBtn(row, "browser"))}
           {loaded && !saved.length && !mine.length ? <li role="none" data-view-hint>No saved views yet. Filter the board, then save.</li> : null}
-          <li role="none">{b({ role: "menuitem", "data-save-current": "", onClick: () => { setOpen(false); setAsk(true); setName(""); setWho(canWrite ? "board" : "browser"); setViewError(null) } }, "Save current view...")}</li>
+          <li role="none">{b({ role: "menuitem", "data-save-current": "", onClick: () => { viewsBtnRef.current?.focus(); setOpen(false); setAsk(true); setName(""); setWho(canWrite ? "board" : "browser"); setViewError(null) } }, "Save current view...")}</li>
         </ul>
       ) : null}
-      {ask ? (
-        <div role="dialog" aria-label="Save view" className="card">
-          <input id="field-name" className="field" aria-label="View name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-          <label><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
-          {b({ "data-view-who": "browser", "data-on": who === "browser" ? "1" : "0", onClick: () => setWho("browser") }, "Only in this browser")}
-          {b({ "data-view-save": "", onClick: save }, "Save")}
-          {viewError ? <p role="alert" data-view-error>{viewError}</p> : null}
-        </div>
-      ) : null}
+      <Dialog open={ask} title="Save view" focusSelector="#field-name" asSheet={false} className="dialog" onClose={closeAsk}>
+        <input id="field-name" className="field" aria-label="View name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+        <label><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
+        {b({ "data-view-who": "browser", "data-on": who === "browser" ? "1" : "0", onClick: () => setWho("browser") }, "Only in this browser")}
+        {b({ "data-view-save": "", onClick: save }, "Save")}
+        <button type="button" onClick={closeAsk}>Cancel</button>
+        {viewError ? <p role="alert" data-view-error>{viewError}</p> : null}
+      </Dialog>
       {!ask && viewError ? <p role="alert" data-view-error className="fb-hint err">{viewError}</p> : null}
       {toast ? b({ "data-toast-undo": "", onClick: undoToast }, "Undo") : null}
     </div>

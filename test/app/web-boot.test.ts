@@ -82,6 +82,49 @@ test("prototype screen names do not throw and only a board boot query is stored"
   }
 })
 
+test("scrubLocationHash drops stale board filters on an explicit path and keeps overlay filters", async () => {
+  const store = new Map<string, string>()
+  const loc = { pathname: "/board", search: "", hash: "" }
+  const win = {
+    location: loc,
+    history: {
+      state: null,
+      replaceState: (_data: unknown, _title: string, url: string) => {
+        const next = new URL(url || "/", "http://local")
+        loc.pathname = next.pathname
+        loc.search = next.search
+        loc.hash = next.hash
+      },
+    },
+    sessionStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+      removeItem: (key: string) => { store.delete(key) },
+    },
+  }
+  const previous = (globalThis as { window?: unknown }).window
+  ;(globalThis as { window?: unknown }).window = win
+  try {
+    const { scrubLocationHash } = await import("../../apps/openboard/src/auth/hash-boot.ts?scrub-filters=1")
+    loc.pathname = "/board"
+    loc.search = "?q=stale&blocked=1"
+    loc.hash = "#/board?scope=ops"
+    assert.equal(scrubLocationHash(), "/board?scope=ops")
+    assert.equal(loc.search, "")
+    loc.pathname = "/product/signals"
+    loc.search = "?filter=recent&filter=queued"
+    loc.hash = "#record=S-1"
+    assert.equal(scrubLocationHash(), "/product/signals?card=S-1")
+    assert.equal(loc.search, "?filter=recent&filter=queued")
+    loc.hash = "#card=T-1"
+    assert.equal(scrubLocationHash(), "/product/signals?card=T-1")
+    assert.equal(loc.search, "?filter=recent&filter=queued")
+  } finally {
+    if (previous === undefined) delete (globalThis as { window?: unknown }).window
+    else (globalThis as { window?: unknown }).window = previous
+  }
+})
+
 test("scrubLocationHash drops same-path filter keys when the hash has none", async () => {
   const store = new Map<string, string>()
   const loc = { pathname: "/board", search: "", hash: "" }
@@ -334,6 +377,37 @@ test("local instance store defaults and error status mapping", () => {
   const badge = statusBadge("connected")
   assert.ok(badge.label.length > 0)
   assert.ok(badge.glyph.length > 0)
+})
+
+test("runtime hash navigation drops stale board filters and keeps a card overlay query", { skip: process.env[SB_PROFILE] || process.env[SB_ARGS] || !findChrome() ? "no Chrome" : false }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 })
+  const page = await attachChromePage(browser, "expo-hash-filters")
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
+  try {
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/board?q=stale&blocked=1#t=${web.token}` })
+    assert.equal(await waitFor(async () => String(await read("document.querySelector('h1')?.textContent || ''")).includes("Board"), { timeout: 30_000, interval: 50 }), true)
+    await read(`location.hash = "#/board?scope=ops"; true`)
+    assert.equal(await waitFor(async () => {
+      const search = String(await read("location.search"))
+      return search.includes("scope=ops") && !search.includes("q=") && !search.includes("blocked=")
+    }, { timeout: 8_000, interval: 50 }), true)
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/product/signals?filter=recent&filter=queued#t=${web.token}` })
+    assert.equal(await waitFor(async () => String(await read("location.pathname")).includes("/product/signals"), { timeout: 30_000, interval: 50 }), true)
+    await read(`location.hash = "#record=S-1"; true`)
+    assert.equal(await waitFor(async () => {
+      const search = String(await read("location.search"))
+      return search.includes("filter=recent") && search.includes("filter=queued") && search.includes("card=S-1")
+    }, { timeout: 8_000, interval: 50 }), true)
+  } finally {
+    ws.close()
+    await page.close()
+    await web.close()
+  }
 })
 
 test("a fresh hash token recovers an already-open expired tab", { skip: process.env[SB_PROFILE] || process.env[SB_ARGS] || !findChrome() ? "no Chrome" : false }, async () => {
