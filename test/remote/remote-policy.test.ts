@@ -1,0 +1,165 @@
+import assert from "node:assert/strict"
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import http from "node:http"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { loadConfig } from "../../src/config.ts"
+import { Board } from "../../src/store.ts"
+import { parseRemote } from "../../src/web/remote/config.ts"
+import { built, tmpProject } from "../helpers.ts"
+
+built()
+const { startWeb } = await import("../../src/web/server.ts")
+
+const VERSION = "0.12.6-s1"
+
+type Res = { status: number; body: string }
+
+function call(port: number, path: string, headers: Record<string, string> = {}): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method: "GET", headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end()
+  })
+}
+
+function auth(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}` }
+}
+
+function post(port: number, path: string, headers: Record<string, string>, body: string): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method: "POST", headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
+}
+
+function openStream(port: number, headers: Record<string, string>): Promise<{ text: () => string; closed: Promise<boolean>; close: () => void }> {
+  const chunks: Buffer[] = []
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path: "/api/stream", method: "GET", headers }, (res) => {
+      let settled = false
+      const closed = new Promise<boolean>((done) => {
+        const finish = (value: boolean) => { if (!settled) { settled = true; done(value) } }
+        res.on("end", () => finish(true))
+        res.on("close", () => finish(true))
+      })
+      res.on("data", (chunk) => { chunks.push(chunk); resolve({ text: () => Buffer.concat(chunks).toString("utf8"), closed, close: () => req.destroy() }) })
+    })
+    req.on("error", reject)
+    req.end()
+  })
+}
+
+async function untilIncludes(stream: { text: () => string }, needle: string) {
+  const deadline = Date.now() + 4_000
+  while (!stream.text().includes(needle) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+}
+
+const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promise.race([stream.closed.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))])
+
+async function serve(root: string, warn?: (line: string) => void) {
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  try {
+    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, warn })
+    return { stateDir, ...web, async close() { try { await web.close() } finally { rmSync(stateDir, { recursive: true, force: true }) } } }
+  } catch (error) {
+    rmSync(stateDir, { recursive: true, force: true })
+    throw error
+  }
+}
+
+test("parseRemote rejects an empty-string key", () => {
+  assert.throws(() => parseRemote({ "": [] }), /remote\./)
+})
+
+test("an empty remote key fails closed", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, `${base}remote:\n  "": []\n`)
+  const web = await serve(p.dir)
+  try {
+    assert.equal(web.write, false)
+    const origin = `http://127.0.0.1:${web.port}`
+    const denied = await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))
+    assert.equal(denied.status, 403)
+  } finally { await web.close() }
+})
+
+test("invalid remote.hosts still starts read-only and recovers", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const kept = base.replace("lease_minutes: 40", "lease_minutes: 25")
+  writeFileSync(cfg, `${kept}remote:\n  hosts:\n    - 15\n`)
+  const warnings: string[] = []
+  const web = await serve(p.dir, (line) => warnings.push(line))
+  try {
+    assert.equal(web.write, false)
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0] ?? "", /remote\.hosts/)
+    const snap = await call(web.port, "/api/snapshot", auth(web.token))
+    assert.equal(snap.status, 200)
+    const body = JSON.parse(snap.body) as { write: boolean }
+    assert.equal(body.write, false)
+    assert.match(snap.body, /engineering/)
+    const instance = JSON.parse((await call(web.port, "/api/instance", auth(web.token))).body) as { capabilities: { write: boolean } }
+    assert.equal(instance.capabilities.write, false)
+    const origin = `http://127.0.0.1:${web.port}`
+    assert.equal((await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))).status, 403)
+    assert.equal((await call(web.port, "/api/snapshot", { ...auth(web.token), host: "evil.ts.net" })).status, 403)
+    assert.equal((await call(web.port, "/api/instance", { ...auth(web.token), host: "evil.ts.net" })).status, 403)
+    writeFileSync(cfg, kept)
+    assert.equal((await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))).status, 202)
+    assert.equal(warnings.length, 1)
+  } finally { await web.close() }
+})
+
+test("a symlinked config.yaml revokes an open SSE stream when its target drops the host", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const cfg = join(board, "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const outside = mkdtempSync(join(tmpdir(), "openboard-ext-"))
+  const target = join(outside, "config.yaml")
+  writeFileSync(target, `${base}remote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  unlinkSync(cfg)
+  symlinkSync(target, cfg)
+  const web = await serve(p.dir)
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const remote = { ...auth(web.token), host: "mac.tail.ts.net" }
+    const stream = await openStream(web.port, remote)
+    streams.push(stream)
+    await untilIncludes(stream, "event: hello")
+    await new Promise((resolve) => setTimeout(resolve, 500))
+    const before = stream.text()
+    writeFileSync(target, base)
+    assert.equal(await closedWithin(stream, 1500), true)
+    assert.equal(stream.text(), before)
+    const noted = Board.open(join(board, "log/events.ndjson"), loadConfig(board))
+    noted.file({ kind: "task", title: "After revoke" }, "owner")
+    noted.close()
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.equal(stream.text().includes("event: changed"), false)
+    assert.equal(stream.text().includes("After revoke"), false)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+    rmSync(outside, { recursive: true, force: true })
+  }
+})

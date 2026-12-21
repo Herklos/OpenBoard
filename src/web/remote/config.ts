@@ -80,7 +80,7 @@ export function parseRemote(raw: unknown): RemoteConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("remote must be an object.")
   const body = raw as Record<string, unknown>
   const unknown = Object.keys(body).find((key) => key !== "hosts")
-  if (unknown) throw new Error(`remote.${unknown} is unknown.`)
+  if (unknown !== undefined) throw new Error(`remote.${unknown} is unknown.`)
   if (body.hosts === undefined) return { hosts: [] }
   if (!Array.isArray(body.hosts)) throw new Error("remote.hosts must be an array of hostnames.")
   const hosts: string[] = []

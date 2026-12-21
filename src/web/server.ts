@@ -51,8 +51,7 @@ import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
-import { configYamlChanged } from "./remote/config.ts"
-import { attachRemoteWatch } from "./remote/watch.ts"
+import { attachRemoteWatch, openBoardConfig, refreshRemoteConfig } from "./remote/watch.ts"
 import { isAllowedRequest, isLocalRequest } from "./remote/host.ts"
 import { instancePayload, loadInstanceIdentity, resolveInstanceStateDir } from "./remote/instance.ts"
 const GENESIS = "0".repeat(64)
@@ -205,7 +204,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const boardDir = join(root, ".board")
   const logDir = join(boardDir, "log")
   const logPath = join(logDir, "events.ndjson")
-  let config = loadConfig(boardDir)
+  const opened = openBoardConfig(boardDir, options.warn); let config = opened.config
   const sandbox = sandboxStatus(config.sandbox)
   const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
@@ -220,7 +219,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let lastJournal: "live" | "stopped" = "stopped"
   let seenSeq = -1
   let seenHash = ""
-  const clients = new Set<ServerResponse>(), remoteClients = new WeakSet<ServerResponse>(), clientHeaders = new WeakMap<ServerResponse, IncomingMessage["headers"]>()
+  const clients = new Set<ServerResponse>(), remoteClients = new WeakSet<ServerResponse>(), clientHeaders = new WeakMap<ServerResponse, IncomingMessage["headers"]>(), yamlStamp = { v: "" }
 
   function snapshot(): Snap | { broken: true }
   function snapshot(filters: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number; status?: string }): Snap | { missing: true } | { broken: true }
@@ -344,6 +343,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const clientSnap = (snap: Snap, remote: boolean) => remote && snap.write ? { ...snap, write: false } : snap
   const sseData = (res: ServerResponse, data: Record<string, unknown>) => !write || remoteInvalid || config.remote.hosts.length > 0 || remoteClients.has(res) ? { ...data, write: false } : data
   const writeEvent = (res: ServerResponse, event: string, data: unknown, id?: number) => {
+    refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); if (!clients.has(res)) return
     let payload = JSON.stringify(data)
     if (event === "error" && Buffer.byteLength(payload) > 200) payload = JSON.stringify({ error: "error" })
     const head = id === undefined ? "" : `id: ${id}\n`
@@ -501,9 +501,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     req.on("error", (error) => { if (!done) reject(error) })
   })
 
-  let boundPort = port; const yamlStamp = { v: "" }; let remoteInvalid = false
+  let boundPort = port; let remoteInvalid = opened.remoteInvalid
   const writeChecks = (req: IncomingMessage, res: ServerResponse): boolean => {
-    if (configYamlChanged(boardDir, yamlStamp)) configWatch?.reload()
+    refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
     const header = req.headers.authorization ?? ""
     if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
     const origin = req.headers.origin
@@ -850,7 +850,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const fail = (status: number, extra?: Record<string, string>) => empty(res, status, extra)
     try {
       const bound = server.address()
-      boundPort = typeof bound === "object" && bound ? bound.port : port; if (configYamlChanged(boardDir, yamlStamp)) configWatch?.reload()
+      boundPort = typeof bound === "object" && bound ? bound.port : port; refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
       if (!isAllowedRequest(req.headers, boundPort, host, config.remote.hosts)) return fail(403)
       const method = req.method ?? "GET"
       const url = req.url ?? ""
@@ -1184,7 +1184,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const pollState = { key: sessionDirStamp(logDir), chat: chatStamp(), day: localDayStart(new Date()) }
   poll = setInterval(() => {
     try {
-      const key = sessionDirStamp(logDir)
+      refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); const key = sessionDirStamp(logDir)
       if (key !== pollState.key) { pollState.key = key; schedule() }
       if (config.usage?.warn.tokens !== undefined || config.usage?.warn.cost !== undefined) {
         const day = localDayStart(new Date())
@@ -1230,11 +1230,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const shownHost = loopback(host) ? "127.0.0.1" : host
   const url = `http://${shownHost}:${actual}/#t=${token}`
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
-  configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid } })
+  configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error })
   return {
     port: actual,
     token,
-    write: write && config.remote.hosts.length === 0,
+    write: write && !remoteInvalid && config.remote.hosts.length === 0,
     url,
     async close() {
       configWatch.close()

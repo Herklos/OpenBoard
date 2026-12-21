@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
-import { readdirSync, readFileSync, watch, type FSWatcher } from "node:fs"
-import { basename, dirname, join } from "node:path"
+import { lstatSync, readdirSync, readFileSync, realpathSync, watch, type FSWatcher } from "node:fs"
+import { basename, dirname, isAbsolute, join, relative } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { loadConfig, type Config } from "./config.ts"
 import { logText } from "./tail.ts"
@@ -13,6 +13,17 @@ type WatchOptions = {
   onError?: (error: string) => void
   onFailed?: () => void
   onAgents?: (files: string[], modelChanges: string[]) => void
+  initialFailure?: string
+}
+
+function linkedConfigDir(boardDir: string): string | undefined {
+  try {
+    const path = join(boardDir, "config.yaml")
+    if (!lstatSync(path).isSymbolicLink()) return
+    const dir = dirname(realpathSync(path))
+    const rel = relative(boardDir, dir)
+    if (rel !== "" && (rel.startsWith("..") || isAbsolute(rel))) return dir
+  } catch { return }
 }
 
 function filesIn(dir: string, suffix: string): string[] {
@@ -85,7 +96,7 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
   const yamlPaths = (dir: string) => filesIn(dir, ".yaml").map((name) => join(dir, name))
   let config = initial
   let previous: Map<string, string> | undefined
-  let failure = initial.runner.error ? logText(initial.runner.error) : undefined
+  let failure = options.initialFailure ?? (initial.runner.error ? logText(initial.runner.error) : undefined)
   const debounceMs = options.debounceMs ?? 300
 
   const reload = () => {
@@ -116,7 +127,8 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
     config = loaded
     options.onConfig(loaded, changed, recovered)
   }
-  const settings = watchDirs([boardDir, workflows, domains], debounceMs, reload)
+  const linked = linkedConfigDir(boardDir)
+  const settings = watchDirs([boardDir, workflows, domains, ...(linked ? [linked] : [])], debounceMs, reload)
   settings.schedule()
   const { agentsDir } = options
   let agentsWatch: ReturnType<typeof watchDirs> | undefined
