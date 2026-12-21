@@ -103,6 +103,13 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   return (
     <Dialog open={cardId !== null} className="drawer" asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? id : "Card"} testID="card-detail">
       <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ ...gap3, paddingBottom: sp[4] }}>
+        {Platform.OS === "web" && !(showing && record) ? (
+          <div className="drawer-idrow">
+            <span className="idchip">{id}</span>
+            <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button>
+          </div>
+        ) : null}
         {detail.status === "loading" ? <Text style={ink}>Loading card…</Text> : null}
         {detail.status === "missing" ? <Text style={ink}>This card was not found.</Text> : null}
         {detail.status === "error" ? errBanner(detail.error!) : null}

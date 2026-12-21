@@ -142,11 +142,12 @@ function syncBootQuery(redirectPath: string | null) {
   } catch { /* private */ }
 }
 
-function dropSearch(pathname: string, search: string, redirectPath: string | null): string {
+function dropSearch(pathname: string, search: string, redirectPath: string | null, keepSamePath = false): string {
   let next = `${pathname}${search}`
   try {
     const url = new URL(next || "/", "http://local")
-    if (redirectPath && !hasAny(new URL(redirectPath, "http://local").searchParams, DROP)) {
+    const target = redirectPath ? new URL(redirectPath, "http://local") : null
+    if (target && !hasAny(target.searchParams, DROP) && (!keepSamePath || target.pathname !== url.pathname)) {
       for (const key of DROP) url.searchParams.delete(key)
     }
     const q = url.searchParams.toString()
@@ -173,7 +174,7 @@ export function bootWebSession(env?: BootEnv): WebBoot {
     bootHash = taken.token || redirectPath ? live.location.hash : ""
   }
   if (taken.token || redirectPath) {
-    const next = dropSearch(live.location.pathname, live.location.search, redirectPath)
+    const next = dropSearch(live.location.pathname, live.location.search, redirectPath, true)
     writeBootSearch(live.storage, qTail(redirectPath))
     try { live.history.replaceState(null, "", next) } catch { /* history */ }
     syncBootQuery(redirectPath)

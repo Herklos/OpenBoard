@@ -197,7 +197,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     if (!trimmed) return
     setViewError(null)
     if (who === "browser") {
-      putMine(readLocal().filter((row) => row.name !== trimmed).concat([{ name: trimmed, query: current }]))
+      if (!putMine(readLocal().filter((row) => row.name !== trimmed).concat([{ name: trimmed, query: current }]))) return
       setAsk(false)
       return
     }
@@ -215,7 +215,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const remove = (row: Row, where: Where) => {
     setViewError(null)
     if (where === "browser") {
-      putMine(readLocal().filter((x) => x.name !== row.name))
+      if (!putMine(readLocal().filter((x) => x.name !== row.name))) return
       setMore("")
       setToast({ row, where: "browser" })
       return
@@ -234,7 +234,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     if (!trimmed || trimmed === row.name) { setRenaming(""); return }
     setViewError(null)
     if (where === "browser") {
-      putMine(readLocal().map((x) => x.name === row.name ? { ...x, name: trimmed } : x))
+      if (!putMine(readLocal().map((x) => x.name === row.name ? { ...x, name: trimmed } : x))) return
       setRenaming(""); setMore("")
       return
     }

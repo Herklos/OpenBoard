@@ -81,6 +81,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { write, stuckNow, approvals, rejected, unacked, cards, suggestions, badgeCount } = useShellMeta()
   const [panel, setPanel] = useState<ShellPanel>("")
   const [more, setMore] = useState(false)
+  const moreRef = useRef<HTMLButtonElement>(null)
   const [hydrated, setHydrated] = useState(false)
   const panelRef = useRef(panel)
   const writeRef = useRef(write)
@@ -100,6 +101,18 @@ export function AppShell({ children }: { children: ReactNode }) {
     const link = document.createElement("link"); link.rel = "stylesheet"; link.href = "/app.css"; document.head.appendChild(link)
   }, [])
   useEffect(() => bindNewOpen(() => setPanel("new")), [])
+  useEffect(() => {
+    if (!more || typeof window === "undefined") return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return
+      event.preventDefault()
+      event.stopPropagation()
+      setMore(false)
+      moreRef.current?.focus()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [more])
   const badge = statusBadge(status)
   useEffect(() => {
     const node = document.querySelector("[data-testid='new']")
@@ -181,8 +194,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       {phone ? (
         <nav className="bottom" data-bottom aria-label="Primary" style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingInline: space[2], borderTop: `1px solid ${colors.border}`, background: colors.surface1 }}>
           {tabRow(true)}
-          <button type="button" aria-label="More" onClick={() => setMore((value) => !value)}>More</button>
-          {more ? <div role="menu">{([["Home", "/home"], ["Product", "/product/signals"], ["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => <button key={label} type="button" role="menuitemradio" onClick={() => { setMore(false); router.push(href) }}>{label}</button>)}</div> : null}
+          <button type="button" ref={moreRef} aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((value) => !value)}>More</button>
+          {more ? <div role="menu">{([["Home", "/home"], ["Product", "/product/signals"], ["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => <button key={label} type="button" role="menuitemradio" aria-checked={href === "/product/signals" ? pathname.startsWith("/product") : pathname === href} onClick={() => { setMore(false); router.push(href) }}>{label}</button>)}</div> : null}
         </nav>
       ) : null}
     </div>

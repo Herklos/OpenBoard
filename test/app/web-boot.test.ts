@@ -82,6 +82,56 @@ test("prototype screen names do not throw and only a board boot query is stored"
   }
 })
 
+test("scrubLocationHash drops same-path filter keys when the hash has none", async () => {
+  const store = new Map<string, string>()
+  const loc = { pathname: "/board", search: "", hash: "" }
+  const win = {
+    location: loc,
+    history: {
+      state: null,
+      replaceState: (_data: unknown, _title: string, url: string) => {
+        const next = new URL(url || "/", "http://local")
+        loc.pathname = next.pathname
+        loc.search = next.search
+        loc.hash = next.hash
+      },
+    },
+    sessionStorage: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => { store.set(key, value) },
+      removeItem: (key: string) => { store.delete(key) },
+    },
+  }
+  const previous = (globalThis as { window?: unknown }).window
+  ;(globalThis as { window?: unknown }).window = win
+  try {
+    const { scrubLocationHash } = await import(`../../apps/openboard/src/auth/hash-boot.ts?scrub-scope=1`)
+    loc.search = "?scope=ops"
+    loc.hash = "#/board"
+    assert.equal(scrubLocationHash(), "/board")
+    assert.equal(loc.pathname, "/board")
+    assert.equal(loc.search, "")
+    assert.equal(loc.hash, "")
+  } finally {
+    if (previous === undefined) delete (globalThis as { window?: unknown }).window
+    else (globalThis as { window?: unknown }).window = previous
+  }
+})
+
+test("bootWebSession keeps same-screen query params that the redirect preserved", () => {
+  const store = new Map<string, string>()
+  const replaced: string[] = []
+  const env = {
+    location: { pathname: "/activity", search: "?range=30d&q=builder", hash: "#screen=activity&t=tok" },
+    history: { replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) } },
+    storage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) } },
+  }
+  const boot = bootWebSession(env)
+  assert.equal(boot.token, "tok")
+  assert.equal(boot.redirectPath, "/activity")
+  assert.equal(replaced[0], "/activity?range=30d&q=builder")
+})
+
 test("bootWebSession saves hash token, strips it from URL, and resolves redirect path", () => {
   const store = new Map<string, string>()
   const replaced: string[] = []
@@ -236,6 +286,12 @@ test("scrubBootHash strips only a restored boot hash and scrubLocationHash keeps
     assert.equal(mod.scrubLocationHash(), "/board")
     assert.equal(loc.search, "?x=1")
     assert.equal(loc.hash, "")
+    loc.pathname = "/needs"
+    loc.search = "?scope=features&x=1"
+    loc.hash = "#/board"
+    assert.equal(mod.scrubLocationHash(), "/board")
+    assert.equal(loc.pathname, "/needs")
+    assert.equal(loc.search, "?x=1")
     loc.hash = "#token=later-tok"
     assert.equal(mod.scrubLocationHash(), null)
     assert.equal(loc.hash, "")
@@ -368,6 +424,32 @@ test("legacy card links open the drawer on Needs me and Product", { skip: proces
       const text = String(await read(`document.querySelector("[data-testid='card-detail']")?.innerText || ""`))
       return where.includes("/product/context") && text.includes("Drawer from hash")
     }, { timeout: 30_000, interval: 50 }), true)
+  } finally {
+    ws.close()
+    await page.close()
+    await web.close()
+  }
+})
+
+test("a missing card at phone width can be closed", { skip: process.env[SB_PROFILE] || process.env[SB_ARGS] || !findChrome() ? "no Chrome" : false }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await attachChromePage(browser, "expo-missing-card")
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
+  try {
+    await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/board?card=T-999999#t=${web.token}` })
+    assert.equal(await waitFor(async () => {
+      const text = String(await read(`document.querySelector("[data-testid='card-detail']")?.innerText || ""`))
+      const close = await read(`Boolean(document.querySelector(".drawer [aria-label='Close']"))`)
+      return text.includes("This card was not found.") && close === true
+    }, { timeout: 30_000, interval: 50 }), true)
+    await read(`document.querySelector(".drawer [aria-label='Close']")?.click(); true`)
+    assert.equal(await waitFor(async () => await read(`!document.querySelector(".drawer")`) === true, { timeout: 8_000, interval: 50 }), true)
   } finally {
     ws.close()
     await page.close()

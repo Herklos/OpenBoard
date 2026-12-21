@@ -474,3 +474,58 @@ test("view menu groups, edited banner, row actions, done line, axe and 390", { s
     await web.close()
   }
 })
+
+test("failed browser view writes leave Save, Rename, and Delete in place", { skip: chromeBrowserSkip() }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  readyTask({ board } as never, "Ship the ledger")
+  board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  const wait = async (expr: string) => {
+    const until = Date.now() + 20_000
+    while (Date.now() < until) {
+      if (await page.read(expr)) return
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.fail(expr)
+  }
+  try {
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    await wait(`Boolean(document.querySelector("[data-marker='views']"))`)
+    const boardUrl = String(await page.read(`location.origin + "/board?domain=engineering&q=builder"`))
+    await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=bugs" }, { name: "Ops", query: "scope=ops" }])); true`)
+    await page.send("Page.navigate", { url: boardUrl })
+    await wait(`document.querySelector("h1")?.textContent?.includes("Board") && (document.querySelector("[data-marker='views']")?.textContent || "").includes("Filtered")`)
+    await page.read(`(() => { const orig = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === "openboard.views") throw new Error("quota"); return orig.call(this, key, value) }; document.querySelector("[data-marker='views']")?.click(); return true })()`)
+    await wait(`Boolean(document.querySelector("[data-view-more='Mine']"))`)
+    await page.read(`document.querySelector("[data-view-more='Mine']")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[data-view-delete='Mine']"))`)
+    await page.read(`document.querySelector("[data-view-delete='Mine']")?.click(); true`)
+    await wait(`(document.querySelector("[data-view-error]")?.textContent || "").includes("Browser storage is unavailable.")`)
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-toast-undo]"))`), false)
+    assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine/)
+    await page.read(`document.querySelector("[data-view-more='Ops']")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[data-view-rename-start='Ops']"))`)
+    await page.read(`document.querySelector("[data-view-rename-start='Ops']")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[data-view-rename='Ops']"))`)
+    await page.read(`(() => { const input = document.querySelector("[data-view-rename='Ops']"); input.focus(); input.value = "Ops two"; input.dispatchEvent(new FocusEvent("blur")); return true })()`)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-view-rename='Ops']"))`), true)
+    assert.equal(String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Ops two"), false)
+    await page.read(`document.querySelector("[data-save-current]")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[aria-label='Save view']"))`)
+    await page.read(`(() => { document.querySelector("[data-view-who='browser']")?.click(); const input = document.getElementById("field-name"); const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value"); proto.set.call(input, "Kept"); input.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-view-save]")?.click(); return true })()`)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(await page.read(`Boolean(document.querySelector("[aria-label='Save view']"))`), true)
+    assert.match(String(await page.read(`document.querySelector("[data-view-error]")?.textContent || ""`)), /Browser storage is unavailable/)
+    assert.equal(String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Kept"), false)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
