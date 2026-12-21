@@ -68,7 +68,7 @@ export function hashToAppPath(hash: string, currentPath = ""): string | null {
   }
   if (path) {
     const prod = Object.hasOwn(PROD, path) ? PROD[path] : undefined
-    const next = path === "/" || path.startsWith(BOARD) ? BOARD : prod ?? (path === STATS || APP_PATHS.has(path) ? path : BOARD)
+    const next = path === "/" ? HOME : path.startsWith(BOARD) ? BOARD : prod ?? (path === STATS || APP_PATHS.has(path) ? path : BOARD)
     return withSession(next, params)
   }
   const screen = params.get("screen"), dscreen = params.get("dscreen")

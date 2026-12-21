@@ -22,7 +22,7 @@ test("takeHashToken extracts and strips #t= and #token= while preserving path an
 test("hashToAppPath maps legacy hash routes to Expo Router paths", () => {
   const rows: [string, string | null][] = [
     ["#/board", "/board"], ["#/needs", "/needs"], ["#/activity", "/activity"], ["#/agents", "/agents"],
-    ["#/settings", "/settings"], ["#/", "/board"], ["#/board/roadmap", "/board?view=roadmap"],
+    ["#/settings", "/settings"], ["#/", "/home"], ["#/board/roadmap", "/board?view=roadmap"],
     ["#/board/roadmap&card=T-1", "/board?card=T-1&view=roadmap"], ["#t=secret&card=T-1", "/board?card=T-1"],
     ["#t=secret&record=T-1", "/board?card=T-1"], ["#t=secret&screen=needs", "/needs"],
     ["#t=secret&screen=activity&range=7d&filter=all", "/activity?range=7d&filter=all"],

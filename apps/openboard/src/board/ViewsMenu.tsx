@@ -255,7 +255,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const undoToast = () => {
     if (!toast) return
     if (toast.where === "browser") {
-      putMine(readLocal().filter((x) => x.name !== toast.row.name).concat([toast.row]))
+      if (!putMine(readLocal().filter((x) => x.name !== toast.row.name).concat([toast.row]))) return
       setToast(null)
       return
     }
