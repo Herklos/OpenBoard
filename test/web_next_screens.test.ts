@@ -455,7 +455,7 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
       const orig = window.fetch.bind(window)
       window.fetch = (input, init) => {
         const url = String(input instanceof Request ? input.url : input)
-        if (window.__holdSnap && url.includes("/api/board")) {
+        if (window.__holdSnap && (url.includes("/api/board") || url.includes("/api/snapshot"))) {
           return new Promise((resolve, reject) => {
             const signal = init && init.signal
             const abort = () => reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }))
@@ -491,7 +491,7 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
     await browser.read(`(() => { window.__holdSnap = false; const queued = window.__snapGate.splice(0); queued.forEach((release) => release()); return true })()`)
     let gone = false
     await waitFor(async () => {
-      gone = Boolean(await browser.read(`window.__restartSeen === true && !document.querySelector("[data-testid='restart']") && (document.body.innerText.includes("Board") || document.body.innerText.includes("No cards"))`))
+      gone = Boolean(await browser.read(`window.__restartSeen === true && !document.querySelector("[data-testid='restart']") && (document.body.innerText.includes("Home") || document.body.innerText.includes("Board") || document.body.innerText.includes("No cards"))`))
       return gone
     }, { timeout: 60_000, interval: 30 })
     assert.equal(gone, true)

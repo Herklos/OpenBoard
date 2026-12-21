@@ -58,13 +58,13 @@ function RestartStrip() {
   return on ? <p data-testid="restart" role="alert" className="banner banner-info">Server restarted. Reloading…</p> : null
 }
 
-function GhostBtn(props: { label: string; "aria-label"?: string; onPress: () => void; "data-slot"?: string; testID?: string; title?: string; disabled?: boolean; className?: string; color?: string; role?: "button" | "link" }) {
+function GhostBtn(props: { label: string; "aria-label"?: string; onPress: () => void; "data-slot"?: string; testID?: string; title?: string; disabled?: boolean; className?: string; color?: string; role?: "button" | "link"; pad?: number }) {
   const { theme } = useTheme()
   const color = props.color ?? theme.colors.ink
   const btn = (
     <button type="button" role={props.role} aria-label={props["aria-label"] ?? props.label} data-testid={props.testID} title={props.title} disabled={props.disabled}
       className={props.className || "btn btn-ghost"} onClick={props.onPress}
-      style={props.color || props.disabled ? { color, opacity: props.disabled ? 0.45 : undefined } : undefined}>
+      style={props.color || props.disabled || props.pad != null ? { color, opacity: props.disabled ? 0.45 : undefined, paddingInline: props.pad } : undefined}>
       {props.label}
     </button>
   )
@@ -108,29 +108,30 @@ export function AppShell({ children }: { children: ReactNode }) {
   const tab = resolveActiveTab(pathname)
   const items = getNavItems(viewport.navMode, "web")
   const phone = viewport.navMode === "tabs"
+  const compact = !phone && viewport.width < 1040
   const go = (href: NavItem["href"]) => router.replace(href)
   const touch = theme.layout.controlHTouch
   const { colors, space, layout } = theme
   const statusPill = <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
   const tools = (
     <div style={{ display: "flex", alignItems: "center", gap: space[1] }}>
-      <GhostBtn label="Search" data-slot="search" onPress={() => setPanel("search")} />
-      <GhostBtn label="New" data-slot="new" testID="new" title={write ? "New" : "Read-only"} disabled={!write} onPress={() => { if (write) setPanel("new") }} />
-      <GhostBtn label="Ask" aria-label="Ask the orchestrator" data-slot="orchestrator" className="ask-bar" onPress={() => setPanel("orchestrator")} />
+      <GhostBtn label="Search" data-slot="search" pad={compact ? 6 : undefined} onPress={() => setPanel("search")} />
+      <GhostBtn label="New" data-slot="new" testID="new" title={write ? "New" : "Read-only"} disabled={!write} pad={compact ? 6 : undefined} onPress={() => { if (write) setPanel("new") }} />
+      <GhostBtn label="Ask" aria-label="Ask the orchestrator" data-slot="orchestrator" className="ask-bar" pad={compact ? 6 : undefined} onPress={() => setPanel("orchestrator")} />
     </div>
   )
   const needsSummary = `: ${stuckNow} stuck now, ${approvals} approvals, ${rejected} rejected ${rejected === 1 ? "file" : "files"}${unacked > 0 ? `, ${unacked} settled without you` : ""}${suggestions > 0 ? `: ${cards} cards, ${suggestions} suggestions` : ""}`
   const tabRow = (phoneBar: boolean) => (
-    <div role="tablist" style={{ display: "flex", alignItems: "center", gap: phoneBar ? 0 : space[1], flexWrap: phoneBar ? "nowrap" : "wrap", ...(phoneBar ? { flex: 1 } : {}) }}>
+    <div role="tablist" style={{ display: "flex", alignItems: "center", gap: phoneBar ? 0 : compact ? 2 : space[1], flexWrap: "nowrap", ...(phoneBar ? { flex: 1 } : {}) }}>
       {items.map((item) => {
         const selected = item.key === tab
-        const tabStyle = { flex: phoneBar ? 1 : undefined, minHeight: touch, color: selected ? colors.accent : colors.ink2, fontWeight: selected ? 700 : 500, border: 0, background: selected ? colors.accentSoft : "transparent", cursor: "pointer" } as const
+        const tabStyle = { flex: phoneBar ? 1 : undefined, minHeight: touch, color: selected ? colors.accent : colors.ink2, fontWeight: selected ? 700 : 500, border: 0, background: selected ? colors.accentSoft : "transparent", cursor: "pointer", whiteSpace: compact ? "nowrap" as const : undefined, paddingInline: compact && !phoneBar ? 6 : undefined } as const
         if (item.key === "needs") {
           return (
             <button key={item.key} type="button" role="tab" className="tab" data-needs aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => go(item.href)} style={tabStyle}>
               <span className="needs-label">{item.label}</span>
               <span className="vh">{needsSummary}</span>
-              {badgeCount > 0 ? <span className="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{badgeCount}</span> : null}
+              {badgeCount > 0 ? <> <span className="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{badgeCount}</span></> : null}
             </button>
           )
         }
@@ -142,8 +143,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       })}
     </div>
   )
-  const barStyle = { paddingTop: insets.top, paddingInline: phone ? space[4] : layout.pagePadX, minHeight: layout.barH + insets.top, borderBottom: `1px solid ${colors.border}`, backgroundColor: colors.surface1 } as const
-  const endRow = { flex: 1, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: phone ? space[1] : space[2] } as const
+  const barStyle = { paddingTop: insets.top, paddingInline: phone ? space[4] : compact ? space[2] : layout.pagePadX, gap: compact ? space[1] : undefined, minHeight: layout.barH + insets.top, borderBottom: `1px solid ${colors.border}`, backgroundColor: colors.surface1 } as const
+  const endRow = { flex: 1, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: phone || compact ? space[1] : space[2] } as const
   const productOn = tab === null && pathname.includes("/product")
   const fill = { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } as const
   return (
@@ -152,15 +153,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         <button type="button" className="brand" aria-label="OpenBoard" onClick={() => go("/board")}>OpenBoard</button>
         {phone ? <div style={endRow}>{tools}{statusPill}</div> : (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: space[2], flexShrink: 1 }}>
-              <span className="meta">{active.name}</span>
+            <div style={{ display: "flex", alignItems: "center", gap: compact ? space[1] : space[2], flexShrink: 1, minWidth: 0 }}>
+              <span className="meta" style={compact ? { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : undefined}>{active.name}</span>
               {statusPill}
             </div>
             <div style={endRow}>
               {tools}
               {tabRow(false)}
-              <GhostBtn label="Home" role="link" color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
-              <GhostBtn label="Product" role="link" color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
+              <GhostBtn label="Home" role="link" pad={compact ? 6 : undefined} color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
+              <GhostBtn label="Product" role="link" pad={compact ? 6 : undefined} color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
             </div>
           </>
         )}

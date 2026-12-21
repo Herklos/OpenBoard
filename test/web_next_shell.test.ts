@@ -122,7 +122,7 @@ test("the expo shell holds at 1440, 820 and 390", async (t) => {
       await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 })
       await new Promise((resolve) => setTimeout(resolve, 40))
       const probe = await browser.read(`(() => {
-        const tabs = [...document.querySelectorAll("[role='tab']")].map((el) => ({ text: (el.textContent || "").trim(), top: el.getBoundingClientRect().top }))
+        const tabs = [...document.querySelectorAll("[role='tab']")].map((el) => { const copy = el.cloneNode(true); copy.querySelectorAll(".vh").forEach((n) => n.remove()); return { text: (copy.textContent || "").replace(/\\s+/g, " ").trim(), top: el.getBoundingClientRect().top } })
         const bottom = tabs.some((tab) => tab.top > window.innerHeight - 140)
         const nav = tabs.filter((tab) => bottom ? tab.top > window.innerHeight - 140 : tab.top < 72).map((tab) => tab.text)
         return {

@@ -177,7 +177,7 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
     const manifest = await call(web.port, "GET", "/manifest.webmanifest", auth(web.token))
     assert.equal(manifest.status, 200)
     assert.doesNotMatch(manifest.body, /serviceWorker|service-worker/)
-    assert.doesNotMatch(JSON.stringify(denied.headers) + denied.body + page.body, /OPENCODE|sk-/)
+    assert.doesNotMatch(JSON.stringify(denied.headers) + denied.body + page.body, /OPENCODE|\bsk-/)
   } finally { await web.close() }
 })
 

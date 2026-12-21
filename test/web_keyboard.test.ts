@@ -213,7 +213,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await ready(page, `document.querySelector("h1")?.textContent?.includes("Board")`)
     await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
     const fineMore = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim()).join("|")`) ?? "")
-    assert.equal(fineMore, "Activity|Stats|Settings")
+    assert.equal(fineMore, "Home|Product|Activity|Stats|Settings")
     assert.equal(fineMore.includes("Agents"), false)
     assert.equal(/theme/i.test(fineMore), false)
     assert.equal(fineMore.includes("Keyboard shortcuts"), false)

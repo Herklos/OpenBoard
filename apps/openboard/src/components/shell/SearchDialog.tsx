@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { Platform, Pressable, Text, TextInput, View } from "react-native"
 import { useRouter } from "expo-router"
 import { useInstances } from "../../instances/context"
+import { useTheme } from "../../theme"
 import { Dialog } from "../ui"
 
 type Hit = { group: "cards" | "agents" | "events" | "notes"; id: string; title: string; meta: string; text: string; href: string }
@@ -24,6 +25,7 @@ function parts(text: string, query: string): { text: string; mark: boolean }[] {
 }
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { theme } = useTheme()
   const { client } = useInstances()
   const router = useRouter()
   const [q, setQ] = useState("")
@@ -106,10 +108,10 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
           {shown.map((hit, index) => {
             const snip = parts(hit.text, q), on = index === active
             return (
-              <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" aria-selected={on} tabIndex={0} className={on ? "search-hit on" : "search-hit"} onClick={() => go(hit.href)}>
+              <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" aria-selected={on} tabIndex={0} className={on ? "search-hit on" : "search-hit"} onClick={() => go(hit.href)} style={{ display: "grid", gap: 2, width: "100%", textAlign: "left", padding: "8px 10px", border: 0, borderRadius: 8, background: on ? theme.colors.surface3 : "transparent", color: theme.colors.ink }}>
                 <span>{`${hit.id} ${hit.title}`}</span>
-                {hit.meta ? <span className="search-meta">{` ${hit.meta}`}</span> : null}
-                {snip.length ? <span className="search-snip"> {snip.map((part, i) => part.mark ? <mark key={i}>{part.text}</mark> : <span key={i}>{part.text}</span>)}</span> : null}
+                {hit.meta ? <span className="search-meta" style={{ color: theme.colors.ink2 }}>{` ${hit.meta}`}</span> : null}
+                {snip.length ? <span className="search-snip" style={{ color: theme.colors.ink2 }}> {snip.map((part, i) => part.mark ? <mark key={i} style={{ background: theme.colors.warnSoft, color: theme.colors.ink }}>{part.text}</mark> : <span key={i}>{part.text}</span>)}</span> : null}
               </button>
             )
           })}

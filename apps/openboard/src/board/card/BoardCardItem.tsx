@@ -13,14 +13,15 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
   const { theme: t } = useTheme()
   const cost = formatCardCost(card.cost), progress = formatProgress(card.progress), footer = formatCardFooter(card)
   const context = [card.ctx?.area?.name, card.ctx?.parent?.title, card.ctx?.release?.name].filter(Boolean).join(" · ")
-  const action = write ? card.attention?.action : undefined
+  const rawAction = card.attention?.action
+  const action = rawAction && (write || cardTapMode(rawAction) === "open") ? rawAction : undefined
   const act = Boolean(write && cardTapMode(action) === "act" && action)
   const g = t.space[2], meta = { color: t.colors.ink3, fontSize: t.typography.meta.fontSize }
   const openLabel = `Open ${card.id} ${card.title}`
   return (
     <Card padding="compact">
       <div ref={domClass("bcard") as never} aria-current={current ? "true" : undefined} style={{ display: "grid", gap: g, outline: current ? `2px solid ${t.colors.accent}` : undefined, outlineOffset: 2 }}>
-        <a {...webAttrs({ className: "st" })} aria-label={openLabel} href={`?card=${card.id}`} onClick={(e) => { e.preventDefault(); onSelect(card.id) }} style={{ textDecoration: "none", color: "inherit", display: "grid", gap: g }}>
+        <a {...webAttrs({ className: "st" })} role="button" aria-label={openLabel} href={`?card=${card.id}`} onClick={(e) => { e.preventDefault(); onSelect(card.id) }} onKeyDown={(e) => { if (e.key === " ") { e.preventDefault(); onSelect(card.id) } }} style={{ textDecoration: "none", color: "inherit", display: "grid", gap: g }}>
           <div ref={domClass("bcard-id") as never} style={{ ...meta, fontFamily: t.fonts.mono, color: t.colors.ink2 }}>{`${card.id} `}</div>
           <div ref={domClass("bcard-title") as never} style={{ color: t.colors.ink, fontSize: t.typography.body.fontSize, fontWeight: 600 }}>{card.title}</div>
         </a>

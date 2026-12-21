@@ -297,7 +297,7 @@ test("needs me count matches the shell badge and skips a queued action", async (
       return {
         count: (document.body.innerText.match(/(\\d+) waiting/) || [])[1] || "",
         listed: document.querySelectorAll("[data-testid^=need-]").length,
-        badge: ((tab && tab.textContent) || "").replace(/\\s+/g, " ").trim(),
+        badge: (() => { if (!tab) return ""; const copy = tab.cloneNode(true); copy.querySelectorAll(".vh").forEach((n) => n.remove()); return (copy.textContent || "").replace(/\\s+/g, " ").trim() })(),
       }
     })()`) as { count: string; listed: number; badge: string }
     assert.ok(probe.listed >= 2, `listed ${probe.listed}`)
@@ -305,7 +305,7 @@ test("needs me count matches the shell badge and skips a queued action", async (
     assert.equal(probe.badge, `Needs me ${probe.count}`)
     await browser.read(`(() => { for (const el of [...document.querySelectorAll("button,[role='button']")].filter((node) => (node.textContent || "").trim() === "Approve")) el.click(); return true })()`)
     assert.equal(await waitFor(async () => {
-      const badge = String(await browser.read(`(() => { const tab = [...document.querySelectorAll("[role='tab']")].find((el) => ((el.getAttribute("aria-label") || "") + (el.textContent || "")).includes("Needs me")); return ((tab && tab.textContent) || "").replace(/\\s+/g, " ").trim() })()`))
+      const badge = String(await browser.read(`(() => { const tab = [...document.querySelectorAll("[role='tab']")].find((el) => ((el.getAttribute("aria-label") || "") + (el.textContent || "")).includes("Needs me")); if (!tab) return ""; const copy = tab.cloneNode(true); copy.querySelectorAll(".vh").forEach((n) => n.remove()); return (copy.textContent || "").replace(/\\s+/g, " ").trim() })()`))
       return badge.length > 0 && badge !== probe.badge
     }, { timeout: 20_000, interval: 80 }), true)
   } finally {

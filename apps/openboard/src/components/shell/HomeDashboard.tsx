@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "expo-router"
 import type { LiveAgent } from "@openboard/api"
 import { SetupCard } from "../../board/SetupCard"
 import { useInstances } from "../../instances/context"
-import { subscribeBoardLive } from "../../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../../instances/recovery"
 import { useTheme } from "../../theme"
 import { useShellMeta } from "./shell-meta"
 
@@ -17,22 +17,43 @@ export function HomeDashboard() {
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [running, setRunning] = useState<LiveAgent[]>([])
   const [error, setError] = useState<string | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   useEffect(() => {
     if (!booted || !token) return
     let live = true
-    const load = () => {
-      void Promise.all([client.getSnapshot(), client.getAgents()]).then(([snap, agents]) => {
-        if (!live) return
+    let reqId = 0
+    let inFlight: AbortController | null = null
+    const load = (asRecovery = false) => {
+      const id = ++reqId
+      inFlight?.abort()
+      const request = new AbortController()
+      inFlight = request
+      const signal = request.signal
+      return Promise.all([client.getSnapshot({ signal }), client.getAgents({ signal })]).then(([snap, agents]) => {
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const views = snap.views ?? {}
         setFacts((views.todayFacts as Facts | undefined) ?? null)
         setHandoff((views.needs as { latestHandoff?: Handoff } | undefined)?.latestHandoff ?? null)
         setRunning((agents.agents ?? []).filter((row) => row.state === "running"))
         setError(null)
-      }).catch((e: unknown) => { if (live) setError(e instanceof Error ? e.message : "Could not load Home") })
+        notifyRecovered(jobIdRef.current)
+      }).catch((reason: unknown) => {
+        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        setError(errMsg(reason))
+        if (asRecovery) throw reason
+      })
     }
-    load()
-    return subscribeBoardLive((ev) => { if (ev.type === "changed" || ev.type === "poll" || ev.type === "inbox") load() })
+    loadRef.current = load
+    void load()
+    return () => { live = false; loadRef.current = null; inFlight?.abort() }
   }, [client, token, booted])
+  useEffect(() => {
+    const off = subscribeBoardLive((ev) => { if (ev.type === "changed" || ev.type === "poll" || ev.type === "inbox") void loadRef.current?.() })
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
+    return () => { off(); job.stop() }
+  }, [])
   const c = t.colors, g = t.space, ink = c.ink, muted = c.ink2, fs = t.typography.meta.fontSize
   const sessions = facts ? `${facts.sessions ?? 0} / ${facts.limit ?? 0}` : "—"
   const spend = typeof facts?.spend === "number" ? `$${facts.spend.toFixed(2)}` : (facts?.spend ?? "—")
