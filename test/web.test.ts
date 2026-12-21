@@ -103,13 +103,13 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
     const queryT = await call(web.port, "GET", "/?t=x")
     assert.equal(queryT.status, 401)
     assert.equal(queryT.body, "")
-    for (const path of ["/", "/app.js", "/app.css", "/theme.js", "/manifest.webmanifest"]) {
+    for (const path of ["/", "/legacy", "/app.js", "/app.css", "/theme.js", "/manifest.webmanifest"]) {
       const res = await call(web.port, "GET", path)
       assert.equal(res.status, 200, path)
       assert.equal(res.headers["cache-control"], "no-store")
       assert.equal(res.headers["x-content-type-options"], "nosniff")
       assert.equal(res.headers["referrer-policy"], "no-referrer")
-      assert.equal(res.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'")
+      assert.equal(path === "/" ? /script-src 'self' 'sha256-/.test(String(res.headers["content-security-policy"])) : res.headers["content-security-policy"] === "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'", true, path)
       assert.equal(res.headers["access-control-allow-origin"], undefined)
       assert.equal(res.body.includes(web.token), false)
       assert.doesNotMatch(res.body, /Visible task|events\.ndjson|"seq"/)
@@ -171,13 +171,13 @@ test("web refuses a missing token, a bad token, a query token, a foreign host, o
       assert.equal(sample.headers["cache-control"], "no-store")
       assert.equal(sample.headers["x-content-type-options"], "nosniff")
       assert.equal(sample.headers["referrer-policy"], "no-referrer")
-      assert.equal(sample.headers["content-security-policy"], "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'")
+      assert.equal(sample === head ? /script-src 'self' 'sha256-/.test(String(sample.headers["content-security-policy"])) : sample.headers["content-security-policy"] === "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; frame-ancestors 'none'", true)
       assert.equal(sample.headers["access-control-allow-origin"], undefined)
     }
     const manifest = await call(web.port, "GET", "/manifest.webmanifest", auth(web.token))
     assert.equal(manifest.status, 200)
     assert.doesNotMatch(manifest.body, /serviceWorker|service-worker/)
-    assert.doesNotMatch(JSON.stringify(denied.headers) + denied.body + page.body, /OPENCODE|sk-/)
+    assert.doesNotMatch(JSON.stringify(denied.headers) + denied.body + page.body, /OPENCODE|\bsk-/)
   } finally { await web.close() }
 })
 

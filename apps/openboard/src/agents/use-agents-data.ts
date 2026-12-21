@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, subscribeLive, type LiveAgent, type Snapshot } from "@openboard/api"
+import type { LiveAgent, Snapshot } from "@openboard/api"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { extractAgentsSummary, fallbackCountsFor, formatRunnerEvents, type AgentsSummary, type RunnerEventLine } from "./model"
 
 const EMPTY: AgentsSummary = { runningCount: 0, waitingCount: 0, failedToday: null, runnerOn: false, capText: "n/a", failureNote: "", runningRoles: [], waitingRoles: [] }
 
 export function useAgentsData() {
-  const { client, token, active, booted } = useInstances()
+  const { client, booted } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [agents, setAgents] = useState<LiveAgent[]>([])
@@ -14,27 +15,28 @@ export function useAgentsData() {
   const [fallbacks, setFallbacks] = useState<Record<string, number> | null>(null)
   const [overrides, setOverrides] = useState<{ role: string; until?: string }[]>([])
   const [runnerEvents, setRunnerEvents] = useState<RunnerEventLine[]>([])
-  const loadRef = useRef<(() => void) | null>(null)
-  const refresh = useCallback(() => { loadRef.current?.() }, [])
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
+  const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
     if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
       const signal = request.signal
-      Promise.all([
+      return Promise.all([
         client.getAgents({ signal }),
         client.getSnapshot({ signal }),
         client.getSettings({ signal }).catch(() => null),
         client.getModels({ signal }).catch(() => null),
       ]).then(([agentsBody, snapshot, settings, models]) => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const snap = snapshot as Snapshot & { shellStatus?: { overrides?: { role: string; until?: string }[] }; views: Snapshot["views"] & { agents?: { roles?: { role?: string; name?: string; dailyLimit?: number | null; startsToday?: number | null }[] }; todayFacts?: { failures?: number; failureNote?: string }; activity?: { events?: { verb?: string; ts?: string; t?: string; sentence?: string; detail?: string }[] } } }
         const rows = agentsBody.agents ?? []
         const facts = snap.views.todayFacts
@@ -52,29 +54,27 @@ export function useAgentsData() {
         setRunnerEvents(formatRunnerEvents(activity.map((row) => ({ verb: row.verb, t: row.t || row.ts, sentence: row.sentence, detail: row.detail }))))
         setError(null)
         setLoading(false)
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || reason instanceof ApiError && reason.kind === "aborted") return
-        setError(reason instanceof Error ? reason.message : "Request failed")
+        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        setError(errMsg(reason))
         setLoading(false)
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
-    load()
+    void load()
     return () => { live = false; loadRef.current = null; inFlight?.abort() }
   }, [client, booted])
 
   useEffect(() => {
-    if (!token) return
-    const ctrl = new AbortController()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => { if (event.type === "changed" || event.type === "reset" || event.type === "activity") loadRef.current?.() },
-      onPoll: () => { loadRef.current?.() },
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "activity" || event.type === "poll") void loadRef.current?.()
     })
-    return () => { ctrl.abort() }
-  }, [active.baseUrl, token])
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
+    return () => { off(); job.stop() }
+  }, [])
 
   return { loading, error, agents, summary, fallbacks, overrides, runnerEvents, refresh }
 }

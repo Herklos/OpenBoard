@@ -66,7 +66,7 @@ test("board and task lists open the styled card drawer", async (t) => {
   const page = await openChrome(chrome)
   try {
     const openCard = async (hash: string, selector: string) => {
-      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&${hash}` })
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&${hash}` })
       assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { timeout: 20_000, interval: 50 }), true, selector)
       await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
       const drawerAt = Date.now()
@@ -155,7 +155,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     const openFrom = async (hash: string, selector: string) => {
       navSeq += 1
       const search = `?v=${navSeq}`
-      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&${hash}` })
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy${search}#t=${web.token}&${hash}` })
       assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { search, timeout: 20_000, interval: 50 }), true, selector)
       await page.read(stylesReadySource)
       await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
@@ -237,7 +237,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     }
     assert.equal(returned, true)
     await page.read(`window.__sameDoc = 1; true`)
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=${navSeq}#t=${web.token}&card=${encodeURIComponent("T-1")}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy?v=${navSeq}#t=${web.token}&card=${encodeURIComponent("T-1")}` })
     const hashAt = Date.now()
     let hashed = false
     while (Date.now() - hashAt < 8_000) {
@@ -275,7 +275,7 @@ test("board and task lists open the styled card drawer", async (t) => {
       const motion = getComputedStyle(document.querySelector(".drawer")).animationDuration
       return { failures, motion }
     })()`
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?v=${navSeq}#t=${web.token}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy?v=${navSeq}#t=${web.token}&domain=engineering&dscreen=board` })
     assert.equal(await waitForMounted(page, `Boolean(document.querySelector(".bcard"))`, { search: `?v=${navSeq}`, timeout: 8_000, interval: 40 }), true, "board for contrast")
     await page.read(`document.querySelector(".bcard")?.click(); true`)
     const openAt = Date.now()
@@ -325,7 +325,7 @@ test("a linked card opens in the same drawer and Back returns to the previous ca
     await waitTitle("Linked task")
     await page.read(`([...document.querySelectorAll(".lrow")].find((node) => node.textContent.includes(${JSON.stringify(spec.id)})))?.click(); true`)
     await waitTitle("Linked spec")
-    assert.match(String(await page.read(`location.hash`)), new RegExp(`card=${spec.id}`))
+    assert.match(String(await page.read(`location.href`)), new RegExp(`card=${spec.id}`))
     await page.read(`history.back(); true`)
     await waitTitle("Linked task")
   } finally {

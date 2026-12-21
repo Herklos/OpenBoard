@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
+import { CardDetailSheet } from "../board/CardDetailSheet"
+import { useRouteCard } from "../components/use-route-card"
 import { Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { formatDuration, normalizeStatsSince, type StatsSince } from "./model"
@@ -9,17 +11,17 @@ import { useStatsData } from "./use-product-data"
 const WINDOWS: { id: StatsSince; label: string }[] = [{ id: "7d", label: "7 days" }, { id: "30d", label: "30 days" }]
 const TIME = [["working", "Working"], ["you", "Waiting on you"], ["merge", "Merge"], ["held", "Held"]] as const
 
-export function StatsView() {
-  const { theme } = useTheme()
+export function StatsView() { const { theme } = useTheme()
   const router = useRouter()
   const params = useLocalSearchParams<{ since?: string }>()
   const paramSince = normalizeStatsSince(typeof params.since === "string" ? params.since : undefined)
   const [since, setSince] = useState<StatsSince>("7d")
+  const { cardId, openCard } = useRouteCard("/stats", since === "7d" ? {} : { since })
   useEffect(() => { setSince(paramSince) }, [paramSince])
   const data = useStatsData(since)
   const summary = data.summary
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize }
+  const ink = { color: theme.colors.ink }
+  const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
   const peak = Math.max(1, summary?.dayPeak ?? 1)
   const occMax = Math.max(1, ...(summary?.occupancy ?? [0]))
   const tiles = [
@@ -84,6 +86,7 @@ export function StatsView() {
           <Text style={muted}>{`Max parallel ${summary?.maxParallelText ?? "n/a"}`}</Text>
         </Card>
       </ScrollView>
+      <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
     </View>
   )
 }

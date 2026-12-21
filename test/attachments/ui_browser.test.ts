@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { putBytes } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
+import { drainInbox } from "../../src/inbox.ts"
 import { Board } from "../../src/store.ts"
 import { attachChromePage, findChrome, stylesReadySource, tmpProject, openChromeSocket } from "../helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
@@ -93,7 +94,7 @@ async function openChrome(browser: string) {
   const until = async (expression: string) => {
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
-      if (await read(expression)) return true
+      if (await read(`Boolean(${expression})`)) return true
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     return false
@@ -193,9 +194,31 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     await page.setFile("[data-composer] [data-attach]", [big])
     assert.equal(await page.until(`[...document.querySelectorAll("[data-composer] .att-i")].some((node) => node.textContent.includes("Over 10 MB"))`), true)
     assert.match(String(await page.read(`document.querySelector("#composer-hint")?.textContent || ""`)), /won't be attached/)
-    await page.read(`document.querySelector("[data-composer] [data-s=done] .att-x")?.click(); true`)
-    assert.equal(await page.until(`!document.querySelector("[data-composer] [data-s=done]")`), true)
-    await page.read(`document.querySelector("[data-composer] button[type=submit]")?.closest("form")?.querySelector("button.btn:not(.btn-accent)")?.click(); true`)
+    await page.read(`(() => {
+      const title = document.querySelector("#composer-title")
+      if (title instanceof HTMLInputElement) {
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set
+        setter?.call(title, "Filed with note")
+        title.dispatchEvent(new Event("input", { bubbles: true }))
+      }
+      return true
+    })()`)
+    await page.read(`document.querySelector("[data-composer] button[type=submit]")?.click(); true`)
+    assert.equal(await page.until(`!document.querySelector("[data-composer]")`), true)
+    const drained = Board.open(project.log, loadConfig(boardDir))
+    try { await drainInbox(drained, boardDir) } finally { drained.close() }
+    assert.equal(await page.until(`document.body.innerText.includes("Filed with note")`), true)
+    await page.read(`([...document.querySelectorAll(".bcard")].find((el) => (el.textContent || "").includes("Filed with note")))?.querySelector("[role='button']")?.click(); true`)
+    assert.equal(await page.until(`document.querySelector(".drawer [aria-label='Attachments']") && [...document.querySelectorAll(".drawer .att-i, .drawer .att-th")].some((node) => (node.textContent || "").includes("note.txt"))`), true)
+    const filed = await (await fetch(`http://127.0.0.1:${web.port}/api/view/records?kind=task`, { headers: { Authorization: `Bearer ${web.token}` } })).json() as { items?: { id?: string; title?: string }[] }
+    const created = (filed.items ?? []).find((row) => row.title === "Filed with note")
+    assert.ok(created?.id, "filed card exists")
+    const detail = await (await fetch(`http://127.0.0.1:${web.port}/api/record/${created.id}`, { headers: { Authorization: `Bearer ${web.token}` } })).json() as { attachments?: { name?: string }[] }
+    assert.ok((detail.attachments ?? []).some((file) => file.name === "note.txt"), "attachment persisted on filed card")
+    await page.read(`document.querySelector("[aria-label='Close']")?.click(); true`)
+    assert.equal(await page.until(`!document.querySelector(".drawer")`), true)
+    await page.read(`location.hash = ${JSON.stringify(`#/board&card=${withFile}`)}; true`)
+    assert.equal(await page.until(`document.body.innerText.includes("Has shots")`), true)
     assert.equal(await page.until(`document.querySelector(".drawer [aria-label='Attachments']")`), true)
     assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 2`), true)
     await page.read(`document.querySelector(".att-th")?.click(); true`)
@@ -204,7 +227,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     assert.equal(await page.until(`document.body.innerText.includes("2 of 2")`), true)
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
-    assert.equal(await page.until(`!document.body.innerText.includes("1 of 2") && document.querySelector(".drawer")`), true)
+    assert.equal(await page.until(`!document.querySelector("[data-lightbox], [aria-label='Attachment preview']") && document.querySelector(".drawer")`), true)
     const add = release()
     add.catch(() => undefined)
     await page.setFile(".drawer [data-attach]", [small])
@@ -216,14 +239,17 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 2`), true)
     await page.read(`document.querySelector(".att-c .att-x")?.click(); true`)
     assert.equal(await page.until(`document.querySelector("[data-toast-undo]")`), true)
-    const deadline = Date.now() + 12_000
-    let left = 2
-    while (Date.now() < deadline) {
-      left = Number(await page.read(`document.querySelectorAll(".att-th").length`) ?? 2)
-      if (left === 1 && !(await page.read(`document.querySelector("[data-toast-undo]")`))) break
-      await new Promise((resolve) => setTimeout(resolve, 200))
-    }
-    assert.equal(left, 1)
+    const removedSha = String(await page.read(`document.querySelector("[data-toast-undo]")?.getAttribute("data-toast-undo") || ""`))
+    assert.ok(removedSha)
+    await page.read(`document.querySelector("[aria-label='Close']")?.click(); true`)
+    assert.equal(await page.until(`!document.querySelector(".drawer")`), true)
+    const afterClose = Board.open(project.log, loadConfig(boardDir))
+    try { await drainInbox(afterClose, boardDir) } finally { afterClose.close() }
+    const persisted = await (await fetch(`http://127.0.0.1:${web.port}/api/record/${withFile}`, { headers: { Authorization: `Bearer ${web.token}` } })).json() as { attachments?: { sha256?: string }[] }
+    assert.equal((persisted.attachments ?? []).some((file) => file.sha256 === removedSha), false)
+    await page.read(`location.hash = ${JSON.stringify(`#/board&card=${withFile}`)}; true`)
+    assert.equal(await page.until(`document.querySelector(".drawer [aria-label='Attachments']")`), true)
+    assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 1`), true)
     await page.read(axeSource)
     await page.read(stylesReadySource)
     for (const theme of ["dark", "light"] as const) {

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import {
   applyWebDensity,
@@ -105,4 +106,16 @@ test("settings model parses focus and role search params safely", () => {
   assert.deepEqual(parseSettingsFocus({ focus: "max_sessions_per_day" }), { focus: "daily-limit", role: null })
   assert.deepEqual(parseSettingsFocus({ focus: "usage" }), { focus: "daily-limit", role: null })
   assert.deepEqual(parseSettingsFocus({ focus: "usage.stop.cost" }), { focus: "daily-limit", role: null })
+})
+
+test("native SettingsView restores theme, routing, fallbacks, storage, and links", () => {
+  const native = readFileSync(new URL("../../apps/openboard/src/settings/SettingsView.native.tsx", import.meta.url), "utf8")
+  assert.match(native, /Appearance/)
+  assert.match(native, /Question routing/)
+  assert.match(native, /Model & provider fallbacks/)
+  assert.match(native, /Attachment storage/)
+  assert.match(native, /\/product\/signals/)
+  assert.match(native, /setPreference/)
+  const web = readFileSync(new URL("../../apps/openboard/src/settings/SettingsView.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(web, /if \(!WEB\)/)
 })

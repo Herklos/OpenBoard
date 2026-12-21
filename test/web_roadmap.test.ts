@@ -80,45 +80,60 @@ test("roadmap stage bar, to go, picker and show released", { skip: chromeBrowser
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    await page.send("Page.navigate", { url: web.url })
-    const booted = Date.now() + 30_000
-    while (Date.now() < booted) {
-      if (await page.read(`document.querySelector("[data-screen-name]")?.textContent || ""`)) break
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
-    await page.read(`location.hash = "#/board/roadmap"`)
+    await page.send("Page.navigate", { url: `${web.url.replace("/#t=", "/#/board/roadmap&t=")}` })
     const until = Date.now() + 30_000
-    let titles: string[] = []
+    let text = ""
     while (Date.now() < until) {
-      titles = await page.read(`[...document.querySelectorAll("[data-release]")].map((node) => node.getAttribute("data-release-title"))`) as string[]
-      if (titles?.includes("Now")) break
+      text = String(await page.read(`document.body.innerText`) ?? "")
+      if (text.includes("Now") && text.includes("5 to go") && !text.includes("#t=")) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    assert.deepEqual(titles.filter(Boolean).sort(), ["Later", "Now"])
-    const toGo = await page.read(`document.querySelector("[data-release-title='Now'] [data-togo]")?.textContent`) as string
-    assert.equal(toGo?.trim(), "5 to go")
-    const legend = await page.read(`document.querySelector("[data-release-title='Now'] [data-stage-legend]")?.textContent`) as string
-    assert.match(legend, /1 done/)
-    assert.match(legend, /1 review/)
-    assert.match(legend, /1 running/)
-    assert.match(legend, /1 ready/)
-    assert.match(legend, /1 needs you/)
-    assert.match(legend, /1 draft/)
-    const hiddenCount = await page.read(`document.querySelector("[data-released-count]")?.textContent`) as string
-    assert.equal(hiddenCount?.trim(), "1")
-    assert.equal(await page.read(`document.querySelector("[data-release-title='Shipped']")`), null)
-    await page.read(`document.querySelector("[data-show-released]").click()`)
-    const shown = await page.read(`[...document.querySelectorAll("[data-release-title]")].map((node) => node.getAttribute("data-release-title"))`) as string[]
-    assert.ok(shown.includes("Shipped"))
-    assert.match(String(await page.read(`location.hash`)), /released=1/)
-    await page.read(`document.querySelector("[data-release-pick='${seeded.later.id}']").click()`)
-    const filtered = await page.read(`[...document.querySelectorAll("[data-release] [data-release-title], [data-release-title]")].map((node) => node.getAttribute("data-release-title"))`) as string[]
-    const rows = await page.read(`[...document.querySelectorAll("[data-release]")].map((node) => node.getAttribute("data-release-title"))`) as string[]
-    assert.deepEqual(rows, ["Later"])
-    assert.match(String(await page.read(`location.hash`)), new RegExp(`release=${seeded.later.id}`))
+    assert.match(text, /Now/)
+    assert.match(String(await page.read(`[...document.querySelectorAll("[data-release-card]")].map((node) => node.innerText).join("\\n")`)), /Later/)
+    assert.doesNotMatch(text, /Shipped/)
+    assert.match(text, /5 to go/)
+    assert.match(text, /Done 1/)
+    assert.match(text, /Review 1/)
+    assert.match(text, /Running 1/)
+    assert.match(text, /Ready 1/)
+    assert.match(text, /Needs me 1/)
+    assert.match(text, /Draft 1/)
+    assert.match(text, /Show released \(1\)/)
+    await page.read(`[...document.querySelectorAll("[role='switch']")].find((el) => (el.innerText || "").includes("Show released"))?.click()`)
+    const shownAt = Date.now() + 8_000
+    let shown = ""
+    while (Date.now() < shownAt) {
+      shown = String(await page.read(`document.body.innerText + " " + location.search`) ?? "")
+      if (shown.includes("Shipped") && shown.includes("released=1")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.match(shown, /Shipped/)
+    assert.match(shown, /released=1/)
+    await page.read(`[...document.querySelectorAll("[role='radio']")].find((el) => (el.innerText || "").startsWith("Later"))?.click()`)
+    const filteredAt = Date.now() + 8_000
+    let filtered = ""
+    while (Date.now() < filteredAt) {
+      filtered = String(await page.read(`document.body.innerText + " " + location.search`) ?? "")
+      if (filtered.includes(`release=${seeded.later.id}`) && /\bLater\b/.test(filtered) && !filtered.includes("Done card")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.match(filtered, new RegExp(`release=${seeded.later.id}`))
+    assert.match(filtered, /\bLater\b/)
+    assert.doesNotMatch(filtered, /Done card/)
+    assert.doesNotMatch(filtered, /Needs card/)
     await page.read(axeSource)
     for (const theme of ["dark", "light"] as const) {
-      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
+      const paint = theme === "dark" ? "rgb(13, 17, 23)" : "rgb(246, 247, 249)"
+      const ink = theme === "dark" ? "rgb(230, 237, 243)" : "rgb(20, 24, 31)"
+      const paintedAt = Date.now() + 3_000
+      let painted = false
+      while (Date.now() < paintedAt) {
+        painted = Boolean(await page.read(`getComputedStyle(document.body).backgroundColor === ${JSON.stringify(paint)} && getComputedStyle(document.body).color === ${JSON.stringify(ink)}`))
+        if (painted) break
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      assert.equal(painted, true, `${theme} rendered`)
       for (const width of [1440, 820, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
         await new Promise((resolve) => setTimeout(resolve, 40))

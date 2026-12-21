@@ -96,9 +96,10 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     })()`
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
-    await ready(page, `document.querySelector("h1")?.textContent?.includes("Home")`)
+    await ready(page, `location.pathname === "/home" && document.querySelector("h1")?.textContent?.includes("Home")`)
     await page.read(`sessionStorage.removeItem("openboard-list-hint"); true`)
     await page.read(key("?"))
+    await ready(page, `Boolean(document.querySelector(".dialog"))`)
     const sheet = await page.read(`(() => {
       const dialog = document.querySelector(".dialog")
       const text = dialog?.innerText ?? ""
@@ -175,10 +176,22 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Export CSV")
     await page.read(key("k"))
     assert.equal(await page.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`), "Filter chips")
-    await page.read(key("Enter"))
+    const realEnter = async () => {
+      await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r", unmodifiedText: "\r" })
+      await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 })
+    }
+    await page.read(`document.activeElement?.blur(); true`)
+    await realEnter()
+    assert.equal(await page.read(`Boolean(document.querySelector(".drawer"))`), false)
+    await page.read(`(() => { const b = document.createElement("button"); b.type = "button"; b.dataset.testCardAct = "1"; b.onclick = () => { b.dataset.clicked = "1" }; document.querySelector(".bcard[aria-current='true']")?.appendChild(b); b.focus(); return true })()`)
+    await realEnter()
+    assert.equal(await page.read(`document.querySelector("[data-test-card-act]")?.dataset.clicked`), "1")
+    assert.equal(await page.read(`Boolean(document.querySelector(".drawer"))`), false)
+    await page.read(`document.querySelector("[data-test-card-act]")?.remove(); document.querySelector(".bcard[aria-current='true'] a.st")?.focus(); true`)
+    await realEnter()
     await ready(page, `Boolean(document.querySelector(".drawer"))`)
-    await ready(page, `location.hash.includes("card=")`)
-    await page.read(`location.hash = "#domain=engineering&dscreen=board"; true`)
+    await ready(page, `location.hash.includes("card=") || location.search.includes("card=")`)
+    await page.read(`document.querySelector(".drawer [aria-label='Close']")?.click(); true`)
     await ready(page, `!document.querySelector(".drawer")`)
     await page.read(key("j"))
     assert.equal(await page.read(`document.querySelector(".list-hint")?.textContent ?? ""`), "")
@@ -210,10 +223,25 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
 
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.read(`sessionStorage.removeItem("ob-coarse"); location.hash = "#screen=home"; location.reload(); true`)
-    await ready(page, `document.querySelector("h1")?.textContent?.includes("Home")`)
+    await ready(page, `location.pathname === "/home" && document.querySelector("h1")?.textContent?.includes("Home")`)
     await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
     const fineMore = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim()).join("|")`) ?? "")
-    assert.equal(fineMore, "Activity|Stats|Settings")
+    assert.equal(fineMore, "Home|Product|Activity|Stats|Settings")
+    assert.equal(await page.read(`document.querySelector("[aria-label='More']")?.getAttribute("aria-expanded")`), "true")
+    assert.equal(await page.read(`document.querySelector("[aria-label='More']")?.getAttribute("aria-haspopup")`), "menu")
+    const checked = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim() + ":" + node.getAttribute("aria-checked")).join("|")`) ?? "")
+    assert.equal(checked, "Home:true|Product:false|Activity:false|Stats:false|Settings:false")
+    const menuInside = await page.read(`(() => {
+      const height = window.innerHeight
+      const items = [...document.querySelectorAll("[role='menuitemradio']")]
+      return items.length > 0 && items.every((node) => {
+        const rect = node.getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= height && rect.width > 0 && rect.height > 0
+      })
+    })()`)
+    assert.equal(menuInside, true)
+    await page.read(key("Escape"))
+    assert.equal(await page.read(`document.querySelector("[role='menu']") === null && document.activeElement?.getAttribute("aria-label") === "More" && document.querySelector("[aria-label='More']")?.getAttribute("aria-expanded") === "false"`), true)
     assert.equal(fineMore.includes("Agents"), false)
     assert.equal(/theme/i.test(fineMore), false)
     assert.equal(fineMore.includes("Keyboard shortcuts"), false)
@@ -222,6 +250,66 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
   } finally {
     await page.close()
     await web.close()
+  }
+})
+
+test("phone More menu keeps arrow keys off the board", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  board.file({ kind: "spec_row", title: "Alpha draft" }, "planner")
+  board.file({ kind: "spec_row", title: "Beta draft" }, "planner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  const press = async (keyName: string, code: string, vk: number) => {
+    const enter = keyName === "Enter" ? { text: "\r", unmodifiedText: "\r" } : {}
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, ...enter })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk })
+  }
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
+    await ready(page, `document.querySelectorAll(".bcard").length >= 2 && Boolean(document.querySelector("[aria-label='More']"))`)
+    await page.read(`document.querySelector("[aria-label='More']").focus(); true`)
+    await press("Enter", "Enter", 13)
+    await ready(page, `document.activeElement?.getAttribute("role") === "menuitemradio"`)
+    const first = String(await page.read(`document.activeElement?.textContent?.trim() || ""`))
+    await press("ArrowDown", "ArrowDown", 40)
+    const next = String(await page.read(`document.activeElement?.textContent?.trim() || ""`))
+    assert.equal(await page.read(`document.activeElement?.getAttribute("role")`), "menuitemradio")
+    assert.notEqual(next, first)
+    assert.equal(await page.read(`document.activeElement?.closest(".bcard") === null`), true)
+    await press("Escape", "Escape", 27)
+    await ready(page, `document.querySelector("[role='menu']") === null && document.activeElement?.getAttribute("aria-label") === "More"`)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("phone bottom nav stays on screen at 500px", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 500, height: 800, deviceScaleFactor: 1, mobile: true })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await ready(page, `Boolean(document.querySelector("nav.bottom"))`)
+    const visible = await page.read(`(() => {
+      const nav = document.querySelector("nav.bottom")
+      if (!nav) return false
+      const rect = nav.getBoundingClientRect()
+      return getComputedStyle(nav).display !== "none" && rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.left >= 0 && rect.bottom <= window.innerHeight && rect.right <= window.innerWidth
+    })()`)
+    assert.equal(visible, true)
+  } finally {
+    await page.close()
   }
 })
 
@@ -241,7 +329,7 @@ test("narrow board keys stay in the visible column and switch it", { skip: chrom
     const column = `(() => {
       const on = document.querySelector(".bcol.is-on, .bcol-fold.is-on")
       const current = document.querySelector(".bcard[aria-current='true']")
-      const pressed = document.querySelector("[data-col-switch] [aria-pressed='true']")
+      const pressed = document.querySelector("[data-col-switch] [aria-selected='true'], [data-col-switch] [aria-pressed='true']")
       return {
         stage: on?.getAttribute("data-stage") ?? "",
         title: current?.querySelector(".bcard-title")?.textContent?.trim() ?? "",

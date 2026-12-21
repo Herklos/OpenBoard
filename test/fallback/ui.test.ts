@@ -368,7 +368,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    assert.equal(await page.until(`document.querySelector("#stall")`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("#stall"))`), true)
     await page.read(axeSource)
     await page.read(`localStorage.setItem("openboard-scheme", "dark"); document.documentElement.dataset.theme = "dark"; true`)
     const primary = await page.read(`(() => {
@@ -380,7 +380,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.match(banner, /builder has 2 fallbacks/)
     assert.doesNotMatch(banner, /every fallback failed|has no fallback models/)
     await page.read(`document.querySelector("#stall .stall-acts .btn-accent").click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-switch-model] [aria-disabled='true']")`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-switch-model] [aria-disabled='true']"))`), true)
     await axe("desktop dark")
     await page.read(`localStorage.setItem("openboard-scheme", "light"); document.documentElement.dataset.theme = "light"; true`)
     await axe("desktop light")
@@ -439,16 +439,16 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     applied.close()
     lock = acquireLock(join(project.dir, ".board", "log"))
 
-    assert.equal(await page.until('document.querySelector("#switch-model")'), true)
+    assert.equal(await page.until('Boolean(document.querySelector("#switch-model"))'), true)
     await page.read('document.querySelector("#switch-model").click(); true')
-    assert.equal(await page.until('document.querySelector("[data-switch-model]")'), true)
+    assert.equal(await page.until('Boolean(document.querySelector("[data-switch-model]"))'), true)
     await page.read('location.hash = "#/settings"; true')
-    assert.equal(await page.until('document.querySelector("[data-fallback-settings]")'), true)
+    assert.equal(await page.until('Boolean(document.querySelector("[data-fallback-settings]"))'), true)
     assert.equal(await page.read('!document.querySelector("[data-switch-model]")'), true)
     await page.read('location.hash = "#/"; true')
-    assert.equal(await page.until('document.querySelector("#stall .stall-acts .btn-accent")'), true)
+    assert.equal(await page.until('Boolean(document.querySelector("#stall .stall-acts .btn-accent"))'), true)
     await page.read(`location.hash = "#/settings"; true`)
-    assert.equal(await page.until(`document.querySelector("[data-fallback-settings]")`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-fallback-settings]"))`), true)
     const settings = await page.read(`document.querySelector("[data-fallback-settings]")?.innerText || ""`) as string
     assert.match(settings, /Default chain/i)
     assert.match(settings, /azure\/gpt-5/)
@@ -464,7 +464,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))
       return true
     })()`)
-    assert.equal(await page.until(`document.querySelector("[data-fallback-settings] [role=option][aria-selected='true']")`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-fallback-settings] [role=option][aria-selected='true']"))`), true)
     await page.read(`document.querySelector("[data-fallback-settings] [data-fallback-add-btn]")?.click(); true`)
     assert.equal(await page.until(`/openai\\/gpt-5-codex/.test(document.querySelector("[data-fallback-settings]")?.innerText || "")`), true)
     await page.read(`(() => {
@@ -477,7 +477,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     })()`)
     assert.equal(await page.until(`document.querySelector("[data-fallback-settings] input[name='add-model']")?.value === "openai/gpt-5"`), true)
     await page.read(`document.querySelector("[data-fallback-settings] [data-fallback-add-btn]")?.click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-fallback-settings] [data-model='openai/gpt-5']")`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-fallback-settings] [data-model='openai/gpt-5']"))`), true)
     const ends = await page.read(`(() => {
       const rows = [...document.querySelectorAll("[data-fallback-settings] .fb-chain .fb-row[data-model]")]
       const first = rows[0]
@@ -529,17 +529,17 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.equal(await page.until(`document.activeElement?.id === "fallback-role-btn-reviewer"`), true)
 
     await page.read(`location.hash = "#/agents"; true`)
-    assert.equal(await page.until(`document.querySelector("[data-fallback-link]")`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-fallback-link]"))`), true)
     const link = await page.read(`(() => { const node = document.querySelector("[data-fallback-link][href*='role=builder']"); let box = node && node.parentElement; while (box && box.tagName !== "BUTTON" && box.getAttribute("role") !== "link") box = box.parentElement; return { text: (node && node.textContent || "").trim(), href: node ? node.getAttribute("href") || "" : "", nested: Boolean(box) } })()`) as { text: string; href: string; nested: boolean }
     assert.equal(link.nested, false)
     assert.match(link.text, /^\+\d+ fallbacks ›$/)
     await page.read(`document.querySelector("[data-fallback-link]").click(); true`)
-    assert.equal(await page.until(`location.hash.includes("focus=fallbacks") && location.hash.includes("role=builder")`), true)
+    assert.equal(await page.until(`(location.hash.includes("focus=fallbacks") && location.hash.includes("role=builder")) || (location.pathname.includes("/settings") && location.search.includes("focus=fallbacks") && location.search.includes("role=builder"))`), true)
 
     await page.read(`document.documentElement.dataset.nav = "old"; true`)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?reload=1#t=${web.token}` })
-    assert.equal(await page.until(`document.documentElement.dataset.nav !== "old" && document.querySelector("#stall .stall-fallback")`), true)
+    assert.equal(await page.until(`document.documentElement.dataset.nav !== "old" && Boolean(document.querySelector("#stall .stall-fallback"))`), true)
     const resumeFace = await page.read(`(() => {
       const button = [...document.querySelectorAll("#stall .stall-acts button")].find((node) => node.querySelector(".stall-short"))
       if (!button) return null
@@ -564,7 +564,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.ok(fallbackLine.others.every((display) => display === "none"))
     await page.read(axeSource)
     await page.read(`document.querySelector("#stall .stall-acts .btn-accent").click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-switch-model][aria-modal='true'] [role=option]")`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-switch-model][aria-modal='true'] [role=option]"))`), true)
     const targets = await page.read(`(() => {
       const sheet = document.querySelector("[data-switch-model]")
       const options = [...sheet.querySelectorAll("[role=option]")].map((node) => node.getBoundingClientRect().height)
@@ -586,7 +586,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
       document.querySelector("#switch-model").click()
       return true
     })()`)
-    assert.equal(await page.until(`document.querySelector("#switch-model")?.getAttribute("aria-expanded") === "true" && document.querySelector("[data-switch-model] [role=alert]")`), true)
+    assert.equal(await page.until(`document.querySelector("#switch-model")?.getAttribute("aria-expanded") === "true" && Boolean(document.querySelector("[data-switch-model] [role=alert]"))`), true)
     const failedSwitch = await page.read(`(() => ({ filter: document.activeElement?.getAttribute("placeholder") || "", alert: document.querySelector("[data-switch-model] [role=alert]")?.textContent || "" }))()`) as { filter: string; alert: string }
     assert.match(failedSwitch.filter, /Filter/)
     assert.match(failedSwitch.alert, /Couldn't load models/)

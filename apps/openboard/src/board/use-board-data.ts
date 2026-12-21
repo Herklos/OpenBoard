@@ -1,15 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, subscribeLive, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
+import { ApiError, type BoardPayload, type BoardQuery, type CardEvent, type RoadmapPayload } from "@openboard/api"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { actionErrorMessage, createActionGuard, fetchOlderCardEvents, mergeCardEvents, timelineAfterEventsPage } from "./card-model"
 import { useInstances } from "../instances/context"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed"
-}
-
-function ignored(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "aborted"
-}
 
 function liveCardEvent(value: unknown, cardId: string): CardEvent | null {
   if (!value || typeof value !== "object") return null
@@ -18,23 +11,29 @@ function liveCardEvent(value: unknown, cardId: string): CardEvent | null {
   return value as CardEvent
 }
 
-export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload | null; loading: boolean; error: string | null; refresh: () => void } {
-  const { client, token, active, booted } = useInstances()
-  const [data, setData] = useState<BoardPayload | null>(null)
+type Resource<T> = { data: T | null; loading: boolean; error: string | null; refresh: () => void }
+
+function useTokenResource<T>(
+  booted: boolean,
+  token: string | null | undefined,
+  loadFn: (signal: AbortSignal) => Promise<T>,
+  deps: unknown[],
+  resetKey?: string,
+): Resource<T> {
+  const [data, setData] = useState<T | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => void | Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
-  const { scope, q, epic, agent, type, blocked, done } = query
-  const key = `${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
-  const lastKeyRef = useRef(key)
+  const lastKeyRef = useRef(resetKey)
 
   useEffect(() => {
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    if (lastKeyRef.current !== key) {
-      lastKeyRef.current = key
+    if (resetKey !== undefined && lastKeyRef.current !== resetKey) {
+      lastKeyRef.current = resetKey
       setData(null)
     }
     if (!booted) {
@@ -50,123 +49,51 @@ export function useBoardData(query: Required<BoardQuery>): { data: BoardPayload 
       return () => { live = false }
     }
     setLoading(true)
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      client.getBoard({ scope, q, epic, agent, type, blocked, done, signal: request.signal }).then((next) => {
-        if (!live || id !== reqId) return
+      return loadFn(request.signal).then((next) => {
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         setData(next)
         setError(null)
         setLoading(false)
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        setError(errMsg(reason))
         setLoading(false)
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
     load()
-    return () => {
-      live = false
-      loadRef.current = null
-      inFlight?.abort()
-    }
-  }, [client, token, booted, scope, q, epic, agent, type, blocked, done, key])
+    return () => { live = false; loadRef.current = null; inFlight?.abort() }
+  }, [booted, token, resetKey, ...deps])
 
+  useEffect(() => subscribeBoardLive((event) => {
+    if (event.type === "changed" || event.type === "poll") void loadRef.current?.()
+  }), [])
   useEffect(() => {
-    if (!token) return
-    const ctrl = new AbortController()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset") loadRef.current?.()
-      },
-      onPoll: () => {
-        loadRef.current?.()
-      },
-    })
-    return () => {
-      ctrl.abort()
-    }
-  }, [active.baseUrl, token])
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
+    return () => job.stop()
+  }, [])
 
   return { data, loading, error, refresh }
 }
 
-export function useRoadmapData(): { data: RoadmapPayload | null; loading: boolean; error: string | null; refresh: () => void } {
-  const { client, token, active, booted } = useInstances()
-  const [data, setData] = useState<RoadmapPayload | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
-  const refresh = useCallback(() => { loadRef.current?.() }, [])
+export function useBoardData(query: Required<BoardQuery>): Resource<BoardPayload> {
+  const { client, token, booted } = useInstances()
+  const { scope, q, epic, agent, type, blocked, done } = query
+  const key = `${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
+  return useTokenResource(booted, token, (signal) => client.getBoard({ scope, q, epic, agent, type, blocked, done, signal }), [client, scope, q, epic, agent, type, blocked, done, key], key)
+}
 
-  useEffect(() => {
-    const ctrl = new AbortController()
-    let live = true
-    let reqId = 0
-    let inFlight: AbortController | null = null
-    if (!booted) {
-      setLoading(true)
-      loadRef.current = null
-      return () => {
-        live = false
-        ctrl.abort()
-      }
-    }
-    if (!token) {
-      setData(null)
-      setError("This link has expired")
-      setLoading(false)
-      loadRef.current = null
-      return () => {
-        live = false
-        ctrl.abort()
-      }
-    }
-    setLoading(true)
-    const load = () => {
-      const id = ++reqId
-      inFlight?.abort()
-      const request = new AbortController()
-      inFlight = request
-      client.getRoadmap({ signal: request.signal }).then((next) => {
-        if (!live || id !== reqId) return
-        setData(next)
-        setError(null)
-        setLoading(false)
-      }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
-        setLoading(false)
-      })
-    }
-    loadRef.current = load
-    load()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset") load()
-      },
-      onPoll: () => {
-        load()
-      },
-    })
-    return () => {
-      live = false
-      loadRef.current = null
-      ctrl.abort()
-      inFlight?.abort()
-    }
-  }, [client, token, booted, active.baseUrl])
-
-  return { data, loading, error, refresh }
+export function useRoadmapData(): Resource<RoadmapPayload> {
+  const { client, token, booted } = useInstances()
+  return useTokenResource(booted, token, (signal) => client.getRoadmap({ signal }), [client])
 }
 
 export type CardDetailModel = {
@@ -179,11 +106,11 @@ export type CardDetailModel = {
   busy: string | null
   refresh: () => void
   loadOlder: () => void
-  runAction: (payload: Record<string, unknown>) => Promise<boolean>
+  runAction: (payload: Record<string, unknown>) => Promise<{ ok: boolean; status?: number }>
 }
 
 export function useCardDetail(cardId: string | null): CardDetailModel {
-  const { client, token, active } = useInstances()
+  const { client, token } = useInstances()
   const [status, setStatus] = useState<CardDetailModel["status"]>(cardId ? "loading" : "idle")
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [events, setEvents] = useState<CardEvent[]>([])
@@ -199,12 +126,13 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const errorRef = useRef(error)
   const actionGuard = useRef(createActionGuard(cardId))
   const activeCardRef = useRef(cardId)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
+  const seenCardRef = useRef(cardId)
   eventsRef.current = events
   truncatedRef.current = truncated
   errorRef.current = error
-  const loadRef = useRef<((initial?: boolean) => void) | null>(null)
   activeCardRef.current = cardId
-  const seenCardRef = useRef(cardId)
   if (seenCardRef.current !== cardId) {
     seenCardRef.current = cardId
     actionGuard.current.align(cardId)
@@ -235,15 +163,17 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       setError(null)
       return
     }
-    const ctrl = new AbortController()
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = (initial?: boolean) => {
+    let first = true
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const reqCtrl = new AbortController()
       inFlight = reqCtrl
+      const initial = first && !asRecovery
+      first = false
       if (initial) {
         setStatus("loading")
         setActionError(null)
@@ -259,14 +189,17 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         if (!live || id !== reqId || !recordDone || !eventsDone) return
         setError(hideEventsError ? recordMsg : recordMsg ?? eventsMsg)
       }
-      client.getRecord(cardId, { signal: reqCtrl.signal }).then((nextRecord) => {
-        if (!live || id !== reqId) return
+      type Part = { ok?: 1; miss?: 1; err?: unknown }
+      const skip: Part = {}
+      const recordP = client.getRecord(cardId, { signal: reqCtrl.signal }).then((nextRecord): Part => {
+        if (!live || id !== reqId) return skip
         recordDone = true
         setRecord(nextRecord)
         setStatus("ready")
         settleError()
-      }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
+        return { ok: 1 }
+      }).catch((reason: unknown): Part => {
+        if (!live || id !== reqId || aborted(reason)) return skip
         recordDone = true
         if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
           hideEventsError = true
@@ -274,15 +207,17 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
           setRecord(null)
           setError(null)
           settleError()
-          return
+          return { miss: 1 }
         }
-        recordMsg = message(reason)
+        recordMsg = errMsg(reason)
         setError(recordMsg)
-        if (initial) setStatus((prev) => (prev === "ready" ? prev : "error"))
+        setStatus((prev) => (prev === "ready" ? prev : "error"))
         settleError()
+        if (initial && live && id === reqId) window.setTimeout(() => { if (live && id === reqId) void load(false) }, 250)
+        return { err: reason }
       })
-      client.getCardEvents(cardId, { signal: reqCtrl.signal }).then((page) => {
-        if (!live || id !== reqId) return
+      const eventsP = client.getCardEvents(cardId, { signal: reqCtrl.signal }).then((page): Part => {
+        if (!live || id !== reqId) return skip
         eventsDone = true
         const nextTimeline = timelineAfterEventsPage(
           { events: eventsRef.current, truncated: truncatedRef.current, error: errorRef.current },
@@ -292,43 +227,46 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         setEvents(nextTimeline.events)
         setTruncated(nextTimeline.truncated)
         settleError()
-      }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
+        return { ok: 1 }
+      }).catch((reason: unknown): Part => {
+        if (!live || id !== reqId || aborted(reason)) return skip
         eventsDone = true
-        eventsMsg = message(reason)
+        eventsMsg = errMsg(reason)
         if (initial) setTruncated(false)
         if (!hideEventsError) setError((prev) => recordMsg ?? prev ?? eventsMsg)
         settleError()
+        return { err: reason }
+      })
+      return Promise.all([recordP, eventsP]).then(([rec, ev]) => {
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
+        settleError()
+        if (rec.miss || (rec.ok && ev.ok)) { notifyRecovered(jobIdRef.current); return }
+        if (asRecovery) throw rec.err ?? ev.err ?? new Error("recovery failed")
       })
     }
     loadRef.current = load
-    load(true)
-    if (token) {
-      void subscribeLive({
-        baseUrl: active.baseUrl,
-        token,
-        signal: ctrl.signal,
-        onEvent: (event) => {
-          if (event.type === "event") {
-            const row = liveCardEvent(event.event, cardId)
-            if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
-            return
-          }
-          if (event.type === "reset" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
-        },
-        onPoll: () => { load(false) },
-      })
-    }
+    void load(false)
+    const offLive = token ? subscribeBoardLive((event) => {
+      if (event.type === "event") {
+        const row = liveCardEvent(event.event, cardId)
+        if (row) setEvents((prev) => mergeCardEvents(prev, [row]))
+        return
+      }
+      if (event.type === "poll" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) void load(false)
+    }) : () => {}
+    const job = token ? registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve()) : null
+    if (job) jobIdRef.current = job.id
     return () => {
       live = false
       loadRef.current = null
-      ctrl.abort()
       inFlight?.abort()
       olderCtrlRef.current?.abort()
+      offLive()
+      job?.stop()
     }
-  }, [client, token, active.baseUrl, cardId])
+  }, [client, token, cardId])
 
-  const refresh = useCallback(() => { loadRef.current?.(status !== "ready") }, [status])
+  const refresh = useCallback(() => { void loadRef.current?.(false) }, [])
 
   const loadOlder = useCallback(() => {
     if (!cardId || !truncated) return
@@ -347,32 +285,31 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       setTruncated(result.hasMore)
       olderAfterRef.current = result.nextAfter ?? 0
     }).catch((reason: unknown) => {
-      if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
-      if (ignored(reason)) return
-      setActionError(message(reason))
+      if (ctrl.signal.aborted || activeCardRef.current !== cardId || aborted(reason)) return
+      setActionError(errMsg(reason))
     })
   }, [client, cardId, truncated])
 
   const runAction = useCallback(async (payload: Record<string, unknown>) => {
     const startedFor = actionGuard.current.start(activeCardRef.current)
-    if (!startedFor) return false
+    if (!startedFor) return { ok: false }
     setBusy(typeof payload.action === "string" ? payload.action : "action")
     setActionError(null)
     const current = () => activeCardRef.current === startedFor
     try {
       const result = await client.postAction(payload)
-      if (!current()) return false
+      if (!current()) return { ok: false }
       const failed = actionErrorMessage(result)
       if (failed) {
         setActionError(failed)
-        return false
+        return { ok: false, status: result.status }
       }
       loadRef.current?.(false)
-      return true
+      return { ok: true, status: result.status }
     } catch (reason) {
-      if (!current()) return false
-      setActionError(message(reason))
-      return false
+      if (!current()) return { ok: false }
+      setActionError(errMsg(reason))
+      return { ok: false }
     } finally {
       actionGuard.current.finish(startedFor, activeCardRef.current)
       if (current()) setBusy(null)

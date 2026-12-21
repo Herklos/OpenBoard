@@ -6,15 +6,13 @@ import { decisionStatusLabel, decisionTone, type DecisionFilter } from "./model"
 
 const FILTERS: DecisionFilter[] = ["all", "needs", "decided", "superseded"]
 
-export function DecisionsSection({ status, counts, items, onStatus, onOpen }: {
-  status: DecisionFilter
+export function DecisionsSection({ status, counts, items, onStatus, onOpen }: { status: DecisionFilter
   counts: Record<string, number>
   items: DecisionItem[]
   onStatus: (status: DecisionFilter) => void
   onOpen: (id: string) => void
-}) {
-  const { theme } = useTheme()
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans }
+}) { const { theme } = useTheme()
+  const muted = { color: theme.colors.ink2 }
   return (
     <View style={{ gap: theme.space[2] }}>
       <View accessibilityLabel="Decision status" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>

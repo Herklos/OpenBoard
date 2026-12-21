@@ -1,0 +1,32 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+
+const orch = readFileSync(new URL("../../apps/openboard/src/components/shell/Orchestrator.tsx", import.meta.url), "utf8")
+const shell = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
+const search = readFileSync(new URL("../../apps/openboard/src/components/shell/SearchDialog.tsx", import.meta.url), "utf8")
+const board = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
+const dialog = readFileSync(new URL("../../apps/openboard/src/components/ui/dialog.tsx", import.meta.url), "utf8")
+
+test("orchestrator checks res.ok, guards in-flight send/act, and shows role=alert errors", () => {
+  assert.match(orch, /!res\.ok/)
+  assert.match(orch, /role="alert"/)
+  assert.match(orch, /sending/)
+  assert.match(orch, /acting/)
+  assert.match(orch, /setDraft\(""\)/)
+  assert.match(orch, /Could not send/)
+  assert.match(orch, /actionErrorMessage/)
+  assert.match(orch, /subscribeBoardLive/)
+  assert.doesNotMatch(orch, /setTimeout\(\(\) => window\.clearInterval\(timer\), 4000\)/)
+})
+
+test("shell exposes a visible orchestrator opener and routes help through Dialog", () => {
+  assert.match(shell, /ask-bar/)
+  assert.match(shell, /aria-label="Ask the orchestrator"/)
+  assert.match(shell, /data-slot="orchestrator"/)
+  assert.match(shell, /<Dialog open=\{panel === "help"/)
+  assert.match(search, /<Dialog open=\{open/)
+  assert.match(dialog, /dialog-back/)
+  assert.match(dialog, /layers/)
+  assert.match(board, /role="dialog"/)
+})

@@ -54,7 +54,7 @@ test("stall strip, agents pill, needs stuck rows and loop-parked cards", { skip:
   const page = await openChrome(browser, "stall-visibility")
   try {
     const localHm = await page.read(`(() => { const d = new Date("2026-12-09T18:00:00.000Z"); return String(d.getHours()).padStart(2,"0") + ":" + String(d.getMinutes()).padStart(2,"0") })()`)
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("#stall")`), true)
     await page.read(axeSource)
     for (const width of [1280, 390]) {
@@ -226,7 +226,7 @@ test("paused stall strip is info and daily_limit stays axe-clean", { skip: skip(
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser, "stall-tones")
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("#stall")`), true)
     await page.read(axeSource)
     const paused = await page.read(`(() => {

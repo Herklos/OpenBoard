@@ -34,11 +34,25 @@ async function loadedContextText(page: Awaited<ReturnType<typeof openChrome>>) {
   return text
 }
 
+function withNonce(url: string, nonce: string): string {
+  const search = `?v=${nonce}`
+  if (url.includes("/legacy#")) return url.replace("/legacy#", `/legacy${search}#`)
+  if (url.includes("/product/context#")) return url.replace("/product/context#", `/product/context${search}#`)
+  if (/\/product\/context(\?|$)/.test(url) && !url.includes("?v=")) {
+    return url.replace("/product/context", `/product/context${search}`)
+  }
+  if (url.includes("/#")) return url.replace("/#", `/${search}#`)
+  return url
+}
+
 async function show(page: Awaited<ReturnType<typeof openChrome>>, url: string, theme: "dark" | "light", nonce = "1", allowRetry = true) {
   const search = `?v=${nonce}`
-  await page.send("Page.navigate", { url: url.replace("/#", `/${search}#`) })
-  const check = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return document.querySelector("h1")?.textContent === "Product" && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && Boolean(document.querySelector("[data-context]")) && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
-  assert.equal(await waitForMounted(page, check, { search, timeout: 20_000, interval: 80, allowRetry }), true, `context ${theme}`)
+  const legacy = url.includes("/legacy")
+  await page.send("Page.navigate", { url: withNonce(url, nonce) })
+  // Expo hash-boot rewrites /#t=…&dscreen=context to /product/context?domain=…&v=…, so only
+  // legacy pages keep an exact ?v= nonce search for waitForMounted.
+  const check = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return document.querySelector("h1")?.textContent === "Product" && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && Boolean(document.querySelector("[data-context]")) && document.querySelector("main")?.getAttribute("data-dim") !== "true"${legacy ? "" : ` && location.pathname === "/product/context"`} })()`
+  assert.equal(await waitForMounted(page, check, { ...(legacy ? { search } : {}), timeout: 20_000, interval: 80, allowRetry }), true, `context ${theme}`)
   await page.read(stylesReadySource)
   assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `context ${theme} theme`)
 }
@@ -64,7 +78,7 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
         const text = await loadedContextText(page)
         assert.match(text, /No context yet/)
         assert.match(text, /Not saved yet/)
-        assert.equal(await page.read(`document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none"`), width < 480)
+        assert.equal(await page.read(`Boolean(document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none")`), width < 480)
         assert.deepEqual(await axe(), [], `${theme} ${width} empty`)
       }
     }
@@ -159,12 +173,12 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
     const boardDir = join(project.dir, ".board")
     const waitInbox = () => waitFor(async () => existsSync(inbox) && readdirSync(inbox).some((name) => name.endsWith(".json")), { timeout: 10_000, interval: 50 })
     assert.equal(await waitInbox(), true)
+    const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try { await drainInbox(board, boardDir) } finally { board.close() }
     await waitFor(async () => Boolean(await page.read(`window.__saveState?.receipt`)), { timeout: 10_000, interval: 30 })
     const receipt = await page.read(`window.__saveState?.receipt`) as { text: string; role: string } | null
     assert.equal(receipt?.role, "status")
     assert.match(receipt?.text ?? "", /^Saved · \d{2}:\d{2}$/)
-    const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
-    try { await drainInbox(board, boardDir) } finally { board.close() }
     assert.equal(readContext(boardDir).pitch, "Round trip")
     let saved = ""
     await waitFor(async () => {
@@ -202,10 +216,10 @@ test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChr
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-        await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, theme)
+        await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, theme, `ro-${theme}-${width}`)
         const text = await loadedContextText(page)
         assert.match(text, /Read-only link: this page was opened with --read-only\./)
-        assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']")`), null)
+        assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']") == null`), true)
         await page.read(stylesReadySource)
         await page.read(axeSource)
         const violations = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
@@ -252,7 +266,7 @@ test("save stays disabled until the first context load finishes", { skip: chrome
     })()` })
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark", "1", false)
-    assert.equal(await waitFor(async () => Number(await page.read(`window.__contextHeld || 0`)) === 1 && Boolean(await page.read(`document.querySelector('[aria-label="Save"]')`)), { timeout: 20_000, interval: 50 }), true)
+    assert.equal(await waitFor(async () => Number(await page.read(`window.__contextHeld || 0`)) === 1 && Boolean(await page.read(`Boolean(document.querySelector('[aria-label="Save"]'))`)), { timeout: 20_000, interval: 50 }), true)
     const held = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
     assert.doesNotMatch(held, /No context yet/)
     assert.equal(await page.read(`document.querySelector('[aria-label="Save"]').disabled`), true)
@@ -410,7 +424,7 @@ test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome
   try {
     for (const width of [1440, 820, 390] as const) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: 1100, deviceScaleFactor: 1, mobile: width < 480 })
-      await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "light", `gap-${width}`)
+      await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "light", `gap-${width}`)
       await loadedContextText(page)
       const box = await page.read(measure) as {
         padX: number; padY: number; content: number; maxWidth: string; headerGap: number; headingGap: number
@@ -476,7 +490,13 @@ test("context rules section renders and declines a rule", { skip: chromeBrowserS
       }
     }
     await page.read(`document.querySelector('[aria-label="Edit OB9"]').click(); true`)
-    await page.read(`(() => { const node = document.querySelector("#rule-note"); node.value = "we batch chores"; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
+    await page.read(`(() => {
+      const node = document.querySelector("#rule-note");
+      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      set.call(node, "we batch chores");
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()`)
     await page.read(`document.querySelector('[aria-label="Decline rule"]').click(); true`)
     const boardDir = join(project.dir, ".board")
     const untilFile = Date.now() + 8_000
@@ -517,18 +537,20 @@ test("save keeps the context version in step with the server", { skip: chromeBro
     await page.read(`(() => { const node = document.querySelector(${JSON.stringify(id)}); node.value = ${JSON.stringify(value)}; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
   }
   try {
-    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark")
-    await loadedContextText(page)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
+    assert.equal(await waitFor(async () => Boolean(await page.read(`Boolean(document.querySelector("#pitch")) && document.body.innerText.includes("OB1")`)), { timeout: 30_000, interval: 50 }), true)
     await page.read(`(() => {
       const orig = window.fetch.bind(window)
       window.__saves = []
       window.fetch = async (input, init) => {
         const res = await orig(input, init)
-        if (String(input).includes("/api/action") && init && init.body) window.__saves.push({ body: JSON.parse(String(init.body)), status: res.status })
+        const url = typeof input === "string" ? input : input.url
+        if (url.includes("/api/action") && init && init.body) window.__saves.push({ body: JSON.parse(String(init.body)), status: res.status })
         return res
       }
       return true
     })()`)
+    assert.equal(await waitFor(async () => (await page.read(`document.querySelector('[aria-label="Save"]').disabled`)) === false, { timeout: 10_000, interval: 50 }), true)
     await type("#pitch", "First pitch")
     await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
     assert.equal(await waitFor(async () => ((await page.read(`window.__saves.length`) ?? 0) as number) >= 1, { timeout: 10_000, interval: 50 }), true)

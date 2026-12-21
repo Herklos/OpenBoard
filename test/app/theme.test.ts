@@ -139,11 +139,31 @@ test("scheme preference reads and validates openboard-scheme", () => {
     assert.equal(readStoredScheme(), null)
     memory.set(SCHEME_STORAGE_KEY, "nope")
     assert.equal(readStoredScheme(), null)
-    writeStoredScheme("dark")
+    assert.equal(writeStoredScheme("dark"), true)
     assert.equal(readStoredScheme(), "dark")
     memory.set(SCHEME_STORAGE_KEY, "light")
+    assert.equal(readStoredScheme(), "light")
+    Object.assign(globalThis.window.localStorage, { setItem: () => { throw new Error("blocked") } })
+    assert.equal(writeStoredScheme("dark"), false)
     assert.equal(readStoredScheme(), "light")
   } finally {
     Object.assign(globalThis, { window: previousWindow })
   }
+})
+
+test("fresh theme preference stays system and follows prefers-color-scheme", () => {
+  const source = readFileSync(fileURLToPath(new URL("../../apps/openboard/src/theme/theme-context.tsx", import.meta.url)), "utf8")
+  assert.match(source, /prefers-color-scheme: dark/)
+  assert.match(source, /addEventListener\("change"/)
+  assert.match(source, /root\.dataset\.theme = scheme/)
+  assert.match(source, /readStoredScheme/)
+  // Browser tests set data-theme before React; observe it so colors match for axe.
+  assert.match(source, /MutationObserver/)
+  assert.match(source, /dataset\.theme/)
+  assert.match(source, /flushSync/)
+  assert.match(source, /seenStored/)
+  assert.match(source, /saved === seenStored\.current/)
+  assert.match(source, /if \(writeStoredScheme\(next\)\) seenStored\.current = next/)
+  assert.equal(resolveScheme("system", "light"), "light")
+  assert.equal(resolveScheme("system", "dark"), "dark")
 })

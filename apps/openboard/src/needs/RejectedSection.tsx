@@ -4,24 +4,21 @@ import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { formatAge, type RefusedItem } from "./model"
 
-export function RejectedSection({ items, writeMode, busy, onOpen, onRetry, onDismiss }: {
-  items: RefusedItem[]
+export function RejectedSection({ items, writeMode, busy, onOpen, onRetry, onDismiss }: { items: RefusedItem[]
   writeMode: boolean
   busy: boolean
   onOpen: (id: string) => void
   onRetry: (id: string) => void
   onDismiss: (id: string) => void
-}) {
-  const { theme } = useTheme()
+}) { const { theme } = useTheme()
   const [open, setOpen] = useState<string | null>(null)
-  const ink = { color: theme.colors.ink, fontFamily: theme.fonts.sans }
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans, fontSize: theme.typography.meta.fontSize, lineHeight: theme.typography.meta.lineHeight }
+  const ink = { color: theme.colors.ink }
+  const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
   if (!items.length) return null
   return (
     <View style={{ gap: theme.space[2] }}>
       <Text style={{ ...ink, fontSize: theme.typography.section.fontSize, lineHeight: theme.typography.section.lineHeight, fontWeight: "700" }}>Rejected inbox files</Text>
-      {items.map((item) => {
-        const shown = open === item.id
+      {items.map((item) => { const shown = open === item.id
         return (
           <Card key={item.id} tone="danger" padding="compact">
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>

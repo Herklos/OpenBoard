@@ -34,7 +34,7 @@ test("action buttons keep contrast at 1440, 820 and 390 in both themes", async (
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1440, 820, 390] as const) {
         await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
-        await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=needs` })
+        await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=needs` })
         await waitFor(async () => String(await read(`document.querySelector("[data-action='approve']")?.textContent ?? ""`) ?? "").includes("Approve"), { timeout: 30_000, interval: 50 })
         await read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
         await read(axeSource)
@@ -82,11 +82,11 @@ test("action buttons keep contrast at 1440, 820 and 390 in both themes", async (
       assert.ok(shot.busy === "true" || shot.state === "pending")
       assert.equal(shot.changed, true)
     }
-    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=engineering&dscreen=board` })
     await waitFor(async () => Boolean(await read(`document.querySelector(".bcard [data-action]")`)), { timeout: 30_000, interval: 50 })
     await read(hang)
     check(await snap(".bcard [data-action]"))
-    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/?fresh=1#t=${web.token}&screen=needs` })
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy?fresh=1#t=${web.token}&screen=needs` })
     await waitFor(async () => String(await read(`document.querySelector("[data-needs-page] [data-action='approve']")?.textContent ?? ""`) ?? "").includes("Approve"), { timeout: 30_000, interval: 50 })
     await read(hang)
     check(await snap("[data-needs-page] [data-action='approve']"))
@@ -124,7 +124,7 @@ test("one-tap board actions post the approve and choose bodies the server accept
   const page = await attachChromePage(chrome, "web-action-tap")
   const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   try {
-    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=engineering&dscreen=board` })
     assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector(".bcard [data-action='choose']") && document.querySelector(".bcard [data-action='approve']")`)), { timeout: 30_000, interval: 50 }), true)
     await read(`(() => {
       const orig = window.fetch.bind(window)
@@ -188,7 +188,7 @@ test("Needs-me choose posts action choose, and approve and reject keep theirs", 
   const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   const card = (id: string, action: string) => `[data-needs-page] [data-id=${JSON.stringify(id)}] [data-action=${JSON.stringify(action)}]`
   try {
-    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=needs` })
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=needs` })
     assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector(${JSON.stringify(card(asked.id, "keep"))}) && document.querySelector(${JSON.stringify(card(proof.id, "approve"))}) && document.querySelector(${JSON.stringify(card(other.id, "reject"))})`)), { timeout: 30_000, interval: 50 }), true)
     await read(`(() => {
       const orig = window.fetch.bind(window)

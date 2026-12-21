@@ -1,16 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, subscribeLive, type InboxItem, type NeedItem, type NeedsSuggestions, type SettledView } from "@openboard/api"
+import type { InboxItem, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
+import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed"
-}
-
-function ignored(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "aborted"
-}
 
 export type NeedsData = {
   writeMode: boolean
@@ -32,7 +25,7 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { client, token, active, booted } = useInstances()
+  const { client, booted } = useInstances()
   const [writeMode, setWriteMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -43,26 +36,27 @@ export function useNeedsData(): NeedsData {
   const [settled, setSettled] = useState<SettledView | null>(null)
   const [queued, setQueued] = useState<InboxItem[]>([])
   const [refused, setRefused] = useState<RefusedItem[]>([])
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   const clickIds = useRef<Map<string, string>>(new Map())
   const guard = useRef(createActionGuard())
-  const refresh = useCallback(() => { loadRef.current?.() }, [])
+  const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
     if (!booted) return
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      Promise.all([
+      return Promise.all([
         client.getSnapshot({ signal: request.signal }),
         client.getInbox({ signal: request.signal }),
       ]).then(([snapshot, inbox]) => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const view = extractNeedsView(snapshot)
         setWriteMode(snapshot.write === true)
         setItems(view.items ?? [])
@@ -72,14 +66,16 @@ export function useNeedsData(): NeedsData {
         setRefused(extractRefusedItems(inbox))
         setError(null)
         setLoading(false)
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        setError(errMsg(reason))
         setLoading(false)
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
-    load()
+    void load()
     return () => {
       live = false
       loadRef.current = null
@@ -88,19 +84,13 @@ export function useNeedsData(): NeedsData {
   }, [client, booted])
 
   useEffect(() => {
-    if (!token) return
-    const ctrl = new AbortController()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset" || event.type === "inbox") loadRef.current?.()
-      },
-      onPoll: () => { loadRef.current?.() },
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "reset" || event.type === "inbox" || event.type === "poll") void loadRef.current?.()
     })
-    return () => { ctrl.abort() }
-  }, [active.baseUrl, token])
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
+    return () => { off(); job.stop() }
+  }, [])
 
   const run = useCallback(async (key: string, work: () => Promise<unknown>): Promise<boolean> => {
     const started = guard.current.start(key)
@@ -117,9 +107,10 @@ export function useNeedsData(): NeedsData {
         }
       }
       loadRef.current?.()
+      refreshShellMeta()
       return true
     } catch (reason) {
-      if (!ignored(reason)) setActionError(message(reason))
+      if (!aborted(reason)) setActionError(errMsg(reason))
       return false
     } finally {
       guard.current.finish(started, key)

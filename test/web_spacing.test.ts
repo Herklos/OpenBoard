@@ -42,7 +42,7 @@ test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserS
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 820, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-        await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
         const until = Date.now() + 20_000
         let ready = false
         while (Date.now() < until) {
@@ -78,7 +78,7 @@ test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserS
         assert.equal(probe.transition, "0s")
       }
     }
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=states` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=states` })
     const until = Date.now() + 15_000
     let sheet = ""
     while (Date.now() < until) {
@@ -128,8 +128,9 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
     const search = `?nav=${nav}`
     await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/${search}#t=${web.token}&screen=home` })
-    const home = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; return (document.querySelector("h1")?.textContent || "").includes("Home") && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
-    assert.equal(await waitForMounted(page, home, { search, timeout: 20_000, interval: 80 }), true, `${theme} ${width}`)
+    const home = `(() => { localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; const heading = document.querySelector("h1")?.textContent || ""; return (heading.includes("Board") || heading.includes("Home")) && document.documentElement.dataset.theme === ${JSON.stringify(theme)} && document.querySelector("main")?.getAttribute("data-dim") !== "true" })()`
+    const homeOk = await waitForMounted(page, home, { search, timeout: 20_000, interval: 80 })
+    assert.equal(homeOk, true, `${theme} ${width}`)
     await page.read(stylesReadySource)
     assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `${theme} ${width} theme`)
     await page.read(`document.querySelector("[data-slot='search'] button")?.click()`)
@@ -285,7 +286,7 @@ test("phone search is a sheet with a Close button above the field", { skip: chro
   })()`
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
     const until = Date.now() + 20_000
     let ready = false
     while (Date.now() < until) {
@@ -393,7 +394,7 @@ test("card drawer shows gates, sent back, journey and questions", { skip: chrome
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 820, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
-        await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/board&t=${web.token}&card=${task.id}` })
+        await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#/board&t=${web.token}&card=${task.id}` })
         await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
         const until = Date.now() + 20_000
         let text = ""

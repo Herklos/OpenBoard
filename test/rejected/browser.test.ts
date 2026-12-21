@@ -66,7 +66,7 @@ test("the rejected card and header pill show details and act on the files", { sk
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
     assert.equal(await page.until(`document.querySelector("[data-status]")`), true)
     const pillLabel = String(await page.read(`document.querySelector("[data-status]")?.getAttribute("aria-label") || ""`))
     assert.doesNotMatch(pillLabel, /rejected/)

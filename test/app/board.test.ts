@@ -8,6 +8,7 @@ import {
   buildOneTapPayload,
   cardTapMode,
   extractCardJump,
+  resolveExactIdJump,
   filterRoadmapRows,
   formatCardCost,
   formatCardFooter,
@@ -36,6 +37,14 @@ import {
   createActionGuard,
   timelineAfterEventsPage,
 } from "../../apps/openboard/src/board/card-model.ts"
+import {
+  applyDefaultView,
+  explicitRouteState,
+  mergeViewQuery,
+  norm,
+  shouldConfirmBoardDelete,
+  shouldDropLocalAfterShare,
+} from "../../apps/openboard/src/board/views-model.ts"
 
 function mockFetch(responseBody: unknown): { fetch: FetchLike; urls: string[] } {
   const urls: string[] = []
@@ -102,6 +111,16 @@ test("board query parsing, stage labels, filter chips, and card jump", () => {
   assert.equal(extractCardJump("TASK-42"), "TASK-42")
   assert.equal(extractCardJump("#SPEC-7"), "SPEC-7")
   assert.equal(extractCardJump("hello world"), null)
+  assert.equal(resolveExactIdJump("T-1", null, null), "T-1")
+  assert.equal(resolveExactIdJump("T-1", null, "T-1"), null)
+  assert.equal(resolveExactIdJump("T-1", "T-2", null), null)
+  assert.equal(resolveExactIdJump("T-1", "T-1", null), "T-1")
+  assert.equal(resolveExactIdJump("hello", null, null), null)
+  const boardView = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
+  assert.match(boardView, /resolveExactIdJump\(query\.q, selectedCardId, jumpedQ\.current\)/)
+  assert.match(boardView, /selectedCardId/)
+  const boardScreen = readFileSync(new URL("../../apps/openboard/src/app/board.tsx", import.meta.url), "utf8")
+  assert.match(boardScreen, /selectedCardId=\{cardId\}/)
 
   const full = parseBoardQuery({ scope: "bugs", q: "auth", epic: "E-1,none", agent: "builder", type: "Bug", blocked: "1", done: "all" })
   const params = serializeBoardParams(full, "roadmap", "T-1", { release: "v0.13", released: true })
@@ -303,17 +322,36 @@ test("card detail clears the note after success and keeps the ready error banner
   const hook = readFileSync(new URL("../../apps/openboard/src/board/use-board-data.ts", import.meta.url), "utf8")
   const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
   const roadmap = readFileSync(new URL("../../apps/openboard/src/board/RoadmapView.tsx", import.meta.url), "utf8")
-  assert.match(sheet, /if \(actions\.length === 0\) \{ setNoteFor\(""\); setNote\(""\) \}/)
-  assert.match(sheet, /if \(ok\) \{ setNoteFor\(""\); setNote\(""\) \}/)
+  assert.match(sheet, /if \(actions\.length === 0\) \{ setNoteFor\(""\); setNote\(cardId \? failedReject\.get\(cardId\) \?\? "" : ""\) \}/)
+  assert.match(sheet, /if \(!result\.ok \|\| result\.status !== 200\) return\s+failedReject\.delete\(cardId\)\s+setNoteFor\(""\); setNote\(""\)/)
+  assert.match(sheet, /const failedReject = new Map/)
+  assert.match(sheet, /noteTrim \|\| \(asRetry && noteNeed\(action\) \? remembered : ""\)/)
   assert.match(hook, /if \(seenCardRef\.current !== cardId\) \{[\s\S]*setStatus\(cardId \? "loading" : "idle"\)\s+setRecord\(null\)\s+setEvents\(\[\]\)\s+setTruncated\(false\)\s+setError\(null\)\s+setActionError\(null\)\s+setBusy\(null\)/)
   assert.match(hook, /const settleError = \(\) => \{[\s\S]*setError\(hideEventsError \? recordMsg : recordMsg \?\? eventsMsg\)/)
   assert.match(hook, /timelineAfterEventsPage\(/)
   assert.doesNotMatch(hook, /setRecord\(nextRecord\)\s+setError\(null\)/)
+  assert.match(hook, /setStatus\(\(prev\) => \(prev === "ready" \? prev : "error"\)\)/)
+  assert.doesNotMatch(hook, /if \(initial\) setStatus\(\(prev\) => \(prev === "ready" \? prev : "error"\)\)/)
   assert.match(sheet, /const showing = Boolean\(cardId && record && record\.id === cardId && detail\.status === "ready"\)/)
   assert.match(sheet, /asSheet=\{detailMode === "sheet"\}/)
   assert.match(sheet, /maxHeight: detailMode === "sheet" \? 520 : 640/)
   assert.match(roadmap, /No stage counts/)
   assert.doesNotMatch(roadmap, /stageLabel\("done"\)/)
+})
+
+test("card detail record error leaves loading for error so Retry shows after aborted initial", () => {
+  const nextStatus = (prev: "idle" | "loading" | "missing" | "error" | "ready") => (prev === "ready" ? prev : "error")
+  assert.equal(nextStatus("loading"), "error")
+  assert.equal(nextStatus("idle"), "error")
+  assert.equal(nextStatus("error"), "error")
+  assert.equal(nextStatus("ready"), "ready")
+  const hook = readFileSync(new URL("../../apps/openboard/src/board/use-board-data.ts", import.meta.url), "utf8")
+  assert.match(hook, /aborted\(reason\)\) return skip/)
+  assert.match(hook, /setStatus\(\(prev\) => \(prev === "ready" \? prev : "error"\)\)/)
+  assert.match(hook, /const initial = first && !asRecovery/)
+  const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
+  assert.match(sheet, /detail\.status === "error" \? errBanner\(detail\.error!\)/)
+  assert.match(sheet, /detail\.status === "loading" \? <Text style=\{ink\}>Loading card/)
 })
 
 test("board data waits for session boot before treating an empty token as expired", () => {
@@ -384,4 +422,136 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   assert.equal(selectedPhoneStage([{ stage: "draft", cards: [] }, { stage: "running", cards: [{}] }], "draft"), "draft")
   assert.equal(selectedPhoneStage([{ stage: "draft", cards: [] }, { stage: "running", cards: [{}] }], null), "running")
   assert.equal(selectedPhoneStage([{ stage: "running", cards: [{}] }], "draft"), "running")
+})
+
+test("save view visibility is a real radio group", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /<fieldset className="view-who">\s*<legend>Who sees it<\/legend>/)
+  assert.match(source, /type="radio" name="view-who" data-view-who="board"/)
+  assert.match(source, /type="radio" name="view-who" data-view-who="browser"/)
+  assert.doesNotMatch(source, /data-on/)
+  const dialog = readFileSync(new URL("../../apps/openboard/src/components/ui/dialog.web.tsx", import.meta.url), "utf8")
+  assert.match(dialog, /el instanceof HTMLInputElement/)
+  assert.match(dialog, /el\.type !== "radio" \|\| !el\.name/)
+  assert.match(dialog, /el\.checked && !cur\.checked/)
+})
+
+test("saved view norm keeps ampersands in q and persists roadmap as tab", () => {
+  assert.equal(norm("q=red%26blue"), "q=red%26blue")
+  assert.equal(norm("q=red&blue"), "q=red")
+  assert.equal(new URLSearchParams(norm("q=red%26blue")).get("q"), "red&blue")
+  assert.equal(norm("view=roadmap&scope=bugs"), "scope=bugs&tab=roadmap")
+  assert.equal(norm("tab=roadmap&q=ship"), "q=ship&tab=roadmap")
+  assert.equal(norm("tab=board&scope=ops"), "scope=ops")
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(source, /__react/)
+  assert.doesNotMatch(source, /20000|locksAt/)
+  assert.match(source, /actionErrorMessage\(result\)/)
+  assert.match(source, /renameFrom: row\.name/)
+  assert.doesNotMatch(source, /renameFrom[\s\S]{0,240}delete_view/)
+  assert.match(source, /params\.get\("tab"\) === "roadmap"/)
+  assert.match(source, /params\.set\("view", "roadmap"\)/)
+  const board = readFileSync(new URL("../../apps/openboard/src/app/board.tsx", import.meta.url), "utf8")
+  assert.match(board, /params\.tab\) === "roadmap"/)
+  assert.match(board, /const openLinked = \(id: string\) => \{ setCardId\(id\)\s+router\.push\(\{ pathname: "\/board"/)
+  assert.match(board, /onOpen=\{openLinked\}/)
+  assert.match(board, /router\.replace\(\{ pathname: "\/board"/)
+  const detail = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
+  assert.match(detail, /write && record \? resolveCardActions/)
+  const card = readFileSync(new URL("../../apps/openboard/src/board/card/BoardCardItem.tsx", import.meta.url), "utf8")
+  assert.match(card, /rawAction && \(write \|\| rawAction\.verb === "open"\)/)
+  assert.match(card, /write && cardTapMode\(action\) === "act"/)
+  const view = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
+  assert.match(view, /if \(!write \|\| busyRef\.current\) return/)
+})
+
+test("share refusal keeps the local browser-only view until the board list confirms it", () => {
+  const mine = { name: "Mine", query: "scope=bugs" }
+  assert.equal(shouldDropLocalAfterShare(mine, [{ name: "Other", query: "scope=bugs" }]), false)
+  assert.equal(shouldDropLocalAfterShare(mine, [{ name: "Mine", query: "scope=bugs" }]), true)
+  assert.equal(shouldDropLocalAfterShare(mine, [{ name: "Mine", query: "scope=ops" }]), false)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /shouldDropLocalAfterShare\(row, synced\.list\)/)
+  assert.match(source, /setViewError\(failed\)/)
+  assert.match(source, /Share is still waiting on the server/)
+  assert.match(source, /await load\(row\.name, undefined, row\.query\)/)
+  assert.match(source, /item\.name === row\.name && norm\(item\.query\) === norm\(row\.query\)/)
+})
+
+test("share polling waits for matching name and normalized query", () => {
+  const stale = [{ name: "Bugs", query: "scope=ops" }]
+  const updated = [{ name: "Bugs", query: "scope=bugs" }]
+  assert.equal(shouldDropLocalAfterShare({ name: "Bugs", query: "scope=bugs" }, stale), false)
+  assert.equal(shouldDropLocalAfterShare({ name: "Bugs", query: "scope=bugs" }, updated), true)
+  assert.equal(stale.some((x) => x.name === "Bugs"), true)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /shouldConfirmBoardSave\(\{ name: want, query: wantQuery \}, list/)
+  assert.match(source, /load\(row\.name, undefined, row\.query\)/)
+  assert.match(source, /load\(trimmed, undefined, row\.query, afterRev\)/)
+  assert.match(source, /status === 409/)
+})
+
+test("shareLocal preserves a newer browser copy with the same name and a different query", () => {
+  const drop = (mine: { name: string; query: string }[], row: { name: string; query: string }) =>
+    mine.filter((item) => !(item.name === row.name && norm(item.query) === norm(row.query)))
+  const row = { name: "Bugs", query: "scope=bugs" }
+  const newer = { name: "Bugs", query: "scope=ops&q=ship" }
+  const other = { name: "Ops", query: "scope=ops" }
+  assert.deepEqual(drop([row, newer, other], row), [newer, other])
+  assert.deepEqual(drop([row, other], row), [other])
+})
+
+test("board-view delete reconciles against the authoritative list and restores Undo", () => {
+  assert.equal(shouldConfirmBoardDelete("Ops", [{ name: "Ops", query: "scope=ops" }]), false)
+  assert.equal(shouldConfirmBoardDelete("Ops", [{ name: "Bugs", query: "scope=bugs" }]), true)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /load\(undefined, row\.name\)/)
+  assert.match(source, /setToast\(\{ row, where: "board" \}\)/)
+  assert.match(source, /data-toast-undo/)
+  assert.match(source, /toast\.where === "browser"/)
+  assert.match(source, /action: "save_view", name: toast\.row\.name/)
+  const removeAt = source.indexOf("const remove = ")
+  assert.ok(removeAt >= 0)
+  const remove = source.slice(removeAt, source.indexOf("const renameRow = "))
+  assert.match(remove, /const synced = await load\(undefined, row\.name\)/)
+  assert.match(remove, /synced\.ok && shouldConfirmBoardDelete\(row\.name, synced\.list\)/)
+  assert.doesNotMatch(remove, /setSaved\(\(list\) => list\.filter\(\(x\) => x\.name !== row\.name\)\)/)
+  assert.match(remove, /still waiting|setViewError/)
+  const loadAt = source.indexOf("const load = ")
+  const load = source.slice(loadAt, source.indexOf("useEffect(() => {", loadAt))
+  assert.match(load, /ok:\s*true/)
+  assert.match(load, /ok:\s*false/)
+  assert.match(load, /if\s*\(\s*!r(?:es)?\.ok\s*\)\s*throw/)
+  assert.ok(load.indexOf("if (!") < load.indexOf(".json()"))
+})
+
+test("drawer id row stays mounted and search debounce skips an unchanged baseline", () => {
+  const detail = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
+  const rows = detail.match(/drawer-idrow/g) ?? []
+  assert.equal(rows.length, 1)
+  assert.doesNotMatch(detail, /!\(showing && record\)[\s\S]{0,80}drawer-idrow/)
+  assert.match(detail, /role="status" aria-live="polite"/)
+  const view = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
+  assert.match(view, /if \(text\.trim\(\) === searchBase\.current\) return/)
+  assert.match(view, /trimmed === searchBase\.current \|\| trimmed === current\.q/)
+})
+
+test("explicit Roadmap and release links are not overridden by saved defaults", () => {
+  assert.equal(explicitRouteState("view=roadmap&release=R-1"), true)
+  assert.equal(explicitRouteState("tab=roadmap"), true)
+  assert.equal(explicitRouteState("scope=bugs"), true)
+  assert.equal(explicitRouteState(""), false)
+  assert.equal(explicitRouteState("", "scope=bugs"), true)
+  assert.equal(applyDefaultView({ explicit: true, selectedWhileLoading: false, query: "scope=ops" }), null)
+  assert.equal(applyDefaultView({ explicit: false, selectedWhileLoading: true, query: "scope=ops" }), null)
+  assert.equal(applyDefaultView({ explicit: false, selectedWhileLoading: false, query: "scope=ops" }), "scope=ops")
+  assert.equal(mergeViewQuery("view=roadmap&release=R-1&card=T-1", "scope=bugs"), "card=T-1&scope=bugs")
+  assert.equal(mergeViewQuery("foo=1&card=T-1", "tab=roadmap&scope=ops").includes("view=roadmap"), true)
+  assert.equal(mergeViewQuery("foo=1&card=T-1", "tab=roadmap&scope=ops").includes("card=T-1"), true)
+  assert.equal(mergeViewQuery("foo=1&card=T-1", "tab=roadmap&scope=ops").includes("foo=1"), true)
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /explicitRouteState\(location\.search/)
+  assert.match(source, /selectedWhileLoading\.current/)
+  assert.match(source, /mergeViewQuery\(location\.search, merged\)/)
+  assert.match(source, /filtersOn\(\) \|\| selectedWhileLoading\.current/)
 })

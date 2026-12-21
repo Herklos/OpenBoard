@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { ActivityIndicator, Pressable, Text, type StyleProp, type ViewStyle } from "react-native"
+import { Platform, Pressable, Text, type StyleProp, type ViewStyle } from "react-native"
 import { useTheme, useViewport } from "../../theme"
 import { buttonStyle, type ButtonSize, type ButtonVariant } from "./styles"
 
@@ -12,6 +12,7 @@ export type ButtonProps = {
   pressed?: boolean
   onPress?: () => void
   accessibilityLabel?: string
+  title?: string
   testID?: string
   style?: StyleProp<ViewStyle>
   children?: ReactNode
@@ -26,6 +27,7 @@ export function Button({
   pressed = false,
   onPress,
   accessibilityLabel,
+  title,
   testID,
   style,
   children,
@@ -37,6 +39,7 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
+      {...(title ? { title } : {})}
       accessibilityState={{ disabled: isDisabled, busy: !!busy }}
       disabled={isDisabled}
       onPress={onPress}
@@ -51,7 +54,7 @@ export function Button({
         const color = String(look.color)
         return (
           <>
-            {busy ? <ActivityIndicator color={color} /> : null}
+            {busy ? (Platform.OS === "web" ? <span aria-hidden="true" style={{ width: 14, height: 14, borderRadius: 7, border: `2px solid ${color}`, borderTopColor: "transparent", display: "inline-block" }} /> : <Text style={{ color }}>…</Text>) : null}
             {typeof children === "string" || typeof children === "number" ? (
               <Text style={{ color, fontSize: size === "sm" ? 13 : theme.typography.body.fontSize }}>{children}</Text>
             ) : (

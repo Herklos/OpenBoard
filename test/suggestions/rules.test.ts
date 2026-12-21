@@ -65,3 +65,17 @@ test("missing rules dir still reports version 0", () => {
   assert.equal(rulesVersion(boardDir), "0")
   assert.equal(rulesVersionNum(boardDir), 0)
 })
+
+test("applyRuleChange clears an existing note when an empty note string is sent", () => {
+  const { boardDir, board } = opened()
+  try {
+    writeFileSync(join(boardDir, "rules.yaml"), "version: 1\nrules:\n  - id: OB5\n    status: changed\n    text: Keep the statement\n    note: temporary note\n")
+    applyRuleChange(boardDir, { id: "OB5", status: "changed", text: "Keep the statement", note: "", version: "1" })
+    const row = readRules(boardDir).rules.find((rule) => rule.id === "OB5")
+    assert.equal(row?.text, "Keep the statement")
+    assert.equal(row?.note, undefined)
+    assert.doesNotMatch(readFileSync(join(boardDir, "rules.yaml"), "utf8"), /temporary note/)
+    applyRuleChange(boardDir, { id: "OB5", status: "changed", text: "Keep the statement", version: "2" })
+    assert.equal(readRules(boardDir).rules.find((rule) => rule.id === "OB5")?.note, undefined)
+  } finally { board.close() }
+})

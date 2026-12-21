@@ -7,8 +7,7 @@ import { createSpecPayload, DECLINE_REASONS, declineSignalPayload, formatSignalA
 
 const TABS: SignalStatus[] = ["new", "progress", "shipped", "closed"]
 
-export function SignalsSection({ status, counts, items, writeMode, busyId, actionError, onStatus, onOpen, onPost }: {
-  status: SignalStatus
+export function SignalsSection({ status, counts, items, writeMode, busyId, actionError, onStatus, onOpen, onPost }: { status: SignalStatus
   counts: Record<string, number>
   items: SignalItem[]
   writeMode: boolean
@@ -17,9 +16,8 @@ export function SignalsSection({ status, counts, items, writeMode, busyId, actio
   onStatus: (status: SignalStatus) => void
   onOpen: (id: string) => void
   onPost: (id: string, body: Record<string, unknown>) => void
-}) {
-  const { theme } = useTheme()
-  const muted = { color: theme.colors.ink2, fontFamily: theme.fonts.sans }
+}) { const { theme } = useTheme()
+  const muted = { color: theme.colors.ink2 }
   const [declineId, setDeclineId] = useState<string | null>(null)
   const [reason, setReason] = useState<string>(DECLINE_REASONS[0])
   const [note, setNote] = useState("")

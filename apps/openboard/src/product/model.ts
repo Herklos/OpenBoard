@@ -121,8 +121,13 @@ export function ruleStatusMark(status?: string): string {
   return "Standard"
 }
 
+/** Edit base is the displayed-rules revision only; ack polls must not advance it. */
+export function captureDisplayedRulesRev(displayedRev: string): string {
+  return displayedRev || "0"
+}
+
 export function suggestionSummary(row: { summary?: string; reason?: string; title?: string; to?: string; target?: string }): string {
-  return row.summary || row.reason || row.title || row.to || row.target || "Suggestion"
+  return row.to || row.title || row.summary || row.target || "Suggestion"
 }
 
 export function formatSignalAge(seconds: number): string {

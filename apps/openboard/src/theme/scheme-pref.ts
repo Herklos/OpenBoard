@@ -16,11 +16,12 @@ export function readStoredScheme(): SchemePreference | null {
   }
 }
 
-export function writeStoredScheme(preference: SchemePreference): void {
+export function writeStoredScheme(preference: SchemePreference): boolean {
   try {
-    if (typeof window === "undefined") return
+    if (typeof window === "undefined") return false
     window.localStorage.setItem(SCHEME_STORAGE_KEY, preference)
+    return true
   } catch {
-    /* private mode or blocked storage */
+    return false
   }
 }

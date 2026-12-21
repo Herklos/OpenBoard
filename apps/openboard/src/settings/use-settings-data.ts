@@ -1,20 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, type ModelsPayload, type SettingsPayload, type StoragePayload } from "@openboard/api"
+import type { ModelsPayload, SettingsPayload, StoragePayload } from "@openboard/api"
 import { useInstances } from "../instances/context"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { buildFallbackRoleRows, buildRoutingSummary, buildRunnerLimitSummary, buildStorageSummary, runnerIsPaused, type FallbackRoleRow, type RoutingSummary, type RunnerLimitSummary, type StorageSummary } from "./model"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed"
-}
-
-function ignored(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "aborted"
-}
 
 export type SettingsData = {
   loading: boolean
   error: string | null
   writeMode: boolean
+  file: { path: string; version: string } | null
   routing: RoutingSummary
   limit: RunnerLimitSummary
   chains: FallbackRoleRow[]
@@ -30,11 +24,13 @@ export function useSettingsData(): SettingsData {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [writeMode, setWriteMode] = useState(false)
+  const [file, setFile] = useState<{ path: string; version: string } | null>(null)
   const [routing, setRouting] = useState<RoutingSummary>(EMPTY_ROUTING)
   const [limit, setLimit] = useState<RunnerLimitSummary>(EMPTY_LIMIT)
   const [chains, setChains] = useState<FallbackRoleRow[]>([])
   const [storage, setStorage] = useState<StorageSummary | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown> | undefined) | null>(null)
+  const jobIdRef = useRef(0)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -42,21 +38,22 @@ export function useSettingsData(): SettingsData {
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
       const signal = request.signal
-      Promise.all([
+      return Promise.all([
         client.getSettings({ signal }),
         client.getModels({ signal }).catch(() => null as ModelsPayload | null),
         client.getAttachmentStorage({ signal }).catch(() => null as StoragePayload | null),
         client.getSnapshot({ signal }),
       ]).then(([settings, models, store, snapshot]) => {
-        if (!live || id !== reqId) return
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const facts = snapshot.views.todayFacts as { sessions?: number } | undefined
         setWriteMode(snapshot.write === true || settings.write === true)
+        setFile(settings.path && settings.version ? { path: settings.path, version: String(settings.version) } : null)
         setRouting(buildRoutingSummary(settings))
         setLimit(buildRunnerLimitSummary({
           values: settings.values,
@@ -68,20 +65,29 @@ export function useSettingsData(): SettingsData {
         setStorage(store ? buildStorageSummary(store) : null)
         setError(null)
         setLoading(false)
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        setError(errMsg(reason))
         setLoading(false)
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
-    load()
+    void load()
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "poll") void loadRef.current?.()
+    })
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
     return () => {
       live = false
       loadRef.current = null
       inFlight?.abort()
+      off()
+      job.stop()
     }
   }, [client, booted])
 
-  return { loading, error, writeMode, routing, limit, chains, storage, refresh }
+  return { loading, error, writeMode, file, routing, limit, chains, storage, refresh }
 }

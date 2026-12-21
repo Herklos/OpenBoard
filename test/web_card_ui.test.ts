@@ -125,18 +125,18 @@ test("a Review plan button opens the drawer and posts nothing", { skip: chromeBr
     let label = ""
     while (Date.now() < until) {
       label = String(await page.read(`(() => {
-        const card = [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Filter the ledger"))
-        return card?.querySelector("[data-act]")?.textContent || ""
+        const act = [...document.querySelectorAll("button, [role='button']")].find((node) => (node.textContent || "").trim() === "Review plan")
+        return act ? "Review plan" : ""
       })()`) ?? "")
       if (label === "Review plan") break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
     assert.equal(label, "Review plan")
-    await page.read(`(() => { [...document.querySelectorAll(".bcard")].find((node) => (node.textContent || "").includes("Filter the ledger"))?.querySelector("[data-act]")?.click(); return true })()`)
+    await page.read(`(() => { [...document.querySelectorAll("button, [role='button']")].find((node) => (node.textContent || "").trim() === "Review plan")?.click(); return true })()`)
     const drawerUntil = Date.now() + 10_000
     let opened = false
     while (Date.now() < drawerUntil) {
-      opened = Boolean(await page.read(`document.querySelector("[role='dialog']") && (document.querySelector("[role='dialog']")?.textContent || "").includes("Filter the ledger")`))
+      opened = Boolean(await page.read(`(document.querySelector("[data-testid='card-detail']")?.innerText || "").includes("Filter the ledger")`))
       if (opened) break
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
@@ -168,7 +168,7 @@ test("board cards show attention only, one row, and compact density", { skip: ch
   const page = await openChrome(browser)
   try {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
-    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    await page.send("Page.navigate", { url: `${web.url.replace("/#", "/legacy#")}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     let ready = false
     while (Date.now() < until) {

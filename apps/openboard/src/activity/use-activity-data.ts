@@ -1,15 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ApiError, subscribeLive, type ActivityPayload, type ActivityRow, type BoardSessionLog, type SessionLogLine, type SessionLogPage } from "@openboard/api"
+import { ApiError, type ActivityPayload, type ActivityRow, type BoardSessionLog, type SessionLogLine, type SessionLogPage } from "@openboard/api"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { beginLoad, beginLoadMore, createActivityLoadState, finishLoadMore, mergeFetchedSessionLog, mergeSessionLogLines, type ActivityQueryState } from "./model"
-
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : "Request failed"
-}
-
-function ignored(error: unknown): boolean {
-  return error instanceof ApiError && error.kind === "aborted"
-}
 
 export type ActivityData = {
   page: ActivityPayload | null
@@ -23,14 +16,15 @@ export type ActivityData = {
 }
 
 export function useActivityData(query: ActivityQueryState): ActivityData {
-  const { client, token, active, booted } = useInstances()
+  const { client, booted } = useInstances()
   const [page, setPage] = useState<ActivityPayload | null>(null)
   const [rows, setRows] = useState<ActivityRow[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const loadRef = useRef<(() => void) | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   const loadState = useRef(createActivityLoadState())
   const moreAbort = useRef<AbortController | null>(null)
   const lastKeyRef = useRef("")
@@ -42,7 +36,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (asRecovery = false) => {
       const id = ++reqId
       loadState.current = beginLoad(loadState.current)
       moreAbort.current?.abort()
@@ -59,42 +53,34 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
         setCursor(null)
       }
       setLoading(true)
-      client.getActivity({ range, filter, q: q || undefined, signal: request.signal }).then((next) => {
-        if (!live || id !== reqId) return
+      return client.getActivity({ range, filter, q: q || undefined, signal: request.signal }).then((next) => {
+        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         setPage(next)
         setRows(next.rows)
         setCursor(next.cursor ?? null)
         setError(null)
         setLoading(false)
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || ignored(reason)) return
-        setError(message(reason))
+        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        setError(errMsg(reason))
         setLoading(false)
+        if (asRecovery) throw reason
       })
     }
     loadRef.current = load
-    load()
-    return () => {
-      live = false
-      loadRef.current = null
-      inFlight?.abort()
-    }
+    void load()
+    return () => { live = false; loadRef.current = null; inFlight?.abort() }
   }, [client, booted, range, filter, q])
 
   useEffect(() => {
-    if (!token) return
-    const ctrl = new AbortController()
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type === "changed" || event.type === "reset" || event.type === "activity") loadRef.current?.()
-      },
-      onPoll: () => { loadRef.current?.() },
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "changed" || event.type === "activity" || event.type === "poll") void loadRef.current?.()
     })
-    return () => { ctrl.abort() }
-  }, [active.baseUrl, token])
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
+    return () => { off(); job.stop() }
+  }, [])
 
   const loadMore = useCallback(() => {
     if (!cursor || loading || loadingMore) return
@@ -113,8 +99,8 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
       setPage((prev) => prev ? { ...prev, cursor: next.cursor } : next)
       setError(null)
     }).catch((reason: unknown) => {
-      if (token !== loadState.current.generation || loadState.current.moreToken !== token || ignored(reason)) return
-      setError(message(reason))
+      if (token !== loadState.current.generation || loadState.current.moreToken !== token || aborted(reason)) return
+      setError(errMsg(reason))
     }).finally(() => {
       if (moreAbort.current === request) moreAbort.current = null
       loadState.current = finishLoadMore(loadState.current, token)
@@ -138,7 +124,7 @@ export type SessionLogData = {
 }
 
 export function useSessionLog(sessionId: string | null): SessionLogData {
-  const { client, token, active } = useInstances()
+  const { client, token } = useInstances()
   const [page, setPage] = useState<SessionLogPage | null>(null)
   const [lines, setLines] = useState<SessionLogLine[]>([])
   const [status, setStatus] = useState<SessionLogData["status"]>(sessionId ? "loading" : "idle")
@@ -154,6 +140,8 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   const fbRef = useRef<number | undefined>(undefined)
   const reqRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
+  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   const seenRef = useRef(sessionId)
   if (seenRef.current !== sessionId) {
     seenRef.current = sessionId
@@ -174,7 +162,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
     setStatus(sessionId ? "loading" : "idle")
   }
 
-  const pull = useCallback((session: string, mode: "replace" | "more") => {
+  const pull = useCallback((session: string, mode: "replace" | "more", asRecovery = false) => {
     const id = ++reqRef.current
     abortRef.current?.abort()
     const request = new AbortController()
@@ -190,9 +178,7 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       setLoading(true)
       setLoadingMore(false)
       setStatus("loading")
-    } else {
-      setLoadingMore(true)
-    }
+    } else setLoadingMore(true)
     const drain = () => {
       const queued = pendingRef.current
       pendingRef.current = []
@@ -212,13 +198,13 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       setLines(linesRef.current)
       if (needMore) pull(session, "more")
     }
-    client.getSessionLog(session, {
+    const done = client.getSessionLog(session, {
       after: mode === "more" ? from : undefined,
       gen: genRef.current,
       fb: fbRef.current,
       signal: request.signal,
     }).then((next) => {
-      if (id !== reqRef.current) return
+      if (id !== reqRef.current) { staleRecovery(asRecovery); return }
       const merged = mergeFetchedSessionLog(afterRef.current, linesRef.current, from, next, mode === "replace", genRef.current ?? "")
       linesRef.current = merged.lines
       afterRef.current = merged.cursor
@@ -232,10 +218,11 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
       setStatus("ready")
       setLoading(false)
       setLoadingMore(false)
+      notifyRecovered(jobIdRef.current)
       if (mode === "replace") drain()
       else if (merged.retryMore) pull(session, "more")
     }).catch((reason: unknown) => {
-      if (id !== reqRef.current || ignored(reason)) return
+      if (id !== reqRef.current || aborted(reason)) { staleRecovery(asRecovery, reason); return }
       setLoading(false)
       setLoadingMore(false)
       if (reason instanceof ApiError && (reason.kind === "not_found" || reason.status === 404)) {
@@ -247,23 +234,20 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
         setLines([])
         setMore(false)
         setError(null)
+        notifyRecovered(jobIdRef.current)
         return
       }
-      setError(message(reason))
+      setError(errMsg(reason))
       setStatus((prev) => (prev === "ready" ? prev : "error"))
+      if (asRecovery) throw reason
     })
-    return () => { request.abort() }
+    return { abort: () => { request.abort() }, done }
   }, [client])
 
   useEffect(() => {
     if (!sessionId) return
-    const stop = pull(sessionId, "replace")
-    return () => {
-      reqRef.current += 1
-      abortRef.current?.abort()
-      abortRef.current = null
-      stop()
-    }
+    const { abort } = pull(sessionId, "replace")
+    return () => { reqRef.current += 1; abortRef.current?.abort(); abortRef.current = null; abort() }
   }, [pull, sessionId])
 
   const refresh = useCallback(() => {
@@ -277,39 +261,41 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
 
   useEffect(() => {
     if (!sessionId || !token) return
-    const ctrl = new AbortController()
     const session = sessionId
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        if (event.type !== "log" || event.session !== session) return
-        if (event.gen && genRef.current && event.gen !== genRef.current) {
-          refresh()
-          return
-        }
-        if (!pageRef.current) {
-          pendingRef.current.push(event)
-          return
-        }
-        const genOk = !genRef.current || !event.gen || event.gen === genRef.current
-        if (genOk && event.from === afterRef.current) {
-          linesRef.current = mergeSessionLogLines(linesRef.current, event.lines, false)
-          setLines(linesRef.current)
-          afterRef.current = event.next
-          return
-        }
-        pull(session, "more")
-      },
-      onPoll: () => {
+    loadRef.current = (asRecovery = false) => pull(session, "replace", asRecovery).done
+    const off = subscribeBoardLive((event) => {
+      if (event.type === "hello") {
+        if (pageRef.current) pull(session, "more")
+        return
+      }
+      if (event.type === "reset") return
+      if (event.type === "poll") {
         const state = pageRef.current?.head.state
-        const ended = Boolean(state && state !== "running")
-        if (pageRef.current && !ended) pull(session, "more")
-      },
+        if (pageRef.current && !(state && state !== "running")) pull(session, "more")
+        return
+      }
+      if (event.type !== "log" || event.session !== session) return
+      if (event.gen && genRef.current && event.gen !== genRef.current) {
+        refresh()
+        return
+      }
+      if (!pageRef.current) {
+        pendingRef.current.push(event)
+        return
+      }
+      const genOk = !genRef.current || !event.gen || event.gen === genRef.current
+      if (genOk && event.from === afterRef.current) {
+        linesRef.current = mergeSessionLogLines(linesRef.current, event.lines, false)
+        setLines(linesRef.current)
+        afterRef.current = event.next
+        return
+      }
+      pull(session, "more")
     })
-    return () => { ctrl.abort() }
-  }, [active.baseUrl, pull, refresh, sessionId, token])
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
+    return () => { off(); job.stop(); loadRef.current = null }
+  }, [pull, refresh, sessionId, token])
 
   const loadMore = useCallback(() => {
     if (!sessionId || !more || loading || loadingMore) return

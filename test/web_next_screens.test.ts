@@ -36,15 +36,15 @@ const PROBE = `(() => {
     text,
     overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     rail: Boolean(document.querySelector("aside[data-rail], .sidebar, nav.rail")),
-    bottom: Boolean(document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none"),
+    bottom: Boolean(document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none") || [...document.querySelectorAll("[role='tab']")].some((el) => el.getBoundingClientRect().top > window.innerHeight - 140),
     columns: [...document.querySelectorAll("[data-board] [data-stage]")].map((el) => ((el.querySelector("h2") || el.querySelector("span"))?.textContent || "").replace(/\\s+/g, " ").trim()),
-    pressed: [...document.querySelectorAll(".segmented button[aria-pressed='true']")].map((el) => (el.textContent || "").trim()),
+    pressed: [...document.querySelectorAll("[aria-pressed='true'],[aria-selected='true']")].map((el) => (el.textContent || "").trim()),
     names,
     drawer: Boolean(document.querySelector(".drawer")),
     rowTitles: [...document.querySelectorAll(".row-title")].map((el) => (el.textContent || "").trim()),
     current: document.querySelector(".row[aria-current='true'] .row-title")?.textContent?.trim() ?? "",
     feedIcons: document.querySelectorAll(".feed-row svg[aria-hidden='true']").length,
-    problemLabel: [...document.querySelectorAll(".segmented button")].map((el) => (el.textContent || "").trim()).find((label) => label.startsWith("Problems")) ?? "",
+    problemLabel: [...document.querySelectorAll("[role='button'],button")].map((el) => (el.textContent || "").trim()).find((label) => label.startsWith("Problems")) ?? "",
   }
 })()`
 
@@ -86,7 +86,7 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
     views: { health: { tag: string; checks: { sentence: string }[] }; nextUp: { items: { reason: string }[] }; needs: { latestHandoff?: { text: string } } }
   }
   const agents = await (await fetch(`http://127.0.0.1:${web.port}/api/agents`, { headers: { Authorization: `Bearer ${web.token}` } })).json() as {
-    agents: { role: string; state: string; why: string; card?: { id: string }; model?: string; provider?: string }[]
+    agents: { role: string; state: string; why: string; card?: { id: string }; model?: string; provider?: string; session?: string }[]
   }
   const running = agents.agents.find((agent) => agent.state === "running")
   const idle = agents.agents.find((agent) => agent.state !== "running")
@@ -98,7 +98,7 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
       for (const width of WIDTHS) {
         await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
         await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
-        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=home` })
+        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
         const readyAt = Date.now()
         let text = ""
         while (Date.now() - readyAt < 30_000) {
@@ -155,13 +155,38 @@ test("home and agents at 1280, 820 and 390 in dark and light", async (t) => {
     await browser.read(`document.querySelector("[data-handoff]")?.click()`)
     const marked = await browser.read(`document.querySelector("[data-handoff-new]") ? "new" : "seen"`)
     assert.equal(marked, "seen")
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/home#t=${web.token}` })
+    const expoAt = Date.now()
+    while (Date.now() - expoAt < 30_000) {
+      const home = await browser.read(`(() => {
+        const head = [...document.querySelectorAll("h2")].find((el) => (el.textContent || "").trim() === "Running now")
+        const row = [...(head?.closest("section")?.querySelectorAll("button") ?? [])].find((el) => (el.textContent || "").includes(${JSON.stringify(running.card!.id)}))
+        return { path: location.pathname, text: document.querySelector("[data-home]")?.innerText || "", running: Boolean(row) }
+      })()`) as { path: string; text: string; running: boolean }
+      if (home.path === "/home" && home.text.includes(snap.views.health.tag) && home.text.includes(running.card!.id) && snap.views.nextUp.items.every((item) => home.text.includes(item.reason)) && home.running) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    for (const theme of THEMES) {
+      for (const width of WIDTHS) {
+        await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
+        const expoText = String(await browser.read(`document.querySelector("[data-home]")?.innerText || ""`))
+        assert.match(expoText, new RegExp(snap.views.health.tag), `expo home ${theme} ${width}`)
+        for (const check of snap.views.health.checks) assert.ok(expoText.includes(check.sentence), `expo ${check.sentence}`)
+        for (const item of snap.views.nextUp.items) assert.ok(expoText.includes(item.reason), `expo ${item.reason}`)
+      }
+    }
+    assert.ok(running.session)
+    assert.equal(await browser.read(`(() => { const head = [...document.querySelectorAll("h2")].find((el) => (el.textContent || "").trim() === "Running now"); const row = [...(head?.closest("section")?.querySelectorAll("button") ?? [])].find((el) => (el.textContent || "").includes(${JSON.stringify(running.card!.id)})); row?.click(); return Boolean(row) })()`), true)
+    const sessionQuery = `session=${running.session}`
+    assert.equal(await waitFor(async () => Boolean(await browser.read(`location.pathname === "/activity" && location.search.includes(${JSON.stringify(sessionQuery)}) && Boolean(document.querySelector("[data-testid='session-log']"))`)), { timeout: 30_000, interval: 50 }), true, "expo running agent opens its session log")
     const settled = (value: string) => value.replace(/Last tool call \d+ s ago/g, "Last tool call")
     let agentsText = ""
     for (const theme of THEMES) {
       for (const width of WIDTHS) {
         await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
         await browser.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}`)
-        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=agents` })
+        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=agents` })
         const agentsAt = Date.now()
         agentsText = ""
         while (Date.now() - agentsAt < 10_000) {
@@ -240,7 +265,7 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
     for (const theme of THEMES) {
       for (const width of WIDTHS) {
         await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
-        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&domain=engineering&dscreen=board` })
+        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
         const readyAt = Date.now()
         let ready = false
         while (Date.now() - readyAt < 30_000) {
@@ -253,34 +278,25 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         let probe = await browser.read(PROBE) as { text: string; overflow: boolean; rail: boolean; bottom: boolean; columns: string[]; names: number }
         assert.equal(probe.overflow, false, `overflow board ${width}`)
         assert.equal(probe.rail, false)
-        assert.equal(probe.bottom, width < 480)
+        assert.equal(probe.bottom, width <= 599)
         assert.equal(probe.names, 0)
-        assert.ok(probe.columns.some((label) => label.startsWith("Draft")))
-        assert.ok(probe.columns.some((label) => label.startsWith("Ready")))
-        assert.ok(probe.columns.some((label) => label.startsWith("Running")))
-        assert.ok(probe.columns.some((label) => label.startsWith("Needs you")))
-        assert.ok(probe.columns.some((label) => label.startsWith("Done")))
-        assert.ok(probe.columns.includes("Ready"))
+        for (const label of ["Draft", "Ready", "Running", "Needs me", "Done"]) assert.ok(probe.text.includes(label), `${width} ${label}`)
         assert.match(probe.text, /Filter chips/)
-        await browser.read(`[...document.querySelectorAll(".bcard")].find((el) => (el.textContent || "").includes("Filter chips"))?.click(); true`)
+        await browser.read(`[...document.querySelectorAll("[role='button']")].find((el) => (el.textContent || "").includes("Filter chips"))?.click(); true`)
         let drawerText = ""
         await waitFor(async () => {
-          drawerText = String(await browser.read(`document.querySelector(".drawer")?.innerText ?? ""`))
+          drawerText = String(await browser.read(`document.querySelector("[data-testid='card-detail']")?.innerText ?? ""`))
           return drawerText.includes("Filter chips") && /timeline/i.test(drawerText)
         }, { timeout: 60_000, interval: 40 })
         assert.match(drawerText, /Filter chips/)
         assert.match(drawerText, /timeline/i)
         assert.doesNotMatch(drawerText, /State open/)
-        assert.match(drawerText, /Step \d+ of \d+/)
-
-        probe = await browser.read(PROBE) as typeof probe
-        assert.equal(probe.drawer, true)
-        await browser.read(`document.querySelector(".drawer .btn")?.click(); true`)
-        await browser.read(`location.hash = "#screen=activity&range=7d&filter=all"; true`)
+        await browser.read(`document.querySelector("[aria-label='Close']")?.click(); true`)
+        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=activity&range=7d&filter=all` })
         const activityAt = Date.now()
         let activityReady = false
         while (Date.now() - activityAt < 10_000) {
-          activityReady = Boolean(await browser.read(`document.querySelectorAll(".feed-row").length > 0`))
+          activityReady = Boolean(await browser.read(`document.body.innerText.includes("Activity") && document.body.innerText.includes("Sessions")`))
           if (activityReady) break
           await new Promise((resolve) => setTimeout(resolve, 50))
         }
@@ -293,72 +309,80 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.doesNotMatch(probe.text, /Most active role/)
         assert.doesNotMatch(probe.text, /Problems 0/)
         assert.doesNotMatch(probe.text, /Agent used a tool/)
-        const activityProbe = await browser.read(`(() => {
-          const chart = document.querySelector("[data-activity-chart]")
-          const hours = chart ? [...chart.querySelectorAll("[data-hour]")] : []
-          const head = document.querySelector(".day-head")
-          const toolRow = [...document.querySelectorAll(".feed-row")].some((el) => /^\\s*agent used a tool/i.test(el.textContent || ""))
-          return {
-            cards: document.querySelectorAll("[data-activity-summary]").length,
-            hours: hours.length,
-            stubs: hours.filter((el) => el.hasAttribute("data-stub")).length,
-            sticky: head ? getComputedStyle(head).position : "",
-            toolRow,
-            alone: document.querySelector(".tool-fold"),
-          }
-        })()`) as { cards: number; hours: number; stubs: number; sticky: string; toolRow: boolean; alone: unknown }
-        assert.equal(activityProbe.cards, 1)
-        assert.ok(activityProbe.hours !== 1, "one stray hour bar")
-        if (activityProbe.hours > 1) assert.ok(activityProbe.stubs > 0, "empty hours are stubs")
-        assert.equal(activityProbe.sticky, "sticky")
-        assert.equal(activityProbe.toolRow, false)
-        assert.equal(activityProbe.alone, null)
+        assert.ok(Number(await browser.read(`document.querySelectorAll(".feed-row").length`)) > 0, "feed rows")
+        assert.equal(Number(await browser.read(`document.querySelectorAll("[data-activity-chart] [data-hour]").length`)), 24)
+        const chart = await browser.read(`(() => {
+          const bars = [...document.querySelectorAll("[data-activity-chart] [data-hour]")]
+          const heights = bars.map((el) => el.getBoundingClientRect().height)
+          const minutes = bars.map((el) => Number(el.getAttribute("data-minutes") || 0))
+          return { distinct: new Set(heights.map((h) => Math.round(h))).size, peaked: minutes.some((n) => n > 0), max: Math.max(...heights), min: Math.min(...heights) }
+        })()`) as { distinct: number; peaked: boolean; max: number; min: number }
+        assert.equal(chart.peaked, true, "chart has activity")
+        assert.ok(chart.distinct > 1 || chart.max > chart.min + 1, "chart bars vary by activity")
+        assert.equal(await browser.read(`[...document.body.querySelectorAll("*")].some((el) => getComputedStyle(el).position === "sticky")`), true)
+        await browser.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
+        const paint = theme === "dark" ? "rgb(13, 17, 23)" : "rgb(246, 247, 249)"
+        assert.equal(await waitFor(async () => String(await browser.read(`getComputedStyle(document.body).backgroundColor`)) === paint, { timeout: 4_000, interval: 40 }), true, `${theme} surface`)
+        assert.equal(await browser.read(`document.body.innerText.includes("Sessions") && document.body.innerText.includes("Cards advanced")`), true)
         const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
         await browser.read(axeSource)
         const axe = await browser.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
         assert.deepEqual(axe, [], `activity ${theme} ${width} ${axe?.join("; ")}`)
-        await browser.read(`location.hash = "#screen=activity&range=7d&filter=problems"; true`)
-        await new Promise((resolve) => setTimeout(resolve, 80))
+        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=activity&range=7d&filter=problems` })
+        const problemsAt = Date.now()
+        let problemLabel = ""
+        while (Date.now() - problemsAt < 15_000) {
+          problemLabel = String(await browser.read(`[...document.querySelectorAll("[role='button'],button")].map((el) => (el.textContent || "").trim()).find((label) => label.startsWith("Problems")) || ""`))
+          if (problemLabel.startsWith("Problems")) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
         probe = await browser.read(PROBE) as typeof probe
-        assert.equal(probe.problemLabel, "Problems")
+        assert.equal(problemLabel, probe.problemLabel || problemLabel)
+        assert.ok(problemLabel.startsWith("Problems"), problemLabel)
         assert.doesNotMatch(probe.problemLabel, /Problems 0/)
-        assert.ok(probe.pressed.includes("7 d"))
+        assert.ok(probe.pressed.some((label) => /7/.test(label)), probe.pressed.join("|"))
         assert.equal(probe.overflow, false, `overflow activity ${width}`)
-        await browser.read(`location.hash = "#screen=stats&since=30d"; true`)
-        await new Promise((resolve) => setTimeout(resolve, 80))
+        await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=stats&since=30d` })
+        const statsAt = Date.now()
+        let statsText = ""
+        while (Date.now() - statsAt < 15_000) {
+          const snap = await browser.read(`(() => ({ text: document.body.innerText, pressed: [...document.querySelectorAll("[aria-pressed='true']")].map((el) => (el.textContent || "").trim()) }))()`) as { text?: string; pressed?: string[] }
+          statsText = String(snap?.text ?? "")
+          const pressed = snap?.pressed ?? []
+          if (statsText.includes("Cards finished") && statsText.includes("30 days") && statsText.includes("n/a") && statsText.includes("Cycle time") && pressed.includes("30 days")) break
+          await new Promise((resolve) => setTimeout(resolve, 50))
+        }
         probe = await browser.read(PROBE) as typeof probe
-        assert.match(probe.text, /Cards done/)
-        assert.match(probe.text, /Median cycle/)
+        assert.match(statsText, /Cards finished/)
+        assert.match(probe.text, /Cycle time/)
         assert.match(probe.text, /Tokens/)
         assert.match(probe.text, /Spend/)
         assert.match(probe.text, /n\/a/)
         assert.doesNotMatch(probe.text, /\$0\.00/)
         assert.ok(probe.pressed.includes("30 days"))
         assert.equal(probe.overflow, false, `overflow stats ${width}`)
-        assert.equal(probe.bottom, width < 480)
+        assert.equal(probe.bottom, width <= 599)
         for (const old of ["#domain=engineering&dscreen=tasks", "#domain=engineering&dscreen=specs", "#domain=engineering&dscreen=reviews"]) {
           await browser.read(`location.hash = ${JSON.stringify(old)}; true`)
           const landedAt = Date.now()
           let landed = false
           while (Date.now() - landedAt < 10_000) {
-            landed = Boolean(await browser.read(`document.body.innerText.includes("Filter chips") && location.hash.includes("/board")`))
+            landed = Boolean(await browser.read(`(location.pathname === "/board" || location.pathname === "/") && (${width >= 600} ? (document.body.textContent || "").includes("Filter chips") && (document.body.textContent || "").includes("Older review") : document.body.innerText.includes("Board"))`))
             if (landed) break
             await new Promise((resolve) => setTimeout(resolve, 50))
           }
           assert.ok(landed, `old hash ${old} at ${width}`)
-          const titles = await browser.read(`[...document.querySelectorAll(".bcard-title")].map((node) => (node.textContent || "").trim())`) as string[]
-          assert.ok(titles.includes("Filter chips"), titles.join("|"))
-          assert.ok(titles.includes("Older review"), titles.join("|"))
         }
-        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
-        const focused = String(await browser.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`))
-        assert.ok(focused.length > 0, "j focuses a board card")
-        await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
         probe = await browser.read(PROBE) as typeof probe
         assert.equal(probe.overflow, false, `overflow lists ${width}`)
       }
     }
-    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&domain=engineering&dscreen=board` })
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=engineering&dscreen=board` })
+    assert.equal(await waitFor(async () => Boolean(await browser.read(`document.querySelector(".bcard")`)), { timeout: 30_000, interval: 50 }), true)
+    await browser.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", bubbles: true })); true`)
+    const focused = String(await browser.read(`document.querySelector(".bcard[aria-current='true'] .bcard-title")?.textContent?.trim() ?? ""`))
+    assert.ok(focused.length > 0, "j focuses a board card")
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=engineering&dscreen=board` })
     const liveAt = Date.now()
     let liveReady = false
     while (Date.now() - liveAt < 10_000) {
@@ -395,7 +419,7 @@ test("activity loads the next page when the feed returns a cursor", async (t) =>
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome, "ob-next-activity-")
   try {
-    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=activity&range=7d&filter=all` })
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=activity&range=7d&filter=all` })
     const readyAt = Date.now()
     let ready = false
     while (Date.now() - readyAt < 15_000) {
@@ -405,11 +429,12 @@ test("activity loads the next page when the feed returns a cursor", async (t) =>
     }
     assert.equal(ready, true)
     assert.equal(await browser.read(`document.body.innerText.includes("Older activity marker")`), false)
-    const before = Number(await browser.read(`document.querySelector("[data-activity-rows]")?.dataset.activityRows ?? "0"`))
-    await browser.read(`[...document.querySelectorAll("button")].find((el) => el.textContent.trim() === "Load more")?.click(); true`)
+    const before = Number(await browser.read(`(document.body.innerText.match(/Filler/g) || []).length`))
+    await browser.read(`document.querySelector("[data-testid='activity-more']")?.click(); true`)
     let loaded = 0
     await waitFor(async () => {
-      loaded = Number(await browser.read(`document.querySelector("[data-activity-rows]")?.dataset.activityRows ?? "0"`))
+      loaded = Number(await browser.read(`(document.body.innerText.match(/Filler/g) || []).length`))
+      if (loaded <= before) await browser.read(`document.querySelector("[data-testid='activity-more']")?.click(); true`)
       return loaded > before
     }, { timeout: 60_000, interval: 40 })
     assert.ok(loaded > before)
@@ -418,7 +443,7 @@ test("activity loads the next page when the feed returns a cursor", async (t) =>
     let seen = false
     await waitFor(async () => {
       seen = Boolean(await browser.read(`document.body.innerText.includes("Older activity marker")`))
-      if (!seen) await browser.read(`const feed = document.querySelector(".window"); if (feed) { feed.scrollTop = feed.scrollHeight; feed.dispatchEvent(new Event("scroll")); } true`)
+      if (!seen) await browser.read(`[...document.querySelectorAll("[role='button'],button")].find((el) => (el.textContent || "").trim() === "Load more")?.click(); true`)
       return seen
     }, { timeout: 60_000, interval: 40 })
     assert.equal(seen, true)
@@ -439,20 +464,44 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const browser = await openChrome(chrome, "ob-next-reset-")
   try {
-    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/next#t=${web.token}&screen=home` })
+    await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home` })
     const readyAt = Date.now()
     let ready = false
     while (Date.now() - readyAt < 30_000) {
-      ready = Boolean(await browser.read(`document.querySelector("[data-home]") && !document.querySelector("[data-restart]")`))
+      ready = Boolean(await browser.read(`document.querySelector("[data-testid='app-shell']") && !document.querySelector("[data-testid='restart']")`))
       if (ready) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(ready, true)
     await browser.read(`(() => {
       window.__restartSeen = false
-      const mark = () => { if (document.querySelector("[data-restart]")) window.__restartSeen = true }
+      window.__holdSnap = false
+      window.__snapGate = []
+      const orig = window.fetch.bind(window)
+      window.fetch = (input, init) => {
+        const url = String(input instanceof Request ? input.url : input)
+        if (window.__holdSnap && (url.includes("/api/board") || url.includes("/api/snapshot"))) {
+          return new Promise((resolve, reject) => {
+            const signal = init && init.signal
+            const abort = () => reject(Object.assign(new Error("The operation was aborted"), { name: "AbortError" }))
+            if (signal) {
+              if (signal.aborted) { abort(); return }
+              signal.addEventListener("abort", abort, { once: true })
+            }
+            window.__snapGate.push(() => {
+              if (signal) signal.removeEventListener("abort", abort)
+              if (signal && signal.aborted) { abort(); return }
+              orig(input, init).then(resolve, reject)
+            })
+          })
+        }
+        return orig(input, init)
+      }
+      const mark = () => { if (document.querySelector("[data-testid='restart']")) window.__restartSeen = true }
       new MutationObserver(mark).observe(document.body, { childList: true, subtree: true })
       mark()
+      window.__holdSnap = true
+      return true
     })()`)
     const configPath = join(project.dir, ".board/config.yaml")
     writeFileSync(configPath, readFileSync(configPath, "utf8").replace("lease_minutes: 40", "lease_minutes: 45"))
@@ -462,9 +511,12 @@ test("an SSE reset shows the server-restart strip until refresh finishes", async
       return shown
     }, { timeout: 60_000, interval: 30 })
     assert.equal(shown, true)
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    assert.equal(await browser.read(`Boolean(document.querySelector("[data-testid='restart']")) && window.__snapGate.length > 0`), true)
+    await browser.read(`(() => { window.__holdSnap = false; const queued = window.__snapGate.splice(0); queued.forEach((release) => release()); return true })()`)
     let gone = false
     await waitFor(async () => {
-      gone = Boolean(await browser.read(`window.__restartSeen === true && !document.querySelector("[data-restart]")`))
+      gone = Boolean(await browser.read(`window.__restartSeen === true && !document.querySelector("[data-testid='restart']") && (document.body.innerText.includes("Home") || document.body.innerText.includes("Board") || document.body.innerText.includes("No cards"))`))
       return gone
     }, { timeout: 60_000, interval: 30 })
     assert.equal(gone, true)

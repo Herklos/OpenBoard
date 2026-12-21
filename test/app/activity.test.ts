@@ -7,12 +7,14 @@ import {
   beginLoadMore,
   createActivityLoadState,
   finishLoadMore,
+  activityHourBars,
   activityVerb,
   formatActivitySentence,
   formatCostUsd,
   formatDayHeading,
   formatDurationMs,
   groupActivityByDay,
+  hourChart,
   activityRouteParams,
   LEGACY_SESSION_NOTICE,
   mergeFetchedSessionLog,
@@ -315,6 +317,14 @@ test("nextActivitySyncAction gives incoming navigation precedence over stale loc
   assert.deepEqual(nextActivitySyncAction(incoming, incoming, incoming, "builder"), { action: "noop" })
   const localEdit = { ...incoming, session: null }
   assert.equal(nextActivitySyncAction(incoming, incoming, localEdit).action, "set-params")
+  const openCard = { ...DEFAULT_ACTIVITY_ROUTE, card: "T-2" }
+  assert.equal(nextActivitySyncAction(prev, prev, openCard).action, "push-params")
+  const switchCard = { ...openCard, card: "T-3" }
+  assert.equal(nextActivitySyncAction(openCard, openCard, switchCard).action, "push-params")
+  assert.equal(nextActivitySyncAction(openCard, openCard, { ...openCard, card: null }).action, "set-params")
+  const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
+  assert.match(activity, /push-params/)
+  assert.match(activity, /router\.push\(\{ pathname: "\/activity"/)
 })
 
 test("activity search draft round-trip keeps trailing space across local URL ack", () => {
@@ -345,6 +355,24 @@ test("drawer ack still writes a search that committed in the same turn", () => {
   }
   const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
   assert.match(activity, /ack-local[\s\S]*nextActivitySyncAction\(incomingRoute, incomingRoute, local/)
+})
+
+test("activityHourBars scales 24 hourly buckets from summary data", () => {
+  const bars = activityHourBars({ perHour: [0, 0, 4, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] })
+  assert.equal(bars.length, 24)
+  assert.equal(bars[2]?.minutes, 4)
+  assert.equal(bars[4]?.minutes, 12)
+  assert.equal(bars[4]?.height, 100)
+  assert.equal(bars[2]?.height, 33)
+  assert.equal(bars[0]?.stub, true)
+  assert.equal(bars[4]?.stub, false)
+  const empty = hourChart([{ minutes: 0 }, { minutes: 0 }])
+  assert.equal(empty.empty, true)
+  assert.equal(empty.bars.every((bar) => bar.stub), true)
+  const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
+  assert.match(activity, /activityHourBars\(summary\)/)
+  assert.doesNotMatch(activity, /Array\.from\(\{ length: 24 \}/)
+  assert.doesNotMatch(activity, /<div className="feed-row" \/>/)
 })
 
 test("filtered navigation applies incoming drawer close over unacked local open", () => {

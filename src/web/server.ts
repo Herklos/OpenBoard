@@ -39,7 +39,7 @@ import { cardEvents } from "../observe.ts"
 import { mergeFeed, sessionView, visibleActivity, withJournalSentences } from "./feed.ts"
 import { renderToday, renderWorking, todayFacts, todayNumbers, workingNow, type WorkWaiting } from "./live.ts"
 import { pageAssets } from "./generated.ts"
-import { serveExpo } from "./expo/serve.ts"
+import { serveExpo, serveLegacy } from "./expo/serve.ts"
 import { isQueuedStalled } from "./queue.ts"
 import { createClicks, type ClickDone } from "./clicks.ts"
 import { openUrl } from "./open.ts"
@@ -906,13 +906,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
       if (chunked || (Number.isFinite(bytes) && bytes > 0)) return fail(413)
       if (path === "/next" || path === "/next.js" || path === "/next.css") {
-        res.writeHead(302, { ...SECURITY, Location: path === "/next" ? "/" : "/app" + path.slice("/next".length), "Cache-Control": "no-store" })
+        res.writeHead(302, { ...SECURITY, Location: path === "/next" ? "/" + (q === -1 ? "" : url.slice(q)) : "/app" + path.slice("/next".length), "Cache-Control": "no-store" })
         res.end()
         return
       }
-      if (serveExpo(req, res, path)) return
-      if (Object.hasOwn(pageAssets, path)) return send(res, 200, pageAssets[path]!.body, pageAssets[path]!.type)
+      if (serveLegacy(res, path, pageAssets, send)) return
       if (path === "/favicon.ico") return empty(res, 204)
+      if (serveExpo(req, res, path)) return
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
