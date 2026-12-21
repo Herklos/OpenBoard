@@ -5,12 +5,13 @@ import { Button, Card, Dialog } from "../components/ui"
 import { useTheme } from "../theme"
 import { ContextDraftPanels } from "./ContextDraft"
 import { PitchEditor } from "./PitchEditor"
+import { RulesPanel } from "./RulesPanel"
 import { SuggestionRows } from "./SuggestionRows"
 import { ruleStatusMark } from "./model"
 import { contextNoteMode } from "./pitch-model"
 import { textOf, type ContextExtra } from "./context-model"
 
-export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, rowErrors, contextVersion, rulesVersion, onDecide, onDeleteNote, onSaved }: {
+export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, actionError, rowErrors, contextVersion, rulesVersion, rulesRev, onDecide, onDeleteNote, onSaved }: {
   context: (ContextPayload & ContextExtra) | null
   rules: RuleItem[]
   ruleSuggestions?: ContextSuggestion[]
@@ -21,6 +22,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
   rowErrors?: Record<string, string>
   contextVersion: number
   rulesVersion: number
+  rulesRev: string
   onDecide: (id: string, action: string, body?: Record<string, unknown>) => void | Promise<boolean>
   onDeleteNote?: (id: string) => void
   onSaved?: () => void
@@ -94,6 +96,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
           {actionError ? <p role="alert" className="hot">{actionError}</p> : null}
           <SuggestionRows mode="context" rows={pendingRows} refused={context?.refused ?? []} write={writeMode} busyId={busyId} version={contextVersion} errors={rowErrors} onAct={onDecide} />
           <SuggestionRows mode="rules" rows={ruleSuggestions ?? []} refused={ruleRefused ?? []} write={writeMode} busyId={busyId} version={rulesVersion} errors={rowErrors} onAct={onDecide} />
+          <RulesPanel rules={rules} write={writeMode} rev={rulesRev} onSaved={saved} />
         </div>
       ) : (
         <>
@@ -124,15 +127,15 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, w
             <Text style={title}>Rule suggestions</Text>
             <SuggestionRows mode="rules" rows={ruleSuggestions ?? []} refused={ruleRefused ?? []} write={writeMode} busyId={busyId} version={rulesVersion} errors={rowErrors} onAct={onDecide} />
           </Card>
+          <Card>
+            <Text style={title}>Rules</Text>
+            {rules.map((rule) => (
+              <Text key={rule.id} style={ink}>{`${rule.id} ${rule.text} ${ruleStatusMark(rule.status)}${rule.note ? ` · ${rule.note}` : ""}`}</Text>
+            ))}
+            {rules.length ? null : <Text style={muted}>No rules.</Text>}
+          </Card>
         </>
       )}
-      <Card>
-        <Text style={title}>Rules</Text>
-        {rules.map((rule) => (
-          <Text key={rule.id} style={ink}>{`${rule.id} ${rule.text} ${ruleStatusMark(rule.status)}${rule.note ? ` · ${rule.note}` : ""}`}</Text>
-        ))}
-        {rules.length ? null : <Text style={muted}>No rules.</Text>}
-      </Card>
     </View>
   )
 }

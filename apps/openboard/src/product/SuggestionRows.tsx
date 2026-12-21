@@ -18,6 +18,13 @@ const btn = (cls: string, label: string, onClick: () => void, disabled?: boolean
   <button type="button" className={cls} disabled={disabled} onClick={onClick} {...extra}>{label}</button>
 )
 
+const kindLabel = (row: ContextSuggestion) =>
+  row.target !== "rule" ? "" : row.kind === "add" ? "Add" : row.kind === "change" ? "Change" : row.kind === "decline" ? "Decline" : ""
+
+const approveLabel = (row: ContextSuggestion) =>
+  row.target === "rule" && row.kind === "decline" ? "Approve decline"
+  : row.target === "rule" && row.kind === "change" ? "Approve change" : "Approve"
+
 export function SuggestionRows({ mode = "context", rows, refused = [], write, busyId, version, errors = {}, onAct }: Props) {
   const [form, setForm] = useState<Record<string, "note" | "refuse" | "">>({})
   const busy = Boolean(busyId)
@@ -53,17 +60,24 @@ export function SuggestionRows({ mode = "context", rows, refused = [], write, bu
           )}
           {rows.map((row) => {
             const revising = row.status === "revising", open = form[row.id] || "", off = busy || revising
+            const op = mode === "rules" ? kindLabel(row) : ""
             return (
               <article key={row.id} className="sug" data-suggestion={row.id}>
-                <div className="sug-head"><h4>{suggestionSummary(row)}</h4>
-                  {mode === "rules" && row.target === "rule" ? <span className="sug-ref">id on approve</span> : null}
-                  {revising ? <span className="pill pill-warn">Revising</span> : null}</div>
+                <div className="sug-head">
+                  {op ? <span className="pill pill-info">{op}</span> : null}
+                  <h4>{suggestionSummary(row)}</h4>
+                  {mode === "rules" && row.target === "rule" && row.kind === "add" ? <span className="sug-ref">id on approve</span> : null}
+                  {mode === "rules" && row.target === "rule" && row.kind !== "add" && row.ref ? <span className="sug-ref">{row.ref}</span> : null}
+                  {revising ? <span className="pill pill-warn">Revising</span> : null}
+                </div>
+                {row.kind === "decline" && row.ref ? <p className="line">Decline {row.ref}</p> : null}
+                {row.kind === "change" && row.from ? <p className="line"><del>{row.from}</del> → {row.to}</p> : null}
                 {row.reason ? <p className="sug-why"><b>Why</b>{row.reason}</p> : null}
                 {errors[row.id] ? <p className="hot" role="alert">{errors[row.id]}</p> : null}
                 {revising ? <p className="line">Revising after your note{write ? btn("btn btn-ghost", "Cancel revision", () => { void onAct(row.id, "suggestion.cancel_revision") }, busy) : null}</p> : null}
                 {write ? (
                   <div className="sug-actions">
-                    {btn("btn btn-accent", "Approve", () => { void approve(row) }, off)}
+                    {btn("btn btn-accent", approveLabel(row), () => { void approve(row) }, off)}
                     {btn("btn btn-ghost", "Suggest update", () => toggle(row.id, "note", open), off, { "aria-expanded": open === "note" ? "true" : "false" })}
                     {btn("btn btn-ghost", "Refuse", () => toggle(row.id, "refuse", open), off, { "aria-expanded": open === "refuse" ? "true" : "false" })}
                   </div>

@@ -5,6 +5,7 @@ import { useShellMeta } from "../components/shell/shell-meta"
 import { ATT_ERR_OVER_RECORD, ATT_ERR_TOO_MANY, MAX_FILE_BYTES, MAX_FILES, MAX_RECORD_BYTES, attachmentBytesOk, attachmentCountOk, attachmentHint, type PendingFile } from "./attach-limits"
 import { cancelDetach, clearPendingDetaches, flushPendingDetaches, scheduleDetach, type PendingDetach } from "./attach-pending"
 import { formatBytes, heicCached, isHeicName, lightboxCaption, loadHeicView, tileLabel, type HeicView } from "./attach/heic"
+import { bindLightboxFocus } from "./attach/lightbox-focus"
 import { bindSurfaceFiles } from "./attach/surface"
 import { actionErrorMessage } from "./card-model"
 
@@ -200,18 +201,8 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   useEffect(() => {
     lightboxOpen = light !== null
     if (!WEB || light === null) return
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" && event.code !== "Escape" && event.key !== "Esc") return
-      event.stopPropagation(); event.preventDefault(); setLight(null)
-    }
-    const close = () => setLight(null)
-    window.addEventListener("keydown", onKey, true)
-    window.addEventListener("ob-close-light", close)
-    return () => {
-      window.removeEventListener("keydown", onKey, true)
-      window.removeEventListener("ob-close-light", close)
-      lightboxOpen = false
-    }
+    const release = bindLightboxFocus(() => setLight(null))
+    return () => { release(); lightboxOpen = false }
   }, [light])
   useEffect(() => {
     if (!WEB) return
@@ -262,6 +253,10 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   }
   useEffect(() => {
     const present = new Set(files.map((file) => file.sha256))
+    setAdded((prev) => {
+      const next = prev.filter((file) => !present.has(file.sha256))
+      return next.length === prev.length ? prev : next
+    })
     setGone((prev) => {
       let trim = false
       const next = new Set<string>()
@@ -349,7 +344,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
       {[...pendingRef.current.keys()].map((sha) => <button key={sha} type="button" data-toast-undo={sha} onClick={() => undo(sha)}>Undo</button>)}
       {error ? <p role="alert" className="fb-hint err">{error}</p> : null}
       {current ? (
-        <div role="dialog" aria-label="Attachment preview" data-lightbox="1" style={lbShell}>
+        <div role="dialog" aria-label="Attachment preview" data-lightbox="1" tabIndex={-1} style={lbShell}>
           <div style={fg}>{`${(light ?? 0) + 1} of ${shots.length}`}</div>
           {currentHeic?.state === "none" ? (
             <div className="att-fallback" style={fg}>

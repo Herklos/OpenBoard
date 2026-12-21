@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { ApiError, type ActivityPayload, type ActivityRow, type BoardSessionLog, type SessionLogLine, type SessionLogPage } from "@openboard/api"
-import { aborted, errMsg, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { beginLoad, beginLoadMore, createActivityLoadState, finishLoadMore, mergeFetchedSessionLog, mergeSessionLogLines, type ActivityQueryState } from "./model"
 
@@ -24,6 +24,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
   const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   const loadState = useRef(createActivityLoadState())
   const moreAbort = useRef<AbortController | null>(null)
   const lastKeyRef = useRef("")
@@ -59,6 +60,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
         setCursor(next.cursor ?? null)
         setError(null)
         setLoading(false)
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) return
         setError(errMsg(reason))
@@ -76,7 +78,8 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
       if (event.type === "changed" || event.type === "activity" || event.type === "poll") void loadRef.current?.()
     })
     const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
-    return () => { off(); job() }
+    jobIdRef.current = job.id
+    return () => { off(); job.stop() }
   }, [])
 
   const loadMore = useCallback(() => {
@@ -255,6 +258,15 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
     if (!sessionId || !token) return
     const session = sessionId
     const off = subscribeBoardLive((event) => {
+      if (event.type === "hello") {
+        if (pageRef.current) pull(session, "more")
+        return
+      }
+      if (event.type === "reset") {
+        if (genRef.current) refresh()
+        else if (pageRef.current) pull(session, "more")
+        return
+      }
       if (event.type === "poll") {
         const state = pageRef.current?.head.state
         if (pageRef.current && !(state && state !== "running")) pull(session, "more")

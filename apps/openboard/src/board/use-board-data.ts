@@ -24,6 +24,7 @@ function useTokenResource<T>(
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const loadRef = useRef<((asRecovery?: boolean) => void | Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
   const lastKeyRef = useRef(resetKey)
 
@@ -58,7 +59,7 @@ function useTokenResource<T>(
         setData(next)
         setError(null)
         setLoading(false)
-        notifyRecovered()
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) return
         setError(errMsg(reason))
@@ -74,7 +75,11 @@ function useTokenResource<T>(
   useEffect(() => subscribeBoardLive((event) => {
     if (event.type === "changed" || event.type === "poll") void loadRef.current?.()
   }), [])
-  useEffect(() => registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve()), [])
+  useEffect(() => {
+    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
+    return () => job.stop()
+  }, [])
 
   return { data, loading, error, refresh }
 }
@@ -233,14 +238,14 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       }
       if (event.type === "poll" || (event.type === "changed" && (event.ids.length === 0 || event.ids.includes(cardId)))) load(false)
     }) : () => {}
-    const offJob = token ? registerRecoveryJob(() => loadRef.current?.(false) ?? Promise.resolve()) : () => {}
+    const job = token ? registerRecoveryJob(() => loadRef.current?.(false) ?? Promise.resolve()) : null
     return () => {
       live = false
       loadRef.current = null
       inFlight?.abort()
       olderCtrlRef.current?.abort()
       offLive()
-      offJob()
+      job?.stop()
     }
   }, [client, token, cardId])
 

@@ -8,12 +8,14 @@ const rnStub = path.join(__dirname, "src/metro-rn-stub.js")
 
 const WEB_UNUSED_EXPORTS = new Set([
   "./views/useSitemap",
+  "./views/NavigationAwareActivity",
   "./layouts/Tabs",
   "./layouts/experimental-stack",
   "./react-navigation/native-stack",
   "./react-navigation/native-stack/views/headerAppearance",
   "./layouts/createBaseTabProps",
   "./layouts/createNativeStackProps",
+  "./LocaleProvider",
 ])
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
@@ -40,6 +42,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
     platform === "web"
     && (
       /expo-router\/build\/utils\/splash(?:\.js)?$/.test(filePath)
+      || /expo-router\/build\/views\/NavigationAwareActivity(?:\.js)?$/.test(filePath)
       || /expo-splash-screen/.test(filePath)
       || /expo-status-bar/.test(filePath)
     )
@@ -64,8 +67,8 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
 config.transformer = config.transformer || {}
 config.transformer.minifierConfig = {
   compress: {
-    drop_console: true,
-    passes: 2,
+    drop_console: ["log", "debug", "info", "trace", "warn"],
+    passes: 3,
     pure_getters: true,
     unsafe: true,
     unsafe_comps: true,

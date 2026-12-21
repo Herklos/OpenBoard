@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { LiveAgent, Snapshot } from "@openboard/api"
-import { aborted, errMsg, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { useInstances } from "../instances/context"
 import { extractAgentsSummary, fallbackCountsFor, formatRunnerEvents, type AgentsSummary, type RunnerEventLine } from "./model"
 
@@ -16,6 +16,7 @@ export function useAgentsData() {
   const [overrides, setOverrides] = useState<{ role: string; until?: string }[]>([])
   const [runnerEvents, setRunnerEvents] = useState<RunnerEventLine[]>([])
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -53,6 +54,7 @@ export function useAgentsData() {
         setRunnerEvents(formatRunnerEvents(activity.map((row) => ({ verb: row.verb, t: row.t || row.ts, sentence: row.sentence, detail: row.detail }))))
         setError(null)
         setLoading(false)
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) return
         setError(errMsg(reason))
@@ -70,7 +72,8 @@ export function useAgentsData() {
       if (event.type === "changed" || event.type === "activity" || event.type === "poll") void loadRef.current?.()
     })
     const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
-    return () => { off(); job() }
+    jobIdRef.current = job.id
+    return () => { off(); job.stop() }
   }, [])
 
   return { loading, error, agents, summary, fallbacks, overrides, runnerEvents, refresh }

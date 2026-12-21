@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { InboxItem, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
-import { aborted, errMsg, refreshShellMeta, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
+import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, subscribeBoardLive } from "../instances/recovery"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
 
 export type NeedsData = {
@@ -37,6 +37,7 @@ export function useNeedsData(): NeedsData {
   const [queued, setQueued] = useState<InboxItem[]>([])
   const [refused, setRefused] = useState<RefusedItem[]>([])
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const jobIdRef = useRef(0)
   const clickIds = useRef<Map<string, string>>(new Map())
   const guard = useRef(createActionGuard())
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
@@ -65,6 +66,7 @@ export function useNeedsData(): NeedsData {
         setRefused(extractRefusedItems(inbox))
         setError(null)
         setLoading(false)
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) return
         setError(errMsg(reason))
@@ -86,7 +88,8 @@ export function useNeedsData(): NeedsData {
       if (event.type === "changed" || event.type === "reset" || event.type === "inbox" || event.type === "poll") void loadRef.current?.()
     })
     const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
-    return () => { off(); job() }
+    jobIdRef.current = job.id
+    return () => { off(); job.stop() }
   }, [])
 
   const run = useCallback(async (key: string, work: () => Promise<unknown>): Promise<boolean> => {

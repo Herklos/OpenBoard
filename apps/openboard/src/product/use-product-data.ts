@@ -22,6 +22,7 @@ export type ProductData = {
   rowErrors: Record<string, string>
   contextVersion: number
   rulesVersion: number
+  rulesRev: string
   refresh: () => void
   decide: (id: string, action: string, body?: Record<string, unknown>) => Promise<boolean>
   deleteNote: (id: string) => Promise<void>
@@ -47,7 +48,9 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({})
   const [contextVersion, setContextVersion] = useState(0)
   const [rulesVersion, setRulesVersion] = useState(0)
+  const [rulesRev, setRulesRev] = useState("0")
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown> | undefined) | null>(null)
+  const jobIdRef = useRef(0)
   const busyRef = useRef<string | null>(null)
   const contextHold = useRef<ContextPayload | null>(null)
   const rulesHold = useRef<RulesPayload | null>(null)
@@ -107,6 +110,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
           setRuleSuggestions(body.suggestions ?? [])
           setRuleRefused(body.refused ?? [])
           setRulesVersion(body.versionNum ?? 0)
+          setRulesRev(body.version ?? "0")
           setPendingCount(summarizeContextRules(contextHold.current ?? {}, body).pendingSuggestionCount)
         }))
       }
@@ -114,7 +118,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         if (!live || id !== reqId) return
         setError(null)
         setLoading(false)
-        notifyRecovered()
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) return
         setError(errMsg(reason))
@@ -128,12 +132,13 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
       if (event.type === "changed" || event.type === "poll" || event.type === "inbox") void loadRef.current?.()
     })
     const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
     return () => {
       live = false
       loadRef.current = null
       inFlight?.abort()
       off()
-      job()
+      job.stop()
     }
   }, [client, booted, screen, signalStatus, decisionStatus])
 
@@ -194,7 +199,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     await postBody(id, { action: "note_delete", id })
   }, [postBody])
 
-  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, pendingCount, busyId, actionError, rowErrors, contextVersion, rulesVersion, refresh, decide, deleteNote, postSignal: postBody }
+  return { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, pendingCount, busyId, actionError, rowErrors, contextVersion, rulesVersion, rulesRev, refresh, decide, deleteNote, postSignal: postBody }
 }
 
 export type StatsData = {

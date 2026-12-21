@@ -475,7 +475,7 @@ test("context rules section renders and declines a rule", { skip: chromeBrowserS
   assert.equal(project.cli(["init"]).code, 0)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
-  const url = `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`
+  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
   try {
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 820, 390] as const) {

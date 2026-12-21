@@ -253,7 +253,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
           assert.equal(check.bg, scheme.bg, `Expo ${vp.name} ${scheme.name} ${route.name} applies ${scheme.name} theme surface`)
           if (vp.mobile) {
             const phoneNav = JSON.parse(String(await chrome.read(`JSON.stringify((() => {
-              const tabs = [...document.querySelectorAll('[role=tab]')].map((e) => (e.getAttribute('aria-label') || '').trim());
+              const tabs = [...document.querySelectorAll('[role=tab]')].map((e) => (e.getAttribute('aria-label') || e.querySelector('.needs-label')?.textContent || e.textContent || '').trim());
               return { agents: tabs.includes('Agents'), needs: tabs.some((t) => t === 'Needs me' || /^Needs me \\d+$/.test(t)), settings: tabs.includes('Settings'), stage: tabs.some((t) => /^(Needs me|Draft|Ready|Running|Review|Done) \\(\\d+\\)$/.test(t)) };
             })())`))) as { agents: boolean; needs: boolean; settings: boolean; stage: boolean }
             assert.equal(phoneNav.agents, false, `Expo ${vp.name} ${scheme.name} ${route.name} phone bottom nav omits Agents`)

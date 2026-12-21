@@ -1,4 +1,3 @@
-import React from "react"
 import Image from "react-native-web/dist/exports/Image"
 import ScrollView from "react-native-web/dist/exports/ScrollView"
 import Text from "react-native-web/dist/exports/Text"

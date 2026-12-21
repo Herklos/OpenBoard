@@ -30,6 +30,7 @@ export function useSettingsData(): SettingsData {
   const [chains, setChains] = useState<FallbackRoleRow[]>([])
   const [storage, setStorage] = useState<StorageSummary | null>(null)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown> | undefined) | null>(null)
+  const jobIdRef = useRef(0)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -64,7 +65,7 @@ export function useSettingsData(): SettingsData {
         setStorage(store ? buildStorageSummary(store) : null)
         setError(null)
         setLoading(false)
-        notifyRecovered()
+        notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) return
         setError(errMsg(reason))
@@ -78,12 +79,13 @@ export function useSettingsData(): SettingsData {
       if (event.type === "changed" || event.type === "poll") void loadRef.current?.()
     })
     const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    jobIdRef.current = job.id
     return () => {
       live = false
       loadRef.current = null
       inFlight?.abort()
       off()
-      job()
+      job.stop()
     }
   }, [client, booted])
 

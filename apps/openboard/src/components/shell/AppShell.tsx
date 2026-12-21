@@ -124,7 +124,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         const tabStyle = { flex: phoneBar ? 1 : undefined, minHeight: touch, color: selected ? colors.accent : colors.ink2, fontWeight: selected ? 700 : 500, border: 0, background: selected ? colors.accentSoft : "transparent", cursor: "pointer" } as const
         if (item.key === "needs") {
           return (
-            <button key={item.key} type="button" role="tab" className="tab" data-needs aria-label={badgeCount > 0 ? `${item.label} ${badgeCount}` : item.label} aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => go(item.href)} style={tabStyle}>
+            <button key={item.key} type="button" role="tab" className="tab" data-needs aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => go(item.href)} style={tabStyle}>
               <span className="needs-label">{item.label}</span>
               <span className="vh">{needsSummary}</span>
               {badgeCount > 0 ? <span className="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{badgeCount}</span> : null}
@@ -132,7 +132,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           )
         }
         return (
-          <button key={item.key} type="button" role="tab" className="tab" aria-selected={selected} aria-current={selected ? "page" : undefined} aria-label={item.label} onClick={() => go(item.href)} style={tabStyle}>
+          <button key={item.key} type="button" role="tab" className="tab" aria-label={item.label} aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => go(item.href)} style={tabStyle}>
             {item.label}
           </button>
         )
@@ -177,7 +177,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <nav className="bottom" data-bottom aria-label="Primary" style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingInline: space[2], borderTop: `1px solid ${colors.border}`, background: colors.surface1 }}>
           {tabRow(true)}
           <button type="button" aria-label="More" onClick={() => setMore((value) => !value)}>More</button>
-          {more ? <div role="menu">{(["Activity", "Stats", "Settings"] as const).map((label) => <button key={label} type="button" role="menuitemradio" onClick={() => { setMore(false); router.push(label === "Activity" ? "/activity" : label === "Stats" ? "/stats" : "/settings") }}>{label}</button>)}</div> : null}
+          {more ? <div role="menu">{(["Product", "Activity", "Stats", "Settings"] as const).map((label) => <button key={label} type="button" role="menuitemradio" onClick={() => { setMore(false); router.push(label === "Product" ? "/product/signals" : label === "Activity" ? "/activity" : label === "Stats" ? "/stats" : "/settings") }}>{label}</button>)}</div> : null}
         </nav>
       ) : null}
     </div>

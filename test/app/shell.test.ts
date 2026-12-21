@@ -4,6 +4,7 @@ import { test } from "node:test"
 import { getNavItems, resolveActiveTab } from "../../apps/openboard/src/components/shell/nav.ts"
 import {
   noteStreamReset,
+  notifyRecovered,
   recoveryRestarting,
   registerRecoveryJob,
   subscribeRecovery,
@@ -113,8 +114,8 @@ test("bare #card= and #record= hashes preserve the current screen pathname", () 
 
 test("restart banner stays up until a delayed recovery refresh settles", async () => {
   let resolveJob!: () => void
-  const job = new Promise<void>((resolve) => { resolveJob = resolve })
-  const stop = registerRecoveryJob(() => job)
+  const work = new Promise<void>((resolve) => { resolveJob = resolve })
+  const job = registerRecoveryJob(() => work)
   const seen: boolean[] = []
   const unsub = subscribeRecovery(() => { seen.push(recoveryRestarting()) })
   noteStreamReset()
@@ -122,28 +123,36 @@ test("restart banner stays up until a delayed recovery refresh settles", async (
   await new Promise((resolve) => setTimeout(resolve, 5))
   assert.equal(recoveryRestarting(), true)
   resolveJob()
-  await job
+  await work
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(recoveryRestarting(), false)
   assert.ok(seen.includes(true))
   assert.equal(seen.at(-1), false)
-  stop()
+  job.stop()
   unsub()
 })
 
-test("restart banner stays up after a failed recovery refresh", async () => {
-  const stop = registerRecoveryJob(async () => {
+test("restart banner stays up after a failed recovery refresh until that job recovers", async () => {
+  const job = registerRecoveryJob(async () => {
     throw new Error("refresh failed")
   })
   noteStreamReset()
   assert.equal(recoveryRestarting(), true)
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(recoveryRestarting(), true)
-  stop()
+  notifyRecovered(job.id)
+  assert.equal(recoveryRestarting(), false)
+  job.stop()
   const activity = readFileSync(new URL("../../apps/openboard/src/activity/use-activity-data.ts", import.meta.url), "utf8")
   assert.match(activity, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
+  assert.match(activity, /notifyRecovered\(jobIdRef\.current\)/)
+  assert.match(activity, /job\.stop\(\)/)
   const agents = readFileSync(new URL("../../apps/openboard/src/agents/use-agents-data.ts", import.meta.url), "utf8")
   assert.match(agents, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
+  assert.match(agents, /notifyRecovered\(jobIdRef\.current\)/)
+  assert.match(agents, /job\.stop\(\)/)
   const needs = readFileSync(new URL("../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
   assert.match(needs, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
+  assert.match(needs, /notifyRecovered\(jobIdRef\.current\)/)
+  assert.match(needs, /job\.stop\(\)/)
 })

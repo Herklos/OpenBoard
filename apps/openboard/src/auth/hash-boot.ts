@@ -46,6 +46,9 @@ const SCREEN_PATHS: Record<string, string> = { home: BOARD, needs: NEEDS, activi
 const DSCREEN: Record<string, string> = { context: P_CTX, signals: P_SIG, decisions: P_DEC }
 const PROD: Record<string, string> = { "/product": P_SIG, [P_SIG]: P_SIG, [P_DEC]: P_DEC, [P_CTX]: P_CTX }
 
+const withSession = (path: string, p: URLSearchParams) =>
+  withQuery(p.has("session") && path !== ACTIVITY ? ACTIVITY : path, p)
+
 export function hashToAppPath(hash: string, currentPath = ""): string | null {
   const { path, params } = parseHash(hash)
   stripTok(params)
@@ -54,7 +57,7 @@ export function hashToAppPath(hash: string, currentPath = ""): string | null {
   params.delete("record")
   if (path === "/board/roadmap") {
     if (!params.has("view")) params.set("view", "roadmap")
-    return withQuery(BOARD, params)
+    return withSession(BOARD, params)
   }
   const log = /^\/log\/([^/]+)$/.exec(path)
   if (log) {
@@ -64,20 +67,20 @@ export function hashToAppPath(hash: string, currentPath = ""): string | null {
     return withQuery(ACTIVITY, params)
   }
   if (path) {
-    let next = path === "/" || path.startsWith(BOARD) ? BOARD : PROD[path] ?? (path === STATS || APP_PATHS.has(path) ? path : BOARD)
-    if (next === BOARD && params.has("session")) next = ACTIVITY
-    return withQuery(next, params)
+    const next = path === "/" || path.startsWith(BOARD) ? BOARD : PROD[path] ?? (path === STATS || APP_PATHS.has(path) ? path : BOARD)
+    return withSession(next, params)
   }
   const screen = params.get("screen"), dscreen = params.get("dscreen")
   params.delete("screen")
   params.delete("dscreen")
-  if (screen && SCREEN_PATHS[screen]) return withQuery(SCREEN_PATHS[screen], params)
-  if (dscreen && DSCREEN[dscreen]) return withQuery(DSCREEN[dscreen], params)
-  if (dscreen || params.has("domain")) return withQuery(BOARD, params)
+  if (screen && SCREEN_PATHS[screen]) return withSession(SCREEN_PATHS[screen], params)
+  if (dscreen && DSCREEN[dscreen]) return withSession(DSCREEN[dscreen], params)
+  if (dscreen || params.has("domain")) return withSession(BOARD, params)
   if (params.has("card")) {
     const stay = currentPath && currentPath !== "/" ? currentPath.split("?")[0] || BOARD : BOARD
-    return withQuery(stay === "/" ? BOARD : stay, params)
+    return withSession(stay === "/" ? BOARD : stay, params)
   }
+  if (params.has("session")) return withQuery(ACTIVITY, params)
   return null
 }
 

@@ -9,7 +9,7 @@ function focusNamed(name: string, root: ParentNode | null) {
   if (node instanceof HTMLElement) node.focus()
 }
 
-export function FallbackSettings() {
+export function FallbackSettings({ settingsVersion }: { settingsVersion?: string } = {}) {
   const { client } = useInstances()
   const [snap, setSnap] = useState<FallbackSnapshot | null>(null)
   const [open, setOpen] = useState(""), [live, setLive] = useState(""), [err, setErr] = useState(""), [focus, setFocus] = useState("")
@@ -17,12 +17,25 @@ export function FallbackSettings() {
   const snapRef = useRef<FallbackSnapshot | null>(null)
   const scopes = useRef(new Map<string, HTMLElement>())
   const scopeKey = useRef(""), genRef = useRef(0)
+  const parentVer = useRef(settingsVersion)
   const adopt = (next: FallbackSnapshot) => { snapRef.current = next; setSnap(next) }
   useEffect(() => {
     let live = true
     void loadFallback(client).then((n) => { if (live) adopt(n) }).catch(() => { if (live) setErr("Couldn't load fallback settings.") })
     return () => { live = false }
   }, [client])
+  // When the parent settings panel saves routing/runner keys, reload after our own write queue
+  // drains so we never stamp a stale parent version over a newer fallback save.
+  useEffect(() => {
+    if (!settingsVersion || parentVer.current === settingsVersion) return
+    parentVer.current = settingsVersion
+    if (snapRef.current?.version === settingsVersion) return
+    const wait = queueRef.current.catch(() => undefined).then(async () => {
+      if (snapRef.current?.version === settingsVersion) return
+      try { adopt(await loadFallback(client)) } catch { /* keep current */ }
+    })
+    queueRef.current = wait
+  }, [settingsVersion, client])
   useEffect(() => {
     const raw = location.hash.replace(/^#/, "")
     const cut = raw.search(/[?&]/)
@@ -49,9 +62,10 @@ export function FallbackSettings() {
       const latest = snapRef.current
       adopt(genRef.current === mine || !latest ? saved : { ...latest, version: saved.version, path: saved.path, versions: saved.versions })
       setErr("")
-    }).catch((error: Error & { code?: string }) => {
+    }).catch((error: Error & { code?: string; status?: number }) => {
       if (genRef.current === mine) adopt(previous)
-      setErr(error.code === "settings_stale" ? "Config changed. Reload" : error.message)
+      const stale = error.code === "settings_stale" || error.status === 409
+      setErr(stale ? "Config changed. Reload" : error.message)
     })
   }
   const yamlRoles: Record<string, string[]> = {}

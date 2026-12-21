@@ -110,6 +110,7 @@ export type ContextNote = { id: string; title: string; author?: string; date?: s
 export type ContextSuggestion = {
   id: string
   target?: string
+  kind?: string
   status?: string
   summary?: string
   reason?: string

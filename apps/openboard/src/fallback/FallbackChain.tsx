@@ -61,7 +61,7 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
     if (event.key === "Escape") setOpen(false)
   }
   const tool = (aria: string, disabled: boolean, glyph: string, onClick: () => void) => (
-    <button type="button" className="btn btn-ghost" aria-label={aria} disabled={disabled} onClick={onClick}>{glyph}</button>
+    <button type="button" className="btn btn-ghost" aria-label={aria} disabled={disabled} onClick={onClick}><span aria-hidden="true">{glyph}</span></button>
   )
   return (
     <div ref={bind}>

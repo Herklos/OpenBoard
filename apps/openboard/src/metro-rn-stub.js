@@ -1,4 +1,3 @@
-import { createElement } from "react"
 export default function Stub() { return null }
 export function ActivityIndicator() { return null }
 export function ProgressBar() { return null }

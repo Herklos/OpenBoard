@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { attachmentLightboxOpen } from "../../board/attachments"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -61,14 +61,16 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
   const openerRef = useRef<HTMLElement | null>(null)
   const wasOpen = useRef(false)
   const closeRef = useRef(onClose)
+  const [mounted, setMounted] = useState(false)
   closeRef.current = onClose
+  useEffect(() => { setMounted(true) }, [])
   if (open && !wasOpen.current && typeof document !== "undefined") {
     const active = document.activeElement
     openerRef.current = active instanceof HTMLElement && !active.closest("[role='dialog']") ? active : openerRef.current
   }
   wasOpen.current = open
   useEffect(() => {
-    if (!open) return
+    if (!open || !mounted) return
     const previous = openerRef.current
     const release = holdPage()
     const root = () => {
@@ -106,6 +108,8 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
           return
         }
         if (event.key !== "Tab") return
+        // Nested attachment lightbox owns Tab while open; do not steal focus back into the drawer.
+        if (lightboxUp()) return
         const list = nodes()
         if (!list.length) { event.preventDefault(); return }
         const active = document.activeElement
@@ -142,8 +146,8 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
       release()
       focusOpener(previous)
     }
-  }, [open, name, testID, focusSelector])
-  if (!open || typeof document === "undefined") return null
+  }, [open, mounted, name, testID, focusSelector])
+  if (!open || !mounted) return null
   const isDrawer = (className || "").split(/\s+/).includes("drawer")
   const sheetStyle: CSSProperties | undefined = !isDrawer && sheetLayout
     ? { left: 0, right: 0, bottom: 0, top: "auto", transform: "none", width: "100%", maxWidth: "none", borderRadius: "14px 14px 0 0", paddingBottom: 16 + insets.bottom }

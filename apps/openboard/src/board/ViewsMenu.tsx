@@ -289,7 +289,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       {open ? (
         <ul className="menu" role="menu">
           {applied && norm(all.find((row) => row.name === applied)?.query ?? storedQuery()) !== current ? (
-            <li role="none" data-view-edited>Current: {applied} · 1 filter changed {b({ role: "menuitem", "data-view-reset": "", onClick: () => { const row = all.find((x) => x.name === applied); const query = row?.query || storedQuery(); if (query) onApply(query) } }, "Reset")}</li>
+            <li role="none" data-view-edited>Current: {applied} · 1 filter changed {b({ role: "menuitem", "data-view-reset": "", onClick: () => { const row = all.find((x) => x.name === applied); const query = row?.query ?? storedQuery(); if (query != null) onApply(query) } }, "Reset")}</li>
           ) : null}
           <li role="none">Built in</li>
           <li role="none">{b({ role: "menuitemradio", "data-view": "All work", "aria-checked": label === "All work", onClick: () => { selectedWhileLoading.current = true; onApply(""); setOpen(false) } }, "All work")}</li>

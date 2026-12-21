@@ -7,9 +7,13 @@ export const aborted = (error: unknown) =>
   Boolean(error && typeof error === "object" && (error as { kind?: string }).kind === "aborted")
 
 type Job = () => Promise<unknown>
-const jobs = new Set<Job>()
+export type RecoveryJob = { id: number; stop: () => void }
+
+const jobs = new Map<number, Job>()
+const failed = new Set<number>()
 const ears = new Set<(event: LiveNote) => void>()
 const ticks = new Set<() => void>()
+let nextId = 1
 let restarting = false
 let waiting = false
 let flight = 0
@@ -28,6 +32,12 @@ function emit() {
   for (const fn of ticks) fn()
 }
 
+function clearIfSettled() {
+  if (waiting || failed.size > 0 || !restarting) return
+  restarting = false
+  emit()
+}
+
 export function subscribeBoardLive(fn: (event: LiveNote) => void): () => void {
   ears.add(fn)
   return () => { ears.delete(fn) }
@@ -37,9 +47,16 @@ export function publishLive(event: LiveNote) {
   for (const fn of ears) fn(event)
 }
 
-export function registerRecoveryJob(job: Job): () => void {
-  jobs.add(job)
-  return () => { jobs.delete(job) }
+export function registerRecoveryJob(job: Job): RecoveryJob {
+  const id = nextId++
+  jobs.set(id, job)
+  return {
+    id,
+    stop: () => {
+      jobs.delete(id)
+      if (failed.delete(id)) clearIfSettled()
+    },
+  }
 }
 
 export function noteRecoveryToken(next: string) {
@@ -47,26 +64,33 @@ export function noteRecoveryToken(next: string) {
   seenToken = next
   flight += 1
   waiting = false
+  failed.clear()
   restarting = false
   emit()
 }
 
-export function notifyRecovered() {
-  if (!restarting || waiting) return
-  restarting = false
-  emit()
+export function notifyRecovered(id: number) {
+  if (waiting || !failed.has(id)) return
+  failed.delete(id)
+  clearIfSettled()
 }
 
 export function noteStreamReset() {
   const ticket = ++flight
   restarting = true
   waiting = true
+  failed.clear()
   emit()
-  const pending = [...jobs].map((job) => Promise.resolve().then(() => job()).then(() => true).catch(() => false))
+  const pending = [...jobs.entries()].map(([id, job]) =>
+    Promise.resolve().then(() => job()).then(() => true).catch(() => {
+      failed.add(id)
+      return false
+    }),
+  )
   void Promise.all(pending).then((oks) => {
     if (ticket !== flight) return
     waiting = false
-    if (oks.every(Boolean)) restarting = false
+    if (oks.every(Boolean) || failed.size === 0) restarting = false
     emit()
   })
 }

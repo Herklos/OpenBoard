@@ -29,6 +29,8 @@ export function SettingsView() {
   const scrolled = useRef<{ key: string; y: number } | null>(null)
   const fileRef = useRef(data.file)
   fileRef.current = data.file
+  const [settingsVersion, setSettingsVersion] = useState(data.file?.version)
+  useEffect(() => { setSettingsVersion(data.file?.version) }, [data.file?.version])
   const saveChain = useRef(Promise.resolve())
   const [layoutVersion, setLayoutVersion] = useState(0)
   const [saveErr, setSaveErr] = useState("")
@@ -68,7 +70,10 @@ export function SettingsView() {
         const result = await client.putSettings({ files: { [file.path]: file.version }, changes: [{ key, value }] })
         const files = Array.isArray(result.files) ? result.files as { path?: string; version?: string }[] : []
         const next = files.find((row) => row.path === file.path) ?? files[0]
-        if (next?.version) fileRef.current = { path: file.path, version: next.version }
+        if (next?.version) {
+          fileRef.current = { path: file.path, version: next.version }
+          setSettingsVersion(next.version)
+        }
         data.refresh()
         if (okMsg) { setToast(okMsg); window.setTimeout(() => setToast(""), 2500) }
       } catch (reason) {
@@ -127,7 +132,7 @@ export function SettingsView() {
             </div>
           </View>
           <View onLayout={trackSection("fallbacks")} style={parsedFocus.focus === "fallbacks" ? hi : undefined}>
-            <FallbackSettings />
+            <FallbackSettings settingsVersion={settingsVersion ?? data.file?.version} />
           </View>
           <StorageCard storage={data.storage} onRefresh={data.refresh} />
           <div className="card"><h2>Links</h2>{LINKS.map(([label, href]) => <a key={href} href={href} role="link" onClick={(e) => { e.preventDefault(); router.push(href) }}>{label}</a>)}</div>
