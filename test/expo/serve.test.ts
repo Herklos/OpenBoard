@@ -305,7 +305,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/x/product?filter=recent&filter=queued&p=%252F` })
     const productDeadline = Date.now() + 20_000
     while (Date.now() < productDeadline) {
-      if (await read("location.pathname === '/product/signals'")) break
+      if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('h1'))")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(await read("location.pathname"), "/product/signals")
@@ -314,7 +314,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/product#t=${token}&dscreen=context` })
     const ctxDeadline = Date.now() + 20_000
     while (Date.now() < ctxDeadline) {
-      if (await read("location.pathname === '/product/context'")) break
+      if (await read("location.pathname === '/product/context' && Boolean(document.querySelector('h1'))")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(await read("location.pathname"), "/product/context")
@@ -322,7 +322,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/product?filter=&filter=queued#t=${token}&record=${cardId}` })
     const recDeadline = Date.now() + 20_000
     while (Date.now() < recDeadline) {
-      if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('.drawer'))")) break
+      if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('.drawer')) && Boolean(document.querySelector('h1'))")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(await read("location.pathname"), "/product/signals")
