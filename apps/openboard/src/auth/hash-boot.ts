@@ -142,12 +142,19 @@ function syncBootQuery(redirectPath: string | null) {
   } catch { /* private */ }
 }
 
+const screenPath = (pathname: string) => {
+  const trimmed = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname
+  if (trimmed === "" || trimmed === "/") return BOARD
+  if (trimmed === "/product") return P_SIG
+  return trimmed
+}
+
 function dropSearch(pathname: string, search: string, redirectPath: string | null, keepSamePath = false): string {
   let next = `${pathname}${search}`
   try {
     const url = new URL(next || "/", "http://local")
     const target = redirectPath ? new URL(redirectPath, "http://local") : null
-    if (target && !hasAny(target.searchParams, DROP) && (!keepSamePath || target.pathname !== url.pathname)) {
+    if (target && !hasAny(target.searchParams, DROP) && (!keepSamePath || screenPath(target.pathname) !== screenPath(url.pathname))) {
       for (const key of DROP) url.searchParams.delete(key)
     }
     const q = url.searchParams.toString()

@@ -231,6 +231,15 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     assert.equal(await page.read(`document.querySelector("[aria-label='More']")?.getAttribute("aria-haspopup")`), "menu")
     const checked = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim() + ":" + node.getAttribute("aria-checked")).join("|")`) ?? "")
     assert.equal(checked, "Home:true|Product:false|Activity:false|Stats:false|Settings:false")
+    const menuInside = await page.read(`(() => {
+      const height = window.innerHeight
+      const items = [...document.querySelectorAll("[role='menuitemradio']")]
+      return items.length > 0 && items.every((node) => {
+        const rect = node.getBoundingClientRect()
+        return rect.top >= 0 && rect.bottom <= height && rect.width > 0 && rect.height > 0
+      })
+    })()`)
+    assert.equal(menuInside, true)
     await page.read(key("Escape"))
     assert.equal(await page.read(`document.querySelector("[role='menu']") === null && document.activeElement?.getAttribute("aria-label") === "More" && document.querySelector("[aria-label='More']")?.getAttribute("aria-expanded") === "false"`), true)
     assert.equal(fineMore.includes("Agents"), false)
@@ -241,6 +250,29 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
   } finally {
     await page.close()
     await web.close()
+  }
+})
+
+test("phone bottom nav stays on screen at 500px", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 500, height: 800, deviceScaleFactor: 1, mobile: true })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    await ready(page, `Boolean(document.querySelector("nav.bottom"))`)
+    const visible = await page.read(`(() => {
+      const nav = document.querySelector("nav.bottom")
+      if (!nav) return false
+      const rect = nav.getBoundingClientRect()
+      return getComputedStyle(nav).display !== "none" && rect.width > 0 && rect.height > 0 && rect.top >= 0 && rect.left >= 0 && rect.bottom <= window.innerHeight && rect.right <= window.innerWidth
+    })()`)
+    assert.equal(visible, true)
+  } finally {
+    await page.close()
   }
 })
 

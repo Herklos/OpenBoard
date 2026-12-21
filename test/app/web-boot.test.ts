@@ -118,6 +118,20 @@ test("scrubLocationHash drops same-path filter keys when the hash has none", asy
   }
 })
 
+test("bootWebSession keeps card when /product aliases /product/signals", () => {
+  const store = new Map<string, string>()
+  const replaced: string[] = []
+  const env = {
+    location: { pathname: "/product", search: "?card=S-123", hash: "#/product&t=tok" },
+    history: { replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) } },
+    storage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) } },
+  }
+  const boot = bootWebSession(env)
+  assert.equal(boot.token, "tok")
+  assert.equal(boot.redirectPath, "/product/signals")
+  assert.equal(replaced[0], "/product?card=S-123")
+})
+
 test("bootWebSession keeps same-screen query params that the redirect preserved", () => {
   const store = new Map<string, string>()
   const replaced: string[] = []

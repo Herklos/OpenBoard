@@ -23,7 +23,10 @@ const READ_ONLY = "Read-only link: saving views needs a page opened without --re
 const web = () => Platform.OS === "web"
 
 function readLocal(): Row[] {
-  try { const rows = JSON.parse(localStorage.getItem(LOCAL) || "[]"); return Array.isArray(rows) ? rows : [] } catch { return [] }
+  try {
+    const rows = JSON.parse(localStorage.getItem(LOCAL) || "[]")
+    return Array.isArray(rows) ? rows.filter((row): row is Row => !!row && typeof row === "object" && typeof (row as Row).name === "string" && typeof (row as Row).query === "string") : []
+  } catch { return [] }
 }
 function storedQuery(): string {
   try { return String(JSON.parse(sessionStorage.getItem("ob-view") || "{}").query || "") } catch { return "" }

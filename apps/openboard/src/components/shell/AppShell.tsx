@@ -192,10 +192,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
       <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
       {phone ? (
-        <nav className="bottom" data-bottom aria-label="Primary" style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingInline: space[2], borderTop: `1px solid ${colors.border}`, background: colors.surface1 }}>
+        <nav className="bottom" data-bottom aria-label="Primary" style={{ display: "flex", paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingInline: space[2], borderTop: `1px solid ${colors.border}`, background: colors.surface1 }}>
           {tabRow(true)}
           <button type="button" ref={moreRef} aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((value) => !value)}>More</button>
-          {more ? <div role="menu">{([["Home", "/home"], ["Product", "/product/signals"], ["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => <button key={label} type="button" role="menuitemradio" aria-checked={href === "/product/signals" ? pathname.startsWith("/product") : pathname === href} onClick={() => { setMore(false); router.push(href) }}>{label}</button>)}</div> : null}
+          {more ? <div role="menu" style={{ position: "fixed", right: space[2], bottom: 56 + insets.bottom + space[2], zIndex: 30, display: "flex", flexDirection: "column", minWidth: 168, padding: space[1], borderRadius: 10, border: `1px solid ${colors.border}`, backgroundColor: colors.surface1, boxShadow: "0 8px 24px rgba(0,0,0,0.28)" }}>{([["Home", "/home"], ["Product", "/product/signals"], ["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => <button key={label} type="button" role="menuitemradio" aria-checked={href === "/product/signals" ? pathname.startsWith("/product") : pathname === href} onClick={() => { setMore(false); router.push(href) }} style={{ flex: "0 0 auto", width: "100%", minWidth: 0, display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "flex-start", minHeight: 36, font: "500 14px/20px var(--font-sans)", textAlign: "left", whiteSpace: "nowrap" }}>{label}</button>)}</div> : null}
         </nav>
       ) : null}
     </div>
