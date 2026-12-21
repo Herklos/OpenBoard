@@ -427,3 +427,56 @@ test("api client exposes typed getSignals, getDecisions, getContext, getRules, a
     "http://127.0.0.1:4311/api/view/stats?since=30d",
   ])
 })
+
+test("pending scan cancel survives queued -> running", () => {
+  const hold = (state: string, asked: string) =>
+    asked === "cancel" && (state === "queued" || state === "running")
+  assert.equal(hold("queued", "cancel"), true)
+  assert.equal(hold("running", "cancel"), true)
+  assert.equal(hold("cancelled", "cancel"), false)
+  assert.equal(hold("finished", "cancel"), false)
+  assert.equal(hold("running", "start"), false)
+  assert.equal(hold("running", ""), false)
+  const hook = readFileSync(new URL("../../apps/openboard/src/product/use-scan-request.tsx", import.meta.url), "utf8")
+  assert.match(hook, /askedRef\.current = asked/)
+  assert.match(hook, /\(state === "queued" \|\| state === "running"\) && askedRef\.current === "cancel"\) return/)
+  const effect = hook.slice(hook.indexOf("if (!LIVE.has(state))"), hook.indexOf("useEffect(() => () => { watch.current = null }"))
+  assert.match(effect, /askedRef\.current === "cancel"\) return/)
+  assert.ok(effect.indexOf('askedRef.current === "cancel") return') < effect.indexOf('setAsked("")'))
+})
+
+test("Pitch save treats live ack before poll as done", () => {
+  const alreadyAcked = (sentVersion: number, version: number, sent: unknown) =>
+    sent == null || version > sentVersion
+  assert.equal(alreadyAcked(3, 4, { pitch: "x" }), true)
+  assert.equal(alreadyAcked(3, 3, null), true)
+  assert.equal(alreadyAcked(3, 3, { pitch: "x" }), false)
+  assert.equal(alreadyAcked(3, 2, { pitch: "x" }), false)
+  const source = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.tsx", import.meta.url), "utf8")
+  assert.match(source, /const sentVersion = version\.current/)
+  assert.match(source, /contextEditPayload\(sentVersion, next\)/)
+  assert.match(source, /!sent\.current \|\| version\.current > sentVersion/)
+  assert.match(source, /nextVersion > sentVersion/)
+  assert.doesNotMatch(source, /const base = version\.current/)
+  const saveAt = source.indexOf("const save = async")
+  const sentAt = source.indexOf("const sentVersion = version.current", saveAt)
+  const postAt = source.indexOf("client.postAction", saveAt)
+  assert.ok(sentAt >= 0 && postAt >= 0 && sentAt < postAt)
+})
+
+test("RulesPanel empty-note save stays aligned with server clear semantics", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
+  assert.match(source, /wantNote = note\.trim\(\)/)
+  assert.match(source, /\(row\.note \?\? ""\) === wantNote/)
+  const rules = readFileSync(new URL("../../src/rules.ts", import.meta.url), "utf8")
+  assert.match(rules, /noteKey = Object\.hasOwn\(shaped\.args, "note"\)/)
+  assert.match(rules, /else if \(noteKey\) found\.delete\("note"\)/)
+})
+
+test("native PitchEditor fields are read-only display", () => {
+  const native = readFileSync(new URL("../../apps/openboard/src/product/context/PitchEditor.native.tsx", import.meta.url), "utf8")
+  assert.doesNotMatch(native, /TextInput/)
+  assert.doesNotMatch(native, /onChangeText/)
+  assert.match(native, /fields\[id\] \|\| "—"/)
+  assert.match(native, /writeMode/)
+})

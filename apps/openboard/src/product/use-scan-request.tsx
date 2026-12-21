@@ -36,9 +36,12 @@ export function useScanRequest(opts: {
   failCb.current = opts.onFail
   const state = opts.scan?.state || "idle"
   const other = opts.otherBusy === true
+  const askedRef = useRef(asked)
+  askedRef.current = asked
 
   useEffect(() => {
     if (!LIVE.has(state)) return
+    if ((state === "queued" || state === "running") && askedRef.current === "cancel") return
     setAsked("")
     setErr("")
     if (state === "queued" || state === "running") watch.current = null

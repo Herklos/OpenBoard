@@ -152,6 +152,7 @@ export function applyRuleChange(boardDir: string, args: Record<string, unknown>)
   if (!versionMatches(boardDir, version))
     throw new BoardError("stale_rules", "The rules file changed.", "Reload the rules and send the version you read.")
   const text = oneLine(shaped.args.text, "text")
+  const noteKey = Object.hasOwn(shaped.args, "note")
   const note = oneLine(shaped.args.note, "note")
   const known = knownIds(boardDir)
   if (status === "added") {
@@ -174,6 +175,7 @@ export function applyRuleChange(boardDir: string, args: Record<string, unknown>)
   found.set("status", status)
   if (text) found.set("text", text)
   if (note) found.set("note", note)
+  else if (noteKey) found.delete("note")
   saveRulesDocument(path, doc)
 }
 

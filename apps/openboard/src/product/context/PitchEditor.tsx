@@ -108,8 +108,9 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
     if (contextProblemsOf(next).length) return
     const ticket = ++saveId.current
     setSaving(true); setError(""); setReceipt("")
+    const sentVersion = version.current
     sent.current = next
-    try { const result = await client.postAction(contextEditPayload(version.current, next))
+    try { const result = await client.postAction(contextEditPayload(sentVersion, next))
       if (ticket !== saveId.current) return
       if (result.status !== 200 && result.status !== 202) { sent.current = null; setSaving(false)
         setError(result.sentence || result.outcome || FAIL)
@@ -119,13 +120,13 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
       setReceipt(`Saved · ${String(c.getHours()).padStart(2, "0")}:${String(c.getMinutes()).padStart(2, "0")}`)
       window.setTimeout(() => { if (!sent.current) setReceipt("") }, 3000)
       await new Promise((r) => setTimeout(r, 0))
-      const base = version.current
       for (let t0 = Date.now(); Date.now() - t0 < 12_000;) {
         if (ticket !== saveId.current) return
+        if (!sent.current || version.current > sentVersion) { setSaving(false); return }
         const fresh = await client.getContext() as Ctx
         if (ticket !== saveId.current) return
         const nextVersion = fresh.version ?? 0
-        if (fieldsMatch(fresh, next) && nextVersion > base) {
+        if (fieldsMatch(fresh, next) && nextVersion > sentVersion) {
           const keep = !fieldsMatch(fieldsRef.current, next)
           version.current = nextVersion
           const landed = fromContext(fresh)
