@@ -1,5 +1,6 @@
-import { Redirect } from "expo-router"
+import { Redirect, useLocalSearchParams } from "expo-router"
 
 export default function ProductIndex() {
-  return <Redirect href="/product/signals" />
+  const { "#": _hash, ...params } = useLocalSearchParams()
+  return <Redirect href={{ pathname: "/product/signals", params }} />
 }

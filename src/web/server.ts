@@ -906,7 +906,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const chunked = String(req.headers["transfer-encoding"] ?? "").toLowerCase().includes("chunked")
       if (chunked || (Number.isFinite(bytes) && bytes > 0)) return fail(413)
       if (path === "/next" || path === "/next.js" || path === "/next.css") {
-        res.writeHead(302, { ...SECURITY, Location: path === "/next" ? "/" : "/app" + path.slice("/next".length), "Cache-Control": "no-store" })
+        res.writeHead(302, { ...SECURITY, Location: path === "/next" ? "/" + (q === -1 ? "" : url.slice(q)) : "/app" + path.slice("/next".length), "Cache-Control": "no-store" })
         res.end()
         return
       }

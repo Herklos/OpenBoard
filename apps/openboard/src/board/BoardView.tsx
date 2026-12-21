@@ -110,7 +110,11 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           return list[down ? Math.min(list.length - 1, Math.max(0, i + 1)) : Math.max(0, i < 0 ? 0 : i - 1)]?.id ?? prev
         })
         if (down) try { if (!sessionStorage.getItem("openboard-list-hint")) { sessionStorage.setItem("openboard-list-hint", "1"); setHint(true) } } catch { /* private */ }
-      } else if (key === "Enter") setCurrentId((prev) => { if (prev) onSelectRef.current(prev); return prev })
+      } else if (key === "Enter") {
+        const active = document.activeElement
+        if (active && active !== document.body && active !== document.documentElement && !active.closest(".bcard[aria-current='true']")) return
+        setCurrentId((prev) => { if (prev) onSelectRef.current(prev); return prev })
+      }
       else if (key === "Escape") setCurrentId(null)
     }
     window.addEventListener("keydown", onKey, true)
