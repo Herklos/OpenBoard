@@ -1,6 +1,6 @@
 const TOKEN_KEY = "openboard-token"
-const DROP = "scope,q,epic,agent,type,blocked,done,view,tab,card,release,released,session,range,filter".split(",")
-const DROP_Q = DROP.slice(0, 9)
+export const DROP_FILTERS = ["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter", "since"]
+const DROP_Q = DROP_FILTERS.slice(0, 9)
 const K_SEARCH = "ob-boot-search", K_QUERY = "ob-boot-query", K_SCREEN = "ob-screen"
 const BOARD = "/board", NEEDS = "/needs", ACTIVITY = "/activity", AGENTS = "/agents", SETTINGS = "/settings", STATS = "/stats", HOME = "/home"
 const P_CTX = "/product/context", P_SIG = "/product/signals", P_DEC = "/product/decisions"
@@ -168,8 +168,8 @@ function dropSearch(pathname: string, search: string, redirectPath: string | nul
     const url = new URL(next || "/", "http://local")
     const target = redirectPath ? new URL(redirectPath, "http://local") : null
     const same = !!target && screenPath(target.pathname) === screenPath(url.pathname)
-    const drop = !!target && (keepSamePath ? !hasAny(target.searchParams, DROP) && !same : !(retainFilters && same))
-    if (drop) for (const key of DROP) url.searchParams.delete(key)
+    const drop = !!target && (!same || (keepSamePath ? !retainFilters && hasAny(target.searchParams, DROP_FILTERS) : !retainFilters))
+    if (drop) for (const key of DROP_FILTERS) url.searchParams.delete(key)
     const q = url.searchParams.toString()
     next = `${pathname}${q ? `?${q}` : ""}`
   } catch { /* keep */ }

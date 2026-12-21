@@ -319,8 +319,11 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       ) : null}
       <Dialog open={ask} title="Save view" focusSelector="#field-name" asSheet={false} className="dialog" onClose={closeAsk}>
         <input id="field-name" className="field" aria-label="View name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-        <label><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
-        {b({ "data-view-who": "browser", "data-on": who === "browser" ? "1" : "0", onClick: () => setWho("browser") }, "Only in this browser")}
+        <fieldset className="view-who">
+          <legend>Who sees it</legend>
+          <label><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
+          <label><input type="radio" name="view-who" data-view-who="browser" checked={who === "browser"} onChange={() => setWho("browser")} /> Only in this browser</label>
+        </fieldset>
         {b({ "data-view-save": "", onClick: save }, "Save")}
         <button type="button" onClick={closeAsk}>Cancel</button>
         {viewError ? <p role="alert" data-view-error>{viewError}</p> : null}

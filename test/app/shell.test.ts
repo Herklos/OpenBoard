@@ -15,6 +15,18 @@ import {
 } from "../../apps/openboard/src/instances/recovery.ts"
 import { bootWebSession, consumeBootSearch, hashToAppPath } from "../../apps/openboard/src/auth/hash-boot.ts"
 
+test("phone More menu keys stay inside the menu", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
+  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const badge = statusBadge"))
+  assert.match(source, /onKeyDown=\{onMoreKey\}/)
+  assert.match(source, /moreMenuRef\.current\?\.contains\(e\.relatedTarget as Node\)/)
+  assert.match(source, /panel === "search" \|\| panel === "new" \|\| panel === "orchestrator"/)
+  assert.match(source, /pointerdown/)
+  assert.match(menu, /event\.stopPropagation\(\)/)
+  assert.match(menu, /moreRef\.current\?\.focus\(\)/)
+  assert.doesNotMatch(menu, /addEventListener\("keydown"/)
+})
+
 test("getNavItems returns 5 desktop topbar tabs and 4 phone bottom tabs", () => {
   const desktop = getNavItems("topbar", "web")
   assert.deepEqual(desktop.map((item) => item.key), ["board", "needs", "activity", "agents", "settings"])

@@ -2,7 +2,7 @@ import { useEffect } from "react"
 import { Platform } from "react-native"
 import { Slot, useRouter } from "expo-router"
 import { SafeAreaProvider } from "react-native-safe-area-context"
-import { bareOverlayHash, consumeBootSearch, consumeRedirect, scrubBootHash, scrubLocationHash } from "../auth/hash-boot"
+import { DROP_FILTERS, bareOverlayHash, consumeBootSearch, consumeRedirect, scrubBootHash, scrubLocationHash } from "../auth/hash-boot"
 import { AppShell } from "../components/shell"
 import { InstanceProvider, useInstances } from "../instances/context"
 import { ThemeProvider } from "../theme"
@@ -13,7 +13,7 @@ function BootRedirect() {
   const navigate = (path: string, dropFilters: boolean) => {
     try {
       const url = new URL(path, location.origin)
-      const drop = dropFilters ? new Set(["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter"]) : null
+      const drop = dropFilters ? new Set<string>(DROP_FILTERS) : null
       const existing = new Set(url.searchParams.keys())
       const kept = new URLSearchParams(`${location.search.replace(/^\?/, "")}&${consumeBootSearch()}`)
       kept.forEach((value, key) => {

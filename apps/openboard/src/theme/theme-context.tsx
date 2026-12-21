@@ -42,6 +42,7 @@ export function ThemeProvider({
   const [stored, setStored] = useState<SchemePreference>(initialPreference)
   const [webSystem, setWebSystem] = useState<Scheme | null>(null)
   const lastPaintedScheme = useRef<Scheme | null>(null)
+  const seenStored = useRef<SchemePreference | null>(readStoredScheme())
   useLayoutEffect(() => {
     if (preference || Platform.OS !== "web" || typeof document === "undefined") {
       setHydrated(true)
@@ -58,16 +59,18 @@ export function ThemeProvider({
         if (!dom) return
         if (dom === lastPaintedScheme.current) return
         lastPaintedScheme.current = dom
-        writeStoredScheme(dom)
+        if (writeStoredScheme(dom)) seenStored.current = dom
         flushSync(() => setStored(dom))
         return
       }
+      if (saved === seenStored.current) return
+      seenStored.current = saved
       const next = saved ?? initialPreference
       setStored((prev) => (prev === next ? prev : next))
     }
     const boot = domScheme() ?? readStoredScheme()
     if (boot && boot !== stored) {
-      if (domScheme()) writeStoredScheme(boot)
+      if (domScheme() && writeStoredScheme(boot)) seenStored.current = boot
       flushSync(() => setStored(boot))
     }
     setHydrated(true)
@@ -98,7 +101,7 @@ export function ThemeProvider({
   }, [])
   const setPreference = useCallback((next: SchemePreference) => {
     setStored(next)
-    writeStoredScheme(next)
+    if (writeStoredScheme(next)) seenStored.current = next
   }, [])
   const active = preference ?? stored
   const liveSystem = hydrated

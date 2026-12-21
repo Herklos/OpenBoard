@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { ApiError } from "../../packages/api/src/index.ts"
-import { bootWebSession, consumeRedirect, hashToAppPath, takeHashToken } from "../../apps/openboard/src/auth/hash-boot.ts"
+import { DROP_FILTERS, bootWebSession, consumeRedirect, hashToAppPath, takeHashToken } from "../../apps/openboard/src/auth/hash-boot.ts"
 import { createLocalClient, createLocalInstance, mapStatusFromError, statusBadge } from "../../apps/openboard/src/instances/store.ts"
 import { attachChromePage, findChrome, openChromeSession, tmpProject, waitFor } from "../helpers.ts"
 import { loadConfig } from "../../src/config.ts"
@@ -155,6 +155,11 @@ test("scrubLocationHash drops same-path filter keys when the hash has none", asy
     assert.equal(loc.pathname, "/board")
     assert.equal(loc.search, "")
     assert.equal(loc.hash, "")
+    loc.pathname = "/stats"
+    loc.search = "?since=30d"
+    loc.hash = "#/stats"
+    assert.equal(scrubLocationHash(), "/stats")
+    assert.equal(loc.search, "")
   } finally {
     if (previous === undefined) delete (globalThis as { window?: unknown }).window
     else (globalThis as { window?: unknown }).window = previous
@@ -173,6 +178,27 @@ test("bootWebSession keeps card when /product aliases /product/signals", () => {
   assert.equal(boot.token, "tok")
   assert.equal(boot.redirectPath, "/product/signals")
   assert.equal(replaced[0], "/product?card=S-123")
+})
+
+test("cold boot drops location filters for another screen and when the hash supplies its own", () => {
+  const run = (pathname: string, search: string, hash: string) => {
+    const replaced: string[] = []
+    const boot = bootWebSession({
+      location: { pathname, search, hash },
+      history: { replaceState: (_d: unknown, _t: string, url: string) => { replaced.push(url) } },
+      storage: { getItem: () => null, setItem: () => {} },
+    })
+    return { boot, url: replaced[0] }
+  }
+  const cross = run("/board", "?q=unrelated", "#/activity?range=7d")
+  assert.equal(cross.boot.redirectPath, "/activity?range=7d")
+  assert.equal(cross.url, "/board")
+  const own = run("/board", "?q=stale&blocked=1", "#/board?scope=ops")
+  assert.equal(own.boot.redirectPath, "/board?scope=ops")
+  assert.equal(own.url, "/board")
+  assert.ok(DROP_FILTERS.includes("since"))
+  const layout = readFileSync(new URL("../../apps/openboard/src/app/_layout.tsx", import.meta.url), "utf8")
+  assert.match(layout, /new Set<string>\(DROP_FILTERS\)/)
 })
 
 test("bootWebSession keeps same-screen query params that the redirect preserved", () => {

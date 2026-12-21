@@ -424,6 +424,14 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   assert.equal(selectedPhoneStage([{ stage: "running", cards: [{}] }], "draft"), "running")
 })
 
+test("save view visibility is a real radio group", () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/board/ViewsMenu.tsx", import.meta.url), "utf8")
+  assert.match(source, /<fieldset className="view-who">\s*<legend>Who sees it<\/legend>/)
+  assert.match(source, /type="radio" name="view-who" data-view-who="board"/)
+  assert.match(source, /type="radio" name="view-who" data-view-who="browser"/)
+  assert.doesNotMatch(source, /data-on/)
+})
+
 test("saved view norm keeps ampersands in q and persists roadmap as tab", () => {
   assert.equal(norm("q=red%26blue"), "q=red%26blue")
   assert.equal(norm("q=red&blue"), "q=red")
