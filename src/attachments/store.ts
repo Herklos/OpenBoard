@@ -115,13 +115,22 @@ export function putStream(boardDir: string, input: Readable, declared: number, a
   let headN = 0
   let bytes = 0
   return new Promise((resolve, reject) => {
-    const fail = (error: unknown) => { try { closeSync(output) } catch { /* closed */ } rmSync(tmp, { force: true }); reject(error) }
+    let done = false
+    const fail = (error: unknown, drain: boolean) => {
+      if (done) return
+      done = true
+      if (drain) { input.pause(); input.resume() } else input.destroy()
+      try { closeSync(output) } catch { /* closed */ }
+      rmSync(tmp, { force: true })
+      reject(error)
+    }
     input.on("data", (chunk: Buffer) => {
+      if (done) return
       const room = declared - bytes
       if (room <= 0) return
-      if (allowCommit && !allowCommit()) { input.destroy(); fail(new BoardError("read_only", "Read-only.")); return }
+      if (allowCommit && !allowCommit()) { fail(new BoardError("read_only", "Read-only."), true); return }
       const part = chunk.subarray(0, room)
-      try { writeSync(output, part) } catch (error) { input.destroy(); fail(error); return }
+      try { writeSync(output, part) } catch (error) { fail(error, false); return }
       hash.update(part)
       if (headN < 8192) {
         const take = Math.min(8192 - headN, part.length)
@@ -131,13 +140,15 @@ export function putStream(boardDir: string, input: Readable, declared: number, a
       bytes += part.length
     })
     input.on("end", () => {
+      if (done) return
+      done = true
       try { closeSync(output) } catch { /* closed */ }
       try {
         if (allowCommit && !allowCommit()) { rmSync(tmp, { force: true }); reject(new BoardError("read_only", "Read-only.")); return }
         resolve(commitTemp(boardDir, tmp, bytes, head.subarray(0, headN), hash.digest("hex")))
       } catch (error) { reject(error) }
     })
-    input.on("error", fail)
+    input.on("error", (error) => fail(error, false))
   })
 }
 

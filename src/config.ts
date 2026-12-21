@@ -745,9 +745,9 @@ function loadRules(boardDir: string): string[] | undefined {
   return ids
 }
 
-export function loadConfig(boardDir: string, opts?: { onRemoteError?: (error: Error) => void }): Config {
+export function loadConfig(boardDir: string, opts?: { onRemoteError?: (error: Error) => void; configText?: string | null }): Config {
   const cfgPath = join(boardDir, "config.yaml")
-  const raw = hasConfigFile(cfgPath) ? (parse(readFileSync(cfgPath, "utf8"), { prettyErrors: false }) ?? {}) : {}
+  const raw = opts && "configText" in opts && opts.configText !== null ? (opts.configText === undefined ? {} : (parse(opts.configText, { prettyErrors: false }) ?? {})) : (hasConfigFile(cfgPath) ? (parse(readFileSync(cfgPath, "utf8"), { prettyErrors: false }) ?? {}) : {})
   if (typeof raw !== "object" || Array.isArray(raw)) throw new Error("config.yaml must be an object.")
   for (const key of ["roles", "push"]) {
     if (raw[key] != null && (typeof raw[key] !== "object" || Array.isArray(raw[key])))

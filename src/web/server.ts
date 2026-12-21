@@ -53,7 +53,7 @@ import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
 import { attachRemoteWatch, openBoardConfig, refreshRemoteConfig } from "./remote/watch.ts"
 import { isAllowedRequest, isLocalRequest } from "./remote/host.ts"
-import { instancePayload, loadInstanceIdentity, resolveInstanceStateDir } from "./remote/instance.ts"
+import { instancePayload, loadInstanceIdentity } from "./remote/instance.ts"
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
 const VIEW_NAMES = [...SNAPSHOT_VIEWS, "records"] as const
@@ -195,7 +195,6 @@ function empty(res: ServerResponse, status: number, extra: Record<string, string
 
 export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const root = options.root
-  resolveInstanceStateDir(root, { stateDir: options.stateDir })
   const host = options.host ?? "127.0.0.1"
   const port = options.port ?? 0
   if (options.write && !loopback(host)) throw new Error("Pass --read-only to serve a non-loopback host; write mode is loopback only.")

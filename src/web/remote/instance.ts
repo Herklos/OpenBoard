@@ -261,11 +261,13 @@ export function loadInstanceIdentity(root: string, opts?: { stateDir?: string; e
     const tmp = join(dir, `.${basename(file)}.${randomBytes(6).toString("hex")}.tmp`)
     const buf = Buffer.from(JSON.stringify(identity) + "\n")
     const fd = openSync(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
+    let closed = false
     try {
       fchmodSync(fd, 0o600)
       let offset = 0
       while (offset < buf.length) offset += writeSync(fd, buf, offset, buf.length - offset)
       closeSync(fd)
+      closed = true
       assertPublishDir(dir, dirFd, root)
       try { linkSync(tmp, file) }
       catch (error) {
@@ -274,7 +276,7 @@ export function loadInstanceIdentity(root: string, opts?: { stateDir?: string; e
       }
       return { id: identity.id, fingerprint: identity.fingerprint }
     } finally {
-      try { closeSync(fd) } catch { /* closed */ }
+      if (!closed) try { closeSync(fd) } catch { /* closed */ }
       try { unlinkSync(tmp) } catch { /* published */ }
     }
   } finally { closeSync(dirFd) }

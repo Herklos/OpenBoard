@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -206,19 +206,15 @@ test("GET /api/instance reports remote_hosts when names are configured", async (
 test("a stateDir inside .board is refused and writes nothing", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
-  const before = tree(p.dir)
   const stateDir = join(p.dir, ".board", "remote-state")
-  let opened: { close: () => Promise<void> } | undefined
-  let failed = false
+  const opened = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, stateDir })
   try {
-    opened = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, stateDir })
-  } catch (error) {
-    failed = true
-    assert.ok(error instanceof Error)
-  }
-  if (opened) await opened.close()
-  assert.equal(failed, true)
-  assert.deepEqual(tree(p.dir), before)
+    assert.equal((await call(opened.port, "/")).status, 200)
+    const before = tree(p.dir)
+    assert.equal((await call(opened.port, "/api/instance", auth(opened.token))).status, 500)
+    assert.equal(existsSync(stateDir), false)
+    assert.deepEqual(tree(p.dir), before)
+  } finally { await opened.close() }
 })
 
 function boardConfig(yaml: string) {
@@ -256,6 +252,16 @@ test("a stateDir inside the checkout or a resolved gitdir is refused", () => {
   writeFileSync(join(gitdir, "commondir"), "../..\n")
   assert.throws(() => resolveInstanceStateDir(root, { stateDir: gitdir }))
   assert.throws(() => resolveInstanceStateDir(root, { stateDir: join(base, "repo.git") }))
+})
+
+test("a fresh instance identity is created without throwing", () => {
+  const root = mkdtempSync(join(tmpdir(), "openboard-root-"))
+  const state = mkdtempSync(join(tmpdir(), "openboard-ident-"))
+  chmodSync(state, 0o700)
+  const identity = loadInstanceIdentity(root, { stateDir: state })
+  assert.match(identity.id, /\S/)
+  assert.match(identity.fingerprint, /^[0-9a-f]{64}$/)
+  assert.equal(loadInstanceIdentity(root, { stateDir: state }).id, identity.id)
 })
 
 test("a symlink identity or a group-readable state dir is refused", () => {

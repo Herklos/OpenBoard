@@ -49,15 +49,18 @@ function domainDelta(before: Config["domains"], after: Config["domains"]): strin
   return `domains ${[...added.map((name) => `+${name}`), ...removed.map((name) => `-${name}`)].join(" ")}`
 }
 
-function fileStamp(path: string): string | undefined {
-  try { return `f:${createHash("sha256").update(readFileSync(path)).digest("hex")}` } catch (error) {
+function fileStamp(path: string): { stamp?: string; body?: string | null } {
+  try {
+    const buf = readFileSync(path)
+    return { stamp: `f:${createHash("sha256").update(buf).digest("hex")}`, body: buf.toString("utf8") }
+  } catch (error) {
     try {
       const st = lstatSync(path, { bigint: true })
-      return `u:${st.ino}:${st.ctimeNs}:${st.mtimeNs}`
+      return { stamp: `u:${st.ino}:${st.ctimeNs}:${st.mtimeNs}`, body: null }
     } catch (inner) {
       const code = (inner as NodeJS.ErrnoException).code
-      if (code === "ENOENT") return
-      return `err:${code ?? (error as NodeJS.ErrnoException).code ?? ""}`
+      if (code === "ENOENT") return {}
+      return { stamp: `err:${code ?? (error as NodeJS.ErrnoException).code ?? ""}`, body: null }
     }
   }
 }
@@ -65,7 +68,7 @@ function fileStamp(path: string): string | undefined {
 function hashes(paths: string[]): Map<string, string> {
   const result = new Map<string, string>()
   for (const path of paths) {
-    const stamp = fileStamp(path)
+    const { stamp } = fileStamp(path)
     if (stamp !== undefined) result.set(path, stamp)
   }
   return result
@@ -114,13 +117,16 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
   const debounceMs = options.debounceMs ?? 300
 
   const reload = () => {
-    const next = hashes([join(boardDir, "config.yaml"), ...yamlPaths(workflows), ...yamlPaths(domains)])
+    const cfgPath = join(boardDir, "config.yaml")
+    const cfg = fileStamp(cfgPath)
+    const next = hashes([...yamlPaths(workflows), ...yamlPaths(domains)])
+    if (cfg.stamp !== undefined) next.set(cfgPath, cfg.stamp)
     if (failure === undefined && isDeepStrictEqual(next, previous)) return
     previous = next
     let loaded: Config
     try {
       options.beforeLoad?.()
-      loaded = loadConfig(boardDir, options.ignoreRemoteError ? { onRemoteError: () => {} } : undefined)
+      loaded = loadConfig(boardDir, { ...(options.ignoreRemoteError ? { onRemoteError: () => {} } : {}), configText: cfg.body })
       if (loaded.runner.error) throw new Error(loaded.runner.error)
     } catch (error) {
       previous = undefined
