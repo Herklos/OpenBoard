@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import type { ContextPayload } from "@openboard/api"
+import { waitForAction } from "../../board/card-model"
 import { Icon } from "../../components/ui"
 import { useInstances } from "../../instances/context"
 import { STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
@@ -116,13 +117,17 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
         setError(result.sentence || result.outcome || FAIL)
         return
       }
-      const c = new Date()
-      setReceipt(`Saved · ${String(c.getHours()).padStart(2, "0")}:${String(c.getMinutes()).padStart(2, "0")}`)
-      window.setTimeout(() => { if (!sent.current) setReceipt("") }, 3000)
       await new Promise((r) => setTimeout(r, 0))
       for (let t0 = Date.now(); Date.now() - t0 < 12_000;) {
         if (ticket !== saveId.current) return
-        if (!sent.current || version.current > sentVersion) { setSaving(false); return }
+        if (!sent.current) { setSaving(false); break }
+        if (result.requestId) {
+          const o = await waitForAction(() => client.getInbox(), result.requestId, { attempts: 1, delayMs: 0 })
+          if (ticket !== saveId.current) return
+          if (!o.ok && o.code !== "pending" && o.code !== "timeout") {
+            sent.current = null; setSaving(false); setError(o.reason || FAIL); return
+          }
+        }
         const fresh = await client.getContext() as Ctx
         if (ticket !== saveId.current) return
         const nextVersion = fresh.version ?? 0
@@ -132,12 +137,12 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
           const landed = fromContext(fresh)
           synced.current = landed; sent.current = null; setSaving(false)
           if (!keep) { dirty.current = false; setFields(landed) }
-          onSaved?.(fresh)
-          return
+          onSaved?.(fresh); break
         }
         await new Promise((r) => setTimeout(r, 200))
       }
       if (ticket !== saveId.current) return
+      if (!sent.current) { setReceipt(`Saved · ${new Date().toTimeString().slice(0, 5)}`); return }
       setError("Save is still waiting on the server"); setSaving(false); sent.current = null
     } catch (reason) {
       if (ticket !== saveId.current) return

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState } from "react"
 import { waitForAction } from "../board/card-model"
 import { useInstances } from "../instances/context"
 import { subscribeBoardLive } from "../instances/recovery"
@@ -7,7 +7,7 @@ import { contextScanStatus, effectiveScanOf, ruleScanStatus, type ContextScan } 
 const SAVE = "Couldn't save. Try again"
 const LIVE = new Set(["queued", "running", "finished", "nothing_new", "error", "cancelled"])
 
-export function ScanStatus({ id, text, tone, onCancel }: { id: string; text?: string; tone?: string; onCancel?: () => void }): ReactNode {
+export function ScanStatus({ id, text, tone, onCancel }: { id: string; text?: string; tone?: string; onCancel?: () => void }) {
   if (!text) return null
   return (
     <p className="scan-status" id={id} data-tone={tone}>
@@ -30,6 +30,7 @@ export function useScanRequest(opts: {
   const [asked, setAsked] = useState<"" | "start" | "cancel">("")
   const [err, setErr] = useState("")
   const watch = useRef<string | null>(null)
+  const op = useRef(0)
   const saved = useRef(opts.onSaved)
   const failCb = useRef(opts.onFail)
   saved.current = opts.onSaved
@@ -46,7 +47,7 @@ export function useScanRequest(opts: {
     setErr("")
     if (state === "queued" || state === "running") watch.current = null
   }, [state])
-  useEffect(() => () => { watch.current = null }, [])
+  useEffect(() => () => { op.current++; watch.current = null }, [])
 
   const active = state === "queued" || state === "running"
   const cancelling = asked === "cancel" && active
@@ -69,28 +70,30 @@ export function useScanRequest(opts: {
 
   const start = () => {
     if (!opts.write || busy || other) return
-    setErr("")
-    setAsked("start")
-    void client.postAction({ action: "scan.start", target: opts.target }).then(async (result) => {
-      if (result.status !== 202) return fail(result.outcome || "Couldn't generate.")
+    const n = (watch.current = null, ++op.current)
+    setErr(""); setAsked("start")
+    void client.postAction({ action: "scan.start", target: opts.target }).then(async (r) => {
+      if (n !== op.current) return
+      if (r.status !== 202) return fail(r.outcome || "Couldn't generate.")
       saved.current?.()
-      if (!result.requestId) { setAsked(""); return }
-      watch.current = result.requestId
-      settle(result.requestId, await waitForAction(() => client.getInbox(), result.requestId))
-    }).catch(() => fail(SAVE))
+      if (!r.requestId) { setAsked(""); return }
+      watch.current = r.requestId
+      settle(r.requestId, await waitForAction(() => client.getInbox(), r.requestId))
+    }).catch(() => { if (n === op.current) fail(SAVE) })
   }
 
   const cancel = () => {
     if (!opts.write || !active || cancelling) return
-    setErr("")
-    setAsked("cancel")
-    void client.postAction({ action: "scan.cancel", target: opts.target, ...(opts.scan?.taskId ? { id: opts.scan.taskId } : {}) }).then(async (result) => {
-      if (result.status !== 202 && result.status !== 200) return fail(result.outcome || "Couldn't cancel.")
+    const n = (watch.current = null, ++op.current)
+    setErr(""); setAsked("cancel")
+    void client.postAction({ action: "scan.cancel", target: opts.target, ...(opts.scan?.taskId ? { id: opts.scan.taskId } : {}) }).then(async (r) => {
+      if (n !== op.current) return
+      if (r.status !== 202 && r.status !== 200) return fail(r.outcome || "Couldn't cancel.")
       saved.current?.()
-      if (!result.requestId) { setAsked(""); return }
-      watch.current = result.requestId
-      settle(result.requestId, await waitForAction(() => client.getInbox(), result.requestId))
-    }).catch(() => fail(SAVE))
+      if (!r.requestId) { setAsked(""); return }
+      watch.current = r.requestId
+      settle(r.requestId, await waitForAction(() => client.getInbox(), r.requestId))
+    }).catch(() => { if (n === op.current) fail(SAVE) })
   }
 
   const status = err ? { text: err, tone: "danger" as const } : (opts.target === "rules" ? ruleScanStatus : contextScanStatus)(view, other)

@@ -60,7 +60,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     return failed
   }
   const load = (want?: string, gone?: string, wantQuery?: string, afterRev?: string) => {
-    if (!token) return Promise.resolve({ rev: "", list: [] as Row[] })
+    if (!token) return Promise.resolve({ rev: "", list: [] as Row[], ok: false })
     return (async () => {
       for (let i = 0, n = want || gone ? 100 : 40; i < n; i++) {
         try {
@@ -74,13 +74,13 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
             : gone ? shouldConfirmBoardDelete(gone, list) : true
           if (ready || i === n - 1) {
             setSaved(list); setRev(nextRev); setLoaded(true)
-            return { rev: nextRev, list }
+            return { rev: nextRev, list, ok: true }
           }
         } catch { /* retry */ }
         await new Promise((r) => setTimeout(r, 50))
       }
       setLoaded(true)
-      return { rev: "", list: [] as Row[] }
+      return { rev: "", list: [] as Row[], ok: false }
     })()
   }
   useEffect(() => {
@@ -118,7 +118,6 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     void client.postAction({ action: "delete_view", name: row.name, base: rev }).then(async (result) => {
       if (fail(result)) return
       await load(undefined, row.name)
-      setSaved((list) => list.filter((x) => x.name !== row.name))
       setMore("")
     })
   }
@@ -214,9 +213,9 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     void client.postAction({ action: "delete_view", name: row.name, base: rev }).then(async (result) => {
       if (fail(result)) return
       setMore("")
-      await load(undefined, row.name)
-      setSaved((list) => list.filter((x) => x.name !== row.name))
-      setToast({ row, where: "board" })
+      const synced = await load(undefined, row.name)
+      if (synced.ok && shouldConfirmBoardDelete(row.name, synced.list)) setToast({ row, where: "board" })
+      else setViewError("Delete is still waiting on the server")
     })
   }
   const renameRow = (row: Row, where: Where, nextName: string) => {

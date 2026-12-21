@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { actionFrom } from "../../src/actions.ts"
@@ -184,6 +184,26 @@ test("scan.start files one hidden task and a second start is ignored", () => {
     assert.equal(second.ignored, true)
     applyItem(board, item("scan.cancel", { target: "rules" }, "f".repeat(16)))
     assert.equal(board.get(first.id!).run.phase, "cancelled")
+  } finally { board.close() }
+})
+
+test("scan.start for context records contextBaseVersion at file time", () => {
+  const { board, boardDir } = boardOf()
+  try {
+    writeFileSync(join(boardDir, "context.yaml"), "pitch: Ship\nversion: 3\n")
+    writeFileSync(join(boardDir, "workflows", "context-scan.yaml"), "name: context-scan\napplies_to: task\nflow:\n  - step: planner.investigate\n")
+    const started = applyItem(board, item("scan.start", { target: "context" }, "5".repeat(16))) as { id?: string }
+    assert.match(started.id ?? "", /.+/)
+    const task = board.get(started.id!)
+    assert.equal(task.workflow, "context-scan")
+    assert.equal(task.fields.scanTarget, "context")
+    assert.equal(task.fields.contextBaseVersion, 3)
+    assert.notEqual(task.fields.contextMode, "fill")
+    const source = readFileSync(new URL("../../src/suggestions/actions.ts", import.meta.url), "utf8")
+    assert.match(source, /contextBaseVersion/)
+    assert.match(source, /contextVersion\(boardDir\)\.version/)
+    const draftSrc = readFileSync(new URL("../../src/context/draft.ts", import.meta.url), "utf8")
+    assert.match(draftSrc, /record\.fields\.contextBaseVersion/)
   } finally { board.close() }
 })
 

@@ -497,6 +497,17 @@ test("board-view delete reconciles against the authoritative list and restores U
   assert.match(source, /data-toast-undo/)
   assert.match(source, /toast\.where === "browser"/)
   assert.match(source, /action: "save_view", name: toast\.row\.name/)
+  const removeAt = source.indexOf("const remove = ")
+  assert.ok(removeAt >= 0)
+  const remove = source.slice(removeAt, source.indexOf("const renameRow = "))
+  assert.match(remove, /const synced = await load\(undefined, row\.name\)/)
+  assert.match(remove, /synced\.ok && shouldConfirmBoardDelete\(row\.name, synced\.list\)/)
+  assert.doesNotMatch(remove, /setSaved\(\(list\) => list\.filter\(\(x\) => x\.name !== row\.name\)\)/)
+  assert.match(remove, /still waiting|setViewError/)
+  const loadAt = source.indexOf("const load = ")
+  const load = source.slice(loadAt, source.indexOf("useEffect(() => {", loadAt))
+  assert.match(load, /ok:\s*true/)
+  assert.match(load, /ok:\s*false/)
 })
 
 test("explicit Roadmap and release links are not overridden by saved defaults", () => {

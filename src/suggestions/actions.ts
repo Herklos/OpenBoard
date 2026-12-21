@@ -147,12 +147,14 @@ function startScan(board: Board, boardDir: string, target: unknown): { id?: stri
   const rules = readRules(boardDir).rules
   const refused = projectSuggestions(board.events).filter((row) => row.status === "refused").map((row) => `${row.id}: ${row.to}`).join("\n")
   const sendBacks = target === "rules" ? recentSendBacks(board) : ""
+  const fields: Record<string, unknown> = { hidden: true, scanTarget: target }
+  if (target === "context") fields.contextBaseVersion = contextVersion(boardDir).version
   const record = board.file({
     kind: "task",
     title: target === "rules" ? "Suggest rules from the repo" : "Suggest context updates from the repo",
     workflow,
     body: [`Target: ${target}`, template, "Rules:", ...rules.map((rule) => `${rule.id} [${rule.status}] ${rule.text}`), "Refused:", refused || "(none)", ...(target === "rules" ? ["Send-backs:", sendBacks || "(none)"] : [])].join("\n"),
-    fields: { hidden: true, scanTarget: target },
+    fields,
   }, "owner")
   return { id: record.id }
 }
