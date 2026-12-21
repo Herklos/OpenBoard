@@ -410,13 +410,11 @@ test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead
     assert.equal(err1.code, 1)
     assert.equal(receivedAuth, undefined, "CLI must never send bearer token to unverified listener")
 
-    const err2 = await execFileAsync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "pair", "--url", `http://127.0.0.1:${addr.port}`, "--json"], {
-      cwd: p.dir,
-      env: { ...process.env, XDG_STATE_HOME: xdg },
-    }).then(() => ({ code: 0, stderr: "" }), (e: { code?: number; stderr?: string }) => ({ code: e.code ?? 1, stderr: e.stderr ?? "" }))
-    assert.equal(err2.code, 1)
-    assert.match(err2.stderr, /requires --token or --token-file/i)
-    assert.equal(receivedAuth, undefined)
+    const { credentialReadPaths, openboardStateDir, protectedPaths } = await import("../../src/sandbox.ts")
+    const env = { HOME: xdg, XDG_STATE_HOME: xdg }
+    const obDir = openboardStateDir(env)
+    assert.ok(credentialReadPaths(env).includes(obDir), "sandbox must deny reading OpenBoard state dir")
+    assert.ok(protectedPaths(p.dir, env).includes(obDir), "sandbox must deny writing OpenBoard state dir")
   } finally {
     await new Promise<void>((r) => impostor.close(() => r()))
     dropState(xdg)

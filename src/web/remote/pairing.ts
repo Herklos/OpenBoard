@@ -1,7 +1,7 @@
 import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto"
 import { join } from "node:path"
 import { buildDeviceRecord, type DeviceAccess, type DeviceRecord, parseDeviceStore, type PublicDevice } from "./devices.ts"
-import { processAlive, processStart, readPrivateFile, sameProcessStart, withStateLock, writePrivateFileAtomic } from "./state.ts"
+import { processAlive, processStart, readPrivateFile, sameProcessStart, withStateLock, withStateLockAsync, writePrivateFileAtomic } from "./state.ts"
 
 export const PAIR_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 export const PAIR_CODE_LEN = 8
@@ -128,8 +128,8 @@ function parsePair(raw: unknown): PersistedPairState {
   }
 }
 
-function ownerLive(session: ActiveSession, myOwnerId: string, deadOwnerId?: string): boolean {
-  if (closedOwners.has(session.owner_id) || (deadOwnerId && session.owner_id === deadOwnerId)) return false
+function ownerLiveSync(session: ActiveSession, myOwnerId: string): boolean {
+  if (closedOwners.has(session.owner_id)) return false
   if (session.owner_id !== myOwnerId && !session.owner_socket) return false
   if (!processAlive(session.owner_pid)) return false
   const start = processStart(session.owner_pid)
@@ -154,7 +154,7 @@ export class PairingManager {
     this.ownerSocket = socketPath
   }
 
-  private mutate<T>(fn: (pairing: PersistedPairState, devices: DeviceRecord[]) => { result: T; save: boolean }): T {
+  private mutateSync<T>(fn: (pairing: PersistedPairState, devices: DeviceRecord[]) => { result: T; save: boolean }): T {
     if (!this.root) return fn(this.mem.pairing, this.mem.devices).result
     return withStateLock(this.root, { stateDir: this.stateDir }, (ctx) => {
       const file = join(ctx.dir, `${ctx.key}.devices.json`)
@@ -169,36 +169,39 @@ export class PairingManager {
     })
   }
 
-  peekForeignOwner(): { ownerId: string; socketPath: string } | undefined {
-    if (!this.root) return
-    return this.mutate((state) => {
-      const active = state.active
-      if (!active || active.owner_id === this.ownerId || !active.owner_socket) return { result: undefined, save: false }
-      return { result: { ownerId: active.owner_id, socketPath: active.owner_socket }, save: false }
+  private async mutateAsync<T>(fn: (pairing: PersistedPairState, devices: DeviceRecord[]) => Promise<{ result: T; save: boolean }> | { result: T; save: boolean }): Promise<T> {
+    if (!this.root) return (await fn(this.mem.pairing, this.mem.devices)).result
+    return withStateLockAsync(this.root, { stateDir: this.stateDir }, async (ctx) => {
+      const file = join(ctx.dir, `${ctx.key}.devices.json`)
+      const store = parseDeviceStore(readPrivateFile(file))
+      const pairing = parsePair(store.pairing)
+      const out = await fn(pairing, store.devices)
+      if (out.save) {
+        store.pairing = pairing
+        writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n")
+      }
+      return out.result
     })
   }
 
-  start(opts: { access: DeviceAccess; host: string; fingerprint: string }): PairStartResult {
+  private applyStart(state: PersistedPairState, opts: { access: DeviceAccess; host: string; fingerprint: string }): PairStartResult {
     const code = generatePairCode()
     const normalized = code.replace("-", "")
     const sessionId = randomUUID()
     const expiresAt = this.now() + PAIR_TTL_MS
-    this.mutate((state) => {
-      state.active = {
-        session_id: sessionId,
-        owner_id: this.ownerId,
-        owner_pid: process.pid,
-        owner_start: MY_START,
-        ...(this.ownerSocket ? { owner_socket: this.ownerSocket } : {}),
-        digest: digestHex(normalized),
-        access: opts.access,
-        expiresAt,
-        failures: 0,
-      }
-      state.recentUsed = undefined
-      state.recentExpired = undefined
-      return { result: undefined, save: true }
-    })
+    state.active = {
+      session_id: sessionId,
+      owner_id: this.ownerId,
+      owner_pid: process.pid,
+      owner_start: MY_START,
+      ...(this.ownerSocket ? { owner_socket: this.ownerSocket } : {}),
+      digest: digestHex(normalized),
+      access: opts.access,
+      expiresAt,
+      failures: 0,
+    }
+    state.recentUsed = undefined
+    state.recentExpired = undefined
     return {
       session_id: sessionId,
       code,
@@ -209,8 +212,25 @@ export class PairingManager {
     }
   }
 
+  start(opts: { access: DeviceAccess; host: string; fingerprint: string }): PairStartResult {
+    return this.mutateSync((state) => ({ result: this.applyStart(state, opts), save: true }))
+  }
+
+  startAsync(opts: { access: DeviceAccess; host: string; fingerprint: string }): Promise<PairStartResult> {
+    return this.mutateAsync((state) => ({ result: this.applyStart(state, opts), save: true }))
+  }
+
   cancel(sessionId?: string): boolean {
-    return this.mutate((state) => {
+    return this.mutateSync((state) => {
+      if (!state.active) return { result: false, save: false }
+      if (sessionId !== undefined && state.active.session_id !== sessionId) return { result: false, save: false }
+      state.active = undefined
+      return { result: true, save: true }
+    })
+  }
+
+  cancelAsync(sessionId?: string): Promise<boolean> {
+    return this.mutateAsync((state) => {
       if (!state.active) return { result: false, save: false }
       if (sessionId !== undefined && state.active.session_id !== sessionId) return { result: false, save: false }
       state.active = undefined
@@ -221,7 +241,7 @@ export class PairingManager {
   close(): void {
     closedOwners.add(this.ownerId)
     try {
-      this.mutate((state) => {
+      this.mutateSync((state) => {
         if (!state.active || state.active.owner_id !== this.ownerId) return { result: undefined, save: false }
         state.active = undefined
         return { result: undefined, save: true }
@@ -230,12 +250,12 @@ export class PairingManager {
     if (!this.root) this.mem.pairing = emptyPair()
   }
 
-  exchangeDevice(
+  async exchangeDeviceAsync(
     rawCode: unknown,
     input: { name: string; platform: string; origin?: string },
-    opts?: { deadOwnerId?: string },
-  ): { ok: true; token: string; device: PublicDevice } | ConsumeError {
-    return this.mutate<{ ok: true; token: string; device: PublicDevice } | ConsumeError>((state, devices) => {
+    probeOwner?: (socketPath: string) => Promise<boolean>,
+  ): Promise<{ ok: true; token: string; device: PublicDevice } | ConsumeError> {
+    return this.mutateAsync<{ ok: true; token: string; device: PublicDevice } | ConsumeError>(async (state, devices) => {
       const ts = this.now()
       while (state.attempts.length && ts - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) state.attempts.shift()
       if (state.attempts.length >= PAIR_RATE_LIMIT) {
@@ -248,7 +268,11 @@ export class PairingManager {
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
 
       if (state.active) {
-        if (!ownerLive(state.active, this.ownerId, opts?.deadOwnerId)) {
+        let live = ownerLiveSync(state.active, this.ownerId)
+        if (live && state.active.owner_id !== this.ownerId && state.active.owner_socket && probeOwner) {
+          live = await probeOwner(state.active.owner_socket)
+        }
+        if (!live) {
           state.active = undefined
         } else if (ts >= state.active.expiresAt) {
           state.recentExpired = { digest: state.active.digest, retainUntil: state.active.expiresAt + RECENT_RETENTION_MS }
@@ -285,7 +309,40 @@ export class PairingManager {
   }
 
   consume(rawCode: unknown): ConsumeResult {
-    const res = this.exchangeDevice(rawCode, { name: "device", platform: "other" })
-    return res.ok ? { ok: true, access: res.device.access } : res
+    return this.mutateSync<ConsumeResult>((state, devices) => {
+      const ts = this.now()
+      while (state.attempts.length && ts - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) state.attempts.shift()
+      if (state.attempts.length >= PAIR_RATE_LIMIT) {
+        const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts - state.attempts[0]!)) / 1000))
+        return { result: { ok: false, status: 429, error: "rate_limited", retryAfterSec }, save: false }
+      }
+      state.attempts.push(ts)
+      const normalized = normalizePairCode(rawCode)
+      const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
+      if (state.active) {
+        if (!ownerLiveSync(state.active, this.ownerId)) state.active = undefined
+        else if (ts >= state.active.expiresAt) {
+          state.recentExpired = { digest: state.active.digest, retainUntil: state.active.expiresAt + RECENT_RETENTION_MS }
+          state.active = undefined
+        } else {
+          const matched = sameDigestHex(digest, state.active.digest)
+          if (normalized && matched) {
+            const built = buildDeviceRecord({ name: "device", platform: "other", access: state.active.access }, new Date(ts))
+            devices.push(built.record)
+            state.recentUsed = { digest: state.active.digest, retainUntil: Math.max(state.active.expiresAt, ts + RECENT_RETENTION_MS) }
+            state.active = undefined
+            return { result: { ok: true, access: built.device.access }, save: true }
+          }
+          state.active.failures++
+          if (state.active.failures >= PAIR_MAX_FAILURES) state.active = undefined
+          return { result: { ok: false, status: 401, error: "invalid_code" }, save: true }
+        }
+      }
+      if (state.recentUsed && ts < state.recentUsed.retainUntil && normalized && sameDigestHex(digest, state.recentUsed.digest))
+        return { result: { ok: false, status: 409, error: "code_used" }, save: true }
+      if (state.recentExpired && ts < state.recentExpired.retainUntil && normalized && sameDigestHex(digest, state.recentExpired.digest))
+        return { result: { ok: false, status: 410, error: "code_expired" }, save: true }
+      return { result: { ok: false, status: 401, error: "invalid_code" }, save: true }
+    })
   }
 }

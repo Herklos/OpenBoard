@@ -7,12 +7,11 @@ import { formatHostToken, parseHostToken } from "./config.ts"
 import { isLocalRequest } from "./host.ts"
 import { owned } from "./instance.ts"
 import { PAIR_RATE_WINDOW_MS, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
-import { readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
+import { LockHeld, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
 
 const PAIR_BODY_MAX = 4096
 const NO_STORE = { "Cache-Control": "no-store" }
-const SOURCE_RATE_LIMIT = 15
-const AGGREGATE_RATE_LIMIT = 30
+const MALFORMED_SOURCE_LIMIT = 15
 const SOURCE_MAP_MAX = 256
 const MAX_UNIX_PATH = 104
 
@@ -47,34 +46,38 @@ export type PairSocketHandle = {
   close: () => Promise<void>
 }
 
-const sourceWindows = new WeakMap<PairingManager, { total: number[]; bySource: Map<string, number[]> }>()
+const malformedWindows = new WeakMap<PairingManager, Map<string, number[]>>()
 
-function checkAdmissionRate(pairing: PairingManager, source: string, now = Date.now()): { ok: true } | { ok: false; retryAfterSec: number } {
-  let state = sourceWindows.get(pairing)
-  if (!state) { state = { total: [], bySource: new Map() }; sourceWindows.set(pairing, state) }
-  while (state.total.length && now - state.total[0]! >= PAIR_RATE_WINDOW_MS) state.total.shift()
-  if (state.total.length >= AGGREGATE_RATE_LIMIT) {
-    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - state.total[0]!)) / 1000)) }
+function checkMalformedRate(pairing: PairingManager, source: string, now = Date.now()): { ok: true } | { ok: false; retryAfterSec: number } {
+  const map = malformedWindows.get(pairing)
+  if (!map) return { ok: true }
+  const list = map.get(source)
+  if (!list) return { ok: true }
+  while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift()
+  if (!list.length) { map.delete(source); return { ok: true } }
+  if (list.length >= MALFORMED_SOURCE_LIMIT) {
+    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - list[0]!)) / 1000)) }
   }
-  const map = state.bySource
+  return { ok: true }
+}
+
+function recordMalformed(pairing: PairingManager, source: string, now = Date.now()): void {
+  let map = malformedWindows.get(pairing)
+  if (!map) { map = new Map(); malformedWindows.set(pairing, map) }
   if (map.size >= SOURCE_MAP_MAX && !map.has(source)) {
     for (const [k, list] of map) {
       while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift()
       if (!list.length) map.delete(k)
     }
     if (map.size >= SOURCE_MAP_MAX) {
-      return { ok: false, retryAfterSec: 1 }
+      const oldest = map.keys().next().value
+      if (oldest !== undefined) map.delete(oldest)
     }
   }
   const list = map.get(source) ?? []
   while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift()
-  if (list.length >= SOURCE_RATE_LIMIT) {
-    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - list[0]!)) / 1000)) }
-  }
   list.push(now)
   map.set(source, list)
-  state.total.push(now)
-  return { ok: true }
 }
 
 function sameToken(a: string, b: string): boolean {
@@ -113,11 +116,11 @@ export async function startPairSocket(
     const path = q === -1 ? url : url.slice(0, q)
     const ctx = { ...ctxFactory(), unixSocket: true }
     if (method === "POST" && path === "/api/pair/start") {
-      void handleStart(req, res, ctx).catch(() => { if (!res.headersSent) ctx.empty(res, 500, NO_STORE) })
+      void handleStart(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
       return
     }
     if (method === "POST" && path === "/api/pair/cancel") {
-      void handleCancel(req, res, ctx).catch(() => { if (!res.headersSent) ctx.empty(res, 500, NO_STORE) })
+      void handleCancel(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
       return
     }
     ctx.empty(res, 404, NO_STORE)
@@ -181,6 +184,15 @@ export function isPrivateSocket(socketPath: string, stateDir: string): boolean {
     const st = lstatSync(socketPath)
     return st.isSocket() && owned(st.uid) && (st.mode & 0o077) === 0
   } catch { return false }
+}
+
+function handleRouteError(res: ServerResponse, ctx: PairRouteCtx, err: unknown): void {
+  if (res.headersSent) return
+  if (err instanceof LockHeld) {
+    ctx.json(res, 503, { error: "busy" }, { ...NO_STORE, "Retry-After": "1" })
+    return
+  }
+  ctx.empty(res, 500, NO_STORE)
 }
 
 function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
@@ -298,7 +310,8 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
     host = formatHostToken(parsed)
   }
   const identity = ctx.getIdentity()
-  const result = ctx.pairing.start({ access, host, fingerprint: identity.fingerprint })
+  const result = await ctx.pairing.startAsync({ access, host, fingerprint: identity.fingerprint })
+  malformedWindows.delete(ctx.pairing)
   ctx.json(res, 200, result, NO_STORE)
 }
 
@@ -311,40 +324,35 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
   }
   if (body.session_id !== undefined && (typeof body.session_id !== "string" || !body.session_id))
     return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
-  ctx.json(res, 200, { cancelled: ctx.pairing.cancel(body.session_id) }, NO_STORE)
+  ctx.json(res, 200, { cancelled: await ctx.pairing.cancelAsync(body.session_id) }, NO_STORE)
 }
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   const source = req.socket?.remoteAddress ?? "unknown"
-  const srcRate = checkAdmissionRate(ctx.pairing, source)
-  if (!srcRate.ok) {
+  const malformedRate = checkMalformedRate(ctx.pairing, source)
+  if (!malformedRate.ok) {
     req.pause()
-    ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(srcRate.retryAfterSec), Connection: "close" })
+    ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(malformedRate.retryAfterSec), Connection: "close" })
     res.once("finish", () => { req.socket?.destroy() })
     return
   }
   const body = await readJsonBody(req, res, ctx)
-  if (!body) return
+  if (!body) { recordMalformed(ctx.pairing, source); return }
   for (const key of Object.keys(body)) {
-    if (key !== "code" && key !== "device_name" && key !== "platform" && key !== "origin")
+    if (key !== "code" && key !== "device_name" && key !== "platform" && key !== "origin") {
+      recordMalformed(ctx.pairing, source)
       return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
+    }
   }
-  if (typeof body.code !== "string") return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
+  if (typeof body.code !== "string") { recordMalformed(ctx.pairing, source); return ctx.json(res, 400, { error: "invalid" }, NO_STORE) }
   const name = validateDeviceName(body.device_name)
   const platform = validatePlatform(body.platform)
   const origin = validateOrigin(body.origin)
-  if (!name || !platform) return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
-  if (!origin.ok) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
-
-  let deadOwnerId: string | undefined
-  const foreign = ctx.pairing.peekForeignOwner()
-  if (foreign) {
-    const alive = await probeUnixSocket(foreign.socketPath)
-    if (!alive) deadOwnerId = foreign.ownerId
-  }
+  if (!name || !platform) { recordMalformed(ctx.pairing, source); return ctx.json(res, 400, { error: "invalid" }, NO_STORE) }
+  if (!origin.ok) { recordMalformed(ctx.pairing, source); return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE) }
 
   const identity = ctx.getIdentity()
-  const exchanged = ctx.pairing.exchangeDevice(body.code, { name, platform, origin: origin.value }, { deadOwnerId })
+  const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket)
   if (!exchanged.ok) {
     const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : NO_STORE
     if (exchanged.status === 429) {
@@ -366,15 +374,15 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
 export function handlePairRoute(method: string, path: string, req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
   if (method !== "POST") return false
   if (path === "/api/pair/start") {
-    void handleStart(req, res, ctx).catch(() => { if (!res.headersSent) ctx.empty(res, 500, NO_STORE) })
+    void handleStart(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
     return true
   }
   if (path === "/api/pair/cancel") {
-    void handleCancel(req, res, ctx).catch(() => { if (!res.headersSent) ctx.empty(res, 500, NO_STORE) })
+    void handleCancel(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
     return true
   }
   if (path === "/api/pair/exchange") {
-    void handleExchange(req, res, ctx).catch(() => { if (!res.headersSent) ctx.empty(res, 500, NO_STORE) })
+    void handleExchange(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
     return true
   }
   return false

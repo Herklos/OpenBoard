@@ -26,13 +26,13 @@ export function sandboxStatus(sb: SandboxOptions = {}): "off" | "on" | "unavaila
   }
   return ok ? "on" : "unavailable"
 }
-
 /** opencode's own config, data and state directories for this environment. */
 export function opencodeDirs(env: NodeJS.ProcessEnv): string[] {
   const home = env.HOME ?? "/nonexistent"
   const dir = (xdg: string | undefined, fallback: string) => join(xdg && isAbsolute(xdg) ? xdg : join(home, fallback), "opencode")
   return [dir(env.XDG_CONFIG_HOME, ".config"), dir(env.XDG_DATA_HOME, ".local/share"), dir(env.XDG_STATE_HOME, ".local/state")]
 }
+export const openboardStateDir = (env: NodeJS.ProcessEnv): string => join(env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : join(env.HOME ?? "/nonexistent", ".local/state"), "openboard")
 
 /**
  * Paths an agent shell must not read. One list: opencode's directories (absolute XDG or the HOME default),
@@ -41,7 +41,7 @@ export function opencodeDirs(env: NodeJS.ProcessEnv): string[] {
 export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.platform): string[] {
   const home = env.HOME ?? "/nonexistent"
   const paths = [
-    ...opencodeDirs(env),
+    ...opencodeDirs(env), openboardStateDir(env),
     join(home, ".ssh"),
     join(home, ".gnupg"),
     join(home, ".aws"),
@@ -75,9 +75,9 @@ export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: 
 
 /** Directories and files an agent's shell and file tools must not write. */
 export function protectedPaths(root: string, env: NodeJS.ProcessEnv): string[] {
-  const opencode = opencodeDirs(env)
-  for (const d of opencode) mkdirSync(d, { recursive: true })
-  return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...opencode]
+  const priv = [...opencodeDirs(env), openboardStateDir(env)]
+  for (const d of priv) mkdirSync(d, { recursive: true })
+  return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...priv]
 }
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`

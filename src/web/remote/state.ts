@@ -9,7 +9,7 @@ export type PrivateStateCtx = { dir: string; dirFd: number; key: string; assertP
 const LOCK_WAIT_MS = 2000
 const SLEEP_BUF = new Int32Array(new SharedArrayBuffer(4))
 
-export { processAlive, processStart, sameProcessStart }
+export { LockHeld, processAlive, processStart, sameProcessStart }
 
 export function instanceStateKey(root: string): string {
   return createHash("sha256").update(canonical(root)).digest("hex")
@@ -76,38 +76,44 @@ export function writePrivateFileAtomic(ctx: PrivateStateCtx, file: string, conte
   }
 }
 
+function prepareLockDir(ctx: PrivateStateCtx): string {
+  const lockDir = join(ctx.dir, `${ctx.key}.lock.d`)
+  ctx.assertPublish()
+  if (!existsSync(lockDir)) {
+    try { mkdirSync(lockDir, { mode: 0o700 }) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error }
+  }
+  const st = lstatSync(lockDir)
+  if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0)
+    throw new Error("Refusing an unsafe state lock directory.")
+  return lockDir
+}
+
+function assertSafeLockFile(lockDir: string): void {
+  const lockFile = join(lockDir, ".lock")
+  let fd: number
+  try { fd = openSync(lockFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+    throw error
+  }
+  try {
+    const lst = fstatSync(fd)
+    if (!lst.isFile() || !owned(lst.uid)) throw new Error("Refusing an unsafe state lock file.")
+  } finally { closeSync(fd) }
+}
+
 export function withStateLock<T>(
   root: string,
   opts: { stateDir?: string; env?: NodeJS.ProcessEnv } | undefined,
   fn: (ctx: PrivateStateCtx) => T,
 ): T {
   return withPrivateStateDir(root, opts, (ctx) => {
-    const lockDir = join(ctx.dir, `${ctx.key}.lock.d`)
-    ctx.assertPublish()
-    if (!existsSync(lockDir)) {
-      try { mkdirSync(lockDir, { mode: 0o700 }) }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error }
-    }
-    const st = lstatSync(lockDir)
-    if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0)
-      throw new Error("Refusing an unsafe state lock directory.")
-    const lockFile = join(lockDir, ".lock")
-    const assertSafeLockFile = () => {
-      let fd: number
-      try { fd = openSync(lockFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) }
-      catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") return
-        throw error
-      }
-      try {
-        const lst = fstatSync(fd)
-        if (!lst.isFile() || !owned(lst.uid)) throw new Error("Refusing an unsafe state lock file.")
-      } finally { closeSync(fd) }
-    }
+    const lockDir = prepareLockDir(ctx)
     const deadline = Date.now() + LOCK_WAIT_MS
     let lock: ReturnType<typeof acquireLock>
     for (;;) {
-      assertSafeLockFile()
+      assertSafeLockFile(lockDir)
       try {
         lock = acquireLock(lockDir)
         break
@@ -119,4 +125,32 @@ export function withStateLock<T>(
     try { return fn(ctx) }
     finally { try { lock.release() } catch { /* preserve committed result */ } }
   })
+}
+
+export async function withStateLockAsync<T>(
+  root: string,
+  opts: { stateDir?: string; env?: NodeJS.ProcessEnv } | undefined,
+  fn: (ctx: PrivateStateCtx) => Promise<T> | T,
+): Promise<T> {
+  const dir = resolveInstanceStateDir(root, opts)
+  const dirFd = openStateDir(dir)
+  try {
+    assertHeld(dir, dirFd, root)
+    const ctx: PrivateStateCtx = { dir, dirFd, key: instanceStateKey(root), assertPublish: () => assertPublishDir(dir, dirFd, root) }
+    const lockDir = prepareLockDir(ctx)
+    const deadline = Date.now() + LOCK_WAIT_MS
+    let lock: ReturnType<typeof acquireLock>
+    for (;;) {
+      assertSafeLockFile(lockDir)
+      try {
+        lock = acquireLock(lockDir)
+        break
+      } catch (error) {
+        if (!(error instanceof LockHeld) || Date.now() >= deadline) throw error
+        await new Promise((r) => setTimeout(r, 10))
+      }
+    }
+    try { return await fn(ctx) }
+    finally { try { lock.release() } catch { /* preserve committed result */ } }
+  } finally { closeSync(dirFd) }
 }
