@@ -107,7 +107,7 @@ test("config watcher debounces edits, keeps the last good config and watches age
   assert.equal(reloads.length, 3)
 })
 
-test("the first valid repair emits recovery when invalid bytes land after the hash", async (t) => {
+test("the watcher parses the snapshot it hashed and a later reload revokes the host", async (t) => {
   const { watchConfig } = await import("../src/config-watch.ts")
   const { dir, board } = tmpBoard()
   board.close()
@@ -115,33 +115,27 @@ test("the first valid repair emits recovery when invalid bytes land after the ha
   const boardDir = join(dir, "b")
   const path = join(boardDir, "config.yaml")
   const original = readFileSync(path, "utf8")
-  const good = original.replace("lease_minutes: 40", "lease_minutes: 44")
-  const hashed = good.replace("lease_minutes: 44", "lease_minutes: 45")
+  const withHost = `${original}remote:\n  hosts:\n    - mac.tail.ts.net\n`
+  writeFileSync(path, withHost)
   let current = loadConfig(boardDir)
-  const recoveries: boolean[] = []
-  const errors: string[] = []
-  let corrupt = false
+  let swap = false
   const watcher = watchConfig(boardDir, current, {
-    debounceMs: 15,
+    debounceMs: 600,
     beforeLoad() {
-      if (!corrupt) return
-      corrupt = false
-      writeFileSync(path, "roles: [\n")
+      if (!swap) return
+      swap = false
+      writeFileSync(path, original)
     },
-    onConfig(config, _changed, recovered) {
-      current = config
-      recoveries.push(recovered)
-    },
-    onError(error) {
-      errors.push(error)
-      writeFileSync(path, hashed)
-    },
+    onConfig(config) { current = config },
   })
   t.after(() => watcher.close())
-  writeFileSync(path, good)
-  await wait(() => current.leaseMinutes === 44)
-  corrupt = true
-  writeFileSync(path, hashed)
-  await wait(() => errors.length === 1 && recoveries.includes(true))
-  assert.equal(current.leaseMinutes, 45)
+  watcher.reload()
+  assert.deepEqual(current.remote.hosts, ["mac.tail.ts.net"])
+  swap = true
+  writeFileSync(path, withHost.replace("lease_minutes: 40", "lease_minutes: 46"))
+  watcher.reload()
+  assert.equal(current.leaseMinutes, 46)
+  assert.deepEqual(current.remote.hosts, ["mac.tail.ts.net"])
+  watcher.reload()
+  assert.deepEqual(current.remote.hosts, [])
 })

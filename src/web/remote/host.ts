@@ -1,0 +1,160 @@
+import type { IncomingMessage } from "node:http"
+import { dnsName, parseHostToken, type HostToken } from "./config.ts"
+
+const PROXY = ["x-real-ip", "forwarded", "via", "cf-connecting-ip", "true-client-ip", "fly-client-ip"]
+
+function isIpv4Loopback(host: string): boolean {
+  const parts = host.split(".")
+  return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+}
+
+function isLoopbackAddr(addr: string): boolean {
+  return addr === "::1" || isIpv4Loopback(addr) || (addr.startsWith("::ffff:") && isIpv4Loopback(addr.slice(7)))
+}
+
+function matches(pattern: HostToken, incoming: HostToken): boolean {
+  if (pattern.port !== undefined && pattern.port !== incoming.port) return false
+  if (!pattern.wildcard) return pattern.host === incoming.host && pattern.ipv6 === incoming.ipv6
+  if (incoming.ipv6 || !dnsName(incoming.host)) return false
+  const suffix = `.${pattern.host}`
+  if (!incoming.host.endsWith(suffix)) return false
+  return dnsName(incoming.host.slice(0, -suffix.length))
+}
+
+function isLoopbackBind(host: string): boolean {
+  return host === "localhost" || host === "::1" || isIpv4Loopback(host)
+}
+
+function hasProxyHeaders(headers: IncomingMessage["headers"]): boolean {
+  return Object.keys(headers).some((name) => name.startsWith("x-forwarded-") || name.startsWith("tailscale-") || PROXY.includes(name))
+}
+
+export function isLoopbackHost(value: string | undefined, bound: number, bindHost: string): boolean {
+  if (!value) return false
+  if (value === `127.0.0.1:${bound}` || value === `localhost:${bound}` || value === `[::1]:${bound}`) return true
+  if (!isLoopbackBind(bindHost)) return false
+  if (value === `${bindHost}:${bound}`) return true
+  return bindHost.includes(":") && value === `[${bindHost}]:${bound}`
+}
+
+function isBindHost(value: string | undefined, bound: number, bindHost: string): boolean {
+  if (!value) return false
+  if (value === `${bindHost}:${bound}`) return true
+  return bindHost.includes(":") && value === `[${bindHost}]:${bound}`
+}
+
+export function isLocalRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteAddress?: string): boolean {
+  if (remoteAddress !== undefined && !isLoopbackAddr(remoteAddress)) return false
+  const value = typeof headers.host === "string" ? headers.host : undefined
+  if (!isLoopbackHost(value, bound, bindHost)) return false
+  return !hasProxyHeaders(headers)
+}
+
+export function matchesRemoteHost(value: string | undefined, remoteHosts: readonly string[]): boolean {
+  if (!value || remoteHosts.length === 0) return false
+  const incoming = parseHostToken(value, false)
+  if (!incoming) return false
+  return remoteHosts.some((entry) => {
+    const pattern = parseHostToken(entry, true)
+    return pattern ? matches(pattern, incoming) : false
+  })
+}
+
+export function isAllowedHost(value: string | undefined, bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {
+  return isLoopbackHost(value, bound, bindHost) || isBindHost(value, bound, bindHost) || matchesRemoteHost(value, remoteHosts)
+}
+
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
+
+function headerLines(value: string | string[] | undefined): string[] | undefined {
+  if (value === undefined) return []
+  if (typeof value === "string") return [value]
+  return value.every((item) => typeof item === "string") ? value : undefined
+}
+
+function splitDelim(value: string, delim: string): string[] | undefined {
+  const parts: string[] = []
+  let start = 0
+  let quote = false
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i]
+    if (ch === "\\") { if (i + 1 >= value.length) return; i++; continue }
+    if (ch === '"') quote = !quote
+    else if (ch === delim && !quote) { parts.push(value.slice(start, i)); start = i + 1 }
+  }
+  if (quote) return
+  parts.push(value.slice(start))
+  return parts
+}
+
+function forwardedValue(raw: string): string | undefined {
+  if (!raw.startsWith('"')) return TOKEN.test(raw) ? raw : undefined
+  if (raw.length < 2 || !raw.endsWith('"')) return
+  let out = ""
+  for (let i = 1; i < raw.length - 1; i++) {
+    const ch = raw[i]!
+    if (ch === '"') return
+    if (ch !== "\\") { out += ch; continue }
+    const next = raw[++i]
+    if (next === undefined || i >= raw.length - 1) return
+    out += next
+  }
+  return out
+}
+
+function xHosts(value: string | string[] | undefined): string[] | undefined {
+  const lines = headerLines(value)
+  if (!lines) return
+  const hosts: string[] = []
+  for (const line of lines) {
+    for (const part of line.split(",")) {
+      const host = part.trim()
+      if (!host) return
+      hosts.push(host)
+    }
+  }
+  return hosts
+}
+
+function forwardedHosts(value: string | string[] | undefined): string[] | undefined {
+  const lines = headerLines(value)
+  if (!lines) return
+  const hosts: string[] = []
+  for (const line of lines) {
+    const elements = splitDelim(line, ",")
+    if (!elements) return
+    for (const element of elements) {
+      if (!element.trim()) return
+      const pairs = splitDelim(element, ";")
+      if (!pairs) return
+      for (const pair of pairs) {
+        if (!pair.trim()) return
+        const eq = pair.indexOf("=")
+        const key = eq > 0 ? pair.slice(0, eq).trim() : ""
+        const decoded = eq > 0 ? forwardedValue(pair.slice(eq + 1).trim()) : undefined
+        if (!TOKEN.test(key) || decoded === undefined) return
+        if (key.toLowerCase() !== "host") continue
+        if (!decoded) return
+        hosts.push(decoded)
+      }
+    }
+  }
+  return hosts
+}
+
+function forwardedAuthorities(headers: IncomingMessage["headers"]): string[] | undefined {
+  const direct = xHosts(headers["x-forwarded-host"])
+  const forwarded = forwardedHosts(headers.forwarded)
+  if (!direct || !forwarded) return
+  return [...direct, ...forwarded]
+}
+
+export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[], remoteAddress?: string): boolean {
+  const host = typeof headers.host === "string" ? headers.host : undefined
+  if (!isAllowedHost(host, bound, bindHost, remoteHosts)) return false
+  const forwarded = forwardedAuthorities(headers)
+  if (!forwarded || !forwarded.every((value) => isAllowedHost(value, bound, bindHost, remoteHosts))) return false
+  if (isLocalRequest(headers, bound, bindHost, remoteAddress)) return true
+  if (!hasProxyHeaders(headers) && isBindHost(host, bound, bindHost)) return true
+  return [host, ...forwarded].some((value) => !!value && !isLoopbackHost(value, bound, bindHost) && matchesRemoteHost(value, remoteHosts))
+}

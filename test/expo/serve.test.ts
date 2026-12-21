@@ -281,14 +281,31 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
   const page = await attachChromePage(browser, "expo-serve")
   const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   const problems: string[] = []
+  const inflight = new Set<string>()
   ws.addEventListener("message", (event) => {
-    const message = JSON.parse(String(event.data)) as { method?: string; params?: { type?: string; args?: { value?: unknown; description?: string }[]; exceptionDetails?: { text?: string; exception?: { description?: string } }; entry?: { level?: string; text?: string } } }
+    const message = JSON.parse(String(event.data)) as { method?: string; params?: { type?: string; requestId?: string; args?: { value?: unknown; description?: string }[]; exceptionDetails?: { text?: string; exception?: { description?: string } }; entry?: { level?: string; text?: string } } }
+    const requestId = message.params?.requestId
+    if (message.method === "Network.requestWillBeSent" && message.params?.type === "Script" && requestId) inflight.add(requestId)
+    if ((message.method === "Network.loadingFinished" || message.method === "Network.loadingFailed") && requestId) inflight.delete(requestId)
     if (message.method === "Runtime.consoleAPICalled" && message.params?.type === "error") problems.push(message.params.args?.map((arg) => String(arg.value ?? arg.description ?? "")).join(" ") || "console error")
     if (message.method === "Runtime.exceptionThrown") problems.push(message.params?.exceptionDetails?.exception?.description || message.params?.exceptionDetails?.text || "exception")
     if (message.method === "Log.entryAdded" && message.params?.entry?.level === "error") problems.push(message.params.entry.text ?? "log error")
   })
   try {
+    const go = async (url: string) => {
+      const deadline = Date.now() + 20_000
+      let idleAt = 0
+      while (Date.now() < deadline) {
+        if (inflight.size === 0) {
+          if (idleAt === 0) idleAt = Date.now()
+          if (Date.now() - idleAt >= 300) break
+        } else idleAt = 0
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+      await send("Page.navigate", { url })
+    }
     await send("Log.enable")
+    await send("Network.enable")
     await send("Page.addScriptToEvaluateOnNewDocument", { source: `addEventListener("securitypolicyviolation", (e) => { (window.__csp = window.__csp || []).push(e.violatedDirective + " " + e.blockedURI) })` })
     await send("Page.navigate", { url: `http://127.0.0.1:${port}/#t=${token}` })
     const deadline = Date.now() + 20_000
@@ -302,7 +319,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.equal(await read("Boolean(document.querySelector('[data-testid=app-shell]'))"), true)
     assert.deepEqual(await read("window.__csp || []"), [])
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/x/product?filter=recent&filter=queued&p=%252F` })
+    await go(`http://127.0.0.1:${port}/x/product?filter=recent&filter=queued&p=%252F`)
     const productDeadline = Date.now() + 20_000
     while (Date.now() < productDeadline) {
       if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('h1'))")) break
@@ -311,7 +328,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.equal(await read("location.pathname"), "/product/signals")
     assert.equal(await read("location.search"), "?filter=recent&filter=queued&p=%252F")
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product#t=${token}&dscreen=context` })
+    await go(`http://127.0.0.1:${port}/product#t=${token}&dscreen=context`)
     const ctxDeadline = Date.now() + 20_000
     while (Date.now() < ctxDeadline) {
       if (await read("location.pathname === '/product/context' && Boolean(document.querySelector('h1'))")) break
@@ -319,7 +336,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     }
     assert.equal(await read("location.pathname"), "/product/context")
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product?filter=&filter=queued#t=${token}&record=${cardId}` })
+    await go(`http://127.0.0.1:${port}/product?filter=&filter=queued#t=${token}&record=${cardId}`)
     const recDeadline = Date.now() + 20_000
     while (Date.now() < recDeadline) {
       if (await read("location.pathname === '/product/signals' && Boolean(document.querySelector('.drawer')) && Boolean(document.querySelector('h1'))")) break
@@ -330,7 +347,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.equal(await read("new URLSearchParams(location.search).get('card')"), cardId)
     assert.equal(await read("Boolean(document.querySelector('.drawer'))"), true)
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product/signals?filter=recent&filter=queued` })
+    await go(`http://127.0.0.1:${port}/product/signals?filter=recent&filter=queued`)
     const sigDeadline = Date.now() + 20_000
     while (Date.now() < sigDeadline) {
       if (await read("location.pathname === '/product/signals' && !document.querySelector('.drawer') && Boolean(document.querySelector('[data-testid=app-shell]'))")) break
@@ -346,7 +363,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.equal(await read("new URLSearchParams(location.search).get('card')"), cardId)
 
     for (const [hash, expectedPath] of [[ `#screen=home&record=${cardId}`, "/home" ], [ `#/settings&card=${cardId}`, "/settings" ]] as const) {
-      await send("Page.navigate", { url: `http://127.0.0.1:${port}/${hash}` })
+      await go(`http://127.0.0.1:${port}/${hash}`)
       const d = Date.now() + 20_000
       while (Date.now() < d) {
         if (await read(`location.pathname === ${JSON.stringify(expectedPath)} && Boolean(document.querySelector('.drawer'))`)) break
@@ -356,7 +373,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
       assert.equal(await read("Boolean(document.querySelector('.drawer'))"), true)
     }
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/#/stats&card=${cardId}` })
+    await go(`http://127.0.0.1:${port}/#/stats&card=${cardId}`)
     const statsDeadline = Date.now() + 20_000
     while (Date.now() < statsDeadline) {
       if (await read("location.pathname === '/stats' && Boolean(document.querySelector('.drawer'))")) break
@@ -365,7 +382,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.equal(await read("location.pathname"), "/stats")
     assert.equal(await read("Boolean(document.querySelector('.drawer'))"), true)
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/legacy#t=${token}` })
+    await go(`http://127.0.0.1:${port}/legacy#t=${token}`)
     const legacyDeadline = Date.now() + 20_000
     while (Date.now() < legacyDeadline) {
       if (await read("Boolean(document.querySelector('#app .shell, #app .board'))")) break
@@ -375,7 +392,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.deepEqual(await read("window.__csp || []"), [])
 
     await send("Page.addScriptToEvaluateOnNewDocument", { source: `Object.defineProperty(window, "sessionStorage", { configurable: true, get() { throw new DOMException("blocked", "SecurityError") } })` })
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/product#t=${token}` })
+    await go(`http://127.0.0.1:${port}/product#t=${token}`)
     const memDeadline = Date.now() + 20_000
     while (Date.now() < memDeadline) {
       if (await read("location.pathname === '/product/signals' && document.body.innerText.includes('Connected')")) break
@@ -386,7 +403,7 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     assert.equal(await read("document.body.innerText.includes('Expired')"), false)
     assert.equal(await read("document.body.innerText.includes('This link has expired')"), false)
 
-    await send("Page.navigate", { url: `http://127.0.0.1:${port}/#t=${token}` })
+    await go(`http://127.0.0.1:${port}/#t=${token}`)
     const rootMemDeadline = Date.now() + 20_000
     while (Date.now() < rootMemDeadline) {
       if (await read("document.body.innerText.includes('Connected') && document.querySelectorAll('.bcard').length >= 1")) break

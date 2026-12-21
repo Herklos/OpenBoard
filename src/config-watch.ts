@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
-import { readdirSync, readFileSync, watch, type FSWatcher } from "node:fs"
-import { basename, dirname, join } from "node:path"
+import { lstatSync, readdirSync, readFileSync, realpathSync, watch, type FSWatcher } from "node:fs"
+import { basename, dirname, isAbsolute, join, relative } from "node:path"
 import { isDeepStrictEqual } from "node:util"
 import { loadConfig, type Config } from "./config.ts"
 import { logText } from "./tail.ts"
@@ -8,10 +8,23 @@ import { logText } from "./tail.ts"
 type WatchOptions = {
   debounceMs?: number
   agentsDir?: string
+  ignoreRemoteError?: boolean
   beforeLoad?: () => void
   onConfig: (config: Config, changed: string[], recovered: boolean) => void
   onError?: (error: string) => void
+  onFailed?: () => void
   onAgents?: (files: string[], modelChanges: string[]) => void
+  initialFailure?: string
+}
+
+function linkedConfigDir(boardDir: string): string | undefined {
+  try {
+    const path = join(boardDir, "config.yaml")
+    if (!lstatSync(path).isSymbolicLink()) return
+    const dir = dirname(realpathSync(path))
+    const rel = relative(boardDir, dir)
+    if (rel !== "" && (rel.startsWith("..") || isAbsolute(rel))) return dir
+  } catch { return }
 }
 
 function filesIn(dir: string, suffix: string): string[] {
@@ -36,11 +49,27 @@ function domainDelta(before: Config["domains"], after: Config["domains"]): strin
   return `domains ${[...added.map((name) => `+${name}`), ...removed.map((name) => `-${name}`)].join(" ")}`
 }
 
+function fileStamp(path: string): { stamp?: string; body?: string | null } {
+  try {
+    const buf = readFileSync(path)
+    return { stamp: `f:${createHash("sha256").update(buf).digest("hex")}`, body: buf.toString("utf8") }
+  } catch (error) {
+    try {
+      const st = lstatSync(path, { bigint: true })
+      return { stamp: `u:${st.ino}:${st.ctimeNs}:${st.mtimeNs}`, body: null }
+    } catch (inner) {
+      const code = (inner as NodeJS.ErrnoException).code
+      if (code === "ENOENT") return {}
+      return { stamp: `err:${code ?? (error as NodeJS.ErrnoException).code ?? ""}`, body: null }
+    }
+  }
+}
+
 function hashes(paths: string[]): Map<string, string> {
   const result = new Map<string, string>()
   for (const path of paths) {
-    try { result.set(path, createHash("sha256").update(readFileSync(path)).digest("hex")) }
-    catch {}
+    const { stamp } = fileStamp(path)
+    if (stamp !== undefined) result.set(path, stamp)
   }
   return result
 }
@@ -84,21 +113,25 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
   const yamlPaths = (dir: string) => filesIn(dir, ".yaml").map((name) => join(dir, name))
   let config = initial
   let previous: Map<string, string> | undefined
-  let failure = initial.runner.error ? logText(initial.runner.error) : undefined
+  let failure = options.initialFailure ?? (initial.runner.error ? logText(initial.runner.error) : undefined)
   const debounceMs = options.debounceMs ?? 300
 
   const reload = () => {
-    const next = hashes([join(boardDir, "config.yaml"), ...yamlPaths(workflows), ...yamlPaths(domains)])
+    const cfgPath = join(boardDir, "config.yaml")
+    const cfg = fileStamp(cfgPath)
+    const next = hashes([...yamlPaths(workflows), ...yamlPaths(domains)])
+    if (cfg.stamp !== undefined) next.set(cfgPath, cfg.stamp)
     if (failure === undefined && isDeepStrictEqual(next, previous)) return
     previous = next
     let loaded: Config
     try {
       options.beforeLoad?.()
-      loaded = loadConfig(boardDir)
+      loaded = loadConfig(boardDir, { ...(options.ignoreRemoteError ? { onRemoteError: () => {} } : {}), configText: cfg.body })
       if (loaded.runner.error) throw new Error(loaded.runner.error)
     } catch (error) {
       previous = undefined
       const message = logText(error instanceof Error ? error.message : String(error))
+      options.onFailed?.()
       if (message !== failure) {
         failure = message
         options.onError?.(message)
@@ -114,7 +147,8 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
     config = loaded
     options.onConfig(loaded, changed, recovered)
   }
-  const settings = watchDirs([boardDir, workflows, domains], debounceMs, reload)
+  const linked = linkedConfigDir(boardDir)
+  const settings = watchDirs([boardDir, workflows, domains, ...(linked ? [linked] : [])], debounceMs, reload)
   settings.schedule()
   const { agentsDir } = options
   let agentsWatch: ReturnType<typeof watchDirs> | undefined
@@ -138,6 +172,7 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
     })
   }
   return {
+    reload,
     close() {
       settings.close()
       agentsWatch?.close()
