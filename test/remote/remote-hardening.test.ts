@@ -59,7 +59,7 @@ function instanceBody(raw: string) {
   assert.equal(typeof body.id, "string")
   assert.ok(body.id.length > 0)
   assert.match(body.fingerprint, /^[0-9a-f]{64}$/)
-  assert.equal(body.capabilities.pairing, false)
+  assert.equal(body.capabilities.pairing, true)
   assert.equal(body.capabilities.device_tokens, false)
   assert.equal(body.capabilities.notifications, false)
   assert.equal(typeof body.capabilities.write, "boolean")

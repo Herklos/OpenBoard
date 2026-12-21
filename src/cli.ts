@@ -50,7 +50,7 @@ import { missingModels } from "./models.ts"
 import { auditGit } from "./gitaudit.ts"
 import { openQuestionWarnings, routingStatusLines, runAnswerCli, runSettledCli } from "./routing/cli.ts"
 import { startWeb } from "./web/server.ts"
-import { runUp } from "./up.ts"
+import { runUp } from "./up.ts"; import { runPairCli } from "./web/remote/pair-cli.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
 import { boardRoot, gitBin, gitEnv } from "./root.ts"
@@ -587,8 +587,7 @@ Next:
       case "runner":
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         return await gesture(cmd, rest, root, boardDir, out, err)
-      case "web": {
-        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+      case "web": { if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         const webFlags = parseWebFlags(rest, flag, value, ["--open"])
         const pluginBuf = readFileSync(here("../dist/plugin.js"))
         warnPluginDrift(root, version, pluginBuf, err)
@@ -651,6 +650,7 @@ Next:
           plugin: pluginBuf,
         })
       }
+      case "pair": { if (!existsSync(configPath)) throw new InitError("no_project", projectError); return await runPairCli(rest, { root, out, err }) }
       case "board": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         const known = new Set(["--kind", "--tag", "--role", "--json"])

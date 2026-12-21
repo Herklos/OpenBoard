@@ -21,7 +21,7 @@ export type InstanceInfo = {
   capabilities: InstanceCapabilities
 }
 
-function canonical(path: string): string {
+export function canonical(path: string): string {
   const abs = resolve(path)
   let end = abs.length
   const missing: string[] = []
@@ -173,7 +173,7 @@ export function isTrustedAncestorUid(uid: number, me = process.getuid?.(), rootU
   return uid === 0 || me === undefined || uid === me || (rootUid === 65534 && uid === 65534)
 }
 
-function owned(uid: number): boolean {
+export function owned(uid: number): boolean {
   const me = process.getuid?.()
   return me === undefined || uid === me
 }
@@ -202,7 +202,7 @@ function assertSafeAncestors(dir: string): void {
   }
 }
 
-function assertPublishDir(dir: string, dirFd: number, root: string): void {
+export function assertPublishDir(dir: string, dirFd: number, root: string): void {
   assertSafeAncestors(dir)
   assertHeld(dir, dirFd, root)
   if (realpathSync(dir) !== dir) throw new Error(PRIVATE_DIR)
@@ -239,7 +239,7 @@ function ensurePrivateDir(dir: string): boolean {
   return created
 }
 
-function openStateDir(dir: string): number {
+export function openStateDir(dir: string): number {
   let fd: number
   try {
     fd = openSync(dir, DIR_FLAGS)
@@ -257,7 +257,7 @@ function openStateDir(dir: string): number {
   return fd
 }
 
-function assertHeld(dir: string, fd: number, root: string): void {
+export function assertHeld(dir: string, fd: number, root: string): void {
   const st = fstatSync(fd)
   const lst = lstatSync(dir)
   if (!st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0 || !lst.isDirectory() || lst.dev !== st.dev || lst.ino !== st.ino)
@@ -338,7 +338,7 @@ export function instancePayload(opts: { root: string; version?: string; write: b
     capabilities: {
       write: opts.write,
       remote_hosts: opts.remoteHosts.length > 0,
-      pairing: false,
+      pairing: true,
       device_tokens: false,
       notifications: false,
     },
