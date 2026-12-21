@@ -58,6 +58,8 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
   const sheetLayout = asSheet ?? isPhone
   const top = placement === "top"
   const name = title?.trim() || "Dialog"
+  const nameRef = useRef(name)
+  nameRef.current = name
   const openerRef = useRef<HTMLElement | null>(null)
   const wasOpen = useRef(false)
   const closeRef = useRef(onClose)
@@ -129,7 +131,7 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
         if (!(node instanceof HTMLElement)) continue
         if (!node.getAttribute("aria-modal")) node.setAttribute("aria-modal", "true")
         if (node.getAttribute("aria-label") || node.getAttribute("aria-labelledby")) continue
-        node.setAttribute("aria-label", name)
+        node.setAttribute("aria-label", nameRef.current)
       }
     }
     label()
@@ -145,7 +147,7 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
       release()
       focusOpener(previous)
     }
-  }, [open, mounted, name, testID, focusSelector])
+  }, [open, mounted, testID, focusSelector])
   if (!open || !mounted) return null
   const isDrawer = (className || "").split(/\s+/).includes("drawer")
   const sheetStyle: CSSProperties | undefined = !isDrawer && sheetLayout
