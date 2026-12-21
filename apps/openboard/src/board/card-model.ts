@@ -5,6 +5,29 @@ export function actionErrorMessage(result: Pick<ActionResult, "status" | "senten
   return result.sentence || result.outcome || "Action failed"
 }
 
+type PollItem = { requestId?: string; state?: string; message?: string; code?: string; error?: { message?: string; code?: string } | string }
+
+export async function waitForAction(
+  getInbox: () => Promise<{ items?: PollItem[] }>,
+  requestId: string,
+  opts?: { attempts?: number; delayMs?: number },
+): Promise<{ ok: boolean; reason: string; code?: string }> {
+  const attempts = opts?.attempts ?? 150
+  const delayMs = opts?.delayMs ?? 80
+  for (let i = 0; i < attempts; i++) {
+    await new Promise((d) => setTimeout(d, delayMs))
+    let item: PollItem | undefined
+    try { item = ((await getInbox()).items ?? []).find((row) => row.requestId === requestId) } catch { continue }
+    if (!item || item.state === "queued") continue
+    if (item.state === "done" || item.state === "applied") return { ok: true, reason: "" }
+    if (item.state !== "refused") continue
+    const err = item.error
+    const code = item.code || (typeof err === "object" ? err?.code : undefined)
+    return { ok: false, reason: item.message || (typeof err === "string" ? err : err?.message) || "rejected", ...(code ? { code } : {}) }
+  }
+  return { ok: false, code: "timeout", reason: "timed out waiting for the board writer" }
+}
+
 export function extractCardSummary(record: Record<string, unknown>): string {
   if (typeof record.goal === "string" && record.goal.trim()) return record.goal.trim()
   if (typeof record.body !== "string") return ""

@@ -32,8 +32,9 @@ function readField(id: string, fallback: string): string {
 const fromContext = (ctx: Ctx): ContextFields =>
   ({ pitch: textOf(ctx.pitch), stage: textOf(ctx.stage), focus: textOf(ctx.focus), guidance: textOf(ctx.guidance) })
 
-export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | null
+export function PitchEditor({ context, writeMode, empty, onSaved }: { context: Ctx | null
   writeMode: boolean
+  empty?: boolean
   onSaved?: (next: Ctx) => void
 }) {
   const { client } = useInstances()
@@ -42,6 +43,7 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
   const [receipt, setReceipt] = useState("")
+  const [scanBusy, setScanBusy] = useState(false)
   const [now, setNow] = useState(Date.now)
   const sent = useRef<ContextFields | null>(null)
   const version = useRef(0)
@@ -137,10 +139,32 @@ export function PitchEditor({ context, writeMode, onSaved }: { context: Ctx | nu
   )
   const edit = (id: DraftId, multiline?: boolean) =>
     writeMode ? <Field id={id} value={fields[id]} multiline={multiline} disabled={!loaded} onChange={set(id)} /> : readLine(id)
+  const scanLabel = empty ? "Generate from the repo" : "Update from the repo"
+  const startScan = () => {
+    if (!writeMode || scanBusy) return
+    setScanBusy(true)
+    void client.postAction({ action: "scan.start", target: "context" }).then((result) => {
+      setScanBusy(false)
+      if (result.status === 202) { if (context) onSaved?.(context); return }
+      setError(result.outcome || "Couldn't generate.")
+    }).catch((reason) => {
+      setScanBusy(false)
+      setError(reason instanceof Error ? reason.message : FAIL)
+    })
+  }
 
   return (
     <div className="card context-form">
-      <header className="card-head"><h2 id="context-title">Product context</h2></header>
+      <header className="card-head">
+        <h2 id="context-title">Product context</h2>
+        {writeMode ? (
+          <div className="card-actions">
+            <button type="button" className="btn btn-secondary btn-sm" aria-label={scanLabel} disabled={!loaded || scanBusy} onClick={startScan}>
+              <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" />{scanLabel}
+            </button>
+          </div>
+        ) : null}
+      </header>
       {edit("pitch")}
       <div className="field">
         <span>Stage</span>

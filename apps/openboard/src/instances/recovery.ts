@@ -89,7 +89,7 @@ export function noteStreamReset() {
   emit()
   const pending = [...jobs.entries()].map(([id, job]) =>
     Promise.resolve().then(() => job()).then(() => true).catch(() => {
-      failed.add(id)
+      if (jobs.has(id)) failed.add(id)
       return false
     }),
   )

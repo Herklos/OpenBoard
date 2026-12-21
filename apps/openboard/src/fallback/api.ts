@@ -1,5 +1,6 @@
 import type { ApiClient } from "@openboard/api"
 import { ApiError } from "@openboard/api"
+import { waitForAction } from "../board/card-model"
 
 export type FallbackRole = {
   name: string; model: string; family?: string; independentOf?: string
@@ -107,8 +108,6 @@ export async function saveFallback(client: ApiClient, snapshot: FallbackSnapshot
   }
 }
 
-type PollItem = { requestId?: string; state?: string; message?: string; code?: string; error?: { message?: string; code?: string } | string }
-
 export async function resumeRole(client: ApiClient, role: string, model?: string, until?: string, existingId?: string): Promise<{ ok: boolean; reason: string; code?: string; queued?: boolean; requestId?: string }> {
   let id = existingId
   if (!id) {
@@ -117,21 +116,8 @@ export async function resumeRole(client: ApiClient, role: string, model?: string
     id = result.requestId
     if (result.status !== 202 || !id) return { ok: false, reason: result.outcome || `action ${result.status}`, ...(result.code ? { code: result.code } : {}) }
   }
-  for (let i = 0; i < 150; i++) {
-    await new Promise((d) => setTimeout(d, 80))
-    let item: PollItem | undefined
-    try {
-      const inbox = await client.getInbox() as { items?: PollItem[] }
-      item = (inbox.items ?? []).find((row) => row.requestId === id)
-    } catch { continue }
-    if (!item || item.state === "queued") continue
-    if (item.state === "done" || item.state === "applied") return { ok: true, reason: "" }
-    if (item.state !== "refused") continue
-    const err = item.error
-    const code = item.code || (typeof err === "object" ? err?.code : undefined)
-    return { ok: false, reason: item.message || (typeof err === "string" ? err : err?.message) || "rejected", ...(code ? { code } : {}) }
-  }
-  return { ok: false, code: "timeout", reason: "timed out waiting for the board writer", requestId: id }
+  const outcome = await waitForAction(() => client.getInbox(), id)
+  return outcome.ok ? { ok: true, reason: "" } : { ok: false, reason: outcome.reason, ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.code === "timeout" ? { requestId: id } : {}) }
 }
 
 export async function postStall(client: ApiClient, body: Record<string, unknown>): Promise<{ status: number; outcome: string; requestId?: string; code?: string }> {

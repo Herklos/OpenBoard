@@ -84,7 +84,7 @@ test("card headers group actions on the right with secondary and accent buttons"
   assert.equal(project.cli(["init"]).code, 0)
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
   const page = await openChrome(browser)
-  const base = `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`
+  const base = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
   const axe = async () => {
     await page.read(axeSource)
     return await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
@@ -93,7 +93,7 @@ test("card headers group actions on the right with secondary and accent buttons"
     for (const theme of ["dark", "light"] as const) {
       for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
-        await show(page, `${base}&v=${theme}-${width}`, theme, `document.querySelector(".rules") && document.querySelector(".context-form h2")`)
+        await show(page, `${base}&v=${theme}-${width}`, theme, `document.querySelector(".rules .card-actions") && document.querySelector(".context-form .card-actions")`)
         const rules = await page.read(inspect(".rules")) as Info
         const context = await page.read(inspect(".context-form")) as Info
         const where = `${theme} ${width}`

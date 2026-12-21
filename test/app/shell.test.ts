@@ -231,3 +231,48 @@ test("restart banner stays when a recovery refresh is aborted by a replacement",
   assert.equal(recoveryRestarting(), false)
   job.stop()
 })
+
+test("restart banner stays when a recovery refresh is aborted because the hook went dead", async () => {
+  let live = true
+  let finish!: (ok: boolean) => void
+  const work = new Promise<void>((resolve, reject) => {
+    finish = (ok) => { ok ? resolve() : reject(Object.assign(new Error("aborted"), { kind: "aborted" })) }
+  })
+  const load = (asRecovery = false) => work.then(() => {
+    if (!live) { staleRecovery(asRecovery); return }
+    notifyRecovered(job.id)
+  }).catch((reason: unknown) => {
+    if (!live || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+    if (asRecovery) throw reason
+  })
+  const job = registerRecoveryJob(() => load(true))
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  live = false
+  finish(false)
+  await work.then(() => {}, () => {})
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), true)
+  notifyRecovered(job.id)
+  assert.equal(recoveryRestarting(), false)
+  job.stop()
+  const board = readFileSync(new URL("../../apps/openboard/src/board/use-board-data.ts", import.meta.url), "utf8")
+  const activity = readFileSync(new URL("../../apps/openboard/src/activity/use-activity-data.ts", import.meta.url), "utf8")
+  assert.match(board, /if \(!live \|\| id !== reqId \|\| aborted\(reason\)\) \{ staleRecovery\(asRecovery, reason\); return \}/)
+  assert.match(activity, /if \(!live \|\| id !== reqId \|\| aborted\(reason\)\) \{ staleRecovery\(asRecovery, reason\); return \}/)
+})
+
+test("restart banner clears when an unregistered recovery job rejects after close", async () => {
+  let rejectJob!: (reason?: unknown) => void
+  const work = new Promise<void>((_resolve, reject) => { rejectJob = reject })
+  const job = registerRecoveryJob(() => work)
+  noteStreamReset()
+  assert.equal(recoveryRestarting(), true)
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  job.stop()
+  rejectJob(Object.assign(new Error("aborted"), { kind: "aborted" }))
+  await work.then(() => {}, () => {})
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(recoveryRestarting(), false)
+})

@@ -60,7 +60,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, r
       )}
       <ContextDraftPanels write={writeMode} empty={empty} loaded={loaded} stale={stale} draft={draft} scan={scan} pending={scanPending && draft?.status !== "ready"} onError={setDraftError} onSettled={saved} />
       {draftError ? <p role="alert">{draftError}</p> : null}
-      <PitchEditor context={context} writeMode={writeMode} onSaved={saved} />
+      <PitchEditor context={context} writeMode={writeMode} empty={empty} onSaved={saved} />
       <section className="card context-notes">
         <div className="note-head"><h2>Agent notes</h2><span className="count">{notes.length} of 5</span></div>
         {notes.length >= 5 ? <p className="callout callout-warn">5 of 5 notes. Agents are told to ask you to delete one before they write a new note.</p> : null}
@@ -70,6 +70,7 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, r
               const open = openId === note.id
               return (
                 <li className="note-row" key={note.id} data-note={note.id} data-open={open ? "1" : undefined}>
+                  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" />
                   <div>
                     <strong>{note.title}</strong>
                     <div className="meta">{note.author} · {note.date}</div>
@@ -87,12 +88,12 @@ export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, r
                         }
                       }}
                     >{note.text}</p>
-                    {writeMode ? (
-                      <span data-note-delete={note.id}>
-                        <button type="button" aria-label={`Delete note ${note.title}`} disabled={busy} onClick={(event) => { if (!busyId) { deleteOpener.current = event.currentTarget; event.currentTarget.focus(); setPending(note) } }}>Delete</button>
-                      </span>
-                    ) : null}
                   </div>
+                  {writeMode ? (
+                    <span data-note-delete={note.id}>
+                      <button type="button" aria-label={`Delete note ${note.title}`} disabled={busy} onClick={(event) => { if (!busyId) { deleteOpener.current = event.currentTarget; event.currentTarget.focus(); setPending(note) } }}>Delete</button>
+                    </span>
+                  ) : null}
                 </li>
               )
             })}

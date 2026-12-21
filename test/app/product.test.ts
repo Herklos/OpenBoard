@@ -68,6 +68,24 @@ test("RulesPanel saves with the revision captured when the dialog opens", () => 
   assert.doesNotMatch(source, /revRef\.current = body\.version/)
 })
 
+test("RulesPanel polls a 202 scan.start and clears Queued on refusal", async () => {
+  const source = readFileSync(new URL("../../apps/openboard/src/product/RulesPanel.tsx", import.meta.url), "utf8")
+  assert.match(source, /waitForAction/)
+  assert.match(source, /result\.requestId/)
+  assert.match(source, /failScan/)
+  const { waitForAction } = await import("../../apps/openboard/src/board/card-model.ts")
+  let polls = 0
+  const outcome = await waitForAction(async () => {
+    polls += 1
+    return { items: [{ requestId: "req-1", state: "refused", message: "No workflow rule-scan." }] }
+  }, "req-1", { attempts: 3, delayMs: 1 })
+  assert.equal(outcome.ok, false)
+  assert.equal(outcome.reason, "No workflow rule-scan.")
+  assert.ok(polls >= 1)
+  const ok = await waitForAction(async () => ({ items: [{ requestId: "req-2", state: "applied" }] }), "req-2", { attempts: 3, delayMs: 1 })
+  assert.equal(ok.ok, true)
+})
+
 test("opening a rule edit keeps the displayed snapshot revision when an ack poll is ahead", () => {
   const displayed = { rev: "1", rules: [{ id: "A", text: "a" }, { id: "B", text: "b" }] }
   const ackPoll = { rev: "2", rules: [{ id: "A", text: "a2" }, { id: "B", text: "b" }] }

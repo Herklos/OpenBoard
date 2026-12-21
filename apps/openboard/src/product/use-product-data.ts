@@ -129,8 +129,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live) return
-        if (id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
