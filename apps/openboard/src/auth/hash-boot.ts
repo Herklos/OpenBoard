@@ -67,14 +67,15 @@ export function hashToAppPath(hash: string, currentPath = ""): string | null {
     return withQuery(ACTIVITY, params)
   }
   if (path) {
-    const next = path === "/" || path.startsWith(BOARD) ? BOARD : PROD[path] ?? (path === STATS || APP_PATHS.has(path) ? path : BOARD)
+    const prod = Object.hasOwn(PROD, path) ? PROD[path] : undefined
+    const next = path === "/" || path.startsWith(BOARD) ? BOARD : prod ?? (path === STATS || APP_PATHS.has(path) ? path : BOARD)
     return withSession(next, params)
   }
   const screen = params.get("screen"), dscreen = params.get("dscreen")
   params.delete("screen")
   params.delete("dscreen")
-  if (screen && SCREEN_PATHS[screen]) return withSession(SCREEN_PATHS[screen], params)
-  if (dscreen && DSCREEN[dscreen]) return withSession(DSCREEN[dscreen], params)
+  if (screen && Object.hasOwn(SCREEN_PATHS, screen)) return withSession(SCREEN_PATHS[screen], params)
+  if (dscreen && Object.hasOwn(DSCREEN, dscreen)) return withSession(DSCREEN[dscreen], params)
   if (dscreen || params.has("domain")) return withSession(BOARD, params)
   if (params.has("card")) {
     const stay = currentPath && currentPath !== "/" ? currentPath.split("?")[0] || BOARD : BOARD
@@ -134,7 +135,8 @@ function writeBootSearch(storage: BootEnv["storage"], query: string) {
 function syncBootQuery(redirectPath: string | null) {
   try {
     const ss = gwin()?.sessionStorage, query = qTail(redirectPath)
-    if (!query || !hasAny(new URLSearchParams(query), DROP_Q)) { ss?.removeItem(K_QUERY); return }
+    const board = redirectPath?.split("?")[0] === BOARD
+    if (!board || !query || !hasAny(new URLSearchParams(query), DROP_Q)) { ss?.removeItem(K_QUERY); return }
     ss?.setItem(K_QUERY, query)
   } catch { /* private */ }
 }
@@ -166,7 +168,9 @@ export function bootWebSession(env?: BootEnv): WebBoot {
   } else {
     try { token = live.storage.getItem(TOKEN_KEY) ?? "" } catch { token = "" }
   }
-  if (!env) bootHash = taken.token || redirectPath ? live.location.hash : ""
+  if (!env) {
+    bootHash = taken.token || redirectPath ? live.location.hash : ""
+  }
   if (taken.token || redirectPath) {
     const next = dropSearch(live.location.pathname, live.location.search, redirectPath)
     writeBootSearch(live.storage, qTail(redirectPath))

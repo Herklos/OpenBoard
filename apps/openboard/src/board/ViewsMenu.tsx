@@ -171,7 +171,13 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     }
     bootDefault()
     window.addEventListener("hashchange", bootDefault)
-    return () => { stop = true; window.removeEventListener("hashchange", bootDefault) }
+    return () => {
+      stop = true
+      window.removeEventListener("hashchange", bootDefault)
+      if (location.pathname !== "/board" && location.pathname !== "/") {
+        try { sessionStorage.removeItem("ob-boot-query") } catch { /* private mode */ }
+      }
+    }
   }, [token])
   if (!web()) return null
   const current = mounted ? here() : ""

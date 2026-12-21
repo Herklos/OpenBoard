@@ -39,9 +39,12 @@ function BootRedirect() {
     }
     let timer = 0
     const pending = new Set<number>()
+    const here = () => router.replace(`${location.pathname}${location.search}` || "/")
     const go = () => {
+      const before = location.hash
       const path = scrubLocationHash()
       if (path) router.replace(keep(path))
+      else if (before && !location.hash) here()
       for (const delay of [0, 50]) {
         const id = window.setTimeout(() => { pending.delete(id); scrub() }, delay)
         pending.add(id)

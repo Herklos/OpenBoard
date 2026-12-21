@@ -20,50 +20,66 @@ test("takeHashToken extracts and strips #t= and #token= while preserving path an
 })
 
 test("hashToAppPath maps legacy hash routes to Expo Router paths", () => {
-  assert.equal(hashToAppPath("#/board"), "/board")
-  assert.equal(hashToAppPath("#/needs"), "/needs")
-  assert.equal(hashToAppPath("#/activity"), "/activity")
-  assert.equal(hashToAppPath("#/agents"), "/agents")
-  assert.equal(hashToAppPath("#/settings"), "/settings")
-  assert.equal(hashToAppPath("#/"), "/board")
-  assert.equal(hashToAppPath("#/board/roadmap"), "/board?view=roadmap")
-  assert.equal(hashToAppPath("#/board/roadmap&card=T-1"), "/board?card=T-1&view=roadmap")
-  assert.equal(hashToAppPath("#t=secret&card=T-1"), "/board?card=T-1")
-  assert.equal(hashToAppPath("#t=secret&record=T-1"), "/board?card=T-1")
-  assert.equal(hashToAppPath("#t=secret&screen=needs"), "/needs")
-  assert.equal(hashToAppPath("#t=secret&screen=activity&range=7d&filter=all"), "/activity?range=7d&filter=all")
-  assert.equal(hashToAppPath("#t=secret&screen=agents"), "/agents")
-  assert.equal(hashToAppPath("#t=secret&screen=settings"), "/settings")
-  assert.equal(hashToAppPath("#t=secret&screen=home"), "/home")
-  assert.equal(hashToAppPath("#/home"), "/home")
-  assert.equal(hashToAppPath("#screen=home"), "/home")
-  assert.equal(hashToAppPath("#t=secret&domain=general&dscreen=context"), "/product/context?domain=general")
-  assert.equal(hashToAppPath("#t=secret&domain=engineering&dscreen=board&card=T-1"), "/board?domain=engineering&card=T-1")
-  assert.equal(hashToAppPath("#/product"), "/product/signals")
-  assert.equal(hashToAppPath("#/product/signals"), "/product/signals")
-  assert.equal(hashToAppPath("#/product/decisions"), "/product/decisions")
-  assert.equal(hashToAppPath("#/product/context"), "/product/context")
-  assert.equal(hashToAppPath("#/product/signals&card=S-1"), "/product/signals?card=S-1")
-  assert.equal(hashToAppPath("#/stats"), "/stats")
-  assert.equal(hashToAppPath("#/stats?since=30d"), "/stats?since=30d")
-  assert.equal(hashToAppPath("#/stats&since=7d"), "/stats?since=7d")
-  assert.equal(hashToAppPath("#/log/ses_1"), "/activity?session=ses_1")
-  assert.equal(hashToAppPath("#/log/ses%2F1"), "/activity?session=ses%2F1")
-  assert.equal(hashToAppPath("#/log/ses_1&card=T-1"), "/activity?card=T-1&session=ses_1")
-  assert.equal(hashToAppPath("#/board&session=abc"), "/activity?session=abc")
-  assert.equal(hashToAppPath("#/board&session=abc&card=T-1"), "/activity?session=abc&card=T-1")
-  assert.equal(hashToAppPath("#/needs&session=ses_1"), "/activity?session=ses_1")
-  assert.equal(hashToAppPath("#/needs&session=ses_1&card=T-1"), "/activity?session=ses_1&card=T-1")
-  assert.equal(hashToAppPath("#screen=home&session=ses_1"), "/activity?session=ses_1")
-  assert.equal(hashToAppPath("#screen=home&session=ses_1&card=T-1"), "/activity?session=ses_1&card=T-1")
-  assert.equal(hashToAppPath("#/agents&session=ses_1"), "/activity?session=ses_1")
-  assert.equal(hashToAppPath("#/settings&session=ses_1"), "/activity?session=ses_1")
-  assert.equal(hashToAppPath("#/activity&session=ses_1"), "/activity?session=ses_1")
-  assert.equal(hashToAppPath("#session=ses_1"), "/activity?session=ses_1")
-  assert.equal(hashToAppPath("#/board&q=bug&scope=bugs"), "/board?q=bug&scope=bugs")
-  assert.equal(hashToAppPath("#/needs?filter=approvals"), "/needs?filter=approvals")
-  assert.equal(hashToAppPath(""), null)
-  assert.equal(hashToAppPath("#t=onlytoken"), null)
+  const rows: [string, string | null][] = [
+    ["#/board", "/board"], ["#/needs", "/needs"], ["#/activity", "/activity"], ["#/agents", "/agents"],
+    ["#/settings", "/settings"], ["#/", "/board"], ["#/board/roadmap", "/board?view=roadmap"],
+    ["#/board/roadmap&card=T-1", "/board?card=T-1&view=roadmap"], ["#t=secret&card=T-1", "/board?card=T-1"],
+    ["#t=secret&record=T-1", "/board?card=T-1"], ["#t=secret&screen=needs", "/needs"],
+    ["#t=secret&screen=activity&range=7d&filter=all", "/activity?range=7d&filter=all"],
+    ["#t=secret&screen=agents", "/agents"], ["#t=secret&screen=settings", "/settings"],
+    ["#t=secret&screen=home", "/home"], ["#/home", "/home"], ["#screen=home", "/home"],
+    ["#t=secret&domain=general&dscreen=context", "/product/context?domain=general"],
+    ["#t=secret&domain=engineering&dscreen=board&card=T-1", "/board?domain=engineering&card=T-1"],
+    ["#/product", "/product/signals"], ["#/product/signals", "/product/signals"],
+    ["#/product/decisions", "/product/decisions"], ["#/product/context", "/product/context"],
+    ["#/product/signals&card=S-1", "/product/signals?card=S-1"], ["#/stats", "/stats"],
+    ["#/stats?since=30d", "/stats?since=30d"], ["#/stats&since=7d", "/stats?since=7d"],
+    ["#/log/ses_1", "/activity?session=ses_1"], ["#/log/ses%2F1", "/activity?session=ses%2F1"],
+    ["#/log/ses_1&card=T-1", "/activity?card=T-1&session=ses_1"],
+    ["#/board&session=abc", "/activity?session=abc"], ["#/board&session=abc&card=T-1", "/activity?session=abc&card=T-1"],
+    ["#/needs&session=ses_1", "/activity?session=ses_1"], ["#/needs&session=ses_1&card=T-1", "/activity?session=ses_1&card=T-1"],
+    ["#screen=home&session=ses_1", "/activity?session=ses_1"], ["#screen=home&session=ses_1&card=T-1", "/activity?session=ses_1&card=T-1"],
+    ["#/agents&session=ses_1", "/activity?session=ses_1"], ["#/settings&session=ses_1", "/activity?session=ses_1"],
+    ["#/activity&session=ses_1", "/activity?session=ses_1"], ["#session=ses_1", "/activity?session=ses_1"],
+    ["#/board&q=bug&scope=bugs", "/board?q=bug&scope=bugs"], ["#/needs?filter=approvals", "/needs?filter=approvals"],
+    ["", null], ["#t=onlytoken", null],
+  ]
+  for (const [hash, path] of rows) assert.equal(hashToAppPath(hash), path)
+})
+
+test("prototype screen names do not throw and only a board boot query is stored", () => {
+  assert.equal(hashToAppPath("#token=secret&screen=constructor"), null)
+  assert.equal(hashToAppPath("#token=secret&dscreen=toString"), "/board")
+  const previous = (globalThis as { window?: unknown }).window
+  const bootAt = (hash: string) => {
+    const store = new Map<string, string>([["ob-boot-query", "stale"]])
+    const loc = { pathname: "/", search: "", hash }
+    const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value) }, removeItem: (key: string) => { store.delete(key) } }
+    const win = { location: loc, sessionStorage: storage, history: { replaceState: (_data: unknown, _title: string, url: string) => { const next = new URL(url || "/", "http://local"); loc.pathname = next.pathname; loc.search = next.search; loc.hash = next.hash } } }
+    ;(globalThis as { window?: unknown }).window = win
+    return { boot: bootWebSession({ location: loc, history: win.history, storage }), store, loc }
+  }
+  try {
+    const proto = bootAt("#token=secret&screen=constructor")
+    assert.equal(proto.boot.token, "secret")
+    assert.equal(proto.boot.redirectPath, null)
+    assert.equal(proto.loc.hash, "")
+    assert.equal(proto.store.get("openboard-token"), "secret")
+    const text = bootAt("#token=secret&dscreen=toString")
+    assert.equal(text.boot.token, "secret")
+    assert.equal(`${text.loc.hash}|${text.store.get("openboard-token")}`, "|secret")
+    const activity = bootAt("#t=tok&screen=activity&q=deploy")
+    assert.equal(activity.boot.redirectPath, "/activity?q=deploy")
+    assert.equal(activity.store.has("ob-boot-query"), false)
+    assert.equal(activity.store.get("openboard-token"), "tok")
+    const board = bootAt("#t=tok&domain=engineering&dscreen=board&scope=features")
+    assert.equal(board.boot.redirectPath?.split("?")[0], "/board")
+    assert.match(board.store.get("ob-boot-query") ?? "", /scope=features/)
+    assert.equal(board.store.get("openboard-token"), "tok")
+  } finally {
+    if (previous === undefined) delete (globalThis as { window?: unknown }).window
+    else (globalThis as { window?: unknown }).window = previous
+  }
 })
 
 test("bootWebSession saves hash token, strips it from URL, and resolves redirect path", () => {
@@ -72,10 +88,7 @@ test("bootWebSession saves hash token, strips it from URL, and resolves redirect
   const env = {
     location: { pathname: "/", search: "", hash: "#/needs&t=my-token&filter=open" },
     history: { replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) } },
-    storage: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => { store.set(k, v) },
-    },
+    storage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) } },
   }
   const boot = bootWebSession(env)
   assert.equal(boot.token, "my-token")
@@ -90,10 +103,7 @@ test("bootWebSession falls back to stored token when hash has no token", () => {
   const env = {
     location: { pathname: "/board", search: "", hash: "" },
     history: { replaceState: (_data: unknown, _title: string, url: string) => { replaced.push(url) } },
-    storage: {
-      getItem: (k: string) => store.get(k) ?? null,
-      setItem: (k: string, v: string) => { store.set(k, v) },
-    },
+    storage: { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) } },
   }
   const boot = bootWebSession(env)
   assert.equal(boot.token, "saved-tok")
@@ -129,7 +139,6 @@ test("bootWebSession extracts and strips the hash token when sessionStorage thro
   const previous = (globalThis as { window?: unknown }).window
   ;(globalThis as { window?: unknown }).window = win
   try {
-    // Fresh module instance so this boot does not share the cached browser session.
     const { bootWebSession: bootFresh } = await import(`../../apps/openboard/src/auth/hash-boot.ts?storage-throw=1`)
     const boot = bootFresh()
     assert.equal(boot.token, "locked-token")
@@ -301,6 +310,36 @@ test("a legacy #/log/<session> link opens the transcript on /", { skip: process.
       const text = String(await read(`document.querySelector("[data-testid='session-log']")?.innerText || ""`))
       return search.startsWith("/activity") && search.includes("session=s-a10") && text.includes("transcript-marker-a10")
     }, { timeout: 30_000, interval: 50 }), true)
+  } finally {
+    ws.close()
+    await page.close()
+    await web.close()
+  }
+})
+
+test("opening a board card keeps the hash token out of the URL", { skip: process.env[SB_PROFILE] || process.env[SB_ARGS] || !findChrome() ? "no Chrome" : false }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  board.file({ kind: "task", title: "Ship the ledger" }, "owner")
+  board.close()
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await attachChromePage(browser, "expo-card-token")
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
+  try {
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/board#token=${web.token}` })
+    assert.equal(await waitFor(async () => {
+      const text = String(await read("document.body?.innerText || ''"))
+      const href = String(await read("location.href"))
+      return text.includes("Ship the ledger") && !href.includes(web.token) && !href.includes("token=")
+    }, { timeout: 30_000, interval: 50 }), true)
+    await read(`document.querySelector("a.st")?.click(); true`)
+    assert.equal(await waitFor(async () => String(await read(`document.querySelector("[data-testid='card-detail']")?.innerText || ""`)).includes("Ship the ledger"), { timeout: 30_000, interval: 50 }), true)
+    const href = String(await read("location.href"))
+    assert.equal(href.includes(web.token) || href.includes("token="), false)
   } finally {
     ws.close()
     await page.close()

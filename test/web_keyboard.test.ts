@@ -211,7 +211,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
 
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.read(`sessionStorage.removeItem("ob-coarse"); location.hash = "#screen=home"; location.reload(); true`)
-    await ready(page, `document.querySelector("h1")?.textContent?.includes("Board")`)
+    await ready(page, `location.pathname === "/home" && document.querySelector("h1")?.textContent?.includes("Home")`)
     await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
     const fineMore = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim()).join("|")`) ?? "")
     assert.equal(fineMore, "Home|Product|Activity|Stats|Settings")

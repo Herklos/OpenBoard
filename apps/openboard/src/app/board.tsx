@@ -67,7 +67,7 @@ export default function BoardScreen() { const params = useLocalSearchParams()
   }
 
   const selectCard = (id: string | null) => { setCardId(id)
-    router.setParams({ card: id ?? undefined })
+    router.setParams({ card: id ?? undefined, "#": undefined })
   }
 
   const openLinked = (id: string) => { setCardId(id)
