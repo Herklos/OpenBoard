@@ -4,9 +4,9 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
 import { isLocalRequest, isLoopbackAddr } from "./host.ts"
-import { isPrivateSocket, probeUnixSocket, readWebRuntime, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
+import { isPrivateSocket, probeUnixSocket, readWebRuntime, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
 import { PAIR_RATE_WINDOW_MS, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
-import { LockHeld, withPrivateStateDir } from "./state.ts"
+import { LockHeld } from "./state.ts"
 
 export { isPrivateSocket, readWebRuntime, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime }
 
@@ -23,7 +23,6 @@ const MAX_UNIX_PATH = 104
 
 export type PairRouteCtx = {
   root: string
-  token: string
   boundPort: number
   boundAddress: string
   listenHost: string
@@ -38,6 +37,7 @@ export type PairRouteCtx = {
 
 export type PairSocketHandle = {
   socketPath?: string
+  error?: string
   close: () => Promise<void>
 }
 
@@ -84,6 +84,27 @@ function reserveAdmission(pairing: PairingManager, source: string, now = Date.no
   }
 }
 
+function resetRateWindows(pairing: PairingManager): void {
+  const state = admissionState.get(pairing)
+  if (!state) return
+  state.total.length = 0
+  state.bySource.clear()
+}
+
+function exchangeSource(req: IncomingMessage, peer: string): string {
+  if (isLoopbackAddr(peer)) {
+    const tsUser = req.headers["tailscale-user-login"]
+    if (typeof tsUser === "string" && tsUser.trim()) return `ts:${tsUser.trim().toLowerCase().slice(0, 128)}`
+    const xff = req.headers["x-forwarded-for"]
+    const raw = Array.isArray(xff) ? xff[xff.length - 1] : xff
+    if (typeof raw === "string") {
+      const hop = raw.split(",").map((s) => s.trim()).filter(Boolean).pop()
+      if (hop) return `xff:${hop.slice(0, 128)}`
+    }
+  }
+  return peer
+}
+
 function sameToken(a: string, b: string): boolean {
   const ah = createHash("sha256").update(a, "utf8").digest()
   const bh = createHash("sha256").update(b, "utf8").digest()
@@ -92,16 +113,14 @@ function sameToken(a: string, b: string): boolean {
 
 export async function startPairSocket(
   ctxFactory: () => PairRouteCtx,
-  opts: { root: string; stateDir?: string; runtimeId: string },
+  opts: { root: string; stateDir?: string; runtimeId: string; warn?: (msg: string) => void },
 ): Promise<PairSocketHandle> {
-  let socketPath: string | undefined
-  try {
-    withPrivateStateDir(opts.root, { stateDir: opts.stateDir }, (ctx) => {
-      const candidate = join(ctx.dir, `${opts.runtimeId.slice(0, 12)}.sock`)
-      if (Buffer.byteLength(candidate) <= MAX_UNIX_PATH) socketPath = candidate
-    })
-  } catch { return { close: async () => {} } }
-  if (!socketPath) return { close: async () => {} }
+  const resolved = resolvePairSocketPath({ ...opts, maxBytes: MAX_UNIX_PATH })
+  if (!resolved.path) {
+    opts.warn?.(`pairing socket disabled: ${resolved.error}`)
+    return { error: resolved.error, close: async () => {} }
+  }
+  const socketPath = resolved.path
 
   const server: Server = createServer((req, res) => {
     const method = req.method ?? "GET"
@@ -125,10 +144,12 @@ export async function startPairSocket(
       server.listen(socketPath!, () => resolveListen())
     })
     chmodSync(socketPath, 0o600)
-  } catch {
+  } catch (err) {
     try { server.close() } catch { /* not open */ }
     try { unlinkSync(socketPath) } catch { /* gone */ }
-    return { close: async () => {} }
+    const error = err instanceof Error ? err.message : String(err)
+    opts.warn?.(`pairing socket disabled: ${error}`)
+    return { error, close: async () => {} }
   }
   const boundPath = socketPath
   return {
@@ -171,7 +192,7 @@ function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRou
     }
   }
   const header = req.headers.authorization ?? ""
-  if (!sameToken(header, `Bearer ${ctx.token}`)) {
+  if (!sameToken(header, `Bearer ${ctx.pairing.adminToken}`)) {
     ctx.empty(res, 401, NO_STORE)
     return false
   }
@@ -281,6 +302,7 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
   }
   const identity = ctx.getIdentity()
   const result = await ctx.pairing.startAsync({ access, host, fingerprint: identity.fingerprint })
+  resetRateWindows(ctx.pairing)
   ctx.json(res, 200, result, NO_STORE)
 }
 
@@ -298,10 +320,10 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   const peer = req.socket?.remoteAddress
-  if (peer !== undefined && !isLoopbackAddr(peer)) {
+  if (!ctx.unixSocket && (!peer || !isLoopbackAddr(peer))) {
     return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
   }
-  const source = peer ?? "unknown"
+  const source = peer ? exchangeSource(req, peer) : "unknown"
   const slot = reserveAdmission(ctx.pairing, source)
   if (!slot.ok) {
     req.pause()

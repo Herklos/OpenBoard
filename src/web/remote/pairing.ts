@@ -1,4 +1,4 @@
-import { createHash, randomInt, randomUUID, timingSafeEqual } from "node:crypto"
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto"
 import { join } from "node:path"
 import { buildDeviceRecord, type DeviceAccess, type DeviceRecord, parseDeviceStore, type PublicDevice } from "./devices.ts"
 import { processAlive, processStart, readPrivateFile, sameProcessStart, withStateLock, withStateLockAsync, writePrivateFileAtomic } from "./state.ts"
@@ -141,6 +141,7 @@ export class PairingManager {
   private readonly root?: string
   private readonly stateDir?: string
   readonly ownerId = randomUUID()
+  readonly adminToken = randomBytes(24).toString("hex")
   private ownerSocket?: string
   private mem: { devices: DeviceRecord[]; pairing: PersistedPairState } = { devices: [], pairing: emptyPair() }
 

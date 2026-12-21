@@ -72,7 +72,7 @@ const SECURITY = {
 }
 export type WebHandle = {
   port: number
-  token: string
+  token: string; pairToken: string
   write: boolean
   url: string
   close: () => Promise<void>
@@ -860,7 +860,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && !remoteInvalid && config.remote.hosts.length === 0 && localReq
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
-      if (handlePairRoute(method, path, req, res, { root, token, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty })) return
+      if (handlePairRoute(method, path, req, res, { root, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty })) return
       if (method === "PUT" && path === "/api/attachment") {
         void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => writeChecks(req, res) }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
@@ -1229,12 +1229,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const bound = server.address()
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
-  const boundAddress = typeof bound === "object" && bound ? bound.address : host; const pairSock = await startPairSocket(() => ({ root, token, boundPort: actual, boundAddress, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty }), { root, stateDir: options.stateDir, runtimeId: pairing.ownerId }); pairing.setOwnerSocket(pairSock.socketPath); const url = `http://${shownHost}:${actual}/#t=${token}`; writeWebRuntime(root, { runtime_id: pairing.ownerId, pid: process.pid, host: boundAddress, port: actual, token, ...(pairSock.socketPath ? { socket: pairSock.socketPath } : {}) }, { stateDir: options.stateDir })
+  const boundAddress = typeof bound === "object" && bound ? bound.address : host; const pairSock = await startPairSocket(() => ({ root, boundPort: actual, boundAddress, listenHost: host, remoteHosts: config.remote.hosts, stateDir: options.stateDir, pairing, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty }), { root, stateDir: options.stateDir, runtimeId: pairing.ownerId, warn: options.warn }); pairing.setOwnerSocket(pairSock.socketPath); const url = `http://${shownHost}:${actual}/#t=${token}`; writeWebRuntime(root, { runtime_id: pairing.ownerId, pid: process.pid, host: boundAddress, port: actual, token: pairing.adminToken, ...(pairSock.socketPath ? { socket: pairSock.socketPath } : {}), ...(pairSock.error ? { socket_error: pairSock.error } : {}) }, { stateDir: options.stateDir })
   configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error })
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {
     port: actual,
-    token,
+    token, pairToken: pairing.adminToken,
     write: write && !remoteInvalid && config.remote.hosts.length === 0,
     url,
     async close() {

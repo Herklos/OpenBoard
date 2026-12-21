@@ -1,7 +1,8 @@
-import { lstatSync, unlinkSync } from "node:fs"
+import { closeSync, lstatSync, unlinkSync } from "node:fs"
 import { createConnection } from "node:net"
-import { join } from "node:path"
-import { owned } from "./instance.ts"
+import { tmpdir } from "node:os"
+import { dirname, join } from "node:path"
+import { assertHeld, openStateDir, owned } from "./instance.ts"
 import { processAlive, readPrivateFile, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
 
 export type WebRuntimeRecord = {
@@ -12,12 +13,25 @@ export type WebRuntimeRecord = {
   port: number
   token: string
   socket?: string
+  socket_error?: string
   started_at: string
 }
 
+export function shortSocketDir(): string {
+  const uid = process.getuid?.() ?? 0
+  const base = join(tmpdir(), `ob-p-${uid}`)
+  return Buffer.byteLength(base) <= 84 ? base : `/tmp/ob-p-${uid}`
+}
+
 export function isPrivateSocket(socketPath: string, stateDir: string): boolean {
-  if (!socketPath.startsWith(stateDir + "/")) return false
+  const parent = dirname(socketPath)
+  const fallbackDir = shortSocketDir()
+  if (parent !== stateDir && parent !== fallbackDir) return false
   try {
+    if (parent === fallbackDir) {
+      const pst = lstatSync(parent)
+      if (!pst.isDirectory() || !owned(pst.uid) || (pst.mode & 0o077) !== 0) return false
+    }
     const st = lstatSync(socketPath)
     return st.isSocket() && owned(st.uid) && (st.mode & 0o077) === 0
   } catch { return false }
@@ -69,11 +83,34 @@ export function removeWebRuntime(root: string, runtimeId: string, opts?: { state
 export function readWebRuntime(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): { record: WebRuntimeRecord; stateDir: string } | undefined {
   return withPrivateStateDir(root, opts, (ctx) => {
     const records = parseRuntimeList(readPrivateFile(join(ctx.dir, `${ctx.key}.web.json`)))
+    let fallback: WebRuntimeRecord | undefined
     for (let i = records.length - 1; i >= 0; i--) {
       const rec = records[i]!
-      if (processAlive(rec.pid) && typeof rec.socket === "string" && isPrivateSocket(rec.socket, ctx.dir))
-        return { record: rec, stateDir: ctx.dir }
+      if (!processAlive(rec.pid)) continue
+      if (typeof rec.socket === "string" && isPrivateSocket(rec.socket, ctx.dir)) return { record: rec, stateDir: ctx.dir }
+      if (!fallback) fallback = rec
     }
-    return
+    return fallback ? { record: fallback, stateDir: ctx.dir } : undefined
   })
+}
+
+export function resolvePairSocketPath(opts: { root: string; stateDir?: string; runtimeId: string; maxBytes: number }): { path?: string; error?: string } {
+  let path: string | undefined
+  let error: string | undefined
+  try {
+    withPrivateStateDir(opts.root, { stateDir: opts.stateDir }, (ctx) => {
+      const name = `${opts.runtimeId.slice(0, 12)}.sock`
+      const candidate = join(ctx.dir, name)
+      if (Buffer.byteLength(candidate) <= opts.maxBytes) { path = candidate; return }
+      const fallback = shortSocketDir()
+      const fd = openStateDir(fallback)
+      try { assertHeld(fallback, fd, opts.root) } finally { closeSync(fd) }
+      const shortPath = join(fallback, name)
+      if (Buffer.byteLength(shortPath) <= opts.maxBytes) path = shortPath
+      else error = `pairing socket path exceeds ${opts.maxBytes} bytes`
+    })
+  } catch (err) {
+    error = err instanceof Error ? err.message : String(err)
+  }
+  return path ? { path } : { error: error ?? "could not resolve private pairing socket path" }
 }

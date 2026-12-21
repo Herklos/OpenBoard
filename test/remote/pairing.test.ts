@@ -109,7 +109,7 @@ test("S2 pairing start, single-use exchange, hashed 0600 storage outside .board/
     const startRes = await post(
       s.port,
       "/api/pair/start",
-      { authorization: `Bearer ${s.token}` },
+      { authorization: `Bearer ${s.pairToken}` },
       JSON.stringify({ access: "decide", address: "mac.tail.ts.net" }),
     )
     assert.equal(startRes.status, 200, startRes.body)
@@ -175,28 +175,28 @@ test("S2 /api/pair/start enforces localhost-only, bearer auth, and CSRF/proxy gu
     const noAuth = await post(s.port, "/api/pair/start", {}, body)
     assert.equal(noAuth.status, 401)
 
-    const remoteHost = await post(s.port, "/api/pair/start", { host: "mac.tail.ts.net", authorization: `Bearer ${s.token}` }, body)
+    const remoteHost = await post(s.port, "/api/pair/start", { host: "mac.tail.ts.net", authorization: `Bearer ${s.pairToken}` }, body)
     assert.equal(remoteHost.status, 403)
 
-    const xff = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}`, "x-forwarded-for": "10.0.0.2" }, body)
+    const xff = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}`, "x-forwarded-for": "10.0.0.2" }, body)
     assert.equal(xff.status, 403)
 
-    const xfh = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}`, "x-forwarded-host": "mac.tail.ts.net" }, body)
+    const xfh = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}`, "x-forwarded-host": "mac.tail.ts.net" }, body)
     assert.equal(xfh.status, 403)
 
-    const tsHeader = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}`, "tailscale-user-login": "user@example.com" }, body)
+    const tsHeader = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}`, "tailscale-user-login": "user@example.com" }, body)
     assert.equal(tsHeader.status, 403)
 
-    const badOrigin = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}`, origin: "https://evil.example" }, body)
+    const badOrigin = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}`, origin: "https://evil.example" }, body)
     assert.equal(badOrigin.status, 403)
 
-    const crossSite = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}`, "sec-fetch-site": "cross-site" }, body)
+    const crossSite = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}`, "sec-fetch-site": "cross-site" }, body)
     assert.equal(crossSite.status, 403)
 
-    const badAccess = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "admin", address: "mac.tail.ts.net" }))
+    const badAccess = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "admin", address: "mac.tail.ts.net" }))
     assert.equal(badAccess.status, 400)
 
-    const badAddr = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read", address: "mac.ts.net/evil?x=1" }))
+    const badAddr = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read", address: "mac.ts.net/evil?x=1" }))
     assert.equal(badAddr.status, 400)
   } finally {
     await s.close()
@@ -207,21 +207,21 @@ test("S2 /api/pair/start enforces localhost-only, bearer auth, and CSRF/proxy gu
 test("S2 single live code, cancel, brute-force invalidation, and rate limit", async () => {
   const s = await setup(["*.ts.net"])
   try {
-    const first = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
-    const second = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+    const first = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+    const second = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     assert.notEqual(first.code, second.code)
 
     const stale = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: first.code, device_name: "Old", platform: "web" }))
     assert.equal(stale.status, 401)
 
-    const cancelled = await post(s.port, "/api/pair/cancel", { authorization: `Bearer ${s.token}` }, "{}")
+    const cancelled = await post(s.port, "/api/pair/cancel", { authorization: `Bearer ${s.pairToken}` }, "{}")
     assert.equal(cancelled.status, 200)
     assert.equal((JSON.parse(cancelled.body) as { cancelled: boolean }).cancelled, true)
 
     const afterCancel = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: second.code, device_name: "Late", platform: "web" }))
     assert.equal(afterCancel.status, 401)
 
-    const third = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+    const third = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     for (let i = 0; i < 5; i++) {
       const wrong = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: "2222-2222", device_name: "Brute", platform: "web" }))
       assert.equal(wrong.status, 401)
@@ -276,7 +276,7 @@ test("S2 concurrent exchange allows only one winner and 120s expiry returns 410"
 
   const s = await setup(["*.ts.net"])
   try {
-    const r = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+    const r = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     const results = await Promise.all(
       Array.from({ length: 5 }, (_, i) => post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: r.code, device_name: `Dev ${i}`, platform: "web" }))),
     )
@@ -312,10 +312,10 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
 
   const s = await setup(["*.ts.net"])
   try {
-    const first = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read" }))).body) as { session_id: string; code: string }
-    const second = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "read" }))).body) as { session_id: string; code: string }
+    const first = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { session_id: string; code: string }
+    const second = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { session_id: string; code: string }
 
-    const staleCancel = await post(s.port, "/api/pair/cancel", { authorization: `Bearer ${s.token}` }, JSON.stringify({ session_id: first.session_id }))
+    const staleCancel = await post(s.port, "/api/pair/cancel", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ session_id: first.session_id }))
     assert.equal(staleCancel.status, 200)
     assert.equal((JSON.parse(staleCancel.body) as { cancelled: boolean }).cancelled, false)
 
@@ -343,7 +343,7 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
   const sFail = await setup(["*.ts.net"])
   const { chmodSync } = await import("node:fs")
   try {
-    const started = JSON.parse((await post(sFail.port, "/api/pair/start", { authorization: `Bearer ${sFail.token}` }, JSON.stringify({ access: "decide" }))).body) as { code: string }
+    const started = JSON.parse((await post(sFail.port, "/api/pair/start", { authorization: `Bearer ${sFail.pairToken}` }, JSON.stringify({ access: "decide" }))).body) as { code: string }
     chmodSync(sFail.stateDir, 0o500)
     const failed = await post(sFail.port, "/api/pair/exchange", {}, JSON.stringify({ code: started.code, device_name: "Retry", platform: "ios" }))
     assert.equal(failed.status, 500)
@@ -362,7 +362,7 @@ test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead
   const s1 = await setup(["*.ts.net"])
   const s2 = await startWeb({ root: s1.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: s1.stateDir })
   try {
-    const r1 = JSON.parse((await post(s1.port, "/api/pair/start", { authorization: `Bearer ${s1.token}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+    const r1 = JSON.parse((await post(s1.port, "/api/pair/start", { authorization: `Bearer ${s1.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     chmodSync(s1.stateDir, 0o500)
     await s1.close()
     chmodSync(s1.stateDir, 0o700)
@@ -420,5 +420,72 @@ test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead
   } finally {
     await new Promise<void>((r) => impostor.close(() => r()))
     dropState(xdg)
+  }
+})
+
+test("S2 review hardening: separate admin token, proxied quota isolation + fresh-start reset, SIGHUP cancel, and long stateDir socket fallback", async () => {
+  const s = await setup(["mac.tail.ts.net"])
+  try {
+    // 1. Remote-read board token must not authorize pairing administration
+    assert.notEqual(s.token, s.pairToken)
+    const startWithBoardToken = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "decide" }))
+    assert.equal(startWithBoardToken.status, 401)
+    const cancelWithBoardToken = await post(s.port, "/api/pair/cancel", { authorization: `Bearer ${s.token}` }, "{}")
+    assert.equal(cancelWithBoardToken.status, 401)
+
+    // 2. Proxied clients have isolated per-source quotas and fresh pairing start clears stale rate windows
+    for (let i = 0; i < 15; i++) {
+      await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "alice@example.com" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "A", platform: "web" }))
+    }
+    const aliceBlocked = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "alice@example.com" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "A", platform: "web" }))
+    assert.equal(aliceBlocked.status, 429)
+    const bobNotBlocked = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "bob@example.com" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "B", platform: "web" }))
+    assert.equal(bobNotBlocked.status, 401)
+
+    const fresh = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+    const aliceFresh = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "tailscale-user-login": "alice@example.com" }, JSON.stringify({ code: fresh.code, device_name: "Alice Phone", platform: "ios" }))
+    assert.equal(aliceFresh.status, 200)
+
+    // 3. SIGHUP in interactive CLI cancels the active pairing code
+    const { runPairCli } = await import("../../src/web/remote/pair-cli.ts")
+    const out: string[] = []
+    const err: string[] = []
+    const cliDone = runPairCli(["--access", "read"], {
+      root: s.dir,
+      out: (line) => {
+        out.push(line)
+        if (line.startsWith("Press Ctrl+C")) process.emit("SIGHUP")
+      },
+      err: (line) => err.push(line),
+      env: { ...process.env, XDG_STATE_HOME: s.xdg },
+      interactive: true,
+    })
+    assert.equal(await cliDone, 0, err.join("\n"))
+    const codeLine = out.find((l) => l.startsWith("Pairing code:"))
+    assert.ok(codeLine, out.join("\n"))
+    const hupCode = codeLine.split(":")[1]!.trim()
+    const afterHup = await post(s.port, "/api/pair/exchange", {}, JSON.stringify({ code: hupCode, device_name: "Late", platform: "web" }))
+    assert.equal(afterHup.status, 401)
+  } finally {
+    await s.close()
+    dropState(s.xdg)
+  }
+
+  // 4. Long stateDir (> 104 bytes) falls back to short private 0700 socket dir and CLI pairing works
+  const pLong = tmpProject()
+  assert.equal(pLong.cli(["init"]).code, 0)
+  const baseLong = freshState()
+  const deepXdg = join(baseLong, "very-long-segment-aaaaaaaa", "very-long-segment-bbbbbbbb", "very-long-segment-cccccccc")
+  const sLong = await startWeb({ root: pLong.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: join(deepXdg, "openboard", "instances") })
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "pair", "--json"], {
+      cwd: pLong.dir,
+      env: { ...process.env, XDG_STATE_HOME: deepXdg },
+    })
+    const parsed = JSON.parse(stdout) as { code: string }
+    assert.match(parsed.code, /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{4}$/)
+  } finally {
+    await sLong.close()
+    dropState(baseLong)
   }
 })

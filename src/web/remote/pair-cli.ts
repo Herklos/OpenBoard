@@ -5,6 +5,7 @@ import { normalizePairCode, type PairStartResult, validateDeviceAccess } from ".
 import { processAlive } from "./state.ts"
 
 const RESPONSE_MAX = 8192
+const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const
 const USAGE = [
   "Usage: openboard pair [--access read|decide] [--address <host[:port]>] [--json] [--no-wait]",
   "",
@@ -111,7 +112,8 @@ export async function runPairCli(
     return 1
   }
   if (!found.record.socket || !isPrivateSocket(found.record.socket, found.stateDir)) {
-    opts.err("Refusing to send credentials: no authenticated local pairing socket is available.")
+    const detail = found.record.socket_error ? ` (${found.record.socket_error})` : ""
+    opts.err(`Refusing to send credentials: no authenticated local pairing socket is available${detail}.`)
     return 1
   }
   const socketPath = found.record.socket
@@ -140,28 +142,26 @@ export async function runPairCli(
     interrupted = true
     if (activeSessionId) void cancelSession(activeSessionId).finally(() => cancelDone?.())
   }
-  if (interactive) {
-    process.once("SIGINT", onSignal)
-    process.once("SIGTERM", onSignal)
-  }
+  const detachSignals = () => { for (const sig of SIGNALS) process.off(sig, onSignal) }
+  if (interactive) { for (const sig of SIGNALS) process.once(sig, onSignal) }
 
   let res: { status: number; body: string }
   try {
     res = await postUnix(socketPath, "/api/pair/start", token, address ? { access, address } : { access })
   } catch (error) {
-    if (interactive) { process.off("SIGINT", onSignal); process.off("SIGTERM", onSignal) }
+    if (interactive) detachSignals()
     opts.err(`Could not reach the local OpenBoard web server: ${error instanceof Error ? error.message : String(error)}`)
     return 1
   }
   if (res.status !== 200) {
-    if (interactive) { process.off("SIGINT", onSignal); process.off("SIGTERM", onSignal) }
+    if (interactive) detachSignals()
     opts.err(`Pairing start failed (HTTP ${res.status}).`)
     return 1
   }
 
   const started = parseStartResult(res.body)
   if (!started) {
-    if (interactive) { process.off("SIGINT", onSignal); process.off("SIGTERM", onSignal) }
+    if (interactive) detachSignals()
     opts.err("Pairing start returned an invalid response.")
     return 1
   }
@@ -171,8 +171,7 @@ export async function runPairCli(
   }
 
   if (interrupted) {
-    process.off("SIGINT", onSignal)
-    process.off("SIGTERM", onSignal)
+    detachSignals()
     await cancelSession(started.session_id)
     return 0
   }
@@ -192,8 +191,7 @@ export async function runPairCli(
   await new Promise<void>((resolveWait) => {
     const cleanup = () => {
       clearTimeout(timer)
-      process.off("SIGINT", onSignal)
-      process.off("SIGTERM", onSignal)
+      detachSignals()
     }
     const timer = setTimeout(() => { cleanup(); resolveWait() }, waitMs)
     cancelDone = () => { cleanup(); resolveWait() }
