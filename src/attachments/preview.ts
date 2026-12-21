@@ -52,6 +52,11 @@ function ensureCache(boardDir: string) {
   writeFileSync(ignore, "*\n")
 }
 
+function cachedPreview(boardDir: string, sha: string): string | undefined {
+  const dest = join(boardDir, "cache", "previews", `${sha}.jpg`)
+  try { if (lstatSync(dest).isFile() && jpegOk(dest)) return dest } catch { return }
+}
+
 async function convert(boardDir: string, sha: string, tools: PreviewTool[]): Promise<string | undefined> {
   const blob = blobPath(boardDir, sha)
   if (!blob) return
@@ -75,7 +80,8 @@ async function convert(boardDir: string, sha: string, tools: PreviewTool[]): Pro
   return
 }
 
-export function previewPath(boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS): Promise<string | undefined> {
+export function previewPath(boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS, opts?: { readOnly?: boolean }): Promise<string | undefined> {
+  if (opts?.readOnly) return Promise.resolve(cachedPreview(boardDir, sha))
   const current = inflight.get(sha)
   if (current) return current
   const job = convert(boardDir, sha, tools).finally(() => inflight.delete(sha))
@@ -88,13 +94,13 @@ const secure = {
   "Content-Security-Policy": "sandbox; default-src 'none'",
 }
 
-export async function servePreview(req: IncomingMessage, res: ServerResponse, boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS): Promise<void> {
+export async function servePreview(req: IncomingMessage, res: ServerResponse, boardDir: string, sha: string, tools: PreviewTool[] = DEFAULT_PREVIEW_TOOLS, opts?: { readOnly?: boolean }): Promise<void> {
   if (!/^[a-f0-9]{64}$/.test(sha)) {
     res.writeHead(404, { ...secure, "Cache-Control": "no-store" })
     res.end()
     return
   }
-  const path = await previewPath(boardDir, sha, tools)
+  const path = await previewPath(boardDir, sha, tools, opts)
   if (!path) {
     res.writeHead(404, { ...secure, "Cache-Control": "no-store" })
     res.end()

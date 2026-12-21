@@ -340,6 +340,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   }
 
   const clientSnap = (snap: Snap, remote: boolean) => remote && snap.write ? { ...snap, write: false } : snap
+  const sseData = (res: ServerResponse, data: Record<string, unknown>) => !write || remoteClients.has(res) ? { ...data, write: false } : data
   const writeEvent = (res: ServerResponse, event: string, data: unknown, id?: number) => {
     let payload = JSON.stringify(data)
     if (event === "error" && Buffer.byteLength(payload) > 200) payload = JSON.stringify({ error: "error" })
@@ -402,7 +403,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       lastSeq = seq
       lastJournal = snap.journal
       for (const res of clients) {
-        try { writeEvent(res, "reset", { seq }) } catch { clients.delete(res) }
+        try { writeEvent(res, "reset", sseData(res, { seq })) } catch { clients.delete(res) }
       }
       return
     }
@@ -431,7 +432,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (!clients.size) return
     const payload = journalOnly ? { seq, ids: [] as string[], views: [] as string[], journal: snap.journal } : { seq, ids, views: touched, journal: snap.journal }
     for (const res of clients) {
-      try { writeEvent(res, "changed", remoteClients.has(res) ? { ...clientSnap(snap, true), ...payload } : payload, seq) } catch { clients.delete(res) }
+      try { writeEvent(res, "changed", sseData(res, payload), seq) } catch { clients.delete(res) }
     }
     if (seq > prevSeq) pushCardEvents(prevSeq)
   }
@@ -458,7 +459,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (inboxDebounce) return
     inboxDebounce = setTimeout(() => { inboxDebounce = undefined; publishInbox() }, DEBOUNCE_MS)
   }
-  let identity: { id: string; fingerprint: string } | undefined
+  let identity: { id: string; fingerprint: string } | undefined, configWatch: ReturnType<typeof watchConfig> | undefined
   const clicks = createClicks(() => (options.now ?? (() => new Date()))().getTime(), options.clickMax)
   const clock = () => options.now?.() ?? new Date()
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -920,7 +921,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite, remoteHosts: config.remote.hosts, identity: (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })) }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
-        void servePreview(req, res, boardDir, preview[1]!).catch(() => { if (!res.headersSent) empty(res, 500) })
+        void servePreview(req, res, boardDir, preview[1]!, undefined, { readOnly: !canWrite }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, canWrite))
@@ -1003,7 +1004,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (trySessionLog(method, path, search, { boardDir, readOnly: !canWrite, show: config.observability.show, roots: [root], keepDays: config.observability.keep_days, res, json, send })) return
       const sessionPath = /^\/api\/session\/([^/]{1,200})$/.exec(decoded)
       if (sessionPath) {
-        try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }
+        configWatch?.reload()
         const showText = config.observability.show.includes("text")
         const id = decodeURIComponent(sessionPath[1]!)
         const lines = visibleActivity(readActivity(boardDir, { session: id }), showText)
@@ -1041,7 +1042,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         } finally { board.close() }
       }
       if (path === "/api/activity") {
-        try { config = loadConfig(boardDir) } catch { /* keep the last good config */ }
+        configWatch?.reload()
         if (search.has("range") || search.has("filter") || search.has("q") || search.has("cursor")) {
           const board = Board.openReadOnly(logPath, config)
           try {
@@ -1096,8 +1097,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const asked = (typeof last === "string" && last !== "") || (after !== null && after !== "")
         const lastId = typeof last === "string" ? last : undefined
         const sameSeq = lastId !== undefined && lastId !== "" && Number(lastId) === current.seq && seenSeq === current.seq && seenHash !== current.hash
-        if (Array.isArray(last) || sameSeq || (asked && (differs(lastId) || differs(after ?? undefined)))) writeEvent(res, "reset", { seq: current.seq })
-        else writeEvent(res, "hello", !canWrite ? { seq: current.seq, write: false } : { seq: current.seq })
+        const opening = Array.isArray(last) || sameSeq || (asked && (differs(lastId) || differs(after ?? undefined))) ? "reset" : "hello"
+        writeEvent(res, opening, sseData(res, { seq: current.seq }))
         return
       }
       return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
@@ -1189,7 +1190,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (chatKey !== pollState.chat) {
         pollState.chat = chatKey
         for (const res of clients) {
-          try { writeEvent(res, "changed", { seq: lastSeq, ids: [], views: [], journal: lastJournal, chat: true }) }
+          try { writeEvent(res, "changed", sseData(res, { seq: lastSeq, ids: [], views: [], journal: lastJournal, chat: true })) }
           catch { clients.delete(res) }
         }
       }
@@ -1223,15 +1224,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const shownHost = loopback(host) ? "127.0.0.1" : host
   const url = `http://${shownHost}:${actual}/#t=${token}`
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
-  const configWatch = watchConfig(boardDir, config, {
+  const applyConfig = (next: typeof config) => {
+    config = next
+    for (const res of [...clients]) { const saved = clientHeaders.get(res); if (saved && !isAllowedRequest(saved, actual, host, config.remote.hosts)) { clients.delete(res); clientHeaders.delete(res); res.end() } }
+  }
+  configWatch = watchConfig(boardDir, config, {
     agentsDir: join(root, ".opencode", "agents"),
     onAgents() { publish(true) },
-    onConfig(next, changed) {
-      if (!changed.length) return
-      config = next
-      for (const res of [...clients]) { const saved = clientHeaders.get(res); if (saved && !isAllowedRequest(saved, actual, host, config.remote.hosts)) { clients.delete(res); clientHeaders.delete(res); res.end() } }
-      publish(true)
-    },
+    onConfig(next, changed) { applyConfig(next); if (changed.length) publish(true) },
   })
   return {
     port: actual,

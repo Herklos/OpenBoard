@@ -146,18 +146,29 @@ const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOL
 const PRIVATE_DIR = "Refusing an instance state directory other users can access."
 
 function assertSafeAncestors(dir: string): void {
-  const home = canonical(homedir())
+  const chain: string[] = []
   let walk = dir
   for (;;) {
-    const linked = lstatSync(walk)
-    const st = linked.isSymbolicLink() ? statSync(walk) : linked
-    const loose = (st.mode & 0o022) !== 0 && (st.mode & 0o1000) === 0
-    const inTree = contained(walk, home) || contained(canonical(walk), home)
-    if (!st.isDirectory() || loose || (inTree && st.uid !== 0 && !owned(st.uid))) throw new Error(PRIVATE_DIR)
+    chain.push(walk)
     const parent = dirname(walk)
     if (parent === walk) break
     walk = parent
   }
+  let underSticky = false
+  for (const current of chain.reverse()) {
+    const st = lstatSync(current)
+    const sticky = (st.mode & 0o1000) !== 0
+    const trusted = st.uid === 0 || owned(st.uid)
+    if (st.isSymbolicLink() || !st.isDirectory() || !trusted) throw new Error(PRIVATE_DIR)
+    if (underSticky ? !owned(st.uid) || (st.mode & 0o077) !== 0 : !sticky && (st.mode & 0o022) !== 0) throw new Error(PRIVATE_DIR)
+    if (sticky) underSticky = true
+  }
+}
+
+function assertPublishDir(dir: string, dirFd: number, root: string): void {
+  assertSafeAncestors(dir)
+  assertHeld(dir, dirFd, root)
+  if (realpathSync(dir) !== dir) throw new Error(PRIVATE_DIR)
 }
 
 function ensurePrivateDir(dir: string): boolean {
@@ -236,6 +247,7 @@ export function loadInstanceIdentity(root: string, opts?: { stateDir?: string; e
   try {
     assertHeld(dir, dirFd, root)
     if (existsSync(file)) return readIdentity(file)
+    assertPublishDir(dir, dirFd, root)
     const identity = { version: 1, id: randomUUID(), fingerprint: createHash("sha256").update(randomBytes(32)).digest("hex") }
     const tmp = join(dir, `.${basename(file)}.${randomBytes(6).toString("hex")}.tmp`)
     const fd = openSync(tmp, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
@@ -244,7 +256,7 @@ export function loadInstanceIdentity(root: string, opts?: { stateDir?: string; e
       writeSync(fd, JSON.stringify(identity) + "\n")
     } finally { closeSync(fd) }
     try {
-      assertHeld(dir, dirFd, root)
+      assertPublishDir(dir, dirFd, root)
       try { linkSync(tmp, file) }
       catch (error) {
         if ((error as NodeJS.ErrnoException).code === "EEXIST") return readIdentity(file)

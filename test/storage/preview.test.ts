@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import type { IncomingMessage, ServerResponse } from "node:http"
@@ -77,4 +77,27 @@ test("a missing converter or a bad image leaves no cache", async () => {
   const { readdirSync } = await import("node:fs")
   mkdirSync(join(board, "cache/previews"), { recursive: true })
   assert.deepEqual(readdirSync(join(board, "cache/previews")).filter((name) => !name.startsWith(".")), [])
+})
+
+test("a read-only preview serves only an existing jpeg and writes nothing", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const blob = putBytes(board, heif)
+  let runs = 0
+  const tools = [{ bin: process.execPath, args: () => { runs += 1; return [] } }]
+  const miss = response()
+  await servePreview(req, miss as unknown as ServerResponse, board, blob.sha256, tools, { readOnly: true })
+  assert.equal(miss.status, 404)
+  assert.equal(runs, 0)
+  assert.equal(existsSync(join(board, "cache")), false)
+  const dest = join(board, "cache", "previews", `${blob.sha256}.jpg`)
+  mkdirSync(join(board, "cache", "previews"), { recursive: true })
+  writeFileSync(dest, jpeg)
+  const hit = response()
+  await servePreview(req, hit as unknown as ServerResponse, board, blob.sha256, tools, { readOnly: true })
+  assert.equal(hit.status, 200)
+  assert.equal(hit.body().equals(jpeg), true)
+  assert.equal(runs, 0)
+  assert.equal(readFileSync(dest).equals(jpeg), true)
 })

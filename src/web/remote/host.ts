@@ -36,24 +36,94 @@ export function isAllowedHost(value: string | undefined, bound: number, bindHost
   })
 }
 
-function headerText(value: string | string[] | undefined): string | undefined {
-  return typeof value === "string" ? value : Array.isArray(value) ? value[0] : undefined
+const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
+
+function headerLines(value: string | string[] | undefined): string[] | undefined {
+  if (value === undefined) return []
+  if (typeof value === "string") return [value]
+  return value.every((item) => typeof item === "string") ? value : undefined
 }
 
-function forwardedAuthorities(headers: IncomingMessage["headers"]): string[] {
-  const found: string[] = []
-  const direct = headerText(headers["x-forwarded-host"])
-  if (direct !== undefined) found.push(direct.split(",")[0]?.trim() ?? "")
-  const forwarded = headerText(headers.forwarded)
-  if (forwarded !== undefined) {
-    const match = /(?:^|;)\s*host=\s*("?)([^";]+)\1/i.exec(forwarded.split(",")[0] ?? "")
-    if (match) found.push(match[2].trim())
+function splitDelim(value: string, delim: string): string[] | undefined {
+  const parts: string[] = []
+  let start = 0
+  let quote = false
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i]
+    if (ch === "\\") { if (i + 1 >= value.length) return; i++; continue }
+    if (ch === '"') quote = !quote
+    else if (ch === delim && !quote) { parts.push(value.slice(start, i)); start = i + 1 }
   }
-  return found
+  if (quote) return
+  parts.push(value.slice(start))
+  return parts
+}
+
+function forwardedValue(raw: string): string | undefined {
+  if (!raw.startsWith('"')) return TOKEN.test(raw) ? raw : undefined
+  if (raw.length < 2 || !raw.endsWith('"')) return
+  let out = ""
+  for (let i = 1; i < raw.length - 1; i++) {
+    const ch = raw[i]!
+    if (ch === '"') return
+    if (ch !== "\\") { out += ch; continue }
+    const next = raw[++i]
+    if (next === undefined || i >= raw.length - 1) return
+    out += next
+  }
+  return out
+}
+
+function xHosts(value: string | string[] | undefined): string[] | undefined {
+  const lines = headerLines(value)
+  if (!lines) return
+  const hosts: string[] = []
+  for (const line of lines) {
+    for (const part of line.split(",")) {
+      const host = part.trim()
+      if (!host) return
+      hosts.push(host)
+    }
+  }
+  return hosts
+}
+
+function forwardedHosts(value: string | string[] | undefined): string[] | undefined {
+  const lines = headerLines(value)
+  if (!lines) return
+  const hosts: string[] = []
+  for (const line of lines) {
+    const elements = splitDelim(line, ",")
+    if (!elements) return
+    for (const element of elements) {
+      if (!element.trim()) return
+      const pairs = splitDelim(element, ";")
+      if (!pairs) return
+      for (const pair of pairs) {
+        if (!pair.trim()) return
+        const eq = pair.indexOf("=")
+        const key = eq > 0 ? pair.slice(0, eq).trim() : ""
+        const decoded = eq > 0 ? forwardedValue(pair.slice(eq + 1).trim()) : undefined
+        if (!TOKEN.test(key) || decoded === undefined) return
+        if (key.toLowerCase() !== "host") continue
+        if (!decoded) return
+        hosts.push(decoded)
+      }
+    }
+  }
+  return hosts
+}
+
+function forwardedAuthorities(headers: IncomingMessage["headers"]): string[] | undefined {
+  const direct = xHosts(headers["x-forwarded-host"])
+  const forwarded = forwardedHosts(headers.forwarded)
+  if (!direct || !forwarded) return
+  return [...direct, ...forwarded]
 }
 
 export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {
   const host = typeof headers.host === "string" ? headers.host : undefined
   if (!isAllowedHost(host, bound, bindHost, remoteHosts)) return false
-  return forwardedAuthorities(headers).every((value) => isAllowedHost(value, bound, bindHost, remoteHosts))
+  const forwarded = forwardedAuthorities(headers)
+  return forwarded !== undefined && forwarded.every((value) => isAllowedHost(value, bound, bindHost, remoteHosts))
 }

@@ -1,0 +1,318 @@
+import assert from "node:assert/strict"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import http from "node:http"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { loadConfig } from "../../src/config.ts"
+import { Board } from "../../src/store.ts"
+import { isAllowedRequest } from "../../src/web/remote/host.ts"
+import { loadInstanceIdentity } from "../../src/web/remote/instance.ts"
+import { built, tmp, tmpProject } from "../helpers.ts"
+
+built()
+const { startWeb } = await import("../../src/web/server.ts")
+
+const VERSION = "0.12.6-s1"
+const REMOTE_HOSTS = ["*.ts.net", "my-mac.local", "192.168.1.40:4242"]
+
+type Res = { status: number; body: string }
+
+function call(port: number, path: string, headers: Record<string, string> = {}): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method: "GET", headers: { host: `127.0.0.1:${port}`, ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end()
+  })
+}
+
+function auth(token: string): Record<string, string> {
+  return { authorization: `Bearer ${token}` }
+}
+
+function post(port: number, path: string, headers: Record<string, string>, body: string): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method: "POST", headers: { host: `127.0.0.1:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
+}
+
+function instanceBody(raw: string) {
+  const body = JSON.parse(raw) as {
+    id: string
+    name: string
+    version: string
+    fingerprint: string
+    capabilities: { write: boolean; remote_hosts: boolean; pairing: boolean; device_tokens: boolean; notifications: boolean }
+  }
+  assert.equal(typeof body.id, "string")
+  assert.ok(body.id.length > 0)
+  assert.match(body.fingerprint, /^[0-9a-f]{64}$/)
+  assert.equal(body.capabilities.pairing, false)
+  assert.equal(body.capabilities.device_tokens, false)
+  assert.equal(body.capabilities.notifications, false)
+  assert.equal(typeof body.capabilities.write, "boolean")
+  assert.equal(typeof body.capabilities.remote_hosts, "boolean")
+  assert.deepEqual(Object.keys(body.capabilities).sort(), ["device_tokens", "notifications", "pairing", "remote_hosts", "write"])
+  return body
+}
+
+function boardConfig(yaml: string) {
+  const dir = tmp()
+  writeFileSync(join(dir, "config.yaml"), yaml)
+  return dir
+}
+
+function openStream(port: number, headers: Record<string, string>): Promise<{ text: () => string; closed: Promise<boolean>; close: () => void }> {
+  const chunks: Buffer[] = []
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path: "/api/stream", method: "GET", headers }, (res) => {
+      let settled = false
+      const closed = new Promise<boolean>((done) => {
+        const finish = (value: boolean) => { if (!settled) { settled = true; done(value) } }
+        res.on("end", () => finish(true))
+        res.on("close", () => finish(true))
+      })
+      res.on("data", (chunk) => { chunks.push(chunk); resolve({ text: () => Buffer.concat(chunks).toString("utf8"), closed, close: () => req.destroy() }) })
+    })
+    req.on("error", reject)
+    req.end()
+  })
+}
+
+async function untilIncludes(stream: { text: () => string }, needle: string) {
+  const deadline = Date.now() + 4_000
+  while (!stream.text().includes(needle) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
+}
+
+function eventData(text: string, name: string) {
+  return text.split("\n\n").flatMap((block) => {
+    const raw = new RegExp(`(?:^|\\n)event: ${name}\\ndata: (.*)`).exec(block)?.[1]
+    return raw ? [JSON.parse(raw) as Record<string, unknown>] : []
+  })
+}
+
+const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promise.race([stream.closed.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))])
+
+test("X-Forwarded-Host cannot bypass remote.hosts", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n${REMOTE_HOSTS.map((host) => `    - ${JSON.stringify(host)}`).join("\n")}\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  try {
+    const loop = `127.0.0.1:${web.port}`
+    const denied = await call(web.port, "/api/instance", { ...auth(web.token), host: loop, "x-forwarded-host": "evil.example" })
+    assert.equal(denied.status, 403)
+    const allowed = await call(web.port, "/api/instance", { ...auth(web.token), host: loop, "x-forwarded-host": "mac.tail.ts.net" })
+    assert.equal(allowed.status, 200)
+    assert.equal(instanceBody(allowed.body).capabilities.write, false)
+  } finally { await web.close() }
+})
+
+test("removing a remote host closes SSE streams that used it", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const remote = await openStream(web.port, { ...auth(web.token), host: "mac.tail.ts.net" })
+    const loop = await openStream(web.port, auth(web.token))
+    streams.push(remote, loop)
+    writeFileSync(cfg, base + `\nremote:\n  hosts: []\n`)
+    assert.equal(await closedWithin(remote, 1500), true)
+    assert.equal(await closedWithin(loop, 200), false)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
+
+test("Via and Tailscale headers make a loopback Host remote", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  try {
+    for (const extra of [{ via: "1.1 proxy" }, { "tailscale-user-login": "user@example.com" }]) {
+      const headers = { ...auth(web.token), ...extra }
+      const body = instanceBody((await call(web.port, "/api/instance", headers)).body)
+      assert.equal(body.capabilities.write, false)
+      const denied = await post(web.port, "/api/action", { ...headers, origin: `http://127.0.0.1:${web.port}` }, "{}")
+      assert.equal(denied.status, 403)
+    }
+  } finally { await web.close() }
+})
+
+test("a proxy-rewritten loopback Host cannot write", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  try {
+    const forwarded = { ...auth(web.token), "x-forwarded-for": "100.64.0.2" }
+    const body = instanceBody((await call(web.port, "/api/instance", forwarded)).body)
+    assert.equal(body.capabilities.write, false)
+    const denied = await post(web.port, "/api/action", { ...forwarded, origin: `http://127.0.0.1:${web.port}` }, "{}")
+    assert.equal(denied.status, 403)
+  } finally { await web.close() }
+})
+
+test("a remote session log masks reasoning and output on a write-enabled server", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\nobservability:\n  show: [reasoning, output]\n`)
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  try {
+    const dir = join(p.dir, ".board", "state", "sessions")
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, "ses_remote.ndjson"), [
+      JSON.stringify({ ts: "2026-06-03T00:00:02.000Z", id: "r", type: "reasoning", start: true, add: "secret thought" }),
+      JSON.stringify({ ts: "2026-06-03T00:00:03.000Z", id: "t", type: "tool", tool: "bash", status: "completed", target: "npm test", output: "hidden-output" }),
+      "",
+    ].join("\n"))
+    const http = JSON.parse((await call(web.port, "/api/session/ses_remote/log", { ...auth(web.token), host: "remote.example" })).body)
+    assert.equal(http.readOnly, true)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "reasoning").add, undefined)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").output, undefined)
+    assert.equal(http.lines.find((line: { type: string }) => line.type === "tool").target, "npm test")
+  } finally { await web.close() }
+})
+
+test("every X-Forwarded-Host and Forwarded authority is validated", () => {
+  const hosts = ["mac.tail.ts.net", "*.ts.net"]
+  const allow = (extra: Record<string, string | string[]>) => isAllowedRequest({ host: "127.0.0.1:4242", ...extra }, 4242, "127.0.0.1", hosts)
+  assert.equal(allow({ "x-forwarded-host": "mac.tail.ts.net, other.ts.net" }), true)
+  assert.equal(allow({ "x-forwarded-host": ["mac.tail.ts.net", "other.ts.net"] }), true)
+  assert.equal(allow({ forwarded: 'host="mac.tail.ts.net", host="other.ts.net"' }), true)
+  for (const value of ["mac.tail.ts.net, evil.example", "mac.tail.ts.net,", "mac.tail.ts.net, , other.ts.net", ["mac.tail.ts.net", ""]]) assert.equal(allow({ "x-forwarded-host": value as string }), false)
+  for (const value of ['host="mac.tail.ts.net";host="evil.example"', "host=", 'host=""', 'host="unclosed', "host=evil example", "host=mac.tail.ts.net:443", ["host=mac.tail.ts.net", 'host="evil.example"']]) assert.equal(allow({ forwarded: value as string }), false)
+})
+
+test("activity and session reloads revoke SSE clients under the new host policy", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const hosts = (yaml: string) => writeFileSync(cfg, base + yaml)
+  hosts(`\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  const streams: Array<{ close: () => void }> = []
+  const allow = `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`
+  const deny = `\nremote:\n  hosts: []\n`
+  try {
+    const remote = await openStream(web.port, { ...auth(web.token), host: "mac.tail.ts.net" })
+    const loop = await openStream(web.port, auth(web.token))
+    streams.push(remote, loop)
+    await untilIncludes(remote, "event: hello")
+    hosts(deny)
+    assert.equal((await call(web.port, "/api/activity", auth(web.token))).status, 200)
+    assert.equal(await closedWithin(remote, 200), true)
+    assert.equal(await closedWithin(loop, 50), false)
+    hosts(allow)
+    assert.equal((await call(web.port, "/api/session/s1", auth(web.token))).status, 200)
+    const again = await openStream(web.port, { ...auth(web.token), host: "mac.tail.ts.net" })
+    streams.push(again)
+    await untilIncludes(again, "event: hello")
+    hosts(deny)
+    assert.equal((await call(web.port, "/api/session/s1", auth(web.token))).status, 200)
+    assert.equal(await closedWithin(again, 200), true)
+    assert.equal((await call(web.port, "/api/activity", { ...auth(web.token), host: "mac.tail.ts.net" })).status, 403)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
+
+test("SSE write false stays on hello, reset, changed, and chat changed", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const original = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, original + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  const quiet = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: false, version: VERSION })
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const remote = await openStream(web.port, { ...auth(web.token), host: "remote.example" })
+    const local = await openStream(web.port, auth(web.token))
+    const readOnly = await openStream(quiet.port, auth(quiet.token))
+    streams.push(remote, local, readOnly)
+    await untilIncludes(remote, "event: hello"); await untilIncludes(local, "event: hello"); await untilIncludes(readOnly, "event: hello")
+    const keys = (stream: { text: () => string }, name: string) => Object.keys(eventData(stream.text(), name)[0]!).sort()
+    assert.deepEqual(keys(remote, "hello"), ["seq", "write"])
+    assert.equal(eventData(remote.text(), "hello")[0]!.write, false)
+    assert.deepEqual(keys(local, "hello"), ["seq"])
+    assert.equal(eventData(readOnly.text(), "hello")[0]!.write, false)
+    writeFileSync(cfg, original.replace("lease_minutes: 40", "lease_minutes: 41") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+    await untilIncludes(remote, "event: reset")
+    assert.deepEqual(keys(remote, "reset"), ["seq", "write"])
+    const board = Board.open(join(p.dir, ".board/log/events.ndjson"), loadConfig(join(p.dir, ".board")))
+    board.file({ kind: "task", title: "Remote note" }, "owner"); board.close()
+    await untilIncludes(remote, "event: changed")
+    const changed = eventData(remote.text(), "changed").find((row) => row.chat !== true)!
+    assert.deepEqual(Object.keys(changed).sort(), ["ids", "journal", "seq", "views", "write"])
+    mkdirSync(join(p.dir, ".board/chat"), { recursive: true })
+    writeFileSync(join(p.dir, ".board/chat/primary.ndjson"), "")
+    await untilIncludes(remote, '"chat":true')
+    const chat = eventData(remote.text(), "changed").find((row) => row.chat === true)!
+    assert.equal(chat.write, false)
+    assert.equal("project" in chat || "hash" in chat || "version" in chat, false)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close(); await quiet.close()
+  }
+})
+
+test("canonical ancestors must be trusted, unlinked, and private under sticky dirs", () => {
+  const root = mkdtempSync(join(tmpdir(), "openboard-root-"))
+  const outside = mkdtempSync(join(tmpdir(), "openboard-anc-"))
+  const state = join(outside, "loose", "state")
+  mkdirSync(state, { recursive: true }); chmodSync(join(outside, "loose"), 0o777); chmodSync(state, 0o700)
+  assert.throws(() => loadInstanceIdentity(root, { stateDir: state }))
+  chmodSync(join(outside, "loose"), 0o700)
+  assert.equal(loadInstanceIdentity(root, { stateDir: state }).fingerprint.length, 64)
+  const loop = join(outside, "loop"); symlinkSync(loop, loop)
+  assert.throws(() => loadInstanceIdentity(root, { stateDir: join(loop, "state") }))
+  const sticky = mkdtempSync(join(tmpdir(), "openboard-sticky-")); chmodSync(sticky, 0o1700)
+  const inner = join(sticky, "state"); mkdirSync(inner); chmodSync(inner, 0o755)
+  assert.throws(() => loadInstanceIdentity(root, { stateDir: inner }))
+  chmodSync(inner, 0o700)
+  assert.equal(loadInstanceIdentity(root, { stateDir: inner }).fingerprint.length, 64)
+})
+
+test("loadConfig rejects an invalid remote block", () => {
+  const bad = [
+    "remote: nope\n",
+    "remote: []\n",
+    "remote:\n  hosts: []\n  extra: 1\n",
+    "remote:\n  hosts: \"*.ts.net\"\n",
+    "remote:\n  hosts:\n    - \"\"\n",
+    "remote:\n  hosts:\n    - \"*\"\n",
+    "remote:\n  hosts:\n    - \"*.net\"\n",
+    "remote:\n  hosts:\n    - \"http://x.ts.net\"\n",
+    "remote:\n  hosts:\n    - \"x.ts.net/path\"\n",
+    "remote:\n  hosts:\n    - \"x.ts.net:0\"\n",
+    "remote:\n  hosts:\n    - \"x.ts.net:99999\"\n",
+    "remote:\n  hosts:\n    - \"bad host\"\n",
+  ]
+  for (const yaml of bad) {
+    assert.throws(() => loadConfig(boardConfig(yaml)), Error, yaml)
+  }
+})

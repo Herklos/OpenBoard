@@ -138,6 +138,7 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
     })
   }
   return {
+    reload,
     close() {
       settings.close()
       agentsWatch?.close()
