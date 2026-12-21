@@ -102,12 +102,10 @@ export function loadRemoteHosts(boardDir: string): string[] | undefined {
   try { return parseRemote((raw as { remote?: unknown }).remote).hosts } catch { return }
 }
 
-export function changedRemoteHosts(boardDir: string, stamp: { v: string }): string[] | undefined {
+export function configYamlChanged(boardDir: string, stamp: { v: string }): boolean {
   let next = ""
   try { const st = statSync(join(boardDir, "config.yaml"), { bigint: true }); next = `${st.ino}:${st.ctimeNs}:${st.mtimeNs}:${st.size}` } catch { /* missing */ }
-  if (next === stamp.v) return
-  const hosts = loadRemoteHosts(boardDir)
-  if (hosts === undefined) return
+  if (next === stamp.v) return false
   stamp.v = next
-  return hosts
+  return true
 }

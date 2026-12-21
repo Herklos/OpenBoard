@@ -51,7 +51,7 @@ import { modelsPayload, settingsPayload } from "./models-api.ts"
 import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../attachments/http.ts"
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
-import { changedRemoteHosts, loadRemoteHosts } from "./remote/config.ts"
+import { configYamlChanged, loadRemoteHosts } from "./remote/config.ts"
 import { isAllowedRequest, isLocalRequest } from "./remote/host.ts"
 import { instancePayload, loadInstanceIdentity, resolveInstanceStateDir } from "./remote/instance.ts"
 const GENESIS = "0".repeat(64)
@@ -341,7 +341,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   }
 
   const clientSnap = (snap: Snap, remote: boolean) => remote && snap.write ? { ...snap, write: false } : snap
-  const sseData = (res: ServerResponse, data: Record<string, unknown>) => !write || remoteClients.has(res) ? { ...data, write: false } : data
+  const sseData = (res: ServerResponse, data: Record<string, unknown>) => !write || config.remote.hosts.length > 0 || remoteClients.has(res) ? { ...data, write: false } : data
   const writeEvent = (res: ServerResponse, event: string, data: unknown, id?: number) => {
     let payload = JSON.stringify(data)
     if (event === "error" && Buffer.byteLength(payload) > 200) payload = JSON.stringify({ error: "error" })
@@ -506,7 +506,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
     const origin = req.headers.origin
     if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) { empty(res, 403); return false }
-    if (!isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress)) { empty(res, 403); return false }
+    if (config.remote.hosts.length > 0 || !isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress)) { empty(res, 403); return false }
     const site = req.headers["sec-fetch-site"]
     if (site !== undefined && site !== "same-origin") { empty(res, 403); return false }
     return true
@@ -845,14 +845,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const fail = (status: number, extra?: Record<string, string>) => empty(res, status, extra)
     try {
       const bound = server.address()
-      boundPort = typeof bound === "object" && bound ? bound.port : port; const nextHosts = changedRemoteHosts(boardDir, yamlStamp); if (nextHosts) applyRemoteHosts(nextHosts)
+      boundPort = typeof bound === "object" && bound ? bound.port : port; if (configYamlChanged(boardDir, yamlStamp)) configWatch?.reload()
       if (!isAllowedRequest(req.headers, boundPort, host, config.remote.hosts)) return fail(403)
       const method = req.method ?? "GET"
       const url = req.url ?? ""
       const q = url.indexOf("?")
       const path = q === -1 ? url : url.slice(0, q)
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1))
-      const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && localReq
+      const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && config.remote.hosts.length === 0 && localReq
       if (url.length > URL_MAX) return fail(414)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401)
       if (method === "PUT" && path === "/api/attachment") {
@@ -1169,7 +1169,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try { actWatch = watch(activityDir, () => publishActivity()); actWatch.unref() } catch { /* the poll reads the directory once it exists */ }
   }
   armActivity()
-  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", remoteClients.has(res) ? stripReadOnlyEvent(event, config.observability.show) : event) } catch { clients.delete(res) } } }, { readOnly: () => !write, roots: [root], show: () => config.observability.show })
+  const logWatch = watchSessionLogs(boardDir, (event) => { for (const res of clients) { try { writeEvent(res, "log", !write || config.remote.hosts.length > 0 || remoteClients.has(res) ? stripReadOnlyEvent(event, config.observability.show) : event) } catch { clients.delete(res) } } }, { readOnly: () => !write || config.remote.hosts.length > 0, roots: [root], show: () => config.observability.show })
   const chatStamp = () => {
     try {
       const stat = statSync(chat.path)
@@ -1229,7 +1229,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   configWatch = watchConfig(boardDir, config, {
     agentsDir: join(root, ".opencode", "agents"),
     onAgents() { publish(true) },
-    onConfig(next, changed) { config = next; applyRemoteHosts(next.remote.hosts); if (changed.length) publish(true) },
+    onConfig(next, changed) { const hostsChanged = !isDeepStrictEqual(config.remote.hosts, next.remote.hosts); config = next; if (hostsChanged || next.remote.hosts.length > 0) applyRemoteHosts(next.remote.hosts); if (changed.length) publish(true) },
     onFailed() { const hosts = loadRemoteHosts(boardDir); if (hosts) applyRemoteHosts(hosts) },
   })
   return {

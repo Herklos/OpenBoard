@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
@@ -59,7 +59,15 @@ function post(port: number, path: string, headers: Record<string, string>, body:
   })
 }
 
-async function project(hosts?: string[], stateDir?: string) {
+function freshState() {
+  return mkdtempSync(join(tmpdir(), "openboard-state-"))
+}
+
+function dropState(dir: string) {
+  rmSync(dir, { recursive: true, force: true })
+}
+
+async function project(hosts?: string[]) {
   const p = tmpProject()
   const init = p.cli(["init"])
   assert.equal(init.code, 0, init.out)
@@ -67,8 +75,25 @@ async function project(hosts?: string[], stateDir?: string) {
     const cfg = join(p.dir, ".board", "config.yaml")
     writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n${hosts.map((host) => `    - ${JSON.stringify(host)}`).join("\n")}\n`)
   }
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: VERSION, ...(stateDir ? { stateDir } : {}) })
-  return { dir: p.dir, stateDir, ...web }
+  const stateDir = freshState()
+  try {
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: VERSION, stateDir })
+    return { dir: p.dir, stateDir, ...web }
+  } catch (error) {
+    dropState(stateDir)
+    throw error
+  }
+}
+
+async function serve(root: string) {
+  const stateDir = freshState()
+  try {
+    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+    return { stateDir, ...web }
+  } catch (error) {
+    dropState(stateDir)
+    throw error
+  }
 }
 
 async function status(port: number, host: string) {
@@ -82,7 +107,7 @@ test("default host allowlist keeps loopback and rejects a tailnet name", async (
     assert.equal(await status(web.port, `127.0.0.1:${web.port}`), 200)
     assert.equal(await status(web.port, `localhost:${web.port}`), 200)
     assert.equal(await status(web.port, `127.0.0.1:${web.port + 1}`), 403)
-  } finally { await web.close() }
+  } finally { await web.close(); dropState(web.stateDir) }
 })
 
 test("remote.hosts allows configured names and rejects lookalikes", async () => {
@@ -108,7 +133,7 @@ test("remote.hosts allows configured names and rejects lookalikes", async () => 
       "bad@x.ts.net",
     ]
     for (const host of denied) assert.equal(await status(web.port, host), 403, host)
-  } finally { await web.close() }
+  } finally { await web.close(); dropState(web.stateDir) }
 })
 
 function instanceBody(raw: string) {
@@ -132,8 +157,7 @@ function instanceBody(raw: string) {
 }
 
 test("GET /api/instance requires a bearer token and describes this board", async () => {
-  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
-  let web = await project(undefined, stateDir)
+  let web = await project()
   try {
     const open = await call(web.port, "/api/instance")
     assert.equal(open.status, 401)
@@ -152,7 +176,7 @@ test("GET /api/instance requires a bearer token and describes this board", async
     const root = web.dir
     await web.close()
     web = { ...web, close: async () => {} }
-    const again = await startWeb({ root, host: "127.0.0.1", port: 0, version: VERSION, stateDir })
+    const again = await startWeb({ root, host: "127.0.0.1", port: 0, version: VERSION, stateDir: web.stateDir })
     try {
       const second = instanceBody((await call(again.port, "/api/instance", auth(again.token))).body)
       assert.equal(second.id, body.id)
@@ -164,8 +188,8 @@ test("GET /api/instance requires a bearer token and describes this board", async
       const foreign = instanceBody((await call(other.port, "/api/instance", auth(other.token))).body)
       assert.notEqual(foreign.id, body.id)
       assert.notEqual(foreign.fingerprint, body.fingerprint)
-    } finally { await other.close() }
-  } finally { await web.close() }
+    } finally { await other.close(); dropState(other.stateDir) }
+  } finally { await web.close(); dropState(web.stateDir) }
 })
 
 test("GET /api/instance reports remote_hosts when names are configured", async () => {
@@ -176,7 +200,7 @@ test("GET /api/instance reports remote_hosts when names are configured", async (
     const body = instanceBody(res.body)
     assert.equal(body.capabilities.remote_hosts, true)
     assert.equal(body.capabilities.write, false)
-  } finally { await web.close() }
+  } finally { await web.close(); dropState(web.stateDir) }
 })
 
 test("a stateDir inside .board is refused and writes nothing", async () => {
@@ -251,23 +275,26 @@ test("a symlink identity or a group-readable state dir is refused", () => {
   assert.throws(() => loadInstanceIdentity(root, { stateDir: state }))
 })
 
-test("a remote Host is read-only while loopback can write", async () => {
+test("configured remote.hosts is read-only for loopback and a remote Host", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
   const cfg = join(p.dir, ".board", "config.yaml")
-  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
-  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  const web = await serve(p.dir)
   try {
-    const loop = instanceBody((await call(web.port, "/api/instance", auth(web.token))).body)
-    assert.equal(loop.capabilities.write, true)
-    const remote = instanceBody((await call(web.port, "/api/instance", { ...auth(web.token), host: "remote.example" })).body)
-    assert.equal(remote.capabilities.write, false)
-    const denied = await post(web.port, "/api/action", { ...auth(web.token), host: "remote.example", origin: "http://remote.example" }, "{}")
-    assert.equal(denied.status, 403)
+    const open = instanceBody((await call(web.port, "/api/instance", auth(web.token))).body)
+    assert.equal(open.capabilities.write, true)
     const allowed = await post(web.port, "/api/action", { ...auth(web.token), origin: `http://127.0.0.1:${web.port}` }, "{}")
     assert.notEqual(allowed.status, 403)
-  } finally { await web.close() }
+    writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+    const loop = instanceBody((await call(web.port, "/api/instance", auth(web.token))).body)
+    const remote = instanceBody((await call(web.port, "/api/instance", { ...auth(web.token), host: "remote.example" })).body)
+    assert.equal(loop.capabilities.write, false)
+    assert.equal(remote.capabilities.write, false)
+    const deniedLoop = await post(web.port, "/api/action", { ...auth(web.token), origin: `http://127.0.0.1:${web.port}` }, "{}")
+    const deniedRemote = await post(web.port, "/api/action", { ...auth(web.token), host: "remote.example", origin: "http://remote.example" }, "{}")
+    assert.equal(deniedLoop.status, 403)
+    assert.equal(deniedRemote.status, 403)
+  } finally { await web.close(); dropState(web.stateDir) }
 })
 
 test("expanded and compressed IPv6 remote hosts match", async () => {
@@ -284,7 +311,7 @@ remote:
     assert.equal(await status(web.port, "[fd7a::1]"), 200)
     assert.equal(await status(web.port, "[fd7a:0000:0000:0000::1]"), 200)
     assert.equal(await status(web.port, "[fd7a::2]"), 403)
-  } finally { await web.close() }
+  } finally { await web.close(); dropState(web.stateDir) }
 })
 
 test("a symlinked .git target is refused as stateDir", () => {
@@ -319,30 +346,29 @@ test("remote snapshot and storage stay read-only on a write-enabled server", asy
   assert.equal(p.cli(["init"]).code, 0)
   const cfg = join(p.dir, ".board", "config.yaml")
   writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
-  const stateDir = mkdtempSync(join(tmpdir(), "openboard-state-"))
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+  const web = await serve(p.dir)
   try {
     const loopSnap = JSON.parse((await call(web.port, "/api/snapshot", auth(web.token))).body) as { write: boolean }
     const remoteSnap = JSON.parse((await call(web.port, "/api/snapshot", { ...auth(web.token), host: "remote.example" })).body) as { write: boolean }
-    assert.equal(loopSnap.write, true)
+    assert.equal(loopSnap.write, false)
     assert.equal(remoteSnap.write, false)
     const loopStore = JSON.parse((await call(web.port, "/api/attachments/storage", auth(web.token))).body) as { write: boolean }
     const remoteStore = JSON.parse((await call(web.port, "/api/attachments/storage", { ...auth(web.token), host: "remote.example" })).body) as { write: boolean }
-    assert.equal(loopStore.write, true)
+    assert.equal(loopStore.write, false)
     assert.equal(remoteStore.write, false)
-  } finally { await web.close() }
+  } finally { await web.close(); dropState(web.stateDir) }
 })
 
-test("GET /api/chat reports write false for a remote Host", async () => {
+test("GET /api/chat reports write false when remote.hosts is configured", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
   const cfg = join(p.dir, ".board", "config.yaml")
   writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION })
+  const web = await serve(p.dir)
   try {
     const loop = JSON.parse((await call(web.port, "/api/chat", auth(web.token))).body) as { write: boolean }
     const remote = JSON.parse((await call(web.port, "/api/chat", { ...auth(web.token), host: "remote.example" })).body) as { write: boolean }
-    assert.equal(loop.write, true)
+    assert.equal(loop.write, false)
     assert.equal(remote.write, false)
-  } finally { await web.close() }
+  } finally { await web.close(); dropState(web.stateDir) }
 })
