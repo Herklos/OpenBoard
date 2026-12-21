@@ -125,7 +125,7 @@ export default {
     const isPrincipal = here === principal
     const boardDir = join(root, ".board")
     const logPath = join(boardDir, "log", "events.ndjson")
-    const initialConfig = loadConfig(boardDir)
+    const initialConfig = loadConfig(boardDir, { onRemoteError: () => {} })
     const config = () => presence?.board.config ?? initialConfig
     const stop = new AbortController()
     let writerStop = new AbortController()
@@ -701,6 +701,7 @@ export default {
     }
     let agentBurst: { files: string; at: number } | undefined
     configWatch = watchConfig(boardDir, initialConfig, {
+      ignoreRemoteError: true,
       agentsDir: join(root, ".opencode", "agents"),
       onConfig(next, changed, recovered) {
         if (changed.length) {

@@ -132,6 +132,14 @@ export function resolveInstanceStateDir(root: string, opts?: { stateDir?: string
     : xdg && isAbsolute(xdg)
       ? join(xdg, "openboard", "instances")
       : join(homedir(), ".local", "state", "openboard", "instances")
+  const abs = resolve(chosen)
+  let end = abs.length
+  while (end > 1 && !existsSync(abs.slice(0, end))) {
+    const slash = abs.lastIndexOf(sep, end - 1)
+    if (slash <= 0) break
+    end = slash
+  }
+  if (existsSync(abs.slice(0, end))) assertSafeAncestors(abs.slice(0, end))
   const stateDir = canonical(chosen)
   assertOutside(stateDir, root)
   return stateDir
@@ -190,6 +198,7 @@ function ensurePrivateDir(dir: string): boolean {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
     }
+    assertSafeAncestors(next)
   }
   const fd = openSync(dir, DIR_FLAGS)
   try {

@@ -13,9 +13,27 @@ function matches(pattern: HostToken, incoming: HostToken): boolean {
   return dnsName(incoming.host.slice(0, -suffix.length))
 }
 
+function isLoopbackBind(host: string): boolean {
+  if (host === "127.0.0.1" || host === "localhost" || host === "::1") return true
+  const parts = host.split(".")
+  return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
+}
+
+function hasProxyHeaders(headers: IncomingMessage["headers"]): boolean {
+  return Object.keys(headers).some((name) => name.startsWith("x-forwarded-") || name.startsWith("tailscale-") || PROXY.includes(name))
+}
+
 export function isLoopbackHost(value: string | undefined, bound: number, bindHost: string): boolean {
   if (!value) return false
-  if (value === `127.0.0.1:${bound}` || value === `localhost:${bound}` || value === `${bindHost}:${bound}`) return true
+  if (value === `127.0.0.1:${bound}` || value === `localhost:${bound}` || value === `[::1]:${bound}`) return true
+  if (!isLoopbackBind(bindHost)) return false
+  if (value === `${bindHost}:${bound}`) return true
+  return bindHost.includes(":") && value === `[${bindHost}]:${bound}`
+}
+
+function isBindHost(value: string | undefined, bound: number, bindHost: string): boolean {
+  if (!value || bindHost === "0.0.0.0" || bindHost === "::") return false
+  if (value === `${bindHost}:${bound}`) return true
   return bindHost.includes(":") && value === `[${bindHost}]:${bound}`
 }
 
@@ -23,7 +41,7 @@ export function isLocalRequest(headers: IncomingMessage["headers"], bound: numbe
   if (remoteAddress !== undefined && !LOOPBACK.has(remoteAddress)) return false
   const value = typeof headers.host === "string" ? headers.host : undefined
   if (!isLoopbackHost(value, bound, bindHost)) return false
-  return !Object.keys(headers).some((name) => name.startsWith("x-forwarded-") || name.startsWith("tailscale-") || PROXY.includes(name))
+  return !hasProxyHeaders(headers)
 }
 
 export function matchesRemoteHost(value: string | undefined, remoteHosts: readonly string[]): boolean {
@@ -37,8 +55,7 @@ export function matchesRemoteHost(value: string | undefined, remoteHosts: readon
 }
 
 export function isAllowedHost(value: string | undefined, bound: number, bindHost: string, remoteHosts: readonly string[]): boolean {
-  if (isLoopbackHost(value, bound, bindHost)) return true
-  return matchesRemoteHost(value, remoteHosts)
+  return isLoopbackHost(value, bound, bindHost) || isBindHost(value, bound, bindHost) || matchesRemoteHost(value, remoteHosts)
 }
 
 const TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
@@ -132,5 +149,6 @@ export function isAllowedRequest(headers: IncomingMessage["headers"], bound: num
   const forwarded = forwardedAuthorities(headers)
   if (!forwarded || !forwarded.every((value) => isAllowedHost(value, bound, bindHost, remoteHosts))) return false
   if (isLocalRequest(headers, bound, bindHost, remoteAddress)) return true
+  if (!hasProxyHeaders(headers) && isBindHost(host, bound, bindHost)) return true
   return [host, ...forwarded].some((value) => !!value && !isLoopbackHost(value, bound, bindHost) && matchesRemoteHost(value, remoteHosts))
 }

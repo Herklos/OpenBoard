@@ -118,9 +118,25 @@ export function loadRemoteHosts(boardDir: string): string[] | undefined {
   try { return parseRemote((raw as { remote?: unknown }).remote).hosts } catch { return }
 }
 
+function configYamlStamp(path: string): string {
+  try {
+    const st = statSync(path, { bigint: true })
+    return `f:${st.ino}:${st.ctimeNs}:${st.mtimeNs}:${st.size}`
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    try {
+      const st = lstatSync(path, { bigint: true })
+      return `u:${st.ino}:${st.ctimeNs}:${st.mtimeNs}`
+    } catch (inner) {
+      const innerCode = (inner as NodeJS.ErrnoException).code
+      if (innerCode === "ENOENT") return "missing"
+      return `err:${innerCode ?? code ?? ""}`
+    }
+  }
+}
+
 export function configYamlChanged(boardDir: string, stamp: { v: string }): boolean {
-  let next = ""
-  try { const st = statSync(join(boardDir, "config.yaml"), { bigint: true }); next = `${st.ino}:${st.ctimeNs}:${st.mtimeNs}:${st.size}` } catch { /* missing */ }
+  const next = configYamlStamp(join(boardDir, "config.yaml"))
   if (next === stamp.v) return false
   stamp.v = next
   return true

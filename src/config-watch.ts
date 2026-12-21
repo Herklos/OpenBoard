@@ -8,6 +8,7 @@ import { logText } from "./tail.ts"
 type WatchOptions = {
   debounceMs?: number
   agentsDir?: string
+  ignoreRemoteError?: boolean
   beforeLoad?: () => void
   onConfig: (config: Config, changed: string[], recovered: boolean) => void
   onError?: (error: string) => void
@@ -48,11 +49,24 @@ function domainDelta(before: Config["domains"], after: Config["domains"]): strin
   return `domains ${[...added.map((name) => `+${name}`), ...removed.map((name) => `-${name}`)].join(" ")}`
 }
 
+function fileStamp(path: string): string | undefined {
+  try { return `f:${createHash("sha256").update(readFileSync(path)).digest("hex")}` } catch (error) {
+    try {
+      const st = lstatSync(path, { bigint: true })
+      return `u:${st.ino}:${st.ctimeNs}:${st.mtimeNs}`
+    } catch (inner) {
+      const code = (inner as NodeJS.ErrnoException).code
+      if (code === "ENOENT") return
+      return `err:${code ?? (error as NodeJS.ErrnoException).code ?? ""}`
+    }
+  }
+}
+
 function hashes(paths: string[]): Map<string, string> {
   const result = new Map<string, string>()
   for (const path of paths) {
-    try { result.set(path, createHash("sha256").update(readFileSync(path)).digest("hex")) }
-    catch {}
+    const stamp = fileStamp(path)
+    if (stamp !== undefined) result.set(path, stamp)
   }
   return result
 }
@@ -106,7 +120,7 @@ export function watchConfig(boardDir: string, initial: Config, options: WatchOpt
     let loaded: Config
     try {
       options.beforeLoad?.()
-      loaded = loadConfig(boardDir)
+      loaded = loadConfig(boardDir, options.ignoreRemoteError ? { onRemoteError: () => {} } : undefined)
       if (loaded.runner.error) throw new Error(loaded.runner.error)
     } catch (error) {
       previous = undefined

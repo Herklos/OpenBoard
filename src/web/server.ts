@@ -342,9 +342,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
 
   const clientSnap = (snap: Snap, remote: boolean) => remote && snap.write ? { ...snap, write: false } : snap
   const sseData = (res: ServerResponse, data: Record<string, unknown>) => ({ ...data, write: write && !remoteInvalid && config.remote.hosts.length === 0 && !remoteClients.has(res) })
-  const writeEvent = (res: ServerResponse, event: string, data: unknown, id?: number) => {
+  const writeEvent = (res: ServerResponse, event: string, data: unknown | (() => unknown), id?: number) => {
     refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); if (!clients.has(res)) return
-    let payload = JSON.stringify(data)
+    let payload = JSON.stringify(typeof data === "function" ? data() : data)
     if (event === "error" && Buffer.byteLength(payload) > 200) payload = JSON.stringify({ error: "error" })
     const head = id === undefined ? "" : `id: ${id}\n`
     res.write(`${head}event: ${event}\ndata: ${payload}\n\n`)
@@ -405,7 +405,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       lastSeq = seq
       lastJournal = snap.journal
       for (const res of clients) {
-        try { writeEvent(res, "reset", sseData(res, { seq })) } catch { clients.delete(res) }
+        try { writeEvent(res, "reset", () => sseData(res, { seq })) } catch { clients.delete(res) }
       }
       return
     }
@@ -434,7 +434,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (!clients.size) return
     const payload = journalOnly ? { seq, ids: [] as string[], views: [] as string[], journal: snap.journal } : { seq, ids, views: touched, journal: snap.journal }
     for (const res of clients) {
-      try { writeEvent(res, "changed", sseData(res, payload), seq) } catch { clients.delete(res) }
+      try { writeEvent(res, "changed", () => sseData(res, payload), seq) } catch { clients.delete(res) }
     }
     if (seq > prevSeq) pushCardEvents(prevSeq)
   }
@@ -1104,7 +1104,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const lastId = typeof last === "string" ? last : undefined
         const sameSeq = lastId !== undefined && lastId !== "" && Number(lastId) === current.seq && seenSeq === current.seq && seenHash !== current.hash
         const opening = Array.isArray(last) || sameSeq || (asked && (differs(lastId) || differs(after ?? undefined))) ? "reset" : "hello"
-        writeEvent(res, opening, sseData(res, { seq: current.seq }))
+        writeEvent(res, opening, () => sseData(res, { seq: current.seq }))
         return
       }
       return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
@@ -1196,7 +1196,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (chatKey !== pollState.chat) {
         pollState.chat = chatKey
         for (const res of clients) {
-          try { writeEvent(res, "changed", sseData(res, { seq: lastSeq, ids: [], views: [], journal: lastJournal, chat: true })) }
+          try { writeEvent(res, "changed", () => sseData(res, { seq: lastSeq, ids: [], views: [], journal: lastJournal, chat: true })) }
           catch { clients.delete(res) }
         }
       }
