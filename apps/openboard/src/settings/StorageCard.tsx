@@ -8,7 +8,7 @@ const hideHint = () => { try { return localStorage.getItem(HINT) === "hidden" } 
 const focusMode = () => queueMicrotask(() => document.getElementById("storage-mode")?.focus())
 
 export function StorageCard({ storage, onRefresh }: { storage: StorageSummary | null; onRefresh: () => void }) {
-  const { token } = useInstances()
+  const { token, active } = useInstances()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [live, setLive] = useState("")
@@ -34,7 +34,7 @@ export function StorageCard({ storage, onRefresh }: { storage: StorageSummary | 
     try {
       const headers = new Headers({ "Content-Type": "application/json" })
       if (token) headers.set("Authorization", `Bearer ${token}`)
-      const res = await fetch("/api/attachments/commit", { method: "POST", headers, body: JSON.stringify({ commit: !on, version: row.version }) })
+      const res = await fetch(`${active.baseUrl}/api/attachments/commit`, { method: "POST", headers, body: JSON.stringify({ commit: !on, version: row.version }) })
       const body = await res.json().catch(() => null) as Partial<StorageSummary> & { commit?: boolean; files?: number; backup?: string } | null
       if (!res.ok || !body || typeof body.commit !== "boolean") {
         setLive(res.status === 409 ? "Settings changed. Reload and try again." : "Couldn't update storage.")

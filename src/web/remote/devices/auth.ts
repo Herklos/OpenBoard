@@ -3,6 +3,7 @@ import { join } from "node:path"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { parseDeviceStore, readDevices, type DeviceAccess, type DeviceRecord } from "../devices.ts"
 import { LockHeld, readPrivateFile, withStateLock, writePrivateFileAtomic } from "../state.ts"
+import { deviceCorsHeaders } from "../cors/policy.ts"
 import { deviceState, LAST_SEEN_THROTTLE_MS, matchToken } from "./store.ts"
 
 const NO_STORE = { "Cache-Control": "no-store" }
@@ -39,13 +40,13 @@ function deviceAuth(record: DeviceRecord): AuthContext {
   }
 }
 
-function deny(res: ServerResponse, ctx: AuthCtx, error?: "revoked" | "expired"): undefined {
-  if (error) ctx.json(res, 401, { error }, NO_STORE)
+function deny(res: ServerResponse, ctx: AuthCtx, error?: "revoked" | "expired", extra?: Record<string, string>): undefined {
+  if (error) ctx.json(res, 401, { error }, extra ? { ...NO_STORE, ...extra } : NO_STORE)
   else ctx.empty(res, 401, NO_STORE)
   return undefined
 }
 
-function touchSeen(record: DeviceRecord, nowMs: number, ctx: AuthCtx, res: ServerResponse): boolean {
+function touchSeen(record: DeviceRecord, nowMs: number, ctx: AuthCtx, res: ServerResponse, reqOrigin: unknown): boolean {
   const seen = record.last_seen_at ? Date.parse(record.last_seen_at) : NaN
   const due = !record.last_seen_at || !Number.isFinite(seen) || nowMs - seen >= LAST_SEEN_THROTTLE_MS
   if (!due) return true
@@ -56,8 +57,8 @@ function touchSeen(record: DeviceRecord, nowMs: number, ctx: AuthCtx, res: Serve
       const current = store.devices.find((item) => item.id === record.id)
       if (!current) { deny(res, ctx); return false }
       const state = deviceState(current, nowMs)
-      if (state.status === "revoked") { deny(res, ctx, "revoked"); return false }
-      if (state.status === "expired") { deny(res, ctx, "expired"); return false }
+      if (state.status === "revoked") { deny(res, ctx, "revoked", deviceCorsHeaders(reqOrigin, current.origin)); return false }
+      if (state.status === "expired") { deny(res, ctx, "expired", deviceCorsHeaders(reqOrigin, current.origin)); return false }
       const at = current.last_seen_at ? Date.parse(current.last_seen_at) : NaN
       if (!current.last_seen_at || !Number.isFinite(at) || nowMs - at >= LAST_SEEN_THROTTLE_MS) {
         current.last_seen_at = new Date(nowMs).toISOString()
@@ -83,9 +84,9 @@ export function authenticateRequest(req: IncomingMessage, res: ServerResponse, c
     if (!record) return deny(res, ctx)
     const nowMs = Date.now()
     const state = deviceState(record, nowMs)
-    if (state.status === "revoked") return deny(res, ctx, "revoked")
-    if (state.status === "expired") return deny(res, ctx, "expired")
-    if (ctx.touch !== false && !touchSeen(record, nowMs, ctx, res)) return
+    if (state.status === "revoked") return deny(res, ctx, "revoked", deviceCorsHeaders(req.headers.origin, record.origin))
+    if (state.status === "expired") return deny(res, ctx, "expired", deviceCorsHeaders(req.headers.origin, record.origin))
+    if (ctx.touch !== false && !touchSeen(record, nowMs, ctx, res, req.headers.origin)) return
     return deviceAuth(record)
   }
   return deny(res, ctx)

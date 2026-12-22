@@ -14,7 +14,7 @@ import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
 import { useInstances } from "../../instances/context"
 import { canDecide, statusBadge } from "../../instances/store"
 import { AgentsToggle, GlobalAgentsRail } from "../../team/AgentsRail"
-import { toggleAgentsRailForWidth, useAgentsRail } from "../../team/rail-pref"
+import { readRailOpen, setAgentsRail, toggleAgentsRailForWidth, useAgentsRail } from "../../team/rail-pref"
 import { useRailAgents } from "../../team/use-rail-agents"
 import { useTheme, useViewport } from "../../theme"
 import { Dialog, Pill } from "../ui"
@@ -49,7 +49,8 @@ if (typeof window !== "undefined") {
       const searchInput = document.querySelector("[data-search] input") as HTMLInputElement | null
       const panel = shellKeys.live ? shellKeys.panel() : (queuedPanel ?? "")
       if (panel === "search" && searchInput?.value) return
-      if (panel) openPanel("")
+      if (panel) { openPanel(""); return }
+      if (window.innerWidth < 600 && readRailOpen()) { event.preventDefault(); setAgentsRail(false) }
       return
     }
     if (typing || mod || event.altKey) return
@@ -193,7 +194,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const fill = { flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column" } as const
   return (
     <div {...(hydrated ? { "data-testid": "app-shell" } : {})} className="shell" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: "100%", backgroundColor: colors.bg }}>
-      <header className="shell bar" style={barStyle}>
+      <header className="shell bar" style={barStyle} {...(rail.mode === "drawer" ? { inert: "" as unknown as boolean } : {})}>
         <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={compact || phone} />
         <button type="button" className="brand" aria-label="OpenBoard" onClick={() => go("/board")}>OpenBoard</button>
         {phone ? <div style={endRow}>{tools}<InstanceSwitcher compact iconOnly /></div> : (
@@ -223,7 +224,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           onHub={() => go("/agents")}
           onTogglePause={() => { void railData.togglePause() }}
         />
-        <main className="screen" data-dim="false" style={fill}><RestartStrip /><StallBanner /><div style={fill}>{children}</div></main>
+        <main className="screen" data-dim="false" style={fill} {...(rail.mode === "drawer" ? { inert: "" as unknown as boolean } : {})}><RestartStrip /><StallBanner /><div style={fill}>{children}</div></main>
       </div>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help" className="dialog" asSheet={false}>
         <div {...webAttrs({ className: "shortcuts" })}>
@@ -238,7 +239,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
       <AddInstanceDialog />
       {phone ? (
-        <nav className="bottom" data-bottom aria-label="Primary" style={{ display: "flex", paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingInline: space[2], borderTop: `1px solid ${colors.border}`, background: colors.surface1 }}>
+        <nav className="bottom" data-bottom aria-label="Primary" {...(rail.mode === "drawer" ? { inert: "" as unknown as boolean } : {})} style={{ display: "flex", paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingInline: space[2], borderTop: `1px solid ${colors.border}`, background: colors.surface1 }}>
           {tabRow(true)}
           <button type="button" ref={moreRef} aria-label="More" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((value) => !value)} onKeyDown={(event) => { if (!more || event.key !== "Escape") return; event.preventDefault(); event.stopPropagation(); setMore(false) }}>More</button>
           {more ? <div ref={moreMenuRef} role="menu" onKeyDown={onMoreKey} onBlur={(e) => { if (!moreMenuRef.current?.contains(e.relatedTarget as Node) && e.relatedTarget !== moreRef.current) setMore(false) }} style={{ position: "fixed", right: space[2], bottom: 56 + insets.bottom + space[2], zIndex: 30, display: "flex", flexDirection: "column", minWidth: 168, padding: space[1], borderRadius: 10, border: `1px solid ${colors.border}`, backgroundColor: colors.surface1, boxShadow: "0 8px 24px rgba(0,0,0,0.28)" }}>{([["Home", "/home"], ["Product", "/product/signals"], ["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => <button key={label} type="button" role="menuitemradio" tabIndex={-1} aria-checked={href === "/product/signals" ? pathname.startsWith("/product") : pathname === href} onClick={() => { setMore(false); router.push(href) }} style={{ flex: "0 0 auto", width: "100%", minWidth: 0, display: "flex", flexDirection: "row", alignItems: "center", justifyContent: "flex-start", minHeight: 36, font: "500 14px/20px var(--font-sans)", textAlign: "left", whiteSpace: "nowrap" }}>{label}</button>)}</div> : null}

@@ -11,7 +11,7 @@ const xBtn = (name: string, onClick: () => void) => (
 )
 
 export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingFile[]) => void; onBusy?: (up: boolean) => void }) {
-  const { token } = useInstances()
+  const { token, active } = useInstances()
   const [rows, setRows] = useState<PendingFile[]>([])
   const hostRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => { onChange(rows); onBusy?.(rows.some((row) => row.state === "up")) }, [rows])
@@ -33,7 +33,7 @@ export function ComposerFiles({ onChange, onBusy }: { onChange: (files: PendingF
     if (uploads.length) onBusy?.(true)
     setRows(working)
     for (const { file, id } of uploads) {
-      putFile(file, token).then((body) => {
+      putFile(file, token, active.baseUrl).then((body) => {
         setRows((prev) => finishPendingUpload(prev, id, { state: "done", sha256: body.sha256, bytes: file.size }))
       }).catch(() => {
         setRows((prev) => finishPendingUpload(prev, id, { state: "bad", note: "Upload failed" }))

@@ -24,7 +24,7 @@ export function openComposer(kind: KindId = "task") {
 }
 
 export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { client, token } = useInstances()
+  const { client, token, active } = useInstances()
   const { write } = useShellMeta()
   const [title, setTitle] = useState("")
   const [kind, setKind] = useState<KindId>("task")
@@ -71,12 +71,12 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
       }
       setParents(rows)
     })
-    fetch("/api/pulse", { signal: ctrl.signal, headers }).then((res) => res.json()).then((body: { domains?: { name?: string }[] }) => {
+    fetch(`${active.baseUrl}/api/pulse`, { signal: ctrl.signal, headers }).then((res) => res.json()).then((body: { domains?: { name?: string }[] }) => {
       const names = (body.domains ?? []).map((row) => row.name).filter((name): name is string => Boolean(name))
       if (names.length) setInstalled(names)
     }).catch(() => {})
     return () => ctrl.abort()
-  }, [open, client, token])
+  }, [open, client, token, active.baseUrl])
   if (!open) return null
   const row = kindById(kind)
   const value = (id: string) => kept[`${kind}:${id}`] ?? ""

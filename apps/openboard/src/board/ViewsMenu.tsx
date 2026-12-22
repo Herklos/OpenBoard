@@ -34,7 +34,7 @@ function storedQuery(): string {
 }
 
 export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query: string) => void }) {
-  const { client, token } = useInstances()
+  const { client, token, active } = useInstances()
   const [open, setOpen] = useState(false)
   const [saved, setSaved] = useState<Row[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -72,7 +72,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
     return (async () => {
       for (let i = 0, n = want || gone ? 100 : 40; i < n; i++) {
         try {
-          const body = await fetch("/api/views", hdr()).then((r) => {
+          const body = await fetch(`${active.baseUrl}/api/views`, hdr()).then((r) => {
             if (!r.ok) throw new Error()
             return r.json()
           }) as { saved?: Row[]; rev?: string }
@@ -105,7 +105,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   useEffect(() => {
     if (!token || !web()) return
     let stop = false
-    fetch("/api/snapshot", hdr()).then((r) => r.json()).then((body: { write?: boolean }) => {
+    fetch(`${active.baseUrl}/api/snapshot`, hdr()).then((r) => r.json()).then((body: { write?: boolean }) => {
       if (!stop && body.write !== true) setCanWrite(false)
     }).catch(() => { if (!stop) setCanWrite(false) })
     return () => { stop = true }
@@ -166,7 +166,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       if (local) { reveal(local.query); return }
       if (key.startsWith("board:")) {
         if (!token) return
-        fetch("/api/views", hdr()).then((r) => r.json()).then((body: { saved?: Row[] }) => {
+        fetch(`${active.baseUrl}/api/views`, hdr()).then((r) => r.json()).then((body: { saved?: Row[] }) => {
           if (stop || bootDefaultOnce.current) return
           if (filtersOn() || selectedWhileLoading.current) { bootDefaultOnce.current = true; return }
           const row = (body.saved ?? []).find((x) => `board:${x.name}` === key)

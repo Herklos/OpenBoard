@@ -34,10 +34,6 @@ export function baseUrlForHost(host: string): { baseUrl: string; https: boolean 
   return { baseUrl: `${local ? "http" : "https"}://${clean}`, https: !local }
 }
 
-export function isSameOrigin(a: string, b: string): boolean {
-  try { return new URL(a).origin === new URL(b).origin } catch { return false }
-}
-
 export function normalizeFingerprint(fp: unknown): string {
   return typeof fp === "string" ? fp.replace(/[^0-9a-f]/gi, "").toUpperCase() : ""
 }
@@ -74,7 +70,6 @@ export type PairError =
   | "host_not_allowed"
   | "fingerprint_mismatch"
   | "not_a_link"
-  | "cross_origin"
 
 export type PairStep =
   | { at: "enter"; error?: PairError }
@@ -91,5 +86,4 @@ export const PAIR_ERROR: Record<PairError, { copy: string; field: "code" | "host
   host_not_allowed: { copy: "The board doesn't accept this address.", field: "host" },
   not_a_link: { copy: "This isn't an OpenBoard pairing link.", field: "link" },
   fingerprint_mismatch: { copy: "This isn't the board you scanned.", field: "screen" },
-  cross_origin: { copy: "Browser security blocks cross-origin pairing. Open that board's own URL or pair from the OpenBoard mobile app.", field: "screen" },
 }

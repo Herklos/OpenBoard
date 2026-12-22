@@ -16,16 +16,16 @@ const ROWS = [
 type Payload = { steps?: { id?: string; done?: boolean }[]; done?: boolean; dismissed?: boolean }
 
 export function SetupCard({ write }: { write: boolean }) { const { theme } = useTheme()
-  const { client, token } = useInstances()
+  const { client, token, active } = useInstances()
   const [payload, setPayload] = useState<Payload | null>(null)
   const [hide, setHide] = useState(false)
   const load = () => { if (!token) return
-    fetch("/api/setup", { headers: { Authorization: `Bearer ${token}` } }).then((res) => res.json()).then((body: Payload) => setPayload(body)).catch(() => setPayload(null))
+    fetch(`${active.baseUrl}/api/setup`, { headers: { Authorization: `Bearer ${token}` } }).then((res) => res.json()).then((body: Payload) => setPayload(body)).catch(() => setPayload(null))
   }
   useEffect(() => { load()
     return subscribeBoardLive((event) => { if (event.type === "changed" || event.type === "reset" || event.type === "poll") load()
     })
-  }, [token])
+  }, [token, active.baseUrl])
   const doneOf = new Map((payload?.steps ?? []).map((step) => [step.id, step.done === true]))
   const count = ROWS.filter((row) => doneOf.get(row.id)).length
   if (hide || !payload || payload.dismissed) return null

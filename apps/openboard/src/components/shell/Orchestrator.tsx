@@ -20,7 +20,7 @@ type ChatPayload = {
 
 
 export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { client, token } = useInstances()
+  const { client, token, active } = useInstances()
   const { write } = useShellMeta()
   const [chat, setChat] = useState<ChatPayload>({})
   const [draft, setDraft] = useState("")
@@ -38,7 +38,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     let stop = false
     const load = () => {
       const seq = ++reqSeq.current
-      void fetch("/api/chat", { headers: { Authorization: `Bearer ${token}` } })
+      void fetch(`${active.baseUrl}/api/chat`, { headers: { Authorization: `Bearer ${token}` } })
         .then((res) => res.ok ? res.json() : null)
         .then((body) => {
           if (stop || !body || seq !== reqSeq.current) return
@@ -52,7 +52,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     load()
     const off = subscribeBoardLive(() => { if (!stop) load() })
     return () => { stop = true; off(); loadRef.current = () => {} }
-  }, [open, token])
+  }, [open, token, active.baseUrl])
   const messages = chat.messages ?? []
   const isReplying = replying(messages)
   useEffect(() => {
@@ -73,7 +73,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     setSending(true); setError(""); setSent("")
     postInFlight.current = true
     sendGen.current = reqSeq.current + 1
-    void fetch("/api/chat", {
+    void fetch(`${active.baseUrl}/api/chat`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ text }),

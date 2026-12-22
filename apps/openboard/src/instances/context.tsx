@@ -203,7 +203,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         if (changedEnded) saveRegistry(next)
         return next
       })
-      if (nextDelay !== null) scheduleRetry(nextDelay)
+      if (!stopAuth(error) && nextDelay !== null) scheduleRetry(nextDelay)
     }
     const stopAuth = (error: unknown) => {
       if (!(error instanceof ApiError)) return false

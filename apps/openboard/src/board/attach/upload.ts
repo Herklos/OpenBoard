@@ -1,12 +1,12 @@
 const auth = (token: string): Record<string, string> => (token ? { Authorization: `Bearer ${token}` } : {})
 export const errMsg = (reason: unknown) => reason instanceof Error ? reason.message : "request failed"
-export const attUrl = (sha: string) => `/api/attachment/${encodeURIComponent(sha)}`
-export const attGet = (sha: string, token: string) => fetch(attUrl(sha), { headers: auth(token) })
+export const attUrl = (sha: string, base = "") => `${base}/api/attachment/${encodeURIComponent(sha)}`
+export const attGet = (sha: string, token: string, base = "") => fetch(attUrl(sha, base), { headers: auth(token) })
 
-export function putFile(file: File, token: string): Promise<{ sha256: string }> {
+export function putFile(file: File, token: string, base = ""): Promise<{ sha256: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest(), fail = () => reject(new Error("upload"))
-    xhr.open("PUT", "/api/attachment")
+    xhr.open("PUT", `${base}/api/attachment`)
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`)
     xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name))
     xhr.onload = () => {
@@ -21,8 +21,8 @@ export function putFile(file: File, token: string): Promise<{ sha256: string }> 
   })
 }
 
-export function postDetach(id: string, sha: string, token: string): void {
-  void fetch("/api/action", {
+export function postDetach(id: string, sha: string, token: string, base = ""): void {
+  void fetch(`${base}/api/action`, {
     method: "POST", keepalive: true,
     headers: { "Content-Type": "application/json", ...auth(token) },
     body: JSON.stringify({ action: "detach", id, sha256: sha }),

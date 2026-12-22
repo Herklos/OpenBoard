@@ -1,5 +1,5 @@
 // `openboard init`: copies the plugin bundle and the templates into a project. Nothing here imports opencode.
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { parse } from "yaml"
@@ -133,8 +133,8 @@ export const sha = (b: string | Buffer) => createHash("sha256").update(b).digest
 
 /** Temp file in the same directory, fsync, rename, fsync of the directory: the target is whole or absent. */
 export function writeAtomic(path: string, data: string | Buffer) {
-  const tmp = `${path}.${process.pid}.tmp`
-  const fd = openSync(tmp, "w")
+  const tmp = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
+  const fd = openSync(tmp, "wx")
   try {
     if (typeof data === "string") writeSync(fd, data)
     else writeSync(fd, data)
