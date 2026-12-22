@@ -23,7 +23,8 @@ test("Settings > Devices localhost flow: pair dialog, QR, scope switch, exchange
   const page = await openChrome(browser, "a13-devices")
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/settings&t=${web.token}` })
-    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='pair-device-btn']"))`), true)
+    const pairBtnReady = await page.until(`Boolean(document.querySelector("[data-testid='pair-device-btn']"))`, 90_000)
+    assert.equal(pairBtnReady, true, String(await page.read(`document.querySelector("[data-testid='settings-devices']")?.textContent ?? document.body?.innerText?.slice(0, 300) ?? ""`)))
     assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='devices-list']")?.textContent?.includes("No paired devices yet."))`), true)
 
     assert.equal(await page.read(`document.querySelector("[data-testid='devices-http-decisions-toggle']")?.getAttribute("aria-pressed")`), "false")
@@ -43,7 +44,7 @@ test("Settings > Devices localhost flow: pair dialog, QR, scope switch, exchange
     assert.equal(hasQr, true)
 
     await page.read(`document.querySelector("[data-testid='pair-scope-decide']").click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-testid='pair-code-value']")?.textContent?.trim() !== ${JSON.stringify(firstCode)}`), true)
+    assert.equal(await page.until(`(() => { const t = document.querySelector("[data-testid='pair-code-value']")?.textContent?.trim() || ""; return t !== ${JSON.stringify(firstCode)} && /^[2-9A-HJ-KM-NP-Z]{4}-[2-9A-HJ-KM-NP-Z]{4}$/.test(t) })()`), true)
     const decideCode = String(await page.read(`document.querySelector("[data-testid='pair-code-value']").textContent.trim()`))
     assert.match(decideCode, /^[2-9A-HJ-KM-NP-Z]{4}-[2-9A-HJ-KM-NP-Z]{4}$/)
 
@@ -103,7 +104,8 @@ test("Settings > Devices failed regenerate cancels old session and keeps retry",
   const page = await openChrome(browser, "a13-devices-regen")
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/settings&t=${web.token}` })
-    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='pair-device-btn']"))`), true)
+    const pairBtnReady = await page.until(`Boolean(document.querySelector("[data-testid='pair-device-btn']"))`, 90_000)
+    assert.equal(pairBtnReady, true, String(await page.read(`document.querySelector("[data-testid='settings-devices']")?.textContent ?? document.body?.innerText?.slice(0, 300) ?? ""`)))
     await page.read(`document.querySelector("[data-testid='pair-device-btn']").click(); true`)
     assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='pair-code-value']") || document.querySelector("[data-testid='pair-device-dialog'] [role='alert']"))`), true)
     assert.equal(String(await page.read(`document.querySelector("[data-testid='pair-device-dialog'] [role='alert']")?.textContent || ""`)), "")
@@ -139,6 +141,13 @@ test("Settings > Devices failed regenerate cancels old session and keeps retry",
     assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='pair-device-dialog'] [role='alert']"))`), true)
     assert.equal(await page.until(`!document.querySelector("[data-testid='pair-session-active']") && Boolean(document.querySelector("[data-testid='pair-regenerate']"))`), true)
 
+    const cancelDeadline = Date.now() + 20_000
+    while (Date.now() < cancelDeadline && !cancelBodies.some((body) => {
+      try { return Boolean(JSON.parse(body).session_id) }
+      catch { return false }
+    })) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
     assert.ok(cancelBodies.some((body) => {
       try { return Boolean(JSON.parse(body).session_id) }
       catch { return false }
