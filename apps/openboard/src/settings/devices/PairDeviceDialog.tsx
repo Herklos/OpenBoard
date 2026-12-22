@@ -44,8 +44,7 @@ export function PairDeviceDialog({ open, onClose, onChanged }: PairDeviceDialogP
   const [error, setError] = useState("")
   const [copied, setCopied] = useState<"" | "code" | "link">("")
   const [nowMs, setNowMs] = useState(() => Date.now())
-  const sessionRef = useRef<PairStartResult | null>(null)
-  sessionRef.current = session
+  const liveSessionIdRef = useRef<string | null>(null)
   const reqIdRef = useRef(0)
 
   const startSession = useCallback(async (nextScope: DeviceAccess, nextAddress: string) => {
@@ -56,7 +55,11 @@ export function PairDeviceDialog({ open, onClose, onChanged }: PairDeviceDialogP
     try {
       const trimmed = nextAddress.trim()
       const res = await client.postPairStart(trimmed ? { access: nextScope, address: trimmed } : { access: nextScope })
-      if (reqId !== reqIdRef.current) return
+      if (reqId !== reqIdRef.current) {
+        void client.postPairCancel({ session_id: res.session_id }).catch(() => {})
+        return
+      }
+      liveSessionIdRef.current = res.session_id
       setSession(res)
       setNeedAddress(false)
       setNowMs(Date.now())
@@ -78,8 +81,9 @@ export function PairDeviceDialog({ open, onClose, onChanged }: PairDeviceDialogP
     setAddress("")
     return () => {
       reqIdRef.current++
-      const active = sessionRef.current
-      if (active) void client.postPairCancel({ session_id: active.session_id }).catch(() => {})
+      const activeId = liveSessionIdRef.current
+      liveSessionIdRef.current = null
+      if (activeId) void client.postPairCancel({ session_id: activeId }).catch(() => {})
       setSession(null)
       setError("")
       setCopied("")
@@ -109,10 +113,10 @@ export function PairDeviceDialog({ open, onClose, onChanged }: PairDeviceDialogP
   }, [session])
 
   const handleClose = () => {
-    const active = sessionRef.current
-    sessionRef.current = null
-    if (active && (!countdown || !countdown.expired)) {
-      void client.postPairCancel({ session_id: active.session_id }).catch(() => {})
+    const activeId = liveSessionIdRef.current
+    liveSessionIdRef.current = null
+    if (activeId) {
+      void client.postPairCancel({ session_id: activeId }).catch(() => {})
     }
     onChanged()
     onClose()
