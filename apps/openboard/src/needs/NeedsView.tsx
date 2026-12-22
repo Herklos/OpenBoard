@@ -116,7 +116,7 @@ export function NeedsView() {
         failed.push(entry.key)
         continue
       }
-      const ok = await data.runAction(latest.instanceId, needActionKey("approve", latest.item.id), buildApprovePayload(latest.item))
+      const ok = await data.runAction(latest.instanceId, needActionKey("approve", entry.item.id), buildApprovePayload(entry.item))
       if (!ok) failed.push(entry.key)
     }
     if (boardEpochRef.current === epoch) setPicked(failed)

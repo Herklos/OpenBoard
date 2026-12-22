@@ -250,6 +250,8 @@ test("bulk approve rechecks decide eligibility before each submission", () => {
   assert.match(approve, /scopedEntriesRef\.current\.find/)
   assert.match(approve, /decideModeOf\(latest\.instanceId\)/)
   assert.match(approve, /isBulkApprovable\(latest\.item\)/)
+  assert.match(approve, /buildApprovePayload\(entry\.item\)/)
+  assert.doesNotMatch(approve, /buildApprovePayload\(latest\.item\)/)
   const run = needs.slice(needs.indexOf("const run = "), needs.indexOf("const resolveClient"))
   assert.match(run, /await loadAllRef\.current/)
 })
@@ -364,4 +366,88 @@ test("mergeInstanceNeeds orders by sinceUtc when ageSeconds come from different 
     },
   ])
   assert.deepEqual(merged.items.map((entry) => entry.item.id), ["NEW", "OLD"])
+})
+
+test("syncNeedsSlice uses registry retry state for cached card read-only reason", () => {
+  const registry = makeInstance({ id: "hz", kind: "remote", status: "reconnecting", baseUrl: "https://hz.ts.net", host: "hz.ts.net", misses: 1 })
+  const failed: InstanceNeedsSlice = {
+    instance: { ...registry, status: "unreachable" },
+    writeMode: false,
+    items: [makeNeed("K-1")],
+    queued: [],
+    refused: [],
+    settled: null,
+    suggestions: null,
+    error: "Connection refused",
+  }
+  const synced = syncNeedsSlice(registry, failed)
+  assert.equal(synced.instance.status, "reconnecting")
+  assert.equal(synced.error, "Connection refused")
+  const merged = mergeInstanceNeeds([synced])
+  assert.equal(merged.items[0]?.decideMode, false)
+  assert.equal(merged.items[0]?.readOnlyReason, "reconnecting")
+})
+
+test("cancelled refresh does not report instance error after parent abort", async () => {
+  const remote = makeInstance({ id: "hz", name: "Hetzner", tag: "HZ", kind: "remote", baseUrl: "https://hz.ts.net", host: "hz.ts.net" })
+  const failures: string[] = []
+  const ctl = new AbortController()
+  let rejectSnap: ((error: unknown) => void) | null = null
+  const clients: Record<string, ApiClient> = {
+    hz: {
+      getSnapshot: async () => new Promise((_, reject) => { rejectSnap = reject }),
+      getInbox: async () => emptyInbox,
+      getInstance: async () => null,
+    } as unknown as ApiClient,
+  }
+  const pending = fetchMergedNeeds({
+    instances: [remote],
+    clientFor: (id) => clients[id] ?? null,
+    signal: ctl.signal,
+    tokenFor: () => "live-token",
+    onInstanceError: (id) => failures.push(id),
+  })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  ctl.abort()
+  rejectSnap?.(new ApiError("network", true, "Connection refused"))
+  await assert.rejects(() => pending)
+  assert.deepEqual(failures, [])
+})
+
+test("network failure on background board probes device status for revoked or expired", async () => {
+  const remote = makeInstance({ id: "hz", name: "Hetzner", tag: "HZ", kind: "remote", baseUrl: "https://hz.ts.net", host: "hz.ts.net" })
+  const failures: Array<{ id: string; kind?: string }> = []
+  const prev: InstanceNeedsSlice = {
+    instance: remote,
+    writeMode: false,
+    items: [makeNeed("K-1")],
+    queued: [],
+    refused: [],
+    settled: null,
+    suggestions: null,
+    error: null,
+  }
+  const clients: Record<string, ApiClient> = {
+    hz: {
+      getSnapshot: async () => { throw new ApiError("network", true, "Failed to fetch") },
+      getInbox: async () => emptyInbox,
+      getInstance: async () => null,
+      getSelfStatus: async () => { throw new ApiError("revoked", false, "Device revoked", 401) },
+    } as unknown as ApiClient,
+  }
+  const slices = await fetchMergedNeeds({
+    instances: [remote],
+    clientFor: (id) => clients[id] ?? null,
+    previousSlices: new Map([["hz", prev]]),
+    tokenFor: () => "live-token",
+    onInstanceError: (id, error) => failures.push({ id, kind: error instanceof ApiError ? error.kind : undefined }),
+  })
+  assert.equal(slices[0]?.instance.status, "revoked")
+  assert.equal(slices[0]?.instance.ended, "revoked")
+  assert.equal(slices[0]?.items.length, 0)
+  assert.deepEqual(failures, [{ id: "hz", kind: "revoked" }])
+  const merged = mergeInstanceNeeds(slices)
+  assert.equal(merged.items.length, 0)
+  assert.equal(merged.excluded[0]?.status, "revoked")
+  assert.equal(merged.excluded[0]?.actionLabel, "Pair again")
 })

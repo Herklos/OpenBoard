@@ -1,4 +1,5 @@
 import type { ApiClient, InboxItem, InstanceInfo, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
+import { isAuthStop } from "../instances/probe-helpers.ts"
 import { canDecide, mapStatusFromError, showsData, type BoardInstance, type InstanceStatus } from "../instances/store.ts"
 import { aborted, errMsg } from "../instances/recovery.ts"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, type RefusedItem } from "./model.ts"
@@ -235,7 +236,7 @@ export function filterMergedNeeds(items: MergedNeedEntry[], instanceFilter: stri
 
 export function syncNeedsSlice(instance: BoardInstance, existing?: InstanceNeedsSlice | null): InstanceNeedsSlice {
   if (!existing) return { instance, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error: null }
-  if (!existing.error || !showsData(instance.status) || existing.instance.status === instance.status) {
+  if (!existing.error || !showsData(instance.status) || !canDecide(instance.status) || existing.instance.status === instance.status) {
     return { ...existing, instance }
   }
   return {
@@ -295,11 +296,22 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         const client = await clientFor(instance.id, boardSignal)
         if (!client) return emptySlice(instance, "Instance is not connected.")
         const needsProbe = instance.kind === "remote"
-        const [snapshot, inbox, info] = await Promise.all([
-          client.getSnapshot({ signal: boardSignal }),
-          client.getInbox({ signal: boardSignal }),
-          needsProbe && typeof client.getInstance === "function" ? client.getInstance({ signal: boardSignal }).catch(() => null) : Promise.resolve(null),
-        ])
+        let snapshot: Awaited<ReturnType<ApiClient["getSnapshot"]>>
+        let inbox: Awaited<ReturnType<ApiClient["getInbox"]>>
+        let info: InstanceInfo | null
+        try {
+          ;[snapshot, inbox, info] = await Promise.all([
+            client.getSnapshot({ signal: boardSignal }),
+            client.getInbox({ signal: boardSignal }),
+            needsProbe && typeof client.getInstance === "function" ? client.getInstance({ signal: boardSignal }).catch(() => null) : Promise.resolve(null),
+          ])
+        } catch (reason: unknown) {
+          if (!aborted(reason) && !boardSignal.aborted && needsProbe && typeof client.getSelfStatus === "function" && !isAuthStop(reason)) {
+            try { await client.getSelfStatus({ signal: boardSignal }) }
+            catch (statusErr) { if (isAuthStop(statusErr)) throw statusErr }
+          }
+          throw reason
+        }
         if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
         if (staleCred()) return previousSlices?.get(instance.id) ?? emptySlice(instance)
         onInstanceOk?.(instance.id, info, requestToken)
@@ -316,7 +328,7 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         }
       }))
     } catch (reason: unknown) {
-      if (aborted(reason)) throw reason
+      if (aborted(reason) || signal?.aborted) throw aborted(reason) ? reason : Object.assign(new Error("aborted"), { kind: "aborted" })
       if (staleCred()) return publish(previousSlices?.get(instance.id) ?? emptySlice(instance))
       onInstanceError?.(instance.id, reason, requestToken)
       const mapped = mapStatusFromError(reason)
