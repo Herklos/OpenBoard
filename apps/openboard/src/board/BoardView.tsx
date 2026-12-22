@@ -6,6 +6,7 @@ import { Button, Card, Pill } from "../components/ui"
 import { useShellMeta } from "../components/shell/shell-meta"
 import { useInstances } from "../instances/context"
 import { useTheme, useViewport } from "../theme"
+import { ArchivedCardsStrip } from "./archive/ArchivedCardsStrip"
 import { BoardCardItem } from "./card/BoardCardItem"
 import { actionErrorMessage } from "./card-model"
 import { FilterPickerDialog } from "./FilterPickerDialog"
@@ -239,6 +240,9 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           ) : null}
         </View>
         <Text {...{ dataSet: { doneLine: "1" } }} style={meta}>{query.done === "7d" ? "Last 7 days" : query.done === "all" ? "All time" : doneLabel(query.done)}</Text>
+        <Pressable accessibilityRole="switch" accessibilityState={{ checked: query.archived }} aria-checked={query.archived} onPress={() => onQuery({ ...query, archived: !query.archived })}>
+          <Pill tone={query.archived ? "accent" : "neutral"}>{data?.archivedCount ? `Archived (${data.archivedCount})` : "Archived"}</Pill>
+        </Pressable>
         {data && data.offscreen.failed + data.offscreen.cancelled > 0 ? (
           <Pressable accessibilityRole="switch" accessibilityState={{ checked: off }} aria-checked={off} onPress={() => setOff((value) => !value)}>
             <Pill tone={off ? "danger" : "neutral"}>{`Off-screen ${data.offscreen.failed + data.offscreen.cancelled}`}</Pill>
@@ -271,7 +275,8 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           </View>
         </Card>
       ) : null}
-      {!loading && boardEmpty ? <Text style={meta}>No cards match these filters.</Text> : null}
+      {query.archived && data ? <ArchivedCardsStrip cards={data.archived ?? []} write={write} busyId={busyCard} onSelect={onSelect} onRestore={(id) => { setBusyCard(id); void client.postAction({ action: "unarchive_card", id }).then((res) => { if (res.status >= 400) setActionError(actionErrorMessage(res)); else refresh() }, (e: unknown) => setActionError(e instanceof Error ? e.message : "Could not restore card.")).finally(() => setBusyCard(null)) }} /> : null}
+      {!loading && boardEmpty && !query.archived ? <Text style={meta}>No cards match these filters.</Text> : null}
       {data && !isPhone && !boardEmpty ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flex: 1 }} contentContainerStyle={{ ...gap3, alignItems: "stretch" }}>
           {columns.map((column) => (

@@ -28,7 +28,7 @@ function seedPendingSpec(proj: { dir: string; log: string }, title: string): str
   }
 }
 
-async function pairRemoteToken(remotePort: number, pairToken: string, origin: string, access: "read" | "decide"): Promise<{ token: string; fingerprint: string }> {
+async function pairRemoteToken(remotePort: number, pairToken: string, origin: string, access: "read" | "decide"): Promise<{ id: string; token: string; fingerprint: string }> {
   const startRes = await fetch(`http://127.0.0.1:${remotePort}/api/pair/start`, {
     method: "POST",
     headers: { Authorization: `Bearer ${pairToken}`, "Content-Type": "application/json" },
@@ -39,11 +39,11 @@ async function pairRemoteToken(remotePort: number, pairToken: string, origin: st
   const redeemRes = await fetch(`http://127.0.0.1:${remotePort}/api/pair/exchange`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Origin: origin },
-    body: JSON.stringify({ code: started.code, device_name: "Chrome test browser", platform: "web", origin }),
+    body: JSON.stringify({ code: started.code, device_name: "Chrome test browser", platform: "web", origin, expected_fingerprint: started.fingerprint }),
   })
   assert.equal(redeemRes.status, 200)
-  const redeemed = await redeemRes.json() as { token: string; fingerprint?: string }
-  return { token: redeemed.token, fingerprint: redeemed.fingerprint || started.fingerprint }
+  const redeemed = await redeemRes.json() as { token: string; instance: { id: string } }
+  return { id: redeemed.instance.id, token: redeemed.token, fingerprint: started.fingerprint }
 }
 
 test("merged Needs me shows multi-instance items, instance filter chips, read-only over http reason, and revoked banner", async (t) => {
@@ -53,17 +53,21 @@ test("merged Needs me shows multi-instance items, instance filter chips, read-on
 
   const projA = tmpProject()
   const projB = tmpProject()
+  const projC = tmpProject()
   assert.equal(projA.cli(["init"]).code, 0)
   assert.equal(projB.cli(["init"]).code, 0)
+  assert.equal(projC.cli(["init"]).code, 0)
   const specA = seedPendingSpec(projA, "Local approval alpha")
   const specB = seedPendingSpec(projB, "Remote approval beta")
+  const specC = seedPendingSpec(projC, "Read box approval gamma")
 
   const webA = await startWeb({ root: projA.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => webA.close())
   const webB = await startWeb({ root: projB.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => webB.close())
+  const webC = await startWeb({ root: projC.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => webC.close())
 
   const originA = `http://127.0.0.1:${webA.port}`
   const pairedB = await pairRemoteToken(webB.port, webB.pairToken, originA, "decide")
-  const pairedRead = await pairRemoteToken(webB.port, webB.pairToken, originA, "read")
+  const pairedRead = await pairRemoteToken(webC.port, webC.pairToken, originA, "read")
 
   const page = await attachChromePage(chrome, "a12-merged-needs")
   const session = await openChromeSession(page.webSocketDebuggerUrl, page.close)
@@ -75,11 +79,11 @@ test("merged Needs me shows multi-instance items, instance filter chips, read-on
     assert.fail(`Initial needs page did not show Local approval alpha: ${diag}`)
   }
 
-  const regPayload = {
-    activeId: "local",
-    remotes: [
+  const idB = pairedB.id
+  const idC = pairedRead.id
+  const remotes = [
       {
-        id: "lp",
+        id: idB,
         name: "Laptop",
         tag: "LP",
         kind: "remote",
@@ -93,12 +97,12 @@ test("merged Needs me shows multi-instance items, instance filter chips, read-on
         misses: 0,
       },
       {
-        id: "ro",
+        id: idC,
         name: "Read box",
         tag: "RB",
         kind: "remote",
-        baseUrl: `http://127.0.0.1:${webB.port}`,
-        host: `127.0.0.1:${webB.port}`,
+        baseUrl: `http://127.0.0.1:${webC.port}`,
+        host: `127.0.0.1:${webC.port}`,
         https: false,
         scope: "read",
         allowHttpDecisions: true,
@@ -106,30 +110,32 @@ test("merged Needs me shows multi-instance items, instance filter chips, read-on
         fingerprint: pairedRead.fingerprint,
         misses: 0,
       },
-      {
-        id: "nuc",
-        name: "Old NUC",
-        tag: "NC",
-        kind: "remote",
-        baseUrl: "http://127.0.0.1:9",
-        host: "127.0.0.1:9",
-        https: false,
-        scope: "decide",
-        allowHttpDecisions: false,
-        version: "0.12.6",
-        misses: 0,
-        ended: "revoked",
-      },
-    ],
-    tokens: { lp: pairedB.token, ro: pairedRead.token, nuc: "obd_dead" },
+    {
+      id: "nuc",
+      name: "Old NUC",
+      tag: "NC",
+      kind: "remote",
+      baseUrl: "http://127.0.0.1:9",
+      host: "127.0.0.1:9",
+      https: false,
+      scope: "decide",
+      allowHttpDecisions: false,
+      version: "0.12.6",
+      misses: 0,
+    },
+  ]
+  const credentials = {
+    [idB]: { token: pairedB.token, baseUrl: `http://127.0.0.1:${webB.port}`, fingerprint: pairedB.fingerprint },
+    [idC]: { token: pairedRead.token, baseUrl: `http://127.0.0.1:${webC.port}`, fingerprint: pairedRead.fingerprint },
+    nuc: { token: "obd_dead", baseUrl: "http://127.0.0.1:9", fingerprint: "", ended: "revoked" },
   }
 
-  await session.read(`localStorage.setItem("ob.instances.v1", ${JSON.stringify(JSON.stringify(regPayload))})`)
+  await session.read(`localStorage.setItem("ob.instances.v1", ${JSON.stringify(JSON.stringify({ remotes }))}); sessionStorage.setItem("ob.instance.tokens.v1", ${JSON.stringify(JSON.stringify(credentials))})`)
   await session.send("Page.navigate", { url: `${originA}/#t=${webA.token}&screen=needs` })
 
   const mergedLoaded = await waitForMounted(
     session,
-    `document.body.innerText.includes("Needs me") && document.body.innerText.includes("Local approval alpha") && document.body.innerText.includes("Remote approval beta") && document.body.innerText.includes("Read-only · reached over http")`,
+    `document.body.innerText.includes("Needs me") && document.body.innerText.includes("Local approval alpha") && document.body.innerText.includes("Remote approval beta") && document.body.innerText.includes("Read box approval gamma") && document.body.innerText.includes("Read-only · reached over http")`,
     { timeout: 20_000 },
   )
   if (!mergedLoaded) {
@@ -141,13 +147,13 @@ test("merged Needs me shows multi-instance items, instance filter chips, read-on
     text: document.body.innerText,
     hasChips: Boolean(document.querySelector('[data-testid="instance-filter-chips"]')),
     hasAllChip: Boolean(document.querySelector('[data-testid="instance-chip-all"]')),
-    hasLpChip: Boolean(document.querySelector('[data-testid="instance-chip-lp"]')),
+    hasLpChip: Boolean(document.querySelector('[data-testid="instance-chip-${idB}"]')),
     hasRevokedBanner: Boolean(document.querySelector('[data-testid="excluded-instance-nuc"]')),
     localActions: document.querySelectorAll('[data-testid="need-local-${specA}"] [data-need-action]').length,
-    remoteActions: document.querySelectorAll('[data-testid="need-lp-${specB}"] [data-need-action], [data-testid="need-ro-${specB}"] [data-need-action]').length,
+    remoteActions: document.querySelectorAll('[data-testid="need-${idB}-${specB}"] [data-need-action], [data-testid="need-${idC}-${specC}"] [data-need-action]').length,
     remoteReadonly: [
-      document.querySelector('[data-testid="need-readonly-lp-${specB}"]')?.textContent || "",
-      document.querySelector('[data-testid="need-readonly-ro-${specB}"]')?.textContent || "",
+      document.querySelector('[data-testid="need-readonly-${idB}-${specB}"]')?.textContent || "",
+      document.querySelector('[data-testid="need-readonly-${idC}-${specC}"]')?.textContent || "",
     ],
   })`)) as {
     text: string
@@ -173,7 +179,7 @@ test("merged Needs me shows multi-instance items, instance filter chips, read-on
   assert.ok(state.remoteReadonly.includes("Read-only · read-only access"), `expected scope read-only reason, got ${JSON.stringify(state.remoteReadonly)}`)
 
   // Filter by Laptop chip -> shows only Remote approval beta + instance read-only banner
-  await session.read(`document.querySelector('[data-testid="instance-chip-lp"]').click()`)
+  await session.read(`document.querySelector('[data-testid="instance-chip-${idB}"]').click()`)
   assert.equal(
     await waitForMounted(
       session,

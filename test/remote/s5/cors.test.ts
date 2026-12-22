@@ -7,6 +7,7 @@ import { loadConfig } from "../../../src/config.ts"
 import { pendingHash } from "../../../src/inbox.ts"
 import { Board, stepLabel } from "../../../src/store.ts"
 import { addDevice } from "../../../src/web/remote/devices.ts"
+import { revokeDeviceById } from "../../../src/web/remote/devices/store.ts"
 import { startWeb } from "../../../src/web/server.ts"
 import { shellLeaseRegistry, tmpProject } from "../../helpers.ts"
 
@@ -268,12 +269,20 @@ test("S5 CORS: cross-origin web pairing preflight and exchange binds origin for 
       body: JSON.stringify({ access: "decide" }),
     })
     assert.equal(started.status, 200, started.body)
-    const { code } = JSON.parse(started.body) as { code: string }
+    const { code, fingerprint } = JSON.parse(started.body) as { code: string; fingerprint: string }
+
+    const missingFp = await call(env.port, "/api/pair/exchange", {
+      method: "POST",
+      headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A }),
+    })
+    assert.equal(missingFp.status, 400)
+    assert.equal(missingFp.headers["access-control-allow-origin"], ORIGIN_A)
 
     const mismatch = await call(env.port, "/api/pair/exchange", {
       method: "POST",
       headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
-      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_B }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_B, expected_fingerprint: fingerprint }),
     })
     assert.equal(mismatch.status, 400)
     assert.equal(mismatch.headers["access-control-allow-origin"], ORIGIN_A)
@@ -281,7 +290,7 @@ test("S5 CORS: cross-origin web pairing preflight and exchange binds origin for 
     const exchanged = await call(env.port, "/api/pair/exchange", {
       method: "POST",
       headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
-      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A, expected_fingerprint: fingerprint }),
     })
     assert.equal(exchanged.status, 200, exchanged.body)
     assert.equal(exchanged.headers["access-control-allow-origin"], ORIGIN_A)
@@ -294,5 +303,84 @@ test("S5 CORS: cross-origin web pairing preflight and exchange binds origin for 
     assert.equal(apiRes.headers["access-control-allow-origin"], ORIGIN_A)
   } finally {
     await env.done()
+  }
+})
+
+test("revoked origin is denied board preflight but can read terminal status via self/status and preview pair identity", async () => {
+  const s = await setup()
+  try {
+    const dev = await addDevice(s.dir, { name: "RevokedWeb", platform: "web", access: "decide", origin: ORIGIN_A }, { stateDir: s.stateDir })
+    await revokeDeviceById(s.dir, dev.device.id, { stateDir: s.stateDir })
+
+    const boardPre = await call(s.port, "/api/board", {
+      method: "OPTIONS",
+      headers: { host: TS_HOST, "x-openboard-proxy": PROXY, "x-forwarded-proto": "https", origin: ORIGIN_A, "access-control-request-method": "GET" },
+    })
+    assert.equal(boardPre.status, 403)
+
+    const statusPre = await call(s.port, "/api/devices/self/status", {
+      method: "OPTIONS",
+      headers: { host: TS_HOST, "x-openboard-proxy": PROXY, "x-forwarded-proto": "https", origin: ORIGIN_A, "access-control-request-method": "GET" },
+    })
+    assert.equal(statusPre.status, 204)
+    assert.equal(statusPre.headers["access-control-allow-origin"], ORIGIN_A)
+
+    const statusRes = await call(s.port, "/api/devices/self/status", {
+      method: "GET",
+      headers: { host: TS_HOST, "x-openboard-proxy": PROXY, "x-forwarded-proto": "https", origin: ORIGIN_A, authorization: `Bearer ${dev.token}` },
+    })
+    assert.equal(statusRes.status, 401)
+    assert.equal(statusRes.headers["access-control-allow-origin"], ORIGIN_A)
+    assert.deepEqual(JSON.parse(statusRes.body), { error: "revoked" })
+
+    const idRes = await call(s.port, "/api/pair/identity", {
+      method: "GET",
+      headers: httpsHeaders(ORIGIN_A),
+    })
+    assert.equal(idRes.status, 200)
+    assert.equal(idRes.headers["access-control-allow-origin"], ORIGIN_A)
+    const idBody = JSON.parse(idRes.body) as { id: string; fingerprint: string }
+    assert.ok(idBody.id && idBody.fingerprint.length === 64)
+  } finally {
+    await s.done()
+  }
+})
+
+test("pair/exchange rejects mismatched expected_fingerprint without consuming code and identity preview has separate rate budget", async () => {
+  const s = await setup()
+  try {
+    const started = await call(s.port, "/api/pair/start", {
+      method: "POST",
+      headers: { Host: `127.0.0.1:${s.port}`, Authorization: `Bearer ${s.pairToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ access: "decide" }),
+    })
+    assert.equal(started.status, 200, started.body)
+    const { code, fingerprint } = JSON.parse(started.body) as { code: string; fingerprint: string }
+
+    // Exhaust identity preview rate limit (15+)
+    let hit429 = false
+    for (let i = 0; i < 20; i++) {
+      const r = await call(s.port, "/api/pair/identity", { method: "GET", headers: httpsHeaders(ORIGIN_A) })
+      if (r.status === 429) { hit429 = true; break }
+    }
+    assert.equal(hit429, true)
+
+    // Mismatched expected_fingerprint returns 409 without consuming the code
+    const badFp = await call(s.port, "/api/pair/exchange", {
+      method: "POST",
+      headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A, expected_fingerprint: "0".repeat(64) }),
+    })
+    assert.equal(badFp.status, 409)
+
+    // Real fingerprint still succeeds on the same code even after identity preview hit 429
+    const goodFp = await call(s.port, "/api/pair/exchange", {
+      method: "POST",
+      headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A, expected_fingerprint: fingerprint }),
+    })
+    assert.equal(goodFp.status, 200, goodFp.body)
+  } finally {
+    await s.done()
   }
 })

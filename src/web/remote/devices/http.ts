@@ -4,7 +4,7 @@ import { canonicalOrigin, deviceCorsHeaders } from "../cors/policy.ts"
 import { isLocalRequest } from "../host.ts"
 import { blockDeviceExchange } from "../policy/http.ts"
 import { LockHeld, PostRenameSyncError } from "../state.ts"
-import { listDevices, revokeDeviceById, revokeDeviceByToken } from "./store.ts"
+import { checkDeviceTokenStatus, listDevices, revokeDeviceById, revokeDeviceByToken } from "./store.ts"
 
 const NO_STORE = { "Cache-Control": "no-store" }
 const BODY_MAX = 4096
@@ -119,6 +119,30 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
     catch (err) { routeError(res, ctx, err) }
     return true
   }
+  const selfOriginAllowed = (rawOrigin: unknown, site: unknown, host: string, deviceOrigin: string | undefined): boolean => {
+    if (rawOrigin === undefined) return site === undefined || site === "same-origin" || site === "none"
+    const origin = canonicalOrigin(rawOrigin)
+    if (!origin) return false
+    const paired = canonicalOrigin(deviceOrigin)
+    if (paired && origin === paired) return site === undefined || site === "same-origin" || site === "same-site" || site === "cross-site" || site === "none"
+    if (host && (origin === `http://${host}` || origin === `https://${host}`)) return site === undefined || site === "same-origin" || site === "none"
+    return false
+  }
+  if (path === "/api/devices/self/status") {
+    if (method !== "GET" && method !== "HEAD") { ctx.empty(res, 405, { ...NO_STORE, Allow: "GET, HEAD" }); return true }
+    if (tooManyHeaders(req)) { ctx.empty(res, 431, NO_STORE); return true }
+    const header = bearer(req)
+    const token = header.startsWith("Bearer obd_") ? header.slice("Bearer ".length) : ""
+    if (!token || /\s/.test(token) || header.length > 256) { ctx.empty(res, 401, NO_STORE); return true }
+    const rawOrigin = req.headers.origin, site = req.headers["sec-fetch-site"], host = typeof req.headers.host === "string" ? req.headers.host : ""
+    const result = checkDeviceTokenStatus(ctx.root, token, { stateDir: ctx.stateDir, allowOrigin: (d) => selfOriginAllowed(rawOrigin, site, host, d) })
+    if (result.status === "unauthorized") { ctx.empty(res, 401, NO_STORE); return true }
+    if (result.status === "forbidden") { ctx.empty(res, 403, NO_STORE); return true }
+    const hdrs = { ...NO_STORE, ...deviceCorsHeaders(rawOrigin, result.origin) }
+    if (result.status === "revoked" || result.status === "expired") { ctx.json(res, 401, { error: result.status }, hdrs); return true }
+    ctx.json(res, 200, { status: "active", id: result.id, access: result.access }, hdrs)
+    return true
+  }
   if (path === "/api/devices/self/revoke") {
     if (method !== "POST") { ctx.empty(res, 405, { ...NO_STORE, Allow: "POST" }); return true }
     if (tooManyHeaders(req)) { ctx.empty(res, 431, NO_STORE); return true }
@@ -128,26 +152,16 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
         const token = header.startsWith("Bearer obd_") ? header.slice("Bearer ".length) : ""
         if (!token || /\s/.test(token) || header.length > 256) { ctx.empty(res, 401, NO_STORE); return }
         if (!await limitedBody(req, res, ctx)) return
-        const rawOrigin = req.headers.origin
-        const site = req.headers["sec-fetch-site"]
+        const rawOrigin = req.headers.origin, site = req.headers["sec-fetch-site"], host = typeof req.headers.host === "string" ? req.headers.host : ""
         const result = await revokeDeviceByToken(ctx.root, token, {
           stateDir: ctx.stateDir,
-          allowOrigin: (deviceOrigin) => {
-            if (rawOrigin === undefined) return site === undefined || site === "same-origin" || site === "none"
-            const origin = canonicalOrigin(rawOrigin)
-            if (!origin) return false
-            const paired = canonicalOrigin(deviceOrigin)
-            if (paired && origin === paired) return site === undefined || site === "same-origin" || site === "same-site" || site === "cross-site" || site === "none"
-            const host = typeof req.headers.host === "string" ? req.headers.host : ""
-            if (host && (origin === `http://${host}` || origin === `https://${host}`)) return site === undefined || site === "same-origin" || site === "none"
-            return false
-          },
+          allowOrigin: (d) => selfOriginAllowed(rawOrigin, site, host, d),
         })
         if (result.status === "unauthorized") return ctx.empty(res, 401, NO_STORE)
-        if (result.status === "revoked") return ctx.json(res, 401, { error: "revoked" }, NO_STORE)
-        if (result.status === "expired") return ctx.json(res, 401, { error: "expired" }, NO_STORE)
         if (result.status === "forbidden") return ctx.empty(res, 403, NO_STORE)
-        ctx.json(res, 200, { revoked: true, id: result.id }, { ...NO_STORE, ...deviceCorsHeaders(rawOrigin, result.origin) })
+        const hdrs = { ...NO_STORE, ...deviceCorsHeaders(rawOrigin, result.origin) }
+        if (result.status === "revoked" || result.status === "expired") return ctx.json(res, 401, { error: result.status }, hdrs)
+        ctx.json(res, 200, { revoked: true, id: result.id }, hdrs)
         ctx.onRevoke?.(result.id)
       } catch (err) { routeError(res, ctx, err) }
     })()

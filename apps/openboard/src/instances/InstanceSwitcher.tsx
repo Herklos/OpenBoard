@@ -10,7 +10,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
   const { colors, space } = theme
   const { instances, active, status, switchInstance, removeInstance, setAddOpen } = useInstances()
   const [open, setOpen] = useState(false)
-  const [removeFail, setRemoveFail] = useState<{ id: string; msg: string } | null>(null)
+  const [removeFail, setRemoveFail] = useState<{ id: string; msg: string; failedToken?: string } | null>(null)
   const badge = statusBadge(status)
 
   useEffect(() => {
@@ -77,7 +77,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
                   <Pressable
                     role="button"
                     aria-label={`Remove ${item.name}`}
-                    onPress={() => { setRemoveFail(null); void removeInstance(item.id).then((r) => { if (!r.ok && r.error) setRemoveFail({ id: item.id, msg: r.error }) }) }}
+                    onPress={() => { setRemoveFail(null); void removeInstance(item.id).then((r) => { if (!r.ok && r.error) setRemoveFail({ id: item.id, msg: r.error, failedToken: r.failedToken }) }) }}
                     style={{ minWidth: 34, minHeight: 34, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
                   >
                     <Text style={{ color: colors.ink3, fontSize: 16 }}>×</Text>
@@ -89,7 +89,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
           {removeFail ? (
             <View role="alert" testID="instance-remove-error" style={{ gap: 6, padding: 8, borderRadius: 8, backgroundColor: colors.surface2 }}>
               <Text style={{ color: colors.danger, fontSize: 12 }}>{removeFail.msg}</Text>
-              <Pressable role="button" onPress={() => { const id = removeFail.id; setRemoveFail(null); void removeInstance(id, true) }}>
+              <Pressable role="button" onPress={() => { const { id, failedToken } = removeFail; setRemoveFail(null); void removeInstance(id, true, failedToken) }}>
                 <Text style={{ color: colors.accent, fontSize: 12, fontWeight: "600" }}>Remove locally anyway</Text>
               </Pressable>
             </View>

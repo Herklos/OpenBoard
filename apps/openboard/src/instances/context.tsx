@@ -1,54 +1,35 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { ApiError, subscribeLive, type ApiClient, type InstanceInfo } from "@openboard/api"
+import { ApiError, subscribeLive, type ApiClient } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
 import { setRailStorage } from "../team/rail-pref"
-import { platformStorage } from "./kv-storage"
+import { platformStorage, tokenStorage } from "./kv-storage"
+import { normalizeFingerprint } from "./pairing"
+import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isEndedError, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
+import { useInstanceAccess, type InstanceAccess } from "./use-instance-access"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
-import {
-  addRemoteInstance,
-  createRegistry,
-  loadRegistry,
-  removeRemoteInstance,
-  saveRegistry,
-  setRegistryStorage,
-  switchActiveInstance,
-  type InstanceRegistry,
-} from "./registry"
-import {
-  applyInstanceFailure,
-  applyInstanceProbe,
-  createLocalClient,
-  createRemoteClient,
-  mapStatusFromError,
-  nextTryMs,
-  onFailure,
-  APP_VERSION,
-  stateOf,
-  type BoardInstance,
-  type InstanceMeta,
-  type InstanceStatus,
-} from "./store"
+import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, removeRemoteInstance, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
+import { APP_VERSION, createLocalClient, createProbeClient, createRemoteClient, createUnverifiedClient, mapStatusFromError, nextTryMs, onFailure, stateOf, type BoardInstance, type InstanceMeta, type InstanceStatus } from "./store"
 
 export type InstancesValue = {
   instances: BoardInstance[]
   active: BoardInstance
   status: InstanceStatus
+  generation: number
   client: ApiClient
   token: string
   booted: boolean
+  sessionBooted: boolean
   redirectPath: string | null
   addOpen: boolean
   setAddOpen: (open: boolean) => void
   switchInstance: (id: string) => void
-  addInstance: (meta: InstanceMeta, token: string) => void
-  removeInstance: (id: string, force?: boolean) => Promise<{ ok: boolean; error?: string }>
+  addInstance: (meta: InstanceMeta, token: string, force?: boolean) => Promise<{ ok: boolean; error?: string; warning?: string }>
+  removeInstance: (id: string, force?: boolean, expectedToken?: string) => Promise<{ ok: boolean; error?: string; failedToken?: string }>
   retry: () => void
-  clientFor: (id: string) => ApiClient | null
-  reportInstanceOk: (id: string, info?: InstanceInfo | null) => void
-  reportInstanceError: (id: string, error: unknown) => void
-}
+} & InstanceAccess
 
 setRegistryStorage(platformStorage)
+setTokenStorage(tokenStorage)
 setRailStorage(platformStorage)
 
 const InstancesContext = createContext<InstancesValue | null>(null)
@@ -60,11 +41,25 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const [registry, setRegistry] = useState<InstanceRegistry>(() => createRegistry(""))
   const [addOpen, setAddOpen] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
+  const [generation, setGeneration] = useState(0)
+  const [verifiedConnKey, setVerifiedConnKey] = useState<string | null>(null)
   const localVersionRef = useRef(APP_VERSION)
   const registryRef = useRef(registry)
-  registryRef.current = registry
-  const bootTokenRef = useRef(boot.token)
-  bootTokenRef.current = boot.token
+  const opQueueRef = useRef<Promise<unknown>>(Promise.resolve())
+
+  const runSerialized = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
+    const next = opQueueRef.current.catch(() => undefined).then(fn)
+    opQueueRef.current = next
+    return next
+  }, [])
+
+  const commitRegistry = useCallback((updater: (cur: InstanceRegistry) => InstanceRegistry, persistOpts?: Parameters<typeof saveRegistry>[3]): InstanceRegistry => {
+    const next = updater(registryRef.current)
+    if (persistOpts) saveRegistry(next, undefined, undefined, persistOpts)
+    registryRef.current = next
+    setRegistry(next)
+    return next
+  }, [])
 
   useLayoutEffect(() => {
     const next = bootWebSession()
@@ -72,9 +67,19 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     setBooted(true)
     const loaded = loadRegistry("")
     if (!next.token && loaded.activeId === "local") {
-      loaded.items = loaded.items.map((item) => item.id === "local" ? { ...item, status: "expired", error: undefined } : item)
+      loaded.items = loaded.items.map((item) => item.id === "local" ? { ...item, status: "expired", error: "This link has expired" } : item)
     }
+    registryRef.current = loaded
     setRegistry(loaded)
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === REGISTRY_STORAGE_KEY) commitRegistry((prev) => reconcileSharedRemotes(prev))
+    }
+    window.addEventListener("storage", onStorage)
+    return () => window.removeEventListener("storage", onStorage)
   }, [])
 
   const active = useMemo(
@@ -82,109 +87,96 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     [registry],
   )
   const activeToken = active.kind === "local" ? boot.token : (registry.tokens[active.id] ?? "")
+  const terminal = active.status === "revoked" || active.status === "expired"
+  const connKey = `${active.id}:${active.baseUrl}:${activeToken}:${terminal ? "end" : "ok"}`
+  const activationKey = `${connKey}#${generation}`
+  const prevConnRef = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (!booted) return
+    if (prevConnRef.current === null) { prevConnRef.current = connKey; return }
+    if (prevConnRef.current !== connKey) {
+      prevConnRef.current = connKey
+      noteShellWrite(false)
+      noteRecoveryToken("")
+      setVerifiedConnKey(null)
+      setGeneration((g) => g + 1)
+    }
+  }, [booted, connKey])
+
+  const remoteVerified = active.kind === "local" || verifiedConnKey === activationKey
+  const effectiveToken = remoteVerified ? activeToken : ""
+  const effectiveBooted = booted && remoteVerified
   const client = useMemo(
-    () => active.kind === "local" ? createLocalClient("", activeToken) : createRemoteClient(active.baseUrl, activeToken),
-    [active.kind, active.baseUrl, activeToken],
+    () => active.kind === "local" ? createLocalClient("", activeToken) : remoteVerified ? createRemoteClient(active.baseUrl, activeToken) : createUnverifiedClient(active.baseUrl),
+    [active.kind, active.baseUrl, activeToken, remoteVerified],
   )
 
   const updateInstance = useCallback((targetId: string, patch: Partial<BoardInstance>, persist = false) => {
-    setRegistry((prev) => {
-      const next: InstanceRegistry = {
-        ...prev,
-        items: prev.items.map((item) => item.id === targetId ? { ...item, ...patch } : item),
-      }
-      if (persist) saveRegistry(next)
-      return next
-    })
-  }, [])
+    commitRegistry((prev) => ({ ...prev, items: prev.items.map((item) => item.id === targetId ? { ...item, ...patch } : item) }), persist ? { upsertId: targetId } : undefined)
+  }, [commitRegistry])
 
+  const access = useInstanceAccess({ registryRef, bootToken: boot.token, versionRef: localVersionRef, commitRegistry, updateInstance })
   const switchInstance = useCallback((id: string) => {
-    setRegistry((prev) => {
-      const next = switchActiveInstance(prev, id)
-      saveRegistry(next)
-      return next
-    })
-  }, [])
+    setVerifiedConnKey(null)
+    noteRecoveryToken("")
+    const next = commitRegistry((prev) => switchActiveInstance(prev, id))
+    saveActiveInstanceId(next.activeId)
+  }, [commitRegistry])
 
-  const addInstance = useCallback((meta: InstanceMeta, token: string) => {
-    setRegistry((prev) => {
-      const next = addRemoteInstance(prev, meta, token)
-      saveRegistry(next)
-      return next
-    })
-  }, [])
-
-  const removeInstance = useCallback(async (id: string, force = false): Promise<{ ok: boolean; error?: string }> => {
-    if (id === "local") return { ok: false, error: "Cannot remove local board." }
-    const target = registry.items.find((i) => i.id === id)
-    const tok = registry.tokens[id]
-    if (target && tok && !force) {
-      try {
-        await createRemoteClient(target.baseUrl, tok).revokeSelf()
-      } catch (error) {
-        const status = error instanceof ApiError ? error.status : undefined
-        if (status !== 401) {
-          return { ok: false, error: "Could not revoke device on server. Retry or remove locally." }
+  const addInstance = useCallback((meta: InstanceMeta, token: string, force = false): Promise<{ ok: boolean; error?: string; warning?: string }> => {
+    if (!meta.id || meta.id === "local" || !token) return Promise.resolve({ ok: false, error: "Invalid instance response." })
+    return runSerialized(async () => {
+      const cur = registryRef.current
+      const existing = cur.items.find((i) => i.id === meta.id)
+      const oldToken = cur.tokens[meta.id]
+      if (existing) {
+        const oldFp = normalizeFingerprint(existing.fingerprint), newFp = normalizeFingerprint(meta.fingerprint)
+        if (oldFp && newFp && oldFp !== newFp) {
+          try { await createProbeClient(meta.baseUrl, token).postRevokeSelf() } catch { /* best-effort */ }
+          return { ok: false, error: "Board fingerprint does not match the saved instance." }
         }
       }
-    }
-    setRegistry((prev) => {
-      const next = removeRemoteInstance(prev, id)
-      saveRegistry(next)
-      return next
+      try { commitRegistry((prev) => addRemoteInstance(prev, meta, token), { upsertId: meta.id, strictTokens: true }) }
+      catch {
+        try { await createProbeClient(meta.baseUrl, token).postRevokeSelf() } catch { /* best-effort */ }
+        return { ok: false, error: "Could not securely store device credential." }
+      }
+      let warning: string | undefined
+      if (existing && oldToken && oldToken !== token && !force) {
+        const oldOk = await verifyRemoteIdentity(existing.baseUrl, existing.id, normalizeFingerprint(existing.fingerprint)).catch(() => false)
+        if (!oldOk) warning = "Paired new device, but could not verify the previous endpoint to revoke the old credential."
+        else {
+          try { await createProbeClient(existing.baseUrl, oldToken).postRevokeSelf() }
+          catch (err) { if (!isEndedError(err)) warning = "Paired new device, but could not revoke the previous device credential on the server." }
+        }
+        if (warning) updateInstance(meta.id, { error: warning })
+      }
+      return warning ? { ok: true, warning } : { ok: true }
     })
-    return { ok: true }
-  }, [registry])
+  }, [commitRegistry, runSerialized, updateInstance])
 
-  const clientFor = useCallback((id: string): ApiClient | null => {
-    const cur = registryRef.current
-    const target = cur.items.find((i) => i.id === id)
-    if (!target) return null
-    if (target.kind === "local") return bootTokenRef.current ? createLocalClient("", bootTokenRef.current) : null
-    const tok = cur.tokens[id] ?? ""
-    return tok ? createRemoteClient(target.baseUrl, tok) : null
-  }, [])
-
-  const reportInstanceOk = useCallback((id: string, info?: InstanceInfo | null) => {
-    setRegistry((prev) => {
-      let changed = false
-      const items = prev.items.map((item) => {
-        if (item.id !== id) return item
-        const next = applyInstanceProbe(item, info, localVersionRef.current)
-        if (next.status === item.status && next.misses === item.misses && next.error === item.error && next.scope === item.scope && next.allowHttpDecisions === item.allowHttpDecisions && next.name === item.name && next.version === item.version && next.fingerprint === item.fingerprint) return item
-        changed = true
-        return next
-      })
-      if (!changed) return prev
-      const next: InstanceRegistry = { ...prev, items }
-      if (id !== "local") saveRegistry(next)
-      return next
+  const removeInstance = useCallback((id: string, force = false, expectedToken?: string): Promise<{ ok: boolean; error?: string; failedToken?: string }> => {
+    if (id === "local") return Promise.resolve({ ok: false, error: "Cannot remove local board." })
+    return runSerialized(async () => {
+      const cur = registryRef.current
+      const target = cur.items.find((i) => i.id === id)
+      const tok = cur.tokens[id] ?? ""
+      if (force && expectedToken !== undefined && tok !== expectedToken) {
+        return { ok: false, error: "Board credential changed. Try removing again." }
+      }
+      if (target && !force) {
+        if (!tok) {
+          return { ok: false, error: "No active session credential for this board. Confirm local-only removal to forget it here.", failedToken: "" }
+        }
+        const idOk = await verifyRemoteIdentity(target.baseUrl, target.id, normalizeFingerprint(target.fingerprint)).catch(() => false)
+        if (!idOk) return { ok: false, error: "Could not verify board identity before revoking device. Confirm local-only removal to forget it here.", failedToken: tok }
+        try { await createProbeClient(target.baseUrl, tok).postRevokeSelf() }
+        catch (error) { if (!isEndedError(error)) return { ok: false, error: "Could not revoke device on server. Retry or remove locally.", failedToken: tok } }
+      }
+      commitRegistry((prev) => removeRemoteInstance(prev, id, expectedToken ?? tok), { removeId: id })
+      return { ok: true }
     })
-  }, [])
-
-  const reportInstanceError = useCallback((id: string, error: unknown) => {
-    const errStatus = error instanceof ApiError ? (error.status ?? 0) : 0
-    const errKind = error instanceof ApiError ? error.kind : ""
-    const isAuthOrPerm = errStatus === 401 || errStatus === 403 || errKind === "revoked" || errKind === "expired" || errKind === "unauthorized" || errKind === "http_read_only" || errKind === "http_decisions_disabled" || errKind === "scope" || errKind === "forbidden"
-    setRegistry((prev) => {
-      if (id === prev.activeId && !isAuthOrPerm) return prev
-      let changed = false
-      let persist = false
-      const items = prev.items.map((item) => {
-        if (item.id !== id) return item
-        const res = applyInstanceFailure(item, error, localVersionRef.current)
-        const n = res.next
-        if (n.status === item.status && n.misses === item.misses && n.error === item.error && n.scope === item.scope && n.allowHttpDecisions === item.allowHttpDecisions && n.ended === item.ended) return item
-        changed = true
-        if (res.persist) persist = true
-        return n
-      })
-      if (!changed) return prev
-      const next: InstanceRegistry = { ...prev, items }
-      if (persist) saveRegistry(next)
-      return next
-    })
-  }, [])
+  }, [commitRegistry, runSerialized])
 
   const retry = useCallback(() => {
     updateInstance(active.id, { status: "connecting", misses: 0, error: undefined })
@@ -193,20 +185,19 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => subscribeSessionToken((token) => {
     setBoot((prev) => prev.token === token ? prev : { ...prev, token })
-    setRegistry((prev) => ({
-      ...prev,
-      items: prev.items.map((item) =>
-        item.id === "local" && item.status !== "connected" ? { ...item, status: "connecting", error: undefined } : item,
-      ),
-    }))
+    commitRegistry((prev) => ({ ...prev, items: prev.items.map((item) => item.id === "local" && item.status !== "connected" ? { ...item, status: "connecting", error: undefined } : item) }))
   }), [])
 
   useEffect(() => {
+    if (!booted) return
     const targetId = active.id
     const targetKind = active.kind
-    noteRecoveryToken(activeToken)
+    const expectedFp = normalizeFingerprint(active.fingerprint)
+    const probeKey = activationKey
+    const authedProbe = createProbeClient(active.baseUrl, activeToken)
+    noteRecoveryToken(targetKind === "local" ? activeToken : (verifiedConnKey === probeKey ? activeToken : ""))
     if (!activeToken) {
-      updateInstance(targetId, { status: "expired", error: undefined })
+      updateInstance(targetId, { status: "expired", error: targetKind === "local" ? "This link has expired" : undefined })
       return
     }
     if (targetKind === "remote" && active.ended) {
@@ -216,9 +207,15 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     const ctrl = new AbortController()
     let live = true
     let authFailed = false
+    let verified = targetKind === "local"
+    let identityOk = targetKind === "local"
+    let selfAccess: InstanceMeta["scope"] | undefined
+    let nextIdentityAfter = 0
+    let streamStarted = false
     let pollProbing = false
     let localMisses = active.misses
     let retryTimer: ReturnType<typeof setTimeout> | null = null
+    const clearRetry = () => { if (retryTimer) { clearTimeout(retryTimer); retryTimer = null } }
     const scheduleRetry = (delayMs: number) => {
       if (!live || retryTimer) return
       retryTimer = setTimeout(() => {
@@ -226,6 +223,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         if (live) setRetryTick((n) => n + 1)
       }, delayMs)
     }
+    const stopAuth = isAuthStop
     const apply = (status: InstanceStatus, error?: string, misses?: number) => {
       if (!live) return
       updateInstance(targetId, { status, ...(misses !== undefined ? { misses } : {}), ...(error ? { error } : { error: undefined }) })
@@ -249,141 +247,148 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       localMisses += 1
       const est = onFailure({ ...active, misses: localMisses - 1 }, errStatus, errKind)
       const nextDelay = nextTryMs(est)
-      setRegistry((prev) => {
-        let changedEnded = false
-        const items = prev.items.map((item) => {
-          if (item.id !== targetId) return item
-          const failed = onFailure(item, errStatus, errKind)
-          const nextStatus = stateOf(failed, localVersionRef.current)
-          if (failed.ended && failed.ended !== item.ended) changedEnded = true
-          return { ...failed, status: nextStatus, ...(errMsg ? { error: errMsg } : { error: undefined }) }
-        })
-        const next: InstanceRegistry = { ...prev, items }
-        if (changedEnded) saveRegistry(next)
-        return next
-      })
+      let changedEnded = false
+      const nextReg = commitRegistry((prev) => { const r = applyRemoteFailure(prev, targetId, error, localVersionRef.current); changedEnded = r.changedEnded; return r.next })
+      if (changedEnded) saveRegistry(nextReg, undefined, undefined, { skipShared: true })
       if (!stopAuth(error) && nextDelay !== null) scheduleRetry(nextDelay)
     }
-    const stopAuth = (error: unknown) => {
-      if (!(error instanceof ApiError)) return false
-      return error.status === 401 || error.status === 403 || error.kind === "unauthorized" || error.kind === "forbidden" || error.kind === "expired" || error.kind === "revoked"
+    const startLiveStream = () => {
+      if (streamStarted || !live || authFailed || ctrl.signal.aborted) return
+      streamStarted = true
+      void subscribeLive({
+        baseUrl: active.baseUrl,
+        token: activeToken,
+        signal: ctrl.signal,
+        onEvent: (event) => {
+          if (!verified) return
+          recoverLive()
+          if (event.type === "reset") { noteStreamReset(); void runProbe() }
+          publishLive(event)
+        },
+        onPoll: () => {
+          if (!verified) return
+          publishLive({ type: "poll" })
+          if (!pollProbing && live && !authFailed) {
+            pollProbing = true
+            void runProbe().finally(() => { pollProbing = false })
+          }
+        },
+        onError: (error) => { void handleProbeError(error); if (!stopAuth(error)) return },
+      })
     }
     const applyProbeSuccess = (snapshot: { write?: boolean }, info: Awaited<ReturnType<ApiClient["getInstance"]>> | null) => {
       if (!live || authFailed || ctrl.signal.aborted) return
+      if (targetKind === "remote") {
+        if (!identityMatches(info, targetId, expectedFp)) {
+          verified = false; authFailed = true; clearRetry(); ctrl.abort(); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
+        }
+        verified = true
+        noteRecoveryToken(activeToken)
+        setVerifiedConnKey(probeKey)
+      }
+      clearRetry()
       const recovered = localMisses > 0 || retryTick > 0
       localMisses = 0
       noteShellWrite(snapshot.write === true)
       if (recovered) publishLive({ type: "poll" })
       if (targetKind === "local" && info?.version) localVersionRef.current = info.version
-      setRegistry((prev) => {
-        const items = prev.items.map((item) => {
-          if (item.id !== targetId) return item
-          const httpDecisions = info?.capabilities?.http_decisions ?? item.allowHttpDecisions
-          const updated: InstanceMeta = {
-            ...item,
-            name: targetKind === "local" ? item.name : (info?.name || item.name),
-            version: info?.version || item.version,
-            fingerprint: info?.fingerprint || item.fingerprint,
-            allowHttpDecisions: httpDecisions,
-            scope: info?.capabilities?.decide === true ? "decide" : info?.capabilities?.decide === false && (item.https || httpDecisions) ? "read" : item.scope,
-            misses: 0,
-            ended: undefined,
-          }
-          const nextStatus = targetKind === "local" ? "connected" : stateOf(updated, localVersionRef.current)
-          return { ...updated, status: nextStatus, error: undefined }
-        })
-        const next: InstanceRegistry = { ...prev, items }
-        if (targetKind === "remote") saveRegistry(next)
-        return next
-      })
+      commitRegistry((prev) => applyInstanceProbe(prev, targetId, targetKind, info, localVersionRef.current, selfAccess), targetKind === "remote" ? { upsertId: targetId, onlyIfPresent: true } : undefined)
+      startLiveStream()
     }
-    const runProbe = () =>
-      client
-        .getHealth({ signal: ctrl.signal })
-        .then(() => Promise.all([
-          client.getSnapshot({ signal: ctrl.signal }),
-          client.getInstance({ signal: ctrl.signal }).catch(() => null),
-        ]))
-        .then(([snapshot, info]) => { applyProbeSuccess(snapshot, info) })
-        .catch((error: unknown) => {
-          if (!live || authFailed) return
-          if (error instanceof ApiError && error.kind === "aborted") return
-          recordFailure(error)
-          if (stopAuth(error)) {
-            authFailed = true
-            ctrl.abort()
+    const handleProbeError = async (error: unknown) => {
+      if (!live || authFailed) return
+      if (error instanceof ApiError && error.kind === "aborted") return
+      let resolved: unknown = error
+      if (targetKind === "remote" && identityOk && !stopAuth(error)) {
+        try { await authedProbe.getSelfStatus({ signal: ctrl.signal }) }
+        catch (statusErr) { if (stopAuth(statusErr)) resolved = statusErr }
+      }
+      if (!live || authFailed) return
+      recordFailure(resolved)
+      if (stopAuth(resolved)) { authFailed = true; verified = false; setVerifiedConnKey((k) => k === probeKey ? null : k); clearRetry(); ctrl.abort() }
+    }
+    const runProbe = async () => {
+      try {
+        if (targetKind === "remote") {
+          if (!identityOk || Date.now() >= nextIdentityAfter) {
+            try {
+              if (!(await verifyRemoteIdentity(active.baseUrl, targetId, expectedFp, ctrl.signal))) {
+                identityOk = false; verified = false; authFailed = true; clearRetry(); ctrl.abort(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
+              }
+              identityOk = true; nextIdentityAfter = Date.now() + 60_000
+            } catch (idErr) {
+              if (identityOk && idErr instanceof ApiError && idErr.status === 429) nextIdentityAfter = Date.now() + 60_000
+              else if (isMissingEndpointError(idErr)) {
+                identityOk = false; verified = false; clearRetry(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("version_mismatch", "Board needs an update to connect"); return
+              } else {
+                if (!(idErr instanceof ApiError && idErr.kind === "aborted")) {
+                  identityOk = false; verified = false; noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k)
+                }
+                throw idErr instanceof ApiError && idErr.kind === "aborted" ? idErr : new ApiError("network", true, idErr instanceof Error ? idErr.message : "Identity check failed")
+              }
+            }
           }
-        })
+          if (!verified) {
+            try {
+              const st = await authedProbe.getSelfStatus({ signal: ctrl.signal })
+              selfAccess = st.access
+            } catch (stErr) {
+              if (isMissingEndpointError(stErr)) {
+                verified = false; clearRetry(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("version_mismatch", "Board needs an update to connect"); return
+              }
+              throw stErr
+            }
+          }
+          await authedProbe.getHealth({ signal: ctrl.signal })
+          const info = await authedProbe.getInstance({ signal: ctrl.signal })
+          if (!identityMatches(info, targetId, expectedFp)) { applyProbeSuccess({}, info); return }
+          applyProbeSuccess(await authedProbe.getSnapshot({ signal: ctrl.signal }), info)
+          return
+        }
+        await authedProbe.getHealth({ signal: ctrl.signal })
+        const [snapshot, info] = await Promise.all([
+          authedProbe.getSnapshot({ signal: ctrl.signal }),
+          authedProbe.getInstance({ signal: ctrl.signal }).catch(() => null),
+        ])
+        applyProbeSuccess(snapshot, info)
+      } catch (error: unknown) {
+        await handleProbeError(error)
+      }
+    }
     void runProbe()
+    if (targetKind === "local") startLiveStream()
     const recoverLive = () => {
+      if (!verified) return
+      clearRetry()
       localMisses = 0
-      setRegistry((prev) => {
+      commitRegistry((prev) => {
         const cur = prev.items.find((i) => i.id === targetId)
         if (!cur || (cur.status !== "reconnecting" && cur.status !== "unreachable")) return prev
         const healed: InstanceMeta = { ...cur, misses: 0 }
         const nextStatus = cur.kind === "local" ? "connected" : stateOf(healed, localVersionRef.current)
-        return {
-          ...prev,
-          items: prev.items.map((item) => item.id === targetId ? { ...healed, status: nextStatus, error: undefined } : item),
-        }
+        return { ...prev, items: prev.items.map((item) => item.id === targetId ? { ...healed, status: nextStatus, error: undefined } : item) }
       })
     }
-    void subscribeLive({
-      baseUrl: active.baseUrl,
-      token: activeToken,
-      signal: ctrl.signal,
-      onEvent: (event) => {
-        recoverLive()
-        if (event.type === "reset") {
-          noteStreamReset()
-          void runProbe()
-        }
-        publishLive(event)
-      },
-      onState: (streamState) => {
-        if (streamState === "retry") recordFailure(new Error("Live stream closed"))
-      },
-      onPoll: () => {
-        publishLive({ type: "poll" })
-        if (!pollProbing && live && !authFailed) {
-          pollProbing = true
-          void runProbe().finally(() => { pollProbing = false })
-        }
-      },
-      onError: (error) => {
-        recordFailure(error)
-        if (!stopAuth(error)) return
-        authFailed = true
-        ctrl.abort()
-      },
-    })
-    return () => {
-      live = false
-      if (retryTimer) clearTimeout(retryTimer)
-      ctrl.abort()
-    }
-  }, [client, activeToken, active.id, active.baseUrl, active.kind, retryTick, updateInstance])
+    return () => { live = false; clearRetry(); ctrl.abort() }
+  }, [booted, activationKey, activeToken, active.id, active.baseUrl, active.kind, active.fingerprint, retryTick, updateInstance])
 
   const value = useMemo<InstancesValue>(
     () => ({
       instances: registry.items,
       active,
       status: active.status,
+      generation,
       client,
-      token: activeToken,
-      booted,
+      token: effectiveToken,
+      booted: effectiveBooted, sessionBooted: booted,
       redirectPath: boot.redirectPath,
-      addOpen,
-      setAddOpen,
+      addOpen, setAddOpen,
       switchInstance,
       addInstance,
       removeInstance,
-      retry,
-      clientFor,
-      reportInstanceOk,
-      reportInstanceError,
+      retry, ...access,
     }),
-    [registry.items, active, client, activeToken, booted, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry, clientFor, reportInstanceOk, reportInstanceError],
+    [registry.items, active, generation, client, effectiveToken, effectiveBooted, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry, booted, access],
   )
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>
 }

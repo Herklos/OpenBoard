@@ -8,7 +8,7 @@ import { parseRoutingConfig, ROUTING_LIVE, routingDefaultValues } from "./routin
 import { listDomains } from "./domain.ts"
 import { unified } from "./fallback/diff.ts"
 import { providerProblem } from "./fallback/providers.ts"
-import { writeAtomic } from "./install.ts"
+import { withConfigLock, writeAtomic } from "./install.ts"
 
 export type Apply = "live" | "restart" | "next_session"
 
@@ -21,7 +21,7 @@ const LIVE = [
   "runner.base_branch", "runner.worktrees_dir", "approvals.delegate", "approvals.keep",
   "observability.terminal", "observability.show", "observability.keep_days", "observability.log_file",
   "usage.warn", "usage.stop", "usage.warn.tokens", "usage.warn.cost", "usage.stop.tokens", "usage.stop.cost",
-  "families", "attachments.commit", ...ROUTING_LIVE,
+  "families", "attachments.commit", "remote.allow_http_decisions", ...ROUTING_LIVE,
   ...LIMIT_CLASSES.flatMap((name) => [
     `runner.limits.${name}.max_steps_per_session`,
     `runner.limits.${name}.idle_stop_seconds`,
@@ -112,7 +112,7 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     "usage.stop.tokens": absent(stop?.tokens),
     "usage.stop.cost": absent(stop?.cost),
     "families": cfg.families, "attachments.commit": false, ...routingDefaultValues(), "providers": absent(cfg.providers),
-    "server.lock_retry_seconds": cfg.lockRetrySeconds,
+    "server.lock_retry_seconds": cfg.lockRetrySeconds, "remote.allow_http_decisions": cfg.remote.allow_http_decisions,
   }
   for (const name of LIMIT_CLASSES) {
     out[`runner.limits.${name}.max_steps_per_session`] = cfg.runner.class_limits[name].max_steps_per_session
@@ -376,7 +376,8 @@ function assertIndependent(cfg: Config, models: Record<string, string | undefine
   }
 }
 
-export function writeSettings(root: string, input: SettingsWrite): { files: SettingsFileResult[] } {
+export function writeSettings(root: string, input: SettingsWrite): { files: SettingsFileResult[] } { return withConfigLock(root, () => writeSettingsBody(root, input)) }
+function writeSettingsBody(root: string, input: SettingsWrite): { files: SettingsFileResult[] } {
   const currentPath = join(root, CONFIG_FILE)
   const currentText = readBytes(currentPath).toString("utf8")
   const problem = syntaxProblem(currentText)
@@ -442,7 +443,6 @@ export function writeSettings(root: string, input: SettingsWrite): { files: Sett
   }
   return { files }
 }
-
 export function setPaused(root: string, paused: boolean): { paused: boolean } {
   const path = join(root, ".board", "runner.stop")
   mkdirSync(dirname(path), { recursive: true })

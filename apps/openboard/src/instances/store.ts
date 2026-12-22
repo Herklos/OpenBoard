@@ -1,5 +1,5 @@
 import rootPkg from "../../../../package.json" with { type: "json" }
-import { ApiError, createApiClient, type ApiClient, type InstanceInfo } from "@openboard/api"
+import { ApiError, createApiClient, type ApiClient } from "@openboard/api"
 import type { PillTone } from "../components/ui/styles"
 
 export type InstanceStatus =
@@ -32,6 +32,7 @@ export type InstanceMeta = {
 export type BoardInstance = InstanceMeta & {
   status: InstanceStatus
   error?: string
+  serverCanDecide?: boolean
 }
 
 const RETRIES = [2_000, 8_000, 20_000]
@@ -62,12 +63,10 @@ export function nextTryMs(i: InstanceMeta): number | null {
 }
 
 export function onFailure(i: InstanceMeta, status: number, code?: string): InstanceMeta {
-  if (status === 401 && (code === "expired" || code === "device_expired")) return { ...i, ended: "expired" }
-  if (status === 401 || code === "revoked" || code === "device_revoked") return { ...i, ended: "revoked" }
   if (code === "expired" || code === "device_expired") return { ...i, ended: "expired" }
-  if (status === 403 && (code === "scope_read" || code === "scope" || code === "forbidden")) return { ...i, scope: "read" }
-  if (status === 0 || status >= 500 || code === "network" || code === "timeout") return { ...i, misses: i.misses + 1 }
-  return i
+  if (code === "revoked" || code === "device_revoked") return { ...i, ended: "revoked" }
+  if (status === 403 && (code === "scope_read" || code === "scope")) return { ...i, scope: "read" }
+  return { ...i, misses: i.misses + 1 }
 }
 
 const BADGES: Record<InstanceStatus, { label: string; glyph: string; tone: PillTone; action?: string }> = {
@@ -89,7 +88,6 @@ const KIND_STATUS: Record<string, InstanceStatus> = {
   http_read_only: "read_only_http",
   http_decisions_disabled: "read_only_http",
   scope: "read_only_scope",
-  forbidden: "read_only_scope",
   network: "unreachable",
   timeout: "unreachable",
   version_mismatch: "version_mismatch",
@@ -125,8 +123,21 @@ export function createLocalClient(baseUrl: string, token: string): ApiClient {
   return createApiClient({ baseUrl, token })
 }
 
+export const PROBE_TIMEOUT_MS = 10_000
+
 export function createRemoteClient(baseUrl: string, token: string): ApiClient {
   return createLocalClient(baseUrl, token)
+}
+
+export function createProbeClient(baseUrl: string, token?: string, timeoutMs = PROBE_TIMEOUT_MS): ApiClient {
+  return createApiClient({ baseUrl, ...(token ? { token } : {}), timeoutMs })
+}
+
+export function createUnverifiedClient(baseUrl: string): ApiClient {
+  return createApiClient({
+    baseUrl,
+    fetch: async () => { throw new ApiError("network", true, "Instance identity not verified") },
+  })
 }
 
 const readKind = (error: unknown): string => {
@@ -149,38 +160,3 @@ export function statusBadge(status: InstanceStatus): { label: string; glyph: str
 }
 
 export const APP_VERSION: string = typeof rootPkg.version === "string" && rootPkg.version ? rootPkg.version : "dev"
-
-export function applyInstanceProbe(item: BoardInstance, info: InstanceInfo | null | undefined, appVersion: string): BoardInstance {
-  const httpDecisions = info?.capabilities?.http_decisions ?? item.allowHttpDecisions
-  const updated: InstanceMeta = {
-    ...item,
-    name: item.kind === "local" ? item.name : (info?.name || item.name),
-    version: info?.version || item.version,
-    fingerprint: info?.fingerprint || item.fingerprint,
-    allowHttpDecisions: httpDecisions,
-    scope: info?.capabilities?.decide === true ? "decide" : info?.capabilities?.decide === false && (item.https || httpDecisions) ? "read" : item.scope,
-    misses: 0,
-    ended: undefined,
-  }
-  const nextStatus = item.kind === "local" ? "connected" : stateOf(updated, appVersion)
-  return { ...updated, status: nextStatus, error: undefined }
-}
-
-export function applyInstanceFailure(item: BoardInstance, error: unknown, appVersion: string): { next: BoardInstance; persist: boolean } {
-  const errStatus = error instanceof ApiError ? (error.status ?? 0) : 0
-  const errKind = error instanceof ApiError ? error.kind : undefined
-  const errMsgText = error instanceof Error ? error.message : undefined
-  if (item.kind === "local") {
-    return { next: { ...item, status: mapStatusFromError(error), ...(errMsgText ? { error: errMsgText } : {}) }, persist: false }
-  }
-  if (errKind === "http_read_only" || errKind === "http_decisions_disabled") {
-    const updated: InstanceMeta = { ...item, allowHttpDecisions: false }
-    return { next: { ...updated, status: stateOf(updated, appVersion), ...(errMsgText ? { error: errMsgText } : {}) }, persist: true }
-  }
-  const failed = onFailure(item, errStatus, errKind)
-  const nextStatus = stateOf(failed, appVersion)
-  return {
-    next: { ...failed, status: nextStatus, ...(errMsgText ? { error: errMsgText } : {}) },
-    persist: failed.ended !== item.ended || failed.scope !== item.scope,
-  }
-}

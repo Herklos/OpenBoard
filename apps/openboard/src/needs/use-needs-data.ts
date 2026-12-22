@@ -28,7 +28,7 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { instances, booted, token, clientFor, reportInstanceOk, reportInstanceError } = useInstances()
+  const { instances, sessionBooted: booted, token, clientFor, reportInstanceOk, reportInstanceError } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -134,12 +134,23 @@ export function useNeedsData(): NeedsData {
     }
   }, [reportInstanceError])
 
-  const runAction = useCallback((instanceId: string, key: string, payload: Record<string, unknown>, channel?: "pause") => {
-    const targetClient = clientFor(instanceId)
-    if (!targetClient) {
-      setActionError("Instance is not connected.")
-      return Promise.resolve(false)
+  const resolveClient = useCallback(async (instanceId: string) => {
+    try {
+      const target = await clientFor(instanceId)
+      if (!target) setActionError("Instance is not connected.")
+      return target
+    } catch (reason) {
+      if (!aborted(reason)) {
+        reportInstanceError(instanceId, reason)
+        setActionError(errMsg(reason))
+      }
+      return null
     }
+  }, [clientFor, reportInstanceError])
+
+  const runAction = useCallback(async (instanceId: string, key: string, payload: Record<string, unknown>, channel?: "pause") => {
+    const targetClient = await resolveClient(instanceId)
+    if (!targetClient) return false
     if (channel === "pause") {
       return run(instanceId, key, async () => {
         const pause = await targetClient.postSettingsPause({ paused: false })
@@ -174,25 +185,25 @@ export function useNeedsData(): NeedsData {
         throw error
       }
     })
-  }, [clientFor, run])
+  }, [resolveClient, run])
 
   const retryRejected = useCallback(async (instanceId: string, id: string) => {
-    const targetClient = clientFor(instanceId)
+    const targetClient = await resolveClient(instanceId)
     if (!targetClient) return
     await run(instanceId, `retry:${id}`, () => targetClient.retryRejected(id))
-  }, [clientFor, run])
+  }, [resolveClient, run])
 
   const dismissRejected = useCallback(async (instanceId: string, id: string) => {
-    const targetClient = clientFor(instanceId)
+    const targetClient = await resolveClient(instanceId)
     if (!targetClient) return
     await run(instanceId, `dismiss:${id}`, () => targetClient.dismissRejected(id))
-  }, [clientFor, run])
+  }, [resolveClient, run])
 
   const cancelQueued = useCallback(async (instanceId: string, id: string) => {
-    const targetClient = clientFor(instanceId)
+    const targetClient = await resolveClient(instanceId)
     if (!targetClient) return
     await run(instanceId, `cancel:${id}`, () => targetClient.cancelQueued(id))
-  }, [clientFor, run])
+  }, [resolveClient, run])
 
   const syncedSlices = useMemo(() => {
     const byId = new Map(slices.map((s) => [s.instance.id, s]))

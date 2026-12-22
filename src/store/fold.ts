@@ -12,6 +12,7 @@ import { sanitizeProviderText } from "../cause.ts"
 import { ownerAnswerText } from "../routing/answer.ts"
 import { foldQuestions } from "../routing/questions.ts"
 import { processAlive, processStart, sameProcessStart } from "../lock.ts"
+import { applyArchiveEvent } from "../archive/items.ts"
 import { claimOrder, filingDomain, selectWorkflow } from "./workflow.ts"
 import { applyBreaker, applyRunner, countFor, repairSnapshotCuts, replayDays, rollBreaker, setRunnerValue, validRunnerV2, validRunnerV3 } from "./runner-state.ts"
 import { acceptanceItem, acceptanceWithStates, checkedCriteria, checkedFields, checkedRule, decisionNote, duplicateLink, evidenceField, invalidLink, linkType, normalizeTag, OWNER_VIAS, roleOfEntry } from "./fields.ts"
@@ -209,8 +210,8 @@ export function register(op: Ops) {
       entry.event = "requeued"
       entry.reason = typeof d.note === "string" ? d.note : undefined
       break
-    case "cancelled":
-      entry.event = "cancelled"
+    case "cancelled": case "archived": case "unarchived":
+      entry.event = e.type
       entry.reason = typeof d.note === "string" ? d.note : undefined
       break
     case "decision_logged":
@@ -339,6 +340,9 @@ export function register(op: Ops) {
       r.run.reason = typeof d.note === "string" ? d.note : undefined
       break
     }
+    case "archived": case "unarchived": case "deleted":
+      applyArchiveEvent(s, e)
+      break
     case "board_format":
       op.noteFormat(self, e)
       break

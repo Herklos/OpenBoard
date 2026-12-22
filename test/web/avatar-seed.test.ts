@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -64,4 +64,104 @@ test("a symlinked .board directory is never written through outside the repo", (
   assert.equal(readFileSync(join(outside, "config.yaml"), "utf8"), CONFIG)
   rmSync(root, { recursive: true, force: true })
   rmSync(outside, { recursive: true, force: true })
+})
+
+test("ensureAvatarSeed preserves existing config.yaml file permissions", () => {
+  const root = repo()
+  const cfg = join(root, ".board/config.yaml")
+  chmodSync(cfg, 0o600)
+  const seed = ensureAvatarSeed(root)
+  assert.match(seed, AVATAR_SEED)
+  assert.equal(statSync(cfg).mode & 0o777, 0o600)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test("withConfigLock recovers from interrupted reaper and serializes competing processes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ob-lock-"))
+  try {
+    mkdirSync(join(root, ".board"), { recursive: true })
+    writeFileSync(join(root, ".board/config.yaml"), "version: 1\n")
+    // Simulate crashed primary holder left behind
+    writeFileSync(join(root, ".board/.config.lock"), JSON.stringify({ pid: 99999999, start: "0", id: "deadlock" }))
+
+    const { spawn } = await import("node:child_process")
+    const worker = `
+      import { readFileSync, writeFileSync } from "node:fs";
+      import { withConfigLock } from ${JSON.stringify(join(process.cwd(), "src/install.ts"))};
+      const root = process.argv[1], id = process.argv[2];
+      for (let i = 0; i < 4; i++) {
+        withConfigLock(root, () => {
+          const p = root + "/.board/counter.txt";
+          const n = Number((() => { try { return readFileSync(p, "utf8").trim() } catch { return "0" } })());
+          writeFileSync(p, String(n + 1));
+        });
+      }
+      process.stdout.write(id);
+    `
+    const runChild = (id: string) => new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", worker, root, id], { stdio: "pipe" })
+      let stderr = ""
+      child.stderr.on("data", (d) => { stderr += String(d) })
+      child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`child ${id} failed (${code}): ${stderr}`)))
+    })
+    await Promise.all([runChild("A"), runChild("B"), runChild("C")])
+    assert.equal(readFileSync(join(root, ".board/counter.txt"), "utf8").trim(), "12")
+    assert.equal(readFileSync(join(root, ".board/.config.lock"), "utf8"), "")
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("shallow clone uses temporary fallback without persisting a random seed", () => {
+  const origin = repo()
+  const parent = mkdtempSync(join(tmpdir(), "ob-avatar-shallow-"))
+  try {
+    git(origin, "commit", "--allow-empty", "-qm", "second")
+    git(parent, "clone", "-q", "--depth", "1", `file://${origin}`, "shallow")
+    const shallowRoot = join(parent, "shallow")
+    const before = read(shallowRoot)
+    const tempSeed = ensureAvatarSeed(shallowRoot)
+    assert.equal(tempSeed, fallbackAvatarSeed(shallowRoot))
+    assert.equal(read(shallowRoot), before)
+    git(shallowRoot, "fetch", "-q", "--unshallow")
+    assert.equal(ensureAvatarSeed(shallowRoot), ensureAvatarSeed(origin))
+  } finally {
+    rmSync(origin, { recursive: true, force: true })
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+test("ensureAvatarSeed persists even when config.yaml has unrelated settings errors", () => {
+  const root = repo()
+  try {
+    writeFileSync(join(root, ".board/config.yaml"), "# keep comment\nrunner:\n  unknown_invalid_key: true\n")
+    const seed = ensureAvatarSeed(root)
+    assert.match(seed, AVATAR_SEED)
+    assert.match(read(root), new RegExp(`avatar_seed: ${seed}`))
+    assert.match(read(root), /# keep comment/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("avatar_seed: null is left untouched without duplicating keys", () => {
+  const root = repo()
+  writeFileSync(join(root, ".board/config.yaml"), `${CONFIG}avatar_seed: null\n`)
+  assert.equal(ensureAvatarSeed(root), fallbackAvatarSeed(root))
+  assert.equal(read(root), `${CONFIG}avatar_seed: null\n`)
+  assert.equal(loadConfig(join(root, ".board")).avatarSeed, undefined)
+})
+
+test("flow-style mapping and explicit document terminator remain valid YAML", () => {
+  const flowRoot = repo()
+  writeFileSync(join(flowRoot, ".board/config.yaml"), "{ lease_minutes: 40 }\n")
+  const flowSeed = ensureAvatarSeed(flowRoot)
+  assert.match(flowSeed, AVATAR_SEED)
+  assert.equal(loadConfig(join(flowRoot, ".board")).avatarSeed, flowSeed)
+
+  const termRoot = repo()
+  writeFileSync(join(termRoot, ".board/config.yaml"), "lease_minutes: 40\n...\n")
+  const termSeed = ensureAvatarSeed(termRoot)
+  assert.match(termSeed, AVATAR_SEED)
+  assert.equal(loadConfig(join(termRoot, ".board")).avatarSeed, termSeed)
 })

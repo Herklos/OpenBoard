@@ -107,7 +107,7 @@ export function resolveReadOnlyReason(instance: BoardInstance, writeMode: boolea
     default: break
   }
   if (instance.kind === "remote") {
-    if (instance.scope === "read") return "scope"
+    if (instance.scope === "read" || instance.serverCanDecide === false) return "scope"
     if (!instance.https && !instance.allowHttpDecisions) return "http_read_only"
   }
   if (instance.status === "connecting") return "connecting"
@@ -232,7 +232,7 @@ export function filterMergedNeeds(items: MergedNeedEntry[], instanceFilter: stri
 
 export type FetchMergedNeedsOptions = {
   instances: BoardInstance[]
-  clientFor: (id: string) => ApiClient | null
+  clientFor: (id: string, signal?: AbortSignal) => ApiClient | null | Promise<ApiClient | null>
   signal?: AbortSignal
   previousSlices?: ReadonlyMap<string, InstanceNeedsSlice>
   onInstanceOk?: (id: string, info: InstanceInfo | null) => void
@@ -247,9 +247,9 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
   const { instances, clientFor, signal, previousSlices, onInstanceOk, onInstanceError } = options
   return Promise.all(instances.map(async (instance): Promise<InstanceNeedsSlice> => {
     if (!showsData(instance.status)) return emptySlice(instance)
-    const client = clientFor(instance.id)
-    if (!client) return emptySlice(instance)
     try {
+      const client = await clientFor(instance.id, signal)
+      if (!client) return emptySlice(instance)
       const needsProbe = instance.kind === "remote"
       const [snapshot, inbox, info] = await Promise.all([
         client.getSnapshot({ signal }),

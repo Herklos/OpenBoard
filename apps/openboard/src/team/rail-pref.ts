@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react"
+import { classifyViewport } from "../theme/viewport.ts"
 
 export const RAIL_STORAGE_KEY = "openboard-agents-rail"
 export type RailMode = "hidden" | "full" | "rail" | "drawer"
@@ -15,13 +16,16 @@ export function setRailStorage(storage: RailStorage | null): void {
 }
 
 function resolveStorage(storage?: RailStorage | null): RailStorage | null {
-  return storage ?? defaultStorage ?? (typeof window !== "undefined" ? window.localStorage : null)
+  if (storage !== undefined) return storage
+  if (defaultStorage) return defaultStorage
+  try { return typeof window !== "undefined" ? window.localStorage : null } catch { return null }
 }
 
 export function resolveRailMode(open: boolean, width: number, askOpen: boolean): RailMode {
   if (!open) return "hidden"
-  if (width < 600) return "drawer"
-  if (width < 1100) return "rail"
+  const vp = classifyViewport(width)
+  if (vp.isPhone) return "drawer"
+  if (vp.isTablet) return "rail"
   if (askOpen && width < 1360) return "rail"
   return "full"
 }

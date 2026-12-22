@@ -62,6 +62,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const [heic, setHeic] = useState<Record<string, HeicView>>({})
   const [error, setError] = useState<string | null>(null)
   const pendingRef = useRef<Map<string, PendingDetach>>(new Map())
+  const pendingMetaRef = useRef<Map<string, { id: string; token: string; baseUrl: string }>>(new Map())
   const liveRef = useRef(true)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const idRef = useRef(id); idRef.current = id
@@ -81,7 +82,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
     liveRef.current = true
     return () => {
       liveRef.current = false
-      flushPendingDetaches(pendingRef.current, (sha) => postDetach(idRef.current, sha, tokenRef.current, baseRef.current))
+      flushPendingDetaches(pendingRef.current, (sha) => { const m = pendingMetaRef.current.get(sha); pendingMetaRef.current.delete(sha); return postDetach(m?.id ?? idRef.current, sha, m?.token ?? tokenRef.current, m?.baseUrl ?? baseRef.current) })
     }
   }, [])
   useEffect(() => {
@@ -155,7 +156,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
       setError(null)
       putFile(file, token, active.baseUrl).then((body) => {
         upRef.current.n -= 1; upRef.current.bytes -= file.size
-        cancelDetach(pendingRef.current, body.sha256)
+        cancelDetach(pendingRef.current, body.sha256); pendingMetaRef.current.delete(body.sha256)
         dropGone(body.sha256)
         setAdded((prev) => prev.some((row) => row.sha256 === body.sha256) ? prev : prev.concat([{ sha256: body.sha256, name: file.name, type: file.type, bytes: file.size }]))
         const drop = () => setAdded((prev) => prev.filter((row) => row.sha256 !== body.sha256))
@@ -188,8 +189,8 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   }, [write, id, rows, token, client])
   if (!WEB) return null
   const undo = (sha?: string) => {
-    if (sha) { cancelDetach(pendingRef.current, sha); dropGone(sha) }
-    else { clearPendingDetaches(pendingRef.current); setGone(new Set()) }
+    if (sha) { cancelDetach(pendingRef.current, sha); pendingMetaRef.current.delete(sha); dropGone(sha) }
+    else { clearPendingDetaches(pendingRef.current); pendingMetaRef.current.clear(); setGone(new Set()) }
     tick(); setError(null)
   }
   undoRef.current = undo
@@ -207,7 +208,8 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
     if (!write) return
     setError(null)
     setGone((prev) => new Set(prev).add(sha))
-    scheduleDetach(pendingRef.current, sha, 8000, fireDetach)
+    pendingMetaRef.current.set(sha, { id, token, baseUrl: active.baseUrl })
+    scheduleDetach(pendingRef.current, sha, 8000, (s) => { pendingMetaRef.current.delete(s); return fireDetach(s) })
     tick()
   }
   const undoKey = (event: { key: string; ctrlKey?: boolean; metaKey?: boolean; preventDefault: () => void }) => {

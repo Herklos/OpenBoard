@@ -42,19 +42,17 @@ h2 { margin: 0; font: 650 var(--t-body) var(--font-sans); }
 }
 .ask-bar kbd { color: var(--ink-3); font: 500 12px / 16px var(--font-sans); }
 .orch-foot { flex-direction: column; align-items: stretch; }
-.orch-compose { display: flex; align-items: flex-end; gap: 8px; width: 100%; }
+.orch-field { display: flex; align-items: flex-end; gap: 8px; width: 100%; }
 .orch-hint { margin: 0; text-align: left; }
-.orch-foot textarea {
+.orch-field textarea {
   flex: 1;
   min-width: 0;
-  width: auto;
-  height: auto;
   min-height: 56px;
   padding: 8px 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-control);
   background: var(--surface-1);
-  resize: vertical;
+  resize: none;
 }
 .orch-empty { display: flex; flex-direction: column; gap: 8px; }
 .bubble { max-width: 92%; margin: 0; padding: 8px 12px; border-radius: 12px; white-space: pre-wrap; }

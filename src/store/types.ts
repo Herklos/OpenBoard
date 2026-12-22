@@ -62,6 +62,7 @@ export type BoardRecord = {
   run: Run
   seq: number
   repeat?: Repeat
+  archivedAt?: string
 }
 
 export type Blocker = { kind: string; cause: string; since?: string; ref?: string; unblock?: { action: string; hint?: string } }
