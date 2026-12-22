@@ -55,7 +55,7 @@ import { attachRemoteWatch, openBoardConfig, refreshRemoteConfig } from "./remot
 import { isAllowedRequest, isLocalRequest, isSecureDecisionTransport } from "./remote/host.ts"
 import { authorizeWrite, bindWebListener, canDecide, checkDeviceActionPolicy, commitDeviceDeposit, createDeviceStreams, createWriteLimiter, deviceStreamActive } from "./remote/policy/http.ts"
 import { instancePayload, loadInstanceIdentity } from "./remote/instance.ts"
-import { openPairSocket, publishWebRuntime } from "./remote/boot/pair-startup.ts"; import { PairingManager } from "./remote/pairing.ts"; import { bindBoardStateDir, ensurePairingStateDir, handlePairRoute, releaseBoardStateDir, removeWebRuntime } from "./remote/pair-http.ts"; import { pairingSandboxError } from "./remote/plugin-sandbox.ts"; import { authenticateRequest, type AuthContext } from "./remote/devices/auth.ts"; import { handleDeviceRoute } from "./remote/devices/http.ts"
+import { openPairSocket, publishWebRuntime } from "./remote/boot/pair-startup.ts"; import { PairingManager } from "./remote/pairing.ts"; import { bindBoardStateDir, ensurePairingStateDir, handlePairRoute, releaseBoardStateDir, removeWebRuntime } from "./remote/pair-http.ts"; import { pairingSandboxError } from "./remote/plugin-sandbox.ts"; import { authenticateRequest, type AuthContext } from "./remote/devices/auth.ts"; import { handleDeviceRoute } from "./remote/devices/http.ts"; import { applyDeviceCors, handleCorsPreflight } from "./remote/cors/policy.ts"; import { handleNotificationsRoute } from "./remote/notifications/feed.ts"
 const GENESIS = "0".repeat(64)
 const SNAPSHOT_VIEWS = ["needs", "board", "agents", "failures", "roadmap", "release", "activity", "stats", "domains"] as const
 const VIEW_NAMES = [...SNAPSHOT_VIEWS, "records"] as const
@@ -859,7 +859,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (!isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress, unixSocket)) return fail(403)
       if (url.length > URL_MAX) return fail(414, nostore)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401, nostore)
-      const transportState = () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return { remoteHosts: config.remote.hosts, remoteInvalid } }
+      if (handleCorsPreflight(method, path, req, res, { root, stateDir: options.stateDir, empty })) return; const transportState = () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return { remoteHosts: config.remote.hosts, remoteInvalid } }
       if (handlePairRoute(method, path, req, res, { root, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: transportState, stateDir: options.stateDir, pairing, pairSocketError: checkSandbox, proxyToken, unixSocket, getIdentity: () => (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), json, empty })) return
       if (handleDeviceRoute(method, path, req, res, { root, stateDir: options.stateDir, webToken: token, boundPort, listenHost: host, json, empty, onRevoke: deviceStreams.revoke })) return
       if (isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress, unixSocket)) return fail(403, { "Cache-Control": "no-store" })
@@ -926,7 +926,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       }
       if (serveLegacy(res, path, pageAssets, send)) return
       if (path === "/favicon.ico") return empty(res, 204); if (serveExpo(req, res, path)) return
-      const auth = authenticateRequest(req, res, { webToken: token, root, stateDir: options.stateDir, json, empty }); if (!auth) return
+      const auth = authenticateRequest(req, res, { webToken: token, root, stateDir: options.stateDir, json, empty }); if (!auth) return; applyDeviceCors(req, res, path, auth); if (path === "/api/notifications") return handleNotificationsRoute(res, search, { root, logPath, json })
       if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite && auth.kind === "web", decide: canDecide({ auth, write, remoteInvalid, canWrite, secureTransport: isSecureDecisionTransport(req, config.remote.hosts, boundPort, host, proxyToken, unixSocket), allowHttpDecisions: config.remote.allow_http_decisions }), httpDecisions: write && !remoteInvalid && config.remote.allow_http_decisions, remoteHosts: config.remote.hosts, identity: (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), pairingReady: !checkSandbox() }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
