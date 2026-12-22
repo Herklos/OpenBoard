@@ -55,9 +55,9 @@ test("a second pointer click on More closes the menu and Shift+Tab still closes 
   assert.doesNotMatch(menu, /shiftKey/)
 })
 
-test("getNavItems returns 5 desktop topbar tabs and 4 phone bottom tabs", () => {
+test("getNavItems returns 2 desktop topbar tabs and 4 phone bottom tabs", () => {
   const desktop = getNavItems("topbar", "web")
-  assert.deepEqual(desktop.map((item) => item.key), ["board", "needs", "activity", "agents", "settings"])
+  assert.deepEqual(desktop.map((item) => item.key), ["needs", "board"])
 
   const phoneWeb = getNavItems("tabs", "web")
   assert.deepEqual(phoneWeb.map((item) => item.key), ["needs", "board", "activity", "settings"])

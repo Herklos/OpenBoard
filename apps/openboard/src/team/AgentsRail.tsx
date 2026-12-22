@@ -1,0 +1,205 @@
+import { Pressable, ScrollView, Text, View } from "react-native"
+import { useTheme, useViewport } from "../theme"
+import { PresenceAvatar } from "./PresenceAvatar"
+import { byNeed, presenceTone } from "./presence"
+import { useAgentsRail } from "./rail-pref"
+import { avatar } from "./tokens"
+import type { RailRunner, RailTeammate } from "./use-rail-agents"
+
+export type Teammate = RailTeammate
+
+export function AgentsToggle({ open, onPress, dot, compact = false }: {
+  open: boolean
+  onPress: () => void
+  dot?: "ok" | "warn" | "danger" | null
+  compact?: boolean
+}) {
+  const { theme } = useTheme()
+  const c = theme.colors
+  const dotColor = dot === "danger" ? c.danger : dot === "warn" ? c.warn : dot === "ok" ? c.ok : null
+  return (
+    <Pressable
+      onPress={onPress}
+      testID="agents-rail-toggle"
+      role="button"
+      aria-label="Agents sidebar"
+      aria-expanded={open}
+      aria-controls="agents-rail"
+      style={{
+        position: "relative",
+        minWidth: compact ? 34 : 36,
+        height: compact ? 34 : 36,
+        paddingHorizontal: 6,
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: open ? c.accent : c.border,
+        backgroundColor: open ? c.accentSoft : "transparent",
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+      }}
+    >
+      <Text aria-hidden style={{ color: open ? c.accent : c.ink2, fontSize: 15, fontWeight: "700", lineHeight: 16 }}>◎</Text>
+      {dotColor && !open ? (
+        <View style={{ position: "absolute", right: 4, top: 4, width: 7, height: 7, borderRadius: 4, backgroundColor: dotColor, borderWidth: 1, borderColor: c.surface1 }} />
+      ) : null}
+    </Pressable>
+  )
+}
+
+export function GlobalAgentsRail({
+  seed,
+  team,
+  runner,
+  canWrite,
+  toggling,
+  askOpen,
+  selected,
+  onOpen,
+  onHub,
+  onTogglePause,
+}: {
+  seed: string
+  team: RailTeammate[]
+  runner: RailRunner
+  canWrite: boolean
+  toggling: boolean
+  askOpen: boolean
+  selected?: string
+  onOpen: (agent: string) => void
+  onHub: () => void
+  onTogglePause: () => void
+}) {
+  const { theme } = useTheme()
+  const c = theme.colors
+  const viewport = useViewport()
+  const rail = useAgentsRail(viewport.width, askOpen)
+  if (rail.mode === "hidden") return null
+
+  const mini = rail.mode === "rail"
+  const drawer = rail.mode === "drawer"
+  const width = drawer ? 320 : mini ? 64 : 256
+  const sorted = [...team].sort((a, b) => byNeed(a.presence, b.presence))
+
+  const pick = (agent: string) => {
+    onOpen(agent)
+    if (drawer) rail.closeDrawer()
+  }
+
+  const body = (
+    <View
+      id="agents-rail"
+      testID="agents-rail"
+      role="complementary"
+      aria-label="Agents"
+      style={{
+        width,
+        flexShrink: 0,
+        backgroundColor: c.surface1,
+        borderRightWidth: 1,
+        borderRightColor: c.border,
+        display: "flex",
+        flexDirection: "column",
+        ...(drawer ? { height: "100%", shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 16 } : {}),
+      }}
+    >
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: mini ? "center" : "space-between", paddingHorizontal: mini ? 6 : 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
+        <Pressable
+          onPress={() => { onHub(); if (drawer) rail.closeDrawer() }}
+          role="link"
+          aria-label="Agents"
+          style={{ minHeight: 28, justifyContent: "center" }}
+        >
+          <Text numberOfLines={1} style={{ color: c.ink, fontSize: 13, fontWeight: "700" }}>{mini ? "All" : "Agents"}</Text>
+        </Pressable>
+        {!mini ? <Text style={{ color: c.ink3, fontSize: 12 }}>{team.length}</Text> : null}
+      </View>
+
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: mini ? 8 : 10, gap: 4 }}>
+        {sorted.length === 0 ? (
+          !mini ? <Text style={{ color: c.ink3, fontSize: 12, padding: 8 }}>No active agents.</Text> : null
+        ) : sorted.map((t) => {
+          const on = t.agent === selected
+          const tone = presenceTone(t.presence)
+          return (
+            <Pressable
+              key={t.agent}
+              onPress={() => pick(t.agent)}
+              role="link"
+              aria-current={on ? "page" : undefined}
+              aria-label={`${t.agent}, ${t.line}`}
+              style={({ pressed }) => ({
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: mini ? "center" : "flex-start",
+                gap: 10,
+                padding: mini ? 6 : 8,
+                borderRadius: 10,
+                minHeight: 44,
+                backgroundColor: on ? c.surface3 : pressed ? c.surface2 : "transparent",
+              })}
+            >
+              <PresenceAvatar seed={seed} agent={t.agent} presence={t.presence} size={avatar.sizes.rail} on={on ? c.surface3 : c.surface1} />
+              {!mini ? (
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text numberOfLines={1} style={{ color: c.ink, fontSize: 13, lineHeight: 18, fontWeight: "600" }}>{t.agent}</Text>
+                  <Text numberOfLines={1} style={{ color: tone === "danger" ? c.danger : tone === "warn" ? c.warn : c.ink3, fontSize: 12, lineHeight: 16 }}>{t.line}</Text>
+                </View>
+              ) : null}
+            </Pressable>
+          )
+        })}
+      </ScrollView>
+
+      <View
+        testID="agents-rail-runner"
+        style={{
+          borderTopWidth: 1,
+          borderTopColor: c.border,
+          padding: mini ? 8 : 12,
+          gap: 6,
+          alignItems: mini ? "center" : "stretch",
+        }}
+      >
+        {!mini ? (
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+            <Text style={{ color: c.ink2, fontSize: 12, fontWeight: "600" }}>Runner slots</Text>
+            <Text style={{ color: c.ink3, fontSize: 12 }}>{runner.busy}/{runner.max}</Text>
+          </View>
+        ) : null}
+        <Pressable
+          onPress={onTogglePause}
+          disabled={!canWrite || toggling}
+          testID="agents-rail-pause"
+          role="button"
+          aria-label={runner.paused ? "Resume runner" : "Pause runner"}
+          style={{
+            minHeight: 32,
+            paddingHorizontal: mini ? 6 : 10,
+            borderRadius: 8,
+            borderWidth: 1,
+            borderColor: c.border,
+            backgroundColor: c.surface2,
+            alignItems: "center",
+            justifyContent: "center",
+            opacity: !canWrite || toggling ? 0.5 : 1,
+          }}
+        >
+          <Text style={{ color: c.ink, fontSize: 12, fontWeight: "600" }}>
+            {mini ? (runner.paused ? "▶" : "❚❚") : (runner.paused ? "Resume runner" : "Pause runner")}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  )
+
+  if (drawer) {
+    return (
+      <View style={{ position: "fixed" as unknown as "absolute", inset: 0, zIndex: 55, flexDirection: "row" }}>
+        {body}
+        <Pressable aria-label="Close agents sidebar" onPress={rail.closeDrawer} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }} />
+      </View>
+    )
+  }
+  return body
+}

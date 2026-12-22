@@ -1,48 +1,140 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react"
-import { ApiError, subscribeLive } from "@openboard/api"
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { ApiError, subscribeLive, type ApiClient } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
-import { createLocalClient, createLocalInstance, mapStatusFromError, type BoardInstance, type InstanceStatus } from "./store"
+import {
+  addRemoteInstance,
+  createRegistry,
+  loadRegistry,
+  removeRemoteInstance,
+  saveRegistry,
+  switchActiveInstance,
+  type InstanceRegistry,
+} from "./registry"
+import {
+  createLocalClient,
+  createRemoteClient,
+  mapStatusFromError,
+  stateOf,
+  type BoardInstance,
+  type InstanceMeta,
+  type InstanceStatus,
+} from "./store"
 
 export type InstancesValue = {
+  instances: BoardInstance[]
   active: BoardInstance
   status: InstanceStatus
-  client: ReturnType<typeof createLocalClient>
+  client: ApiClient
   token: string
   booted: boolean
   redirectPath: string | null
+  addOpen: boolean
+  setAddOpen: (open: boolean) => void
+  switchInstance: (id: string) => void
+  addInstance: (meta: InstanceMeta, token: string) => void
+  removeInstance: (id: string) => Promise<void>
+  retry: () => void
 }
 
 const InstancesContext = createContext<InstancesValue | null>(null)
-
 const emptyBoot: WebBoot = { token: "", redirectPath: null }
 
 export function InstanceProvider({ children }: { children: ReactNode }) {
   const [boot, setBoot] = useState<WebBoot>(emptyBoot)
   const [booted, setBooted] = useState(false)
-  const [active, setActive] = useState<BoardInstance>(() => createLocalInstance(""))
+  const [registry, setRegistry] = useState<InstanceRegistry>(() => createRegistry(""))
+  const [addOpen, setAddOpen] = useState(false)
+  const [retryTick, setRetryTick] = useState(0)
+  const localVersionRef = useRef("")
+
   useLayoutEffect(() => {
     const next = bootWebSession()
     setBoot(next)
     setBooted(true)
-    if (!next.token) setActive((prev) => ({ ...prev, status: "expired", error: undefined }))
+    const loaded = loadRegistry("")
+    if (!next.token && loaded.activeId === "local") {
+      loaded.items = loaded.items.map((item) => item.id === "local" ? { ...item, status: "expired", error: undefined } : item)
+    }
+    setRegistry(loaded)
   }, [])
-  const client = useMemo(() => createLocalClient("", boot.token), [boot.token])
+
+  const active = useMemo(
+    () => registry.items.find((i) => i.id === registry.activeId) ?? registry.items[0]!,
+    [registry],
+  )
+  const activeToken = active.kind === "local" ? boot.token : (registry.tokens[active.id] ?? "")
+  const client = useMemo(
+    () => active.kind === "local" ? createLocalClient("", activeToken) : createRemoteClient(active.baseUrl, activeToken),
+    [active.kind, active.baseUrl, activeToken],
+  )
+
+  const updateActive = useCallback((patch: Partial<BoardInstance>) => {
+    setRegistry((prev) => ({
+      ...prev,
+      items: prev.items.map((item) => item.id === prev.activeId ? { ...item, ...patch } : item),
+    }))
+  }, [])
+
+  const switchInstance = useCallback((id: string) => {
+    setRegistry((prev) => {
+      const next = switchActiveInstance(prev, id)
+      saveRegistry(next)
+      return next
+    })
+  }, [])
+
+  const addInstance = useCallback((meta: InstanceMeta, token: string) => {
+    setRegistry((prev) => {
+      const next = addRemoteInstance(prev, meta, token)
+      saveRegistry(next)
+      return next
+    })
+  }, [])
+
+  const removeInstance = useCallback(async (id: string) => {
+    if (id === "local") return
+    const target = registry.items.find((i) => i.id === id)
+    const tok = registry.tokens[id]
+    if (target && tok) {
+      try {
+        await createRemoteClient(target.baseUrl, tok).revokeSelf()
+      } catch { /* revoke best-effort when reachable, always delete locally */ }
+    }
+    setRegistry((prev) => {
+      const next = removeRemoteInstance(prev, id)
+      saveRegistry(next)
+      return next
+    })
+  }, [registry])
+
+  const retry = useCallback(() => {
+    updateActive({ status: "connecting", misses: 0, error: undefined })
+    setRetryTick((n) => n + 1)
+  }, [updateActive])
 
   useEffect(() => subscribeSessionToken((token) => {
     setBoot((prev) => prev.token === token ? prev : { ...prev, token })
-    setActive((prev) => prev.status === "connected" ? prev : { ...prev, status: "connecting", error: undefined })
+    setRegistry((prev) => ({
+      ...prev,
+      items: prev.items.map((item) =>
+        item.id === "local" && item.status !== "connected" ? { ...item, status: "connecting", error: undefined } : item,
+      ),
+    }))
   }), [])
 
   useEffect(() => {
-    noteRecoveryToken(boot.token)
-    if (!boot.token) return
+    noteRecoveryToken(activeToken)
+    if (!activeToken) {
+      updateActive({ status: "expired", error: undefined })
+      return
+    }
     const ctrl = new AbortController()
     let live = true
     let authFailed = false
     const apply = (status: InstanceStatus, error?: string) => {
       if (!live) return
-      setActive((prev) => ({ ...prev, status, ...(error ? { error } : { error: undefined }) }))
+      updateActive({ status, ...(error ? { error } : { error: undefined }) })
     }
     const stopAuth = (error: unknown) => {
       if (!(error instanceof ApiError)) return false
@@ -50,10 +142,29 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     }
     client
       .getHealth({ signal: ctrl.signal })
-      .then(() => client.getSnapshot({ signal: ctrl.signal }))
-      .then((snapshot) => {
+      .then(() => Promise.all([
+        client.getSnapshot({ signal: ctrl.signal }),
+        client.getInstance({ signal: ctrl.signal }).catch(() => null),
+      ]))
+      .then(([snapshot, info]) => {
         if (!live || authFailed || ctrl.signal.aborted) return
         noteShellWrite(snapshot.write === true)
+        if (info) {
+          if (active.kind === "local" && info.version) localVersionRef.current = info.version
+          const updated: InstanceMeta = {
+            ...active,
+            name: active.kind === "local" ? active.name : (info.name || active.name),
+            version: info.version || active.version,
+            fingerprint: info.fingerprint || active.fingerprint,
+            allowHttpDecisions: info.capabilities?.http_decisions ?? active.allowHttpDecisions,
+            scope: info.capabilities?.decide === false ? "read" : active.scope,
+            misses: 0,
+            ended: undefined,
+          }
+          const nextStatus = active.kind === "local" ? "connected" : stateOf(updated, localVersionRef.current)
+          updateActive({ ...updated, status: nextStatus, error: undefined })
+          return
+        }
         apply("connected")
       })
       .catch((error: unknown) => {
@@ -63,7 +174,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       })
     void subscribeLive({
       baseUrl: active.baseUrl,
-      token: boot.token,
+      token: activeToken,
       signal: ctrl.signal,
       onEvent: (event) => {
         if (event.type === "reset") noteStreamReset()
@@ -81,11 +192,25 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       live = false
       ctrl.abort()
     }
-  }, [client, boot.token, active.baseUrl])
+  }, [client, activeToken, active.id, active.baseUrl, active.kind, retryTick, updateActive])
 
   const value = useMemo<InstancesValue>(
-    () => ({ active, status: active.status, client, token: boot.token, booted, redirectPath: boot.redirectPath }),
-    [active, client, boot.token, booted, boot.redirectPath],
+    () => ({
+      instances: registry.items,
+      active,
+      status: active.status,
+      client,
+      token: activeToken,
+      booted,
+      redirectPath: boot.redirectPath,
+      addOpen,
+      setAddOpen,
+      switchInstance,
+      addInstance,
+      removeInstance,
+      retry,
+    }),
+    [registry.items, active, client, activeToken, booted, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry],
   )
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>
 }

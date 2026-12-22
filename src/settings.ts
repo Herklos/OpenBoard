@@ -17,7 +17,7 @@ const ROLE_FIELDS = ["check", "independent_of", "isolation", "description", "ski
 const LIMIT_CLASSES = ["manager", "executor", "validator"] as const
 const LIVE = [
   "runner.enabled", "runner.max_concurrent", "runner.max_per_role", "runner.max_sessions_per_day",
-  "runner.require_configured_model", "runner.breaker.max_failures_per_day", "lease_minutes",
+  "runner.require_configured_model", "runner.breaker.max_failures_per_day", "lease_minutes", "avatar_seed",
   "runner.base_branch", "runner.worktrees_dir", "approvals.delegate", "approvals.keep",
   "observability.terminal", "observability.show", "observability.keep_days", "observability.log_file",
   "usage.warn", "usage.stop", "usage.warn.tokens", "usage.warn.cost", "usage.stop.tokens", "usage.stop.cost",
@@ -98,7 +98,7 @@ function flatDefaults(cfg: Config): Record<string, unknown> {
     "runner.breaker.max_failures_per_day": cfg.runner.breaker.max_failures_per_day,
     "runner.base_branch": absent(cfg.runner.base_branch),
     "runner.worktrees_dir": absent(cfg.runner.worktrees_dir),
-    "lease_minutes": cfg.leaseMinutes,
+    "lease_minutes": cfg.leaseMinutes, "avatar_seed": null,
     "approvals.delegate": cfg.approvals.delegate,
     "approvals.keep": cfg.approvals.keep,
     "observability.terminal": cfg.observability.terminal,
@@ -384,7 +384,7 @@ export function writeSettings(root: string, input: SettingsWrite): { files: Sett
   const changes = input.changes ?? []
   for (const change of changes) {
     if (!applyOf(change.key)) throw new SettingsError("settings_readonly", `${change.key} is read-only`, { key: change.key })
-    const problem = providerProblem(change)
+    const problem = change.key === "avatar_seed" && !change.reset && !/^v1-[0-9a-f]{16}$/.test(String(change.value)) ? "avatar_seed must look like v1- and 16 hex digits." : providerProblem(change)
     if (problem) throw new SettingsError("settings_invalid", problem, { key: change.key })
   }
   const touched = new Map<string, SettingsChange[]>()

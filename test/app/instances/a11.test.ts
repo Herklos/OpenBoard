@@ -1,0 +1,113 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import {
+  canDecide,
+  nextTryMs,
+  onFailure,
+  showsData,
+  stateOf,
+  statusBadge,
+  type InstanceMeta,
+  type InstanceStatus,
+} from "../../../apps/openboard/src/instances/store.ts"
+import {
+  CODE_LENGTH,
+  PAIR_ERROR,
+  formatCode,
+  parsePairLink,
+  showFingerprint,
+} from "../../../apps/openboard/src/instances/pairing.ts"
+import {
+  addRemoteInstance,
+  createRegistry,
+  removeRemoteInstance,
+  switchActiveInstance,
+} from "../../../apps/openboard/src/instances/registry.ts"
+
+const baseMeta = (over: Partial<InstanceMeta> = {}): InstanceMeta => ({
+  id: "inst-1",
+  name: "Mac mini",
+  tag: "MM",
+  kind: "remote",
+  baseUrl: "https://mac.tail.ts.net",
+  host: "mac.tail.ts.net",
+  https: true,
+  scope: "decide",
+  allowHttpDecisions: false,
+  version: "0.13.0",
+  misses: 0,
+  ...over,
+})
+
+test("stateOf resolves all 8 instance states with documented precedence", () => {
+  assert.equal(stateOf(baseMeta(), "0.13.1"), "connected")
+  assert.equal(stateOf(baseMeta({ misses: 1 }), "0.13.0"), "reconnecting")
+  assert.equal(stateOf(baseMeta({ misses: 4 }), "0.13.0"), "unreachable")
+  assert.equal(stateOf(baseMeta({ https: false }), "0.13.0"), "read_only_http")
+  assert.equal(stateOf(baseMeta({ https: false, allowHttpDecisions: true }), "0.13.0"), "connected")
+  assert.equal(stateOf(baseMeta({ scope: "read" }), "0.13.0"), "read_only_scope")
+  assert.equal(stateOf(baseMeta({ ended: "revoked", misses: 5 }), "0.13.0"), "revoked")
+  assert.equal(stateOf(baseMeta({ ended: "expired", version: "0.11.0" }), "0.13.0"), "expired")
+  assert.equal(stateOf(baseMeta({ version: "0.12.6", https: false }), "0.13.0"), "version_mismatch")
+  assert.equal(stateOf(baseMeta({ kind: "local", https: false, scope: "read" }), "0.13.0"), "connected")
+})
+
+test("canDecide, showsData, nextTryMs, onFailure and statusBadge cover all 8 states", () => {
+  const all: InstanceStatus[] = [
+    "connected", "reconnecting", "unreachable", "read_only_http",
+    "read_only_scope", "revoked", "expired", "version_mismatch",
+  ]
+  for (const status of all) {
+    const badge = statusBadge(status)
+    assert.ok(badge.label.length > 0)
+    assert.ok(badge.glyph.length > 0)
+    assert.equal(canDecide(status), status === "connected")
+    assert.equal(showsData(status), status !== "revoked" && status !== "expired")
+  }
+  assert.equal(nextTryMs(baseMeta({ misses: 0 })), 30_000)
+  assert.equal(nextTryMs(baseMeta({ misses: 1 })), 2_000)
+  assert.equal(nextTryMs(baseMeta({ misses: 2 })), 8_000)
+  assert.equal(nextTryMs(baseMeta({ misses: 3 })), 20_000)
+  assert.equal(nextTryMs(baseMeta({ misses: 4 })), 60_000)
+  assert.equal(nextTryMs(baseMeta({ ended: "revoked" })), null)
+
+  assert.equal(onFailure(baseMeta(), 401, "device_revoked").ended, "revoked")
+  assert.equal(onFailure(baseMeta(), 401, "device_expired").ended, "expired")
+  assert.equal(onFailure(baseMeta(), 403, "scope_read").scope, "read")
+  assert.equal(onFailure(baseMeta(), 0).misses, 1)
+})
+
+test("pairing helpers format codes, parse openboard://pair links, and format fingerprints", () => {
+  assert.equal(CODE_LENGTH, 8)
+  assert.equal(formatCode("7kqm4f2x"), "7KQM-4F2X")
+  assert.equal(formatCode("01ilo7kqm4f2x99"), "7KQM-4F2X")
+  const fp = "a1b2c3d4e5f6071899aabbcc"
+  assert.equal(showFingerprint(fp), "A1B2 C3D4 E5F6 0718")
+  const parsed = parsePairLink("openboard://pair?h=mac.tail.ts.net:3000&c=7kqm-4f2x&fp=a1b2c3d4e5f60718")
+  assert.deepEqual(parsed, { host: "mac.tail.ts.net:3000", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" })
+  assert.equal(parsePairLink("https://example.com"), null)
+  assert.equal(parsePairLink("openboard://pair?h=bad host&c=7KQM4F2X&fp=a1b2c3d4e5f60718"), null)
+  assert.ok(PAIR_ERROR.expired.copy.length > 0)
+  assert.ok(PAIR_ERROR.fingerprint_mismatch.copy.length > 0)
+})
+
+test("multi-instance registry adds, switches, and removes remote boards while keeping local", () => {
+  let reg = createRegistry("http://127.0.0.1:4173")
+  assert.equal(reg.activeId, "local")
+  assert.equal(reg.items.length, 1)
+
+  const remote = baseMeta({ id: "board-mac", name: "Fiance", host: "mac.tail.ts.net" })
+  reg = addRemoteInstance(reg, remote, "tok-secret")
+  assert.equal(reg.items.length, 2)
+  assert.equal(reg.activeId, "board-mac")
+  assert.equal(reg.tokens["board-mac"], "tok-secret")
+
+  reg = switchActiveInstance(reg, "local")
+  assert.equal(reg.activeId, "local")
+
+  reg = switchActiveInstance(reg, "board-mac")
+  reg = removeRemoteInstance(reg, "board-mac")
+  assert.equal(reg.items.length, 1)
+  assert.equal(reg.activeId, "local")
+  assert.equal(reg.tokens["board-mac"], undefined)
+})

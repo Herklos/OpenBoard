@@ -9,11 +9,8 @@ export type NavItem = {
 }
 
 const TOP: NavItem[] = [
-  { key: "board", label: "Board", href: "/board" },
   { key: "needs", label: "Needs me", href: "/needs" },
-  { key: "activity", label: "Activity", href: "/activity" },
-  { key: "agents", label: "Agents", href: "/agents" },
-  { key: "settings", label: "Settings", href: "/settings" },
+  { key: "board", label: "Board", href: "/board" },
 ]
 
 export function getNavItems(mode: NavMode, platform: string): NavItem[] {

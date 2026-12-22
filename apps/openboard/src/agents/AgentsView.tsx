@@ -1,3 +1,4 @@
+import { AgentAvatar } from "../team/AgentAvatar"
 import { useEffect, useState } from "react"
 import { Platform, Pressable, ScrollView, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
@@ -62,7 +63,7 @@ export function AgentsView() {
             </Card>
           ))}
         </View>
-        {active.map((agent) => <AgentCard key={agent.role} agent={agent} now={now} count={data.fallbacks ? data.fallbacks[agent.role] ?? 0 : null} until={resolveOverrideUntil(data.overrides, agent.role)} onActivity={() => go(agent.role)} onFallback={() => router.push({ pathname: "/settings", params: { focus: "fallbacks", role: agent.role } })} onCard={() => agent.card?.id && openCard(agent.card.id)} onLog={() => agent.session ? openSession(agent.session) : go(agent.role)} />)}
+        {active.map((agent) => <AgentCard key={agent.role} seed={data.avatarSeed} agent={agent} now={now} count={data.fallbacks ? data.fallbacks[agent.role] ?? 0 : null} until={resolveOverrideUntil(data.overrides, agent.role)} onActivity={() => go(agent.role)} onFallback={() => router.push({ pathname: "/settings", params: { focus: "fallbacks", role: agent.role } })} onCard={() => agent.card?.id && openCard(agent.card.id)} onLog={() => agent.session ? openSession(agent.session) : go(agent.role)} />)}
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Not running</Text>
           {idle.length ? idle.map((agent) => {
@@ -71,6 +72,7 @@ export function AgentsView() {
             const openFallback = () => router.push({ pathname: "/settings", params: { focus: "fallbacks", role: agent.role } })
             return (
               <View key={agent.role} style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
+                <AgentAvatar seed={data.avatarSeed} agent={agent.role} size={32} />
                 <Pressable accessibilityRole="button" accessibilityLabel={`Open ${agent.role} activity`} onPress={() => go(agent.role)} style={{ flex: 1 }}>
                   <Text style={ink}>{`${agent.role} — ${agent.why ?? ""}`}</Text>
                   <Text style={muted}>{`${ago ? `last run ${ago} ago` : ""}${until ? ` until ${untilClock(until)}` : ""}`}</Text>
@@ -91,7 +93,7 @@ export function AgentsView() {
   )
 }
 
-function AgentCard(props: { agent: LiveAgent; now: number; count: number | null; until: string | null; onActivity: () => void; onFallback: () => void; onCard: () => void; onLog: () => void }) {
+function AgentCard(props: { seed: string; agent: LiveAgent; now: number; count: number | null; until: string | null; onActivity: () => void; onFallback: () => void; onCard: () => void; onLog: () => void }) {
   const { theme } = useTheme()
   const { agent, now, count, until } = props
   const c = theme.colors
@@ -102,11 +104,14 @@ function AgentCard(props: { agent: LiveAgent; now: number; count: number | null;
   const events = (agent.recentEvents ?? []).slice(-4).map((event) => `${event.t ? formatEventOffset(event.t, agent.startedAt) : ""} ${event.verb ?? ""}${event.target ? ` ${event.target}` : ""}`).join("\n")
   return (
     <Card>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Open ${agent.role} activity`} onPress={props.onActivity}>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
+        <AgentAvatar seed={props.seed} agent={agent.role} size={36} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`Open ${agent.role} activity`} onPress={props.onActivity} style={{ flex: 1 }}>
         <Text style={{ ...ink, fontWeight: "700" }}>{`${agent.role} · ${agent.card?.id ?? ""} ${agent.card?.title ?? ""}`}</Text>
         <Pill tone={tone}>{agentStateLabel(agent)}</Pill>
         <Text style={muted}>{`${agent.model ?? "n/a"} · ${agent.provider ?? "n/a"}${until ? ` until ${untilClock(until)}` : ""}${elapsed ? ` ${elapsed}` : ""}`}</Text>
-      </Pressable>
+        </Pressable>
+      </View>
       <Text style={{ color: lease.warn ? c.warn : c.ink2 }}>{lease.left}</Text>
       {lease.left !== "no lease" ? <View style={{ width: 72, height: 6, backgroundColor: c.surface2 }}><View style={{ width: `${Math.round(lease.ratio * 100)}%`, height: 6, backgroundColor: lease.warn ? c.warn : c.ok }} /></View> : null}
       {agent.why ? <Text style={ink}>{agent.why}</Text> : null}

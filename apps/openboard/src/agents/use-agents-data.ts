@@ -11,6 +11,7 @@ export function useAgentsData() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [agents, setAgents] = useState<LiveAgent[]>([])
+  const [avatarSeed, setAvatarSeed] = useState("v1-0000000000000000")
   const [summary, setSummary] = useState<AgentsSummary>(EMPTY)
   const [fallbacks, setFallbacks] = useState<Record<string, number> | null>(null)
   const [overrides, setOverrides] = useState<{ role: string; until?: string }[]>([])
@@ -41,6 +42,7 @@ export function useAgentsData() {
         const rows = agentsBody.agents ?? []
         const facts = snap.views.todayFacts
         setAgents(rows)
+        if (agentsBody.avatarSeed) setAvatarSeed(agentsBody.avatarSeed)
         setSummary(extractAgentsSummary({
           live: rows,
           runner: snap.runner,
@@ -76,5 +78,5 @@ export function useAgentsData() {
     return () => { off(); job.stop() }
   }, [])
 
-  return { loading, error, agents, summary, fallbacks, overrides, runnerEvents, refresh }
+  return { loading, error, agents, avatarSeed, summary, fallbacks, overrides, runnerEvents, refresh }
 }

@@ -323,3 +323,4 @@ export type BoardPayload = {
 }
 export type RoadmapRow = { id: string; title: string; released: boolean; stages: Record<string, number>; toGo: number }
 export type RoadmapPayload = { releases: RoadmapRow[] }
+export type { InstanceCapabilities, InstanceInfo, PairExchangeBody, PairExchangeResult } from "./screens.ts"

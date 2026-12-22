@@ -9,7 +9,10 @@ import { useShellMeta } from "./shell-meta"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
 import { useInstances } from "../../instances/context"
-import { statusBadge } from "../../instances/store"
+import { canDecide, statusBadge } from "../../instances/store"
+import { AgentsToggle, GlobalAgentsRail } from "../../team/AgentsRail"
+import { useAgentsRail } from "../../team/rail-pref"
+import { useRailAgents } from "../../team/use-rail-agents"
 import { useTheme, useViewport } from "../../theme"
 import { Dialog, Pill } from "../ui"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
@@ -45,6 +48,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { needs, write } = useShellMeta()
   const [panel, setPanel] = useState<ShellPanel>("")
   const [hydrated, setHydrated] = useState(false)
+  const rail = useAgentsRail(viewport.width, panel === "orchestrator")
+  const railData = useRailAgents()
   useLayoutEffect(() => { setHydrated(true) }, [])
   useEffect(() => bindNewOpen(() => setPanel("new")), [])
   const badge = statusBadge(status)
@@ -91,6 +96,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <View testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={barStyle}>
+        <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={phone} />
         {brand}
         {phone ? <View style={endRow}>{tools}{statusPill}</View> : (
           <>
@@ -101,13 +107,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <View style={endRow}>
               {tools}
               {tabRow(false)}
-              <GhostBtn label="Home" role="link" color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
               <GhostBtn label="Product" role="link" color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
+              <GhostBtn label="Activity" role="link" color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => router.replace("/activity")} />
+              <GhostBtn label="Settings" role="link" color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => router.replace("/settings")} />
             </View>
           </>
         )}
       </View>
-      <View style={{ flex: 1 }}><RestartStrip />{children}</View>
+      <View style={{ flex: 1, flexDirection: "row" }}><GlobalAgentsRail seed={railData.seed} team={railData.team} runner={railData.runner} canWrite={write && canDecide(status)} toggling={railData.toggling} askOpen={panel === "orchestrator"} onOpen={(agent) => router.push({ pathname: "/agents", params: { agent } })} onHub={() => router.replace("/agents")} onTogglePause={() => { void railData.togglePause() }} /><View style={{ flex: 1 }}><RestartStrip />{children}</View></View>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help">
         <Text>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</Text>
       </Dialog>

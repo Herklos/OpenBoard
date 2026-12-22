@@ -7,9 +7,15 @@ import { SearchDialog } from "./SearchDialog"
 import { useShellMeta } from "./shell-meta"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { StallBanner } from "../../fallback"
+import { AddInstanceDialog } from "../../instances/AddInstanceDialog"
+import { InstanceBanner } from "../../instances/InstanceBanner"
+import { InstanceSwitcher } from "../../instances/InstanceSwitcher"
 import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
 import { useInstances } from "../../instances/context"
-import { statusBadge } from "../../instances/store"
+import { canDecide, statusBadge } from "../../instances/store"
+import { AgentsToggle, GlobalAgentsRail } from "../../team/AgentsRail"
+import { toggleAgentsRailForWidth, useAgentsRail } from "../../team/rail-pref"
+import { useRailAgents } from "../../team/use-rail-agents"
 import { useTheme, useViewport } from "../../theme"
 import { Dialog, Pill } from "../ui"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
@@ -49,6 +55,7 @@ if (typeof window !== "undefined") {
     if (typing || mod || event.altKey) return
     if (event.key === "/") { event.preventDefault(); openPanel("search") }
     else if (event.key === "n" || event.key === "N") { event.preventDefault(); if (shellKeys.write()) openPanel("new") }
+    else if (event.key === "a" || event.key === "A") { event.preventDefault(); toggleAgentsRailForWidth(window.innerWidth) }
   }, true)
 }
 
@@ -58,11 +65,11 @@ function RestartStrip() {
   return on ? <p data-testid="restart" role="alert" className="banner banner-info">Server restarted. Reloading…</p> : null
 }
 
-function GhostBtn(props: { label: string; "aria-label"?: string; onPress: () => void; "data-slot"?: string; testID?: string; title?: string; disabled?: boolean; className?: string; color?: string; role?: "button" | "link"; pad?: number }) {
+function GhostBtn(props: { label: string; "aria-label"?: string; "aria-current"?: "page"; onPress: () => void; "data-slot"?: string; testID?: string; title?: string; disabled?: boolean; className?: string; color?: string; role?: "button" | "link"; pad?: number }) {
   const { theme } = useTheme()
   const color = props.color ?? theme.colors.ink
   const btn = (
-    <button type="button" role={props.role} aria-label={props["aria-label"] ?? props.label} data-testid={props.testID} title={props.title} disabled={props.disabled}
+    <button type="button" role={props.role} aria-label={props["aria-label"] ?? props.label} aria-current={props["aria-current"]} data-testid={props.testID} title={props.title} disabled={props.disabled}
       className={props.className || "btn btn-ghost"} onClick={props.onPress}
       style={props.color || props.disabled || props.pad != null ? { color, opacity: props.disabled ? 0.45 : undefined, paddingInline: props.pad } : undefined}>
       {props.label}
@@ -77,13 +84,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets()
   const pathname = usePathname()
   const router = useRouter()
-  const { active, status } = useInstances()
+  const { status } = useInstances()
   const { write, stuckNow, approvals, rejected, unacked, cards, suggestions, badgeCount } = useShellMeta()
   const [panel, setPanel] = useState<ShellPanel>("")
   const [more, setMore] = useState(false)
   const moreRef = useRef<HTMLButtonElement>(null)
   const moreMenuRef = useRef<HTMLDivElement>(null)
   const [hydrated, setHydrated] = useState(false)
+  const rail = useAgentsRail(viewport.width, panel === "orchestrator")
+  const railData = useRailAgents()
   const panelRef = useRef(panel)
   const writeRef = useRef(write)
   panelRef.current = panel
@@ -178,33 +187,46 @@ export function AppShell({ children }: { children: ReactNode }) {
       })}
     </div>
   )
-  const barStyle = { paddingTop: insets.top, paddingInline: phone ? space[4] : compact ? space[2] : layout.pagePadX, gap: compact ? space[1] : undefined, minHeight: layout.barH + insets.top, borderBottom: `1px solid ${colors.border}`, backgroundColor: colors.surface1 } as const
+  const barStyle = { paddingTop: insets.top, paddingInline: phone ? space[4] : compact ? space[2] : layout.pagePadX, gap: compact ? space[1] : space[2], minHeight: layout.barH + insets.top, borderBottom: `1px solid ${colors.border}`, backgroundColor: colors.surface1 } as const
   const endRow = { flex: 1, display: "flex", alignItems: "center", justifyContent: "flex-end", gap: phone || compact ? space[1] : space[2] } as const
   const productOn = tab === null && pathname.includes("/product")
-  const fill = { flex: 1, minHeight: 0, display: "flex", flexDirection: "column" } as const
+  const fill = { flex: 1, minHeight: 0, minWidth: 0, display: "flex", flexDirection: "column" } as const
   return (
     <div {...(hydrated ? { "data-testid": "app-shell" } : {})} className="shell" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: "100%", backgroundColor: colors.bg }}>
       <header className="shell bar" style={barStyle}>
+        <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={compact || phone} />
         <button type="button" className="brand" aria-label="OpenBoard" onClick={() => go("/board")}>OpenBoard</button>
         {phone ? <div style={endRow}>{tools}{statusPill}</div> : (
           <>
-            <div style={{ display: "flex", alignItems: "center", gap: compact ? space[1] : space[2], flexShrink: 1, minWidth: 0 }}>
-              <span className="meta" style={compact ? { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } : undefined}>{active.name}</span>
-              {statusPill}
-            </div>
+            <InstanceSwitcher compact={compact} />
+            {tabRow(false)}
             <div style={endRow}>
               {tools}
-              {tabRow(false)}
-              <GhostBtn label="Home" role="link" pad={compact ? 6 : undefined} color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
               <GhostBtn label="Product" role="link" pad={compact ? 6 : undefined} color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
+              <GhostBtn label="Activity" role="link" testID="util-activity" aria-current={tab === "activity" ? "page" : undefined} pad={compact ? 6 : undefined} color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => go("/activity")} />
+              <GhostBtn label="Settings" role="link" testID="util-settings" aria-current={tab === "settings" ? "page" : undefined} pad={compact ? 6 : undefined} color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => go("/settings")} />
             </div>
           </>
         )}
       </header>
-      <main className="screen" data-dim="false" style={fill}><RestartStrip /><StallBanner /><div style={fill}>{children}</div></main>
+      <InstanceBanner />
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "row" }}>
+        <GlobalAgentsRail
+          seed={railData.seed}
+          team={railData.team}
+          runner={railData.runner}
+          canWrite={write && canDecide(status)}
+          toggling={railData.toggling}
+          askOpen={panel === "orchestrator"}
+          onOpen={(agent) => router.push({ pathname: "/agents", params: { agent } })}
+          onHub={() => go("/agents")}
+          onTogglePause={() => { void railData.togglePause() }}
+        />
+        <main className="screen" data-dim="false" style={fill}><RestartStrip /><StallBanner /><div style={fill}>{children}</div></main>
+      </div>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help" className="dialog" asSheet={false}>
         <div {...webAttrs({ className: "shortcuts" })}>
-          <h3>Anywhere</h3><dl><dt>New card</dt><dd>n</dd><dt>Search</dt><dd>⌘ K or /</dd><dt>Orchestrator</dt><dd>⌘ J</dd></dl>
+          <h3>Anywhere</h3><dl><dt>New card</dt><dd>n</dd><dt>Agents sidebar</dt><dd>a</dd><dt>Search</dt><dd>⌘ K or /</dd><dt>Orchestrator</dt><dd>⌘ J</dd></dl>
           <h3>Lists</h3><dl><dt>Next / previous</dt><dd>j k</dd><dt>Leave the list</dt><dd>Esc</dd></dl>
           <h3>Dialogs and drawers</h3><dl><dt>Submit</dt><dd>Enter</dd><dt>Next field</dt><dd>Tab</dd></dl>
         </div>
@@ -213,6 +235,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
       <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
       <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
+      <AddInstanceDialog />
       {phone ? (
         <nav className="bottom" data-bottom aria-label="Primary" style={{ display: "flex", paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingInline: space[2], borderTop: `1px solid ${colors.border}`, background: colors.surface1 }}>
           {tabRow(true)}

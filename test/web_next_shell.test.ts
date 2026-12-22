@@ -138,11 +138,11 @@ test("the expo shell holds at 1440, 820 and 390", async (t) => {
       assert.equal(probe.bottom, width < 600, String(width))
       if (width < 600) assert.deepEqual(probe.tabs, ["Needs me", "Board", "Activity", "Settings"])
       else {
-        assert.deepEqual(probe.tabs, ["Board", "Needs me", "Activity", "Agents", "Settings"])
+        assert.deepEqual(probe.tabs, ["Needs me", "Board"])
         assert.equal(probe.product, true)
       }
     }
-    await browser.read(`[...document.querySelectorAll("[role='tab']")].find((el) => (el.textContent || "").trim() === "Settings")?.click()`)
+    await browser.read(`(document.querySelector("[data-testid='util-settings']") || [...document.querySelectorAll("[role='tab'], [role='link'], button")].find((el) => (el.textContent || "").trim() === "Settings"))?.click()`)
     const settingsAt = Date.now()
     while (Date.now() - settingsAt < STATE_CEILING_MS && !await browser.read(`[...document.querySelectorAll("[role='heading']")].some((el) => (el.textContent || "").trim() === "Settings")`)) {
       await new Promise((resolve) => setTimeout(resolve, 40))

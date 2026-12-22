@@ -1,0 +1,91 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { LiveAgent, Snapshot } from "@openboard/api"
+import { useInstances } from "../instances/context"
+import { subscribeBoardLive } from "../instances/recovery"
+import { derivePresence, presenceTone, type Presence } from "./presence"
+
+export type RailTeammate = { agent: string; presence: Presence; line: string }
+export type RailRunner = { on: boolean; paused: boolean; busy: number; max: number }
+
+const FALLBACK_SEED = "v1-0000000000000000"
+
+function agentSummaryLine(a: LiveAgent, p: Presence): string {
+  if (p.kind === "working" || p.kind === "lease_low") return a.card?.id ? `${a.card.id}${a.card.title ? ` · ${a.card.title}` : ""}` : "Working"
+  if (p.kind === "lease_out") return "Lease expired"
+  if (p.kind === "waiting_you") return a.why || "Waiting for you"
+  if (p.kind === "suspended") return a.why || "Suspended"
+  if (p.kind === "paused") return "Paused"
+  if (p.kind === "runner_paused") return "Runner paused"
+  return a.why || "Ready"
+}
+
+export function useRailAgents() {
+  const { client, booted, token } = useInstances()
+  const [seed, setSeed] = useState(FALLBACK_SEED)
+  const [team, setTeam] = useState<RailTeammate[]>([])
+  const [runner, setRunner] = useState<RailRunner>({ on: false, paused: false, busy: 0, max: 1 })
+  const [toggling, setToggling] = useState(false)
+  const loadRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    if (!booted || !token) return
+    let live = true
+    let ctrl: AbortController | null = null
+    const load = () => {
+      ctrl?.abort()
+      ctrl = new AbortController()
+      const { signal } = ctrl
+      void Promise.all([
+        client.getAgents({ signal }),
+        client.getSnapshot({ signal }).catch(() => null),
+      ]).then(([agentsRes, snap]) => {
+        if (!live || signal.aborted) return
+        if (agentsRes.avatarSeed) setSeed(agentsRes.avatarSeed)
+        const rows = agentsRes.agents ?? []
+        const s = snap as (Snapshot & { runner?: { state?: string; paused?: boolean; slots?: { used?: number; max?: number } } }) | null
+        const runnerOn = s?.runner?.state === "on"
+        const paused = s?.runner?.paused === true || s?.runner?.state === "paused"
+        const busy = rows.filter((r) => r.state === "running").length
+        const max = s?.runner?.slots?.max ?? Math.max(busy, 1)
+        const ctx = {
+          now: Date.now(),
+          runner: paused ? "paused" as const : "on" as const,
+          slots: { used: busy, max, holders: rows.filter((r) => r.state === "running").map((r) => ({ role: r.role, card: r.card?.id ?? "" })) },
+          sessions: { used: 0, limit: 100 },
+        }
+        setTeam(rows.map((a) => {
+          const presence = derivePresence(a, ctx)
+          return { agent: a.role, presence, line: agentSummaryLine(a, presence) }
+        }))
+        setRunner({ on: runnerOn, paused, busy, max })
+      }).catch(() => { /* keep last known */ })
+    }
+    loadRef.current = load
+    load()
+    const off = subscribeBoardLive((ev) => {
+      if (ev.type === "changed" || ev.type === "activity" || ev.type === "poll") load()
+    })
+    return () => { live = false; off(); ctrl?.abort() }
+  }, [client, booted, token])
+
+  const togglePause = useCallback(async () => {
+    if (toggling) return
+    setToggling(true)
+    try {
+      const next = !runner.paused
+      const res = await client.postSettingsPause({ paused: next })
+      setRunner((prev) => ({ ...prev, paused: res.paused }))
+      loadRef.current?.()
+    } catch { /* ignore */ } finally {
+      setToggling(false)
+    }
+  }, [client, runner.paused, toggling])
+
+  const dot: "ok" | "warn" | "danger" | null =
+    team.some((t) => presenceTone(t.presence) === "danger") ? "danger"
+    : team.some((t) => presenceTone(t.presence) === "warn") ? "warn"
+    : team.some((t) => presenceTone(t.presence) === "ok") ? "ok"
+    : null
+
+  return { seed, team, runner, toggling, togglePause, dot }
+}
