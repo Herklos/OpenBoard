@@ -1,4 +1,6 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { test } from "node:test"
 import { createApiClient, type NotificationsPayload } from "../../../packages/api/src/index.ts"
 import {
@@ -8,13 +10,17 @@ import {
   sanitizeNotificationItem,
   setInstanceNotificationTier,
   setNotificationStorage,
+  visibleNotificationText,
   type NotificationTier,
 } from "../../../apps/openboard/src/notifications/policy.ts"
 import {
   createNotificationPoller,
+  openNotificationPollers,
   type LocalNotificationDispatcher,
   type LocalNotificationEvent,
 } from "../../../apps/openboard/src/notifications/poller.ts"
+
+const ROOT = join(import.meta.dirname, "../../..")
 
 const memoryStorage = () => {
   const map = new Map<string, string>()
@@ -253,4 +259,151 @@ test("cold start seeds cursor via tier 0 without replaying history, tier 0 advan
   assert.equal(poller.getCursor(), 70)
   assert.equal(sent.length, 2)
   assert.deepEqual(persisted, [50, 51, 52, 70])
+})
+
+test("tier 1 and tier 2 alerts name the board and what happened, and native dispatch shows that alert", () => {
+  const approval = sanitizeNotificationItem({
+    seq: 8,
+    ts: "2026-12-22T12:00:00.000Z",
+    tier: 1,
+    kind: "approval_needed",
+    category: "needs_you",
+  })
+  const problem = sanitizeNotificationItem({
+    seq: 9,
+    ts: "2026-12-22T12:01:00.000Z",
+    tier: 2,
+    kind: "card_failed",
+    category: "problem",
+  })
+  assert.ok(approval)
+  assert.ok(problem)
+  const urgent = buildLocalNotification("inst-a", "North Board", approval, 1)
+  const standard = buildLocalNotification("inst-b", "South Board", problem, 2)
+  assert.ok(urgent)
+  assert.ok(standard)
+  const shownUrgent = visibleNotificationText(urgent)
+  const shownStandard = visibleNotificationText(standard)
+  assert.match(shownUrgent.title, /North Board/)
+  assert.match(shownUrgent.body, /Approval/)
+  assert.match(shownStandard.title, /South Board/)
+  assert.match(shownStandard.body, /attention/)
+
+  const nativeDispatch = readFileSync(join(ROOT, "apps/openboard/src/notifications/dispatch.native.ts"), "utf8")
+  assert.match(nativeDispatch, /visibleNotificationText/)
+  assert.match(nativeDispatch, /Alert\.alert\(\s*visible\.title\s*,\s*visible\.body\s*\)/)
+  const hook = readFileSync(join(ROOT, "apps/openboard/src/notifications/use-notifications.ts"), "utf8")
+  assert.match(hook, /openNotificationPollers/)
+  assert.equal(hook.includes("instanceId: active.id"), false)
+})
+
+test("every readable paired board is polled, including events that arrive before that board is selected", async () => {
+  const calls: string[] = []
+  const sent: string[] = []
+  const clientFor = (id: string) => createApiClient({
+    baseUrl: `https://${id}.example`,
+    token: "obd_test",
+    fetch: async (input) => {
+      calls.push(`${id} ${String(input)}`)
+      const body = id === "beta"
+        ? makePayload({
+          board: "Beta",
+          cursor: 11,
+          counts: { needs_you: 1, problems: 0, total: 1 },
+          items: [{ seq: 11, ts: "2026-12-22T12:02:00Z", tier: 1, kind: "approval_needed", category: "needs_you" }],
+        })
+        : makePayload({ tier: 0, cursor: 4, items: [] })
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
+    },
+  })
+  const stop = openNotificationPollers({
+    boards: [
+      { id: "alpha", name: "Alpha", status: "connected", baseUrl: "https://alpha.example" },
+      { id: "beta", name: "Beta", status: "connected", baseUrl: "https://beta.example" },
+      { id: "gone", name: "Gone", status: "revoked", baseUrl: "https://gone.example" },
+    ],
+    activeId: "alpha",
+    tokenFor: (board) => board.id === "gone" ? "" : "obd_test",
+    cursorFor: (board) => board.id === "beta" ? 10 : null,
+    clientFor: (board) => clientFor(board.id),
+    dispatcher: {
+      relayEnabled: false,
+      dispatch: (event) => { sent.push(`${event.instanceId}:${event.board}:${event.body}`) },
+    },
+    intervalMs: 60_000,
+  })
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  stop()
+  assert.equal(calls.some((line) => line.startsWith("alpha ")), true)
+  assert.equal(calls.some((line) => line.startsWith("beta ")), true)
+  assert.equal(calls.some((line) => line.startsWith("gone ")), false)
+  assert.equal(sent.some((line) => line.startsWith("beta:Beta:") && /Approval/.test(line)), true)
+})
+
+test("an in-flight batch does not deliver after Off or after stop", async () => {
+  const items = [
+    { seq: 1, ts: "2026-12-22T12:00:00Z", tier: 1 as const, kind: "approval_needed" as const, category: "needs_you" as const },
+    { seq: 2, ts: "2026-12-22T12:00:01Z", tier: 1 as const, kind: "question_open" as const, category: "needs_you" as const },
+  ]
+  const fetchPayload = async () => new Response(JSON.stringify(makePayload({
+    cursor: 2,
+    counts: { needs_you: 2, problems: 0, total: 2 },
+    items,
+  })), { status: 200, headers: { "content-type": "application/json" } })
+
+  let tier: NotificationTier = 2
+  let releaseOff: () => void = () => {}
+  const offGate = new Promise<void>((resolve) => { releaseOff = resolve })
+  const offClient = createApiClient({
+    baseUrl: "https://mac.tail.ts.net",
+    token: "obd_test",
+    fetch: async () => {
+      tier = 0
+      await offGate
+      return fetchPayload()
+    },
+  })
+  const offSent: number[] = []
+  const offPoller = createNotificationPoller({
+    instanceId: "inst-off",
+    client: offClient,
+    getTier: () => tier,
+    dispatcher: { relayEnabled: false, dispatch: (event) => { offSent.push(event.seq) } },
+    initialCursor: 0,
+  })
+  const offPending = offPoller.pollOnce()
+  releaseOff()
+  await offPending
+  assert.deepEqual(offSent, [])
+
+  tier = 2
+  let releaseStop: () => void = () => {}
+  const stopGate = new Promise<void>((resolve) => { releaseStop = resolve })
+  const stopClient = createApiClient({
+    baseUrl: "https://mac.tail.ts.net",
+    token: "obd_test",
+    fetch: async () => fetchPayload(),
+  })
+  const stopSent: number[] = []
+  const stopPoller = createNotificationPoller({
+    instanceId: "inst-stop",
+    client: stopClient,
+    getTier: () => tier,
+    dispatcher: {
+      relayEnabled: false,
+      dispatch: async (event) => {
+        stopSent.push(event.seq)
+        if (event.seq === 1) {
+          stopPoller.stop()
+          await stopGate
+        }
+      },
+    },
+    initialCursor: 0,
+  })
+  const stopPending = stopPoller.pollOnce()
+  for (let i = 0; i < 40 && stopSent.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+  releaseStop()
+  await stopPending
+  assert.deepEqual(stopSent, [1])
 })

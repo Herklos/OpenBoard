@@ -12,6 +12,7 @@ import {
 
 const READ_ONLY = "Read-only: open without --read-only to file."
 const web = Platform.OS === "web"
+const nativeControl = web ? undefined : { minHeight: 44, minWidth: 44, justifyContent: "center" as const }
 
 let opener: (kind: KindId) => void = () => {}
 let askOpen: () => void = () => {}
@@ -136,10 +137,10 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
         ? <select id="composer-kind" aria-label="Kind" value={kind} disabled={!write} onChange={(event) => choose(event.target.value as KindId)}>
             {KIND_ROWS.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
           </select>
-        : <View>{KIND_ROWS.map((item) => <Pressable key={item.id} accessibilityRole="button" disabled={!write} onPress={() => choose(item.id)}><Text>{item.id}</Text></Pressable>)}</View>}
+        : <View>{KIND_ROWS.map((item) => <Pressable key={item.id} accessibilityRole="button" disabled={!write} onPress={() => choose(item.id)} style={nativeControl}><Text>{item.id}</Text></Pressable>)}</View>}
       {kind === "task" && row.taskTypes ? (web
         ? <div className="segmented" role="group" aria-label="Type">{row.taskTypes.map((id) => <button key={id} type="button" aria-pressed={taskType === id} disabled={!write} onClick={() => setTaskType(id)}>{id}</button>)}</div>
-        : <View>{row.taskTypes.map((id) => <Pressable key={id} accessibilityRole="button" disabled={!write} onPress={() => setTaskType(id)}><Text>{id}</Text></Pressable>)}</View>
+        : <View>{row.taskTypes.map((id) => <Pressable key={id} accessibilityRole="button" disabled={!write} onPress={() => setTaskType(id)} style={nativeControl}><Text>{id}</Text></Pressable>)}</View>
       ) : null}
       {row.fields.map((id) => field(id, HEADINGS[id] ?? id))}
       {row.accept ? (web

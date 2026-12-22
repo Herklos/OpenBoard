@@ -1,8 +1,12 @@
 import type { ApiClient, NotificationsPayload } from "@openboard/api"
+import { showsData, type InstanceStatus } from "../instances/store.ts"
 import {
   PUSH_RELAY_ENABLED,
   buildLocalNotification,
+  getInstanceNotificationCursor,
+  getInstanceNotificationTier,
   sanitizeNotificationItem,
+  setInstanceNotificationCursor,
   type LocalNotificationEvent,
   type NotificationTier,
 } from "./policy.ts"
@@ -85,15 +89,17 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
         const batchSeen = new Set<number>()
         let nextCursor = prevCursor
         for (const raw of items) {
+          if (stopped || controller.signal.aborted) break
           const clean = sanitizeNotificationItem(raw)
           if (!clean || clean.seq <= prevCursor || batchSeen.has(clean.seq)) continue
           batchSeen.add(clean.seq)
           if (clean.seq > nextCursor) nextCursor = clean.seq
-          const event = buildLocalNotification(options.instanceId, board, clean, requestedTier)
-          if (event) {
-            dispatchedInPoll += 1
-            await options.dispatcher.dispatch(event)
-          }
+          const liveTier = options.getTier()
+          if (stopped || controller.signal.aborted || liveTier === 0) continue
+          const event = buildLocalNotification(options.instanceId, board, clean, liveTier)
+          if (!event) continue
+          dispatchedInPoll += 1
+          await options.dispatcher.dispatch(event)
         }
         if (typeof payload.cursor === "number" && payload.cursor > nextCursor) {
           nextCursor = payload.cursor
@@ -104,7 +110,7 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
         }
         if (!payload.has_more || nextCursor <= prevCursor) break
       }
-      if (lastPayload) {
+      if (lastPayload && !stopped && !controller.signal.aborted) {
         await options.dispatcher.setBadgeCount?.(dispatchedInPoll)
       }
       return lastPayload
@@ -135,4 +141,41 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
     getCursor: () => cursor,
     relayEnabled: PUSH_RELAY_ENABLED,
   }
+}
+
+export type NotificationPollBoard = {
+  id: string
+  name: string
+  status: InstanceStatus
+  baseUrl: string
+}
+
+export function openNotificationPollers(options: {
+  boards: NotificationPollBoard[]
+  activeId: string
+  clientFor: (board: NotificationPollBoard) => Pick<ApiClient, "getNotifications">
+  dispatcher: LocalNotificationDispatcher
+  tokenFor?: (board: NotificationPollBoard) => string
+  cursorFor?: (board: NotificationPollBoard) => number | null
+  intervalMs?: number
+}): () => void {
+  const stops: Array<() => void> = []
+  for (const board of options.boards) {
+    const token = options.tokenFor?.(board) ?? ""
+    if (!showsData(board.status) || (board.id !== options.activeId && token.length === 0)) continue
+    const storedCursor = options.cursorFor?.(board)
+    const poller = createNotificationPoller({
+      instanceId: board.id,
+      boardName: board.name,
+      client: options.clientFor(board),
+      getTier: () => getInstanceNotificationTier(board.id),
+      dispatcher: options.dispatcher,
+      initialCursor: storedCursor === undefined ? getInstanceNotificationCursor(board.id) : storedCursor,
+      onCursorChange: (next) => setInstanceNotificationCursor(board.id, next),
+      intervalMs: options.intervalMs ?? 30_000,
+    })
+    poller.start()
+    stops.push(() => { poller.stop() })
+  }
+  return () => { for (const stop of stops) stop() }
 }

@@ -101,3 +101,25 @@ test("native-only modules stay isolated from web files", () => {
   assert.equal(nativeDialog.includes("react-dom"), false)
   assert.equal(nativeDialog.includes("useSafeAreaInsets"), true)
 })
+
+test("native board switcher, remove, and new-card controls meet 44 px with hit slop", () => {
+  const switcher = readFileSync(join(ROOT, "apps/openboard/src/instances/InstanceSwitcher.tsx"), "utf8")
+  assert.match(switcher, /ensureTouchTargetSize\(34/)
+  assert.match(switcher, /hitSlop=\{/)
+  assert.equal(switcher.includes("minHeight: 34"), false)
+  assert.equal(switcher.includes("minWidth: 34"), false)
+
+  const dialog = readFileSync(join(ROOT, "apps/openboard/src/components/shell/NewCardDialog.tsx"), "utf8")
+  assert.match(dialog, /nativeControl/)
+  assert.match(dialog, /minHeight: 44/)
+  assert.match(dialog, /minWidth: 44/)
+  const nativeKind = dialog.slice(dialog.indexOf("KIND_ROWS.map"))
+  assert.match(nativeKind, /style=\{nativeControl\}/)
+  const nativeTask = dialog.slice(dialog.indexOf("row.taskTypes.map"))
+  assert.match(nativeTask, /style=\{nativeControl\}/)
+})
+
+test("native shell insets the route content and agents rail on the left and right", () => {
+  const shell = readFileSync(join(ROOT, "apps/openboard/src/components/shell/AppShell.native.tsx"), "utf8")
+  assert.match(shell, /flex: 1, flexDirection: "row", paddingLeft: insets\.left, paddingRight: insets\.right/)
+})

@@ -30,6 +30,21 @@ let defaultTokenStore: MinimalStorage | null = null
 export function setRegistryStorage(storage: MinimalStorage | null): void { defaultStore = storage }
 export function setTokenStorage(storage: MinimalStorage | null): void { defaultTokenStore = storage }
 
+export function readInstanceToken(id: string): string {
+  const store = resolveTokenStorage()
+  if (!store || !id) return ""
+  try {
+    const raw = store.getItem(TOKEN_STORAGE_KEY)
+    if (!raw) return ""
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== "object") return ""
+    const token = (parsed as Record<string, unknown>)[id]
+    return typeof token === "string" ? token : ""
+  } catch {
+    return ""
+  }
+}
+
 function resolveStorage(storage?: MinimalStorage | null): MinimalStorage | null {
   try { return storage === undefined ? (defaultStore ?? (typeof window !== "undefined" ? window.localStorage : null)) : storage } catch { return null }
 }

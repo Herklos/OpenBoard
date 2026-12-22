@@ -105,6 +105,12 @@ function genericCopy(board: string, item: NotificationItem): { title: string; bo
   return { title: `${label}: Needs attention`, body, priority: "standard" }
 }
 
+export function visibleNotificationText(event: LocalNotificationEvent): { title: string; body: string } {
+  const board = event.board.trim() || "OpenBoard"
+  const title = event.title.includes(board) ? event.title : `${board}: ${event.title}`
+  return { title, body: event.body }
+}
+
 export function buildLocalNotification(
   instanceId: string,
   board: string,

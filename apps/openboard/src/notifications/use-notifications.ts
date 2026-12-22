@@ -1,14 +1,13 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { useInstances } from "../instances/context"
 import { platformStorage } from "../instances/kv-storage"
-import { showsData } from "../instances/store"
+import { readInstanceToken } from "../instances/registry"
+import { createRemoteClient } from "../instances/store"
 import { platformNotificationDispatcher } from "./dispatch"
-import { createNotificationPoller } from "./poller"
+import { openNotificationPollers } from "./poller"
 import {
   PUSH_RELAY_ENABLED,
-  getInstanceNotificationCursor,
   getInstanceNotificationTier,
-  setInstanceNotificationCursor,
   setInstanceNotificationTier,
   setNotificationStorage,
   type NotificationTier,
@@ -17,26 +16,19 @@ import {
 setNotificationStorage(platformStorage)
 
 export function useNotificationPolling() {
-  const { active, client, status, booted } = useInstances()
-  const canPoll = booted && showsData(status)
-  const boardNameRef = useRef(active.name)
-  boardNameRef.current = active.name
+  const { instances, active, client, booted } = useInstances()
+  const watchKey = instances.map((item) => `${item.id}:${item.status}:${item.baseUrl}:${item.name}`).join("|")
 
   useEffect(() => {
-    if (!canPoll) return
-    const poller = createNotificationPoller({
-      instanceId: active.id,
-      boardName: () => boardNameRef.current,
-      client,
-      getTier: () => getInstanceNotificationTier(active.id),
+    if (!booted) return
+    return openNotificationPollers({
+      boards: instances.map((item) => ({ id: item.id, name: item.name, status: item.status, baseUrl: item.baseUrl })),
+      activeId: active.id,
+      tokenFor: (board) => readInstanceToken(board.id),
+      clientFor: (board) => board.id === active.id ? client : createRemoteClient(board.baseUrl, readInstanceToken(board.id)),
       dispatcher: platformNotificationDispatcher,
-      initialCursor: getInstanceNotificationCursor(active.id),
-      onCursorChange: (next) => setInstanceNotificationCursor(active.id, next),
-      intervalMs: 30_000,
     })
-    poller.start()
-    return () => { poller.stop() }
-  }, [active.id, client, canPoll])
+  }, [booted, watchKey, active.id, client, instances, active])
 }
 
 export function useInstanceNotificationTier(instanceId: string) {

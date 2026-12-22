@@ -118,7 +118,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </View>
       <InstanceBanner />
-      <View style={{ flex: 1, flexDirection: "row" }}><GlobalAgentsRail seed={railData.seed} team={railData.team} runner={railData.runner} canWrite={write && canDecide(status)} toggling={railData.toggling} askOpen={panel === "orchestrator"} onOpen={(agent) => router.push({ pathname: "/agents", params: { agent } })} onHub={() => router.replace("/agents")} onTogglePause={() => { void railData.togglePause() }} /><View style={{ flex: 1 }}>{hidesContent(status, pathname) ? null : <><RestartStrip />{children}</>}</View></View>
+      <View style={{ flex: 1, flexDirection: "row", paddingLeft: insets.left, paddingRight: insets.right }}><GlobalAgentsRail seed={railData.seed} team={railData.team} runner={railData.runner} canWrite={write && canDecide(status)} toggling={railData.toggling} askOpen={panel === "orchestrator"} onOpen={(agent) => router.push({ pathname: "/agents", params: { agent } })} onHub={() => router.replace("/agents")} onTogglePause={() => { void railData.togglePause() }} /><View style={{ flex: 1 }}>{hidesContent(status, pathname) ? null : <><RestartStrip />{children}</>}</View></View>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help">
         <Text>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</Text>
       </Dialog>
