@@ -1,28 +1,21 @@
 import { useState } from "react"
-import { ApiError, createApiClient } from "@openboard/api"
+import { createApiClient } from "@openboard/api"
 import { Dialog } from "../components/ui"
 import { useTheme } from "../theme"
 import { useInstances } from "./context"
-import { CODE_LENGTH, PAIR_ERROR, formatCode, parsePairLink, showFingerprint, type PairError, type PairLink, type PairStep } from "./pairing"
+import { executePairFlow } from "./pair-flow"
+import {
+  CODE_LENGTH,
+  PAIR_ERROR,
+  baseUrlForHost,
+  formatCode,
+  isValidPairHost,
+  parsePairLink,
+  showFingerprint,
+  type PairLink,
+  type PairStep,
+} from "./pairing"
 import { tagForName } from "./store"
-
-function mapPairError(error: unknown): PairError {
-  if (error instanceof ApiError) {
-    const msg = error.message.toLowerCase()
-    if (error.status === 429 || msg.includes("rate_limited")) return "locked"
-    if (msg.includes("expired")) return "expired"
-    if (msg.includes("used")) return "used"
-    if (msg.includes("tls_required") || msg.includes("host")) return "host_not_allowed"
-    if (error.status === 400 || error.status === 401 || error.status === 404) return "invalid"
-  }
-  return "unreachable"
-}
-
-function baseUrlFor(host: string): { baseUrl: string; https: boolean } {
-  const clean = host.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "")
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(clean)
-  return { baseUrl: `${local ? "http" : "https"}://${clean}`, https: !local }
-}
 
 export function AddInstanceDialog() {
   const { theme } = useTheme()
@@ -33,7 +26,14 @@ export function AddInstanceDialog() {
   const [codeInput, setCodeInput] = useState("")
   const [step, setStep] = useState<PairStep>({ at: "enter" })
 
+  const revokePending = () => {
+    if (step.at === "fingerprint" && step.pendingToken) {
+      const { baseUrl } = baseUrlForHost(step.link.host)
+      void createApiClient({ baseUrl, token: step.pendingToken }).revokeSelf().catch(() => {})
+    }
+  }
   const reset = () => {
+    revokePending()
     setStep({ at: "enter" })
     setLinkInput("")
     setHostInput("")
@@ -41,71 +41,68 @@ export function AddInstanceDialog() {
   }
   const close = () => { reset(); setAddOpen(false) }
 
-  const onCheck = async () => {
-    let link: PairLink | null = null
+  const onContinue = async () => {
+    const browserOrigin = typeof window !== "undefined" ? window.location.origin : undefined
     if (linkInput.trim()) {
-      link = parsePairLink(linkInput)
+      const link = parsePairLink(linkInput)
       if (!link) { setStep({ at: "enter", error: "not_a_link" }); return }
-    } else {
-      const host = hostInput.trim().replace(/^https?:\/\//i, "").replace(/\/+$/, "")
-      const code = formatCode(codeInput).replace("-", "")
-      if (!host || code.length !== CODE_LENGTH) { setStep({ at: "enter", error: "invalid" }); return }
-      link = { host, code, fingerprint: "" }
-    }
-    setStep({ at: "checking", link })
-    const { baseUrl, https } = baseUrlFor(link.host)
-    try {
-      const info = await createApiClient({ baseUrl }).getInstance()
-      const remoteFp = (info.fingerprint || "").replace(/[^0-9a-f]/gi, "").toUpperCase()
-      if (link.fingerprint && remoteFp && !remoteFp.startsWith(link.fingerprint.slice(0, 16))) {
-        setStep({ at: "enter", error: "fingerprint_mismatch" })
+      const { baseUrl, https } = baseUrlForHost(link.host)
+      if (browserOrigin && browserOrigin !== baseUrl) {
+        setStep({ at: "enter", error: "cross_origin" })
         return
       }
-      setStep({
-        at: "fingerprint",
-        link: { ...link, fingerprint: remoteFp || link.fingerprint },
-        board: info.name || link.host,
-        https,
-        scope: info.capabilities?.decide ? "decide" : "read",
-        version: info.version,
-      })
-    } catch (error) {
-      setStep({ at: "enter", error: mapPairError(error) })
+      setStep({ at: "fingerprint", link, board: link.host, https, scope: "decide" })
+      return
     }
+    const host = hostInput.trim()
+    const code = formatCode(codeInput).replace("-", "")
+    if (!isValidPairHost(host) || code.length !== CODE_LENGTH) {
+      setStep({ at: "enter", error: "invalid" })
+      return
+    }
+    const link: PairLink = { host, code, fingerprint: "" }
+    setStep({ at: "pairing", link, board: host })
+    const res = await executePairFlow(link, { platform: "web", deviceName: "OpenBoard Web", browserOrigin })
+    if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
+    setStep({
+      at: "fingerprint",
+      link: { ...link, fingerprint: res.meta.fingerprint ?? "" },
+      board: res.meta.name,
+      https: res.meta.https,
+      scope: res.meta.scope,
+      pendingToken: res.token,
+      instanceId: res.meta.id,
+    })
   }
 
-  const onPair = async () => {
+  const onConfirm = async () => {
     if (step.at !== "fingerprint") return
-    const { link, board, https, scope, version } = step
-    setStep({ at: "pairing", link, board })
-    const { baseUrl } = baseUrlFor(link.host)
-    try {
-      const origin = typeof window !== "undefined" ? window.location.origin : undefined
-      const result = await createApiClient({ baseUrl }).pairExchange({
-        code: link.code,
-        device_name: "OpenBoard Web",
-        platform: "web",
-        ...(origin ? { origin } : {}),
-      })
-      const name = result.instance?.name || board
+    const { link, board, https, scope, pendingToken, instanceId } = step
+    if (pendingToken) {
+      const { baseUrl } = baseUrlForHost(link.host)
       addInstance({
-        id: result.instance?.id || link.host,
-        name,
-        tag: tagForName(name),
+        id: instanceId || link.host,
+        name: board,
+        tag: tagForName(board),
         kind: "remote",
         baseUrl,
         host: link.host,
         https,
-        scope: result.device?.access === "read" ? "read" : scope,
+        scope,
         allowHttpDecisions: false,
-        version: version || "",
-        fingerprint: result.instance?.fingerprint || link.fingerprint,
+        version: "",
+        fingerprint: link.fingerprint,
         misses: 0,
-      }, result.token)
-      setStep({ at: "paired", board: name })
-    } catch (error) {
-      setStep({ at: "enter", error: mapPairError(error) })
+      }, pendingToken)
+      setStep({ at: "paired", board })
+      return
     }
+    const browserOrigin = typeof window !== "undefined" ? window.location.origin : undefined
+    setStep({ at: "pairing", link, board })
+    const res = await executePairFlow(link, { platform: "web", deviceName: "OpenBoard Web", browserOrigin })
+    if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
+    addInstance(res.meta, res.token)
+    setStep({ at: "paired", board: res.meta.name })
   }
 
   const err = step.at === "enter" && step.error ? PAIR_ERROR[step.error] : null
@@ -147,12 +144,12 @@ export function AddInstanceDialog() {
           {err ? <p role="alert" data-testid="pair-error" style={{ margin: 0, color: colors.danger, fontSize: 13 }}>{err.copy}</p> : null}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: space[2] }}>
             <button type="button" className="btn btn-ghost" onClick={close}>Cancel</button>
-            <button type="button" className="btn btn-primary" data-testid="pair-continue" onClick={() => { void onCheck() }}>Continue</button>
+            <button type="button" className="btn btn-primary" data-testid="pair-continue" onClick={() => { void onContinue() }}>Continue</button>
           </div>
         </div>
       ) : null}
-      {step.at === "checking" || step.at === "pairing" ? (
-        <p style={{ margin: 0, color: colors.ink2 }}>{step.at === "checking" ? `Checking ${step.link.host}…` : `Pairing with ${step.board}…`}</p>
+      {step.at === "pairing" ? (
+        <p style={{ margin: 0, color: colors.ink2 }}>{`Pairing with ${step.board}…`}</p>
       ) : null}
       {step.at === "fingerprint" ? (
         <div style={{ display: "flex", flexDirection: "column", gap: space[3] }}>
@@ -162,8 +159,8 @@ export function AddInstanceDialog() {
           </p>
           {!step.https ? <p style={{ margin: 0, fontSize: 12, color: colors.warn }}>Plain HTTP connection: decisions will be read-only unless enabled on the board.</p> : null}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: space[2] }}>
-            <button type="button" className="btn btn-ghost" onClick={() => setStep({ at: "enter" })}>Back</button>
-            <button type="button" className="btn btn-primary" data-testid="pair-confirm" onClick={() => { void onPair() }}>Confirm & pair</button>
+            <button type="button" className="btn btn-ghost" onClick={() => { revokePending(); setStep({ at: "enter" }) }}>Back</button>
+            <button type="button" className="btn btn-primary" data-testid="pair-confirm" onClick={() => { void onConfirm() }}>Confirm & pair</button>
           </div>
         </div>
       ) : null}

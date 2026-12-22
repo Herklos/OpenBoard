@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { ApiError } from "../../../packages/api/src/index.ts"
 import {
   canDecide,
   nextTryMs,
@@ -14,9 +15,11 @@ import {
   CODE_LENGTH,
   PAIR_ERROR,
   formatCode,
+  isValidPairHost,
   parsePairLink,
   showFingerprint,
 } from "../../../apps/openboard/src/instances/pairing.ts"
+import { executePairFlow } from "../../../apps/openboard/src/instances/pair-flow.ts"
 import {
   addRemoteInstance,
   createRegistry,
@@ -82,21 +85,102 @@ test("canDecide, showsData, nextTryMs, onFailure and statusBadge cover all 8 sta
   assert.equal(onFailure(baseMeta(), 0).misses, 1)
 })
 
-test("pairing helpers format codes, parse openboard://pair links, and format fingerprints", () => {
+test("pairing helpers validate hostnames/IPv6, format codes, parse links, and format fingerprints", () => {
   assert.equal(CODE_LENGTH, 8)
   assert.equal(formatCode("7kqm4f2x"), "7KQM-4F2X")
   assert.equal(formatCode("01ilo7kqm4f2x99"), "7KQM-4F2X")
-  const fp = "a1b2c3d4e5f6071899aabbcc"
-  assert.equal(showFingerprint(fp), "A1B2 C3D4 E5F6 0718")
+  assert.equal(showFingerprint("a1b2c3d4e5f6071899aabbcc"), "A1B2 C3D4 E5F6 0718")
+
+  assert.equal(isValidPairHost("mac.tail.ts.net:3000"), true)
+  assert.equal(isValidPairHost("[::1]:4173"), true)
+  assert.equal(isValidPairHost("user@mac.tail.ts.net"), false)
+  assert.equal(isValidPairHost("mac.tail.ts.net/path"), false)
+  assert.equal(isValidPairHost("mac.tail.ts.net:99999"), false)
+
   const parsed = parsePairLink("openboard://pair?h=mac.tail.ts.net:3000&c=7kqm-4f2x&fp=a1b2c3d4e5f60718")
   assert.deepEqual(parsed, { host: "mac.tail.ts.net:3000", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" })
+  const ipv6 = parsePairLink("openboard://pair?h=%5B%3A%3A1%5D%3A4173&c=7kqm-4f2x&fp=a1b2c3d4e5f60718")
+  assert.deepEqual(ipv6, { host: "[::1]:4173", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" })
   assert.equal(parsePairLink("https://example.com"), null)
-  assert.equal(parsePairLink("openboard://pair?h=bad host&c=7KQM4F2X&fp=a1b2c3d4e5f60718"), null)
+  assert.equal(parsePairLink("openboard://pair?h=user@bad.host&c=7KQM4F2X&fp=a1b2c3d4e5f60718"), null)
   assert.ok(PAIR_ERROR.expired.copy.length > 0)
-  assert.ok(PAIR_ERROR.fingerprint_mismatch.copy.length > 0)
+  assert.ok(PAIR_ERROR.cross_origin.copy.length > 0)
 })
 
-test("multi-instance registry adds, switches, and removes remote boards while keeping local", () => {
+test("executePairFlow enforces fail-closed fingerprint binding, revokes on mismatch, and blocks cross-origin web pair", async () => {
+  const revoked: string[] = []
+  const okRes = await executePairFlow(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" },
+    {
+      platform: "ios",
+      deviceName: "Phone",
+      transport: {
+        exchange: async () => ({
+          token: "obd_tok1",
+          device: { id: "d1", name: "Phone", platform: "ios", access: "decide" },
+          instance: { id: "b1", name: "Fiance", fingerprint: "a1b2c3d4e5f60718deadbeef" },
+        }),
+        revokeSelf: async (_u, tok) => { revoked.push(tok) },
+      },
+    },
+  )
+  assert.equal(okRes.ok, true)
+  if (okRes.ok) {
+    assert.equal(okRes.meta.name, "Fiance")
+    assert.equal(okRes.token, "obd_tok1")
+  }
+
+  // Empty remote fingerprint fails closed and revokes token
+  const missingFp = await executePairFlow(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" },
+    {
+      platform: "ios",
+      deviceName: "Phone",
+      transport: {
+        exchange: async () => ({
+          token: "obd_tok2",
+          device: { id: "d2", name: "Phone", platform: "ios", access: "decide" },
+          instance: { id: "b1", name: "Fiance", fingerprint: "" },
+        }),
+        revokeSelf: async (_u, tok) => { revoked.push(tok) },
+      },
+    },
+  )
+  assert.deepEqual(missingFp, { ok: false, error: "fingerprint_mismatch" })
+  assert.deepEqual(revoked, ["obd_tok2"])
+
+  // Cross-origin browser pairing returns explicit cross_origin error without calling exchange
+  const crossOrigin = await executePairFlow(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" },
+    {
+      platform: "web",
+      deviceName: "OpenBoard Web",
+      browserOrigin: "http://127.0.0.1:4173",
+      transport: {
+        exchange: async () => { throw new Error("should not call cross-origin") },
+        revokeSelf: async () => {},
+      },
+    },
+  )
+  assert.deepEqual(crossOrigin, { ok: false, error: "cross_origin" })
+
+  // Rate-limited error maps to locked
+  const locked = await executePairFlow(
+    { host: "127.0.0.1:4173", code: "7KQM4F2X", fingerprint: "" },
+    {
+      platform: "web",
+      deviceName: "OpenBoard Web",
+      browserOrigin: "http://127.0.0.1:4173",
+      transport: {
+        exchange: async () => { throw new ApiError("http", false, "rate_limited", 429) },
+        revokeSelf: async () => {},
+      },
+    },
+  )
+  assert.deepEqual(locked, { ok: false, error: "locked" })
+})
+
+test("multi-instance registry adds, switches, persists ended status across reload, and removes remote boards", () => {
   let reg = createRegistry("http://127.0.0.1:4173")
   assert.equal(reg.activeId, "local")
   assert.equal(reg.items.length, 1)

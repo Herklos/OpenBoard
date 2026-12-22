@@ -7,6 +7,37 @@ export function formatCode(input: string): string {
   return s.length > 4 ? `${s.slice(0, 4)}-${s.slice(4)}` : s
 }
 
+export function isValidPairHost(raw: string): boolean {
+  const host = raw.trim()
+  if (!host || /[\s/@?#]/.test(host)) return false
+  const ipv6 = /^\[([0-9a-f:]+)\](?::(\d{1,5}))?$/i.exec(host)
+  if (ipv6) {
+    if (!ipv6[1]!.includes(":")) return false
+    if (ipv6[2] !== undefined) {
+      const port = Number(ipv6[2])
+      if (!Number.isInteger(port) || port < 1 || port > 65535) return false
+    }
+    return true
+  }
+  const m = /^([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::(\d{1,5}))?$/i.exec(host)
+  if (!m) return false
+  if (m[2] !== undefined) {
+    const port = Number(m[2])
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return false
+  }
+  return true
+}
+
+export function baseUrlForHost(host: string): { baseUrl: string; https: boolean } {
+  const clean = host.trim()
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(clean)
+  return { baseUrl: `${local ? "http" : "https"}://${clean}`, https: !local }
+}
+
+export function normalizeFingerprint(fp: string | undefined): string {
+  return (fp ?? "").replace(/[^0-9a-f]/gi, "").toUpperCase()
+}
+
 export type PairLink = { host: string; code: string; fingerprint: string }
 
 const safeDecode = (s: string) => {
@@ -22,13 +53,13 @@ export function parsePairLink(input: string): PairLink | null {
   }))
   const host = (p.get("h") ?? "").trim()
   const code = formatCode(p.get("c") ?? "").replace("-", "")
-  const fingerprint = (p.get("fp") ?? "").replace(/[^0-9a-f]/gi, "").toUpperCase()
-  if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || code.length !== CODE_LENGTH || fingerprint.length < 16) return null
+  const fingerprint = normalizeFingerprint(p.get("fp"))
+  if (!isValidPairHost(host) || code.length !== CODE_LENGTH || fingerprint.length < 16) return null
   return { host, code, fingerprint }
 }
 
 export const showFingerprint = (fp: string): string =>
-  fp.replace(/[^0-9a-f]/gi, "").toUpperCase().slice(0, 16).match(/.{1,4}/g)?.join(" ") ?? ""
+  normalizeFingerprint(fp).slice(0, 16).match(/.{1,4}/g)?.join(" ") ?? ""
 
 export type PairError =
   | "expired"
@@ -39,11 +70,11 @@ export type PairError =
   | "host_not_allowed"
   | "fingerprint_mismatch"
   | "not_a_link"
+  | "cross_origin"
 
 export type PairStep =
   | { at: "enter"; error?: PairError }
-  | { at: "checking"; link: PairLink }
-  | { at: "fingerprint"; link: PairLink; board: string; https: boolean; scope: "read" | "decide"; version?: string }
+  | { at: "fingerprint"; link: PairLink; board: string; https: boolean; scope: "read" | "decide"; pendingToken?: string; instanceId?: string }
   | { at: "pairing"; link: PairLink; board: string }
   | { at: "paired"; board: string }
 
@@ -56,4 +87,5 @@ export const PAIR_ERROR: Record<PairError, { copy: string; field: "code" | "host
   host_not_allowed: { copy: "The board doesn't accept this address.", field: "host" },
   not_a_link: { copy: "This isn't an OpenBoard pairing link.", field: "link" },
   fingerprint_mismatch: { copy: "This isn't the board you scanned.", field: "screen" },
+  cross_origin: { copy: "Browser security blocks cross-origin pairing. Open that board's own URL or pair from the OpenBoard mobile app.", field: "screen" },
 }
