@@ -37,7 +37,7 @@ export function ensureAvatarSeed(root: string): string {
       const rel = relative(realpathSync(root), realpathSync(boardDir))
       if (isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) return fallbackAvatarSeed(root)
     } catch { /* missing */ }
-    try { if (lstatSync(join(boardDir, "config.yaml")).isSymbolicLink()) return fallbackAvatarSeed(root) } catch { /* missing */ }
+    try { if (lstatSync(join(boardDir, "config.yaml")).isSymbolicLink()) return fallbackAvatarSeed(root) } catch { return fallbackAvatarSeed(root) }
     const commit = firstCommit(root), seed = commit ? digest(commit) : randomAvatarSeed()
     writeSettings(root, { files: { [settings.path]: settings.version }, changes: [{ key: "avatar_seed", value: seed }] })
     return seed
