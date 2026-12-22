@@ -5,7 +5,7 @@ import { Button, Card, Pill } from "../components/ui"
 import { skipShellNeed } from "../components/shell/shell-meta"
 import { useTheme } from "../theme"
 import { describeReadOnlyReason, type ReadOnlyReason } from "./merged"
-import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
+import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needMeta, needTitle, resolveNeedActions, sectionLabel, visibleNeedWrites, type ActionBody } from "./model"
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
@@ -37,7 +37,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
   const section = classifyNeedSection(item)
   const actions = resolveNeedActions(item)
   const canDecideAction = decideMode ?? writeMode
-  const writes = actions.filter((a) => a.verb !== "navigate" && (writeMode || (canDecideAction && (a.verb === "approve" || a.verb === "reject" || a.verb === "choose"))))
+  const writes = visibleNeedWrites(actions, writeMode, canDecideAction)
   const jumps = actions.filter((a) => a.verb === "navigate" && a.route)
   const meta = needMeta(item)
   const ink = { color: c.ink }
@@ -104,8 +104,8 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
         <View style={{ ...mt3, ...gap2 }}>
           <Text style={ink}>{item.question.text}</Text>
           {item.question.why ? <Text style={muted}>{item.question.why}</Text> : null}
-          {canDecideAction ? <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" accessibilityLabel={`Answer ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
-          {canDecideAction ? <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(needActionKey("answer", item.id), buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button> : null}
+          {writeMode ? <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" accessibilityLabel={`Answer ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
+          {writeMode ? <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(needActionKey("answer", item.id), buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button> : null}
         </View>
       ) : null}
       {jumps.length ? (

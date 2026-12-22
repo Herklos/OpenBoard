@@ -184,3 +184,9 @@ export function oldestAgeSeconds(items: NeedItem[]): number | null {
   for (const item of items) if (typeof item.ageSeconds === "number" && item.ageSeconds > max) max = item.ageSeconds
   return max >= 0 ? max : null
 }
+
+const REMOTE_DECIDE_VERBS = new Set(["approve", "reject"])
+
+export function visibleNeedWrites(actions: NeedAction[], writeMode: boolean, decideMode: boolean): NeedAction[] {
+  return actions.filter((a) => a.verb !== "navigate" && (writeMode || (decideMode && REMOTE_DECIDE_VERBS.has(a.verb))))
+}

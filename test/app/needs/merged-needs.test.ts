@@ -211,3 +211,11 @@ test("fetchMergedNeeds fans out in parallel and isolates per-instance errors (re
   assert.equal(failures.length, 2)
   assert.deepEqual(failures.map((f) => f.id).sort(), ["lab", "nuc"])
 })
+
+test("remote decide shows only approve and reject; choose and local verbs need write", async () => {
+  const { visibleNeedWrites } = await import("../../../apps/openboard/src/needs/model.ts")
+  const verbs = ["approve", "reject", "choose", "answer", "requeue", "navigate"].map((verb) => ({ verb, label: verb }) as never)
+  assert.deepEqual(visibleNeedWrites(verbs, false, true).map((a: { verb: string }) => a.verb), ["approve", "reject"])
+  assert.deepEqual(visibleNeedWrites(verbs, false, false), [])
+  assert.deepEqual(visibleNeedWrites(verbs, true, false).map((a: { verb: string }) => a.verb), ["approve", "reject", "choose", "answer", "requeue"])
+})
