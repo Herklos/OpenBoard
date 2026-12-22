@@ -1,5 +1,5 @@
 import type {
-  InstanceInfo, ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, Health, Inbox, ModelsPayload, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
+  InstanceInfo, ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, FilesPayload, Health, Inbox, ModelsPayload, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
 import type { Transport } from "./request.ts"
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -78,6 +78,9 @@ export function readEndpoints(transport: Transport) {
     getContext(init?: Query): Promise<ContextPayload> {
       return transport.request("GET", "/api/context", init)
     },
+    getFiles(init?: Query): Promise<FilesPayload> {
+      return transport.request("GET", "/api/files", init)
+    },
     getStats(init?: Query & { since?: string }): Promise<StatsPayload> {
       const path = `/api/view/stats${query({ since: init?.since || undefined })}`
       return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
@@ -97,6 +100,7 @@ export function readEndpoints(transport: Transport) {
         type: init?.type || undefined,
         blocked: init?.blocked === true ? "1" : undefined,
         done: init?.done && init.done !== "7d" ? init.done : undefined,
+        archived: init?.archived === true ? "1" : undefined,
       })}`
       return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
     },

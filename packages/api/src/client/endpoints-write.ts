@@ -29,5 +29,14 @@ export function writeEndpoints(transport: Transport) {
     postSettingsPause(body: PauseBody, init?: Query): Promise<{ paused: boolean }> {
       return transport.request("POST", "/api/settings/pause", { json: body, signal: init?.signal })
     },
+    archiveFile(path: string, init?: Query): Promise<{ archived: unknown }> {
+      return transport.request("POST", "/api/files/archive", { json: { path }, signal: init?.signal })
+    },
+    restoreFile(id: string, init?: Query): Promise<{ restored: { path: string; id: string } }> {
+      return transport.request("POST", "/api/files/restore", { json: { id }, signal: init?.signal })
+    },
+    deleteFile(body: { path?: string; id?: string; confirm: true }, init?: Query): Promise<{ deleted: unknown }> {
+      return transport.request("POST", "/api/files/delete", { json: body, signal: init?.signal })
+    },
   }
 }

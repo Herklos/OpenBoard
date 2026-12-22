@@ -620,7 +620,7 @@ Next:
         warnPluginDrift(root, version, pluginBuf, err)
         if (devPluginEntry(root)) out(devPluginWarning(version))
         if (devTreeEdits(root)) out(DEV_TREE_EDITS)
-        return await runUp({ root, logDir, host: webFlags.host, port: webFlags.port, allowLan: webFlags.allowLan, tokenFile: webFlags.tokenFile, write: webFlags.write, socketPath: webFlags.socketPath, noOpencode: flag("--no-opencode"), logLevel, logPinned, opencodePort, out, err, warn: err, version, plugin: pluginBuf })
+        return await runUp({ root, logDir, host: webFlags.host, port: rest.includes("--port") ? webFlags.port : undefined, allowLan: webFlags.allowLan, tokenFile: webFlags.tokenFile, write: webFlags.write, socketPath: webFlags.socketPath, noOpencode: flag("--no-opencode"), logLevel, logPinned, opencodePort, out, err, warn: err, version, plugin: pluginBuf })
       }
       case "pair": { if (!existsSync(configPath)) throw new InitError("no_project", projectError); return await runPairCli(rest, { root, out, err }) }
       case "board": {

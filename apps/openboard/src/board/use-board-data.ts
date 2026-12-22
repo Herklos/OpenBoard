@@ -87,9 +87,9 @@ function useTokenResource<T>(
 
 export function useBoardData(query: Required<BoardQuery>): Resource<BoardPayload> {
   const { client, token, booted, active } = useInstances()
-  const { scope, q, epic, agent, type, blocked, done } = query
-  const key = `${active.id}|${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
-  return useTokenResource(booted, token, (signal) => client.getBoard({ scope, q, epic, agent, type, blocked, done, signal }), [client, active.id, scope, q, epic, agent, type, blocked, done, key], key)
+  const { scope, q, epic, agent, type, blocked, done, archived } = query
+  const key = `${active.id}|${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}|${archived ? 1 : 0}`
+  return useTokenResource(booted, token, (signal) => client.getBoard({ scope, q, epic, agent, type, blocked, done, archived, signal }), [client, active.id, scope, q, epic, agent, type, blocked, done, archived, key], key)
 }
 
 export function useRoadmapData(): Resource<RoadmapPayload> {

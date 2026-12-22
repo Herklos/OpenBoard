@@ -215,7 +215,7 @@ export type PulseDomain = {
 
 export type Pulse = { domains: PulseDomain[] }
 
-export type { Agents, AgentsPayload, AgentLease, AgentRecentEvent, LiveAgent, SettingsPayload, ModelRole, ModelsPayload, StoragePayload, SignalItem, SignalsPayload, DecisionItem, DecisionsPayload, ContextNote, ContextSuggestion, ContextPayload, RuleItem, RulesPayload, StatsUsageRow, StatsPayload } from "./screens.ts"
+export type { Agents, AgentsPayload, AgentLease, AgentRecentEvent, LiveAgent, SettingsPayload, ModelRole, ModelsPayload, StoragePayload, WorkspaceFile, ArchivedFile, FilesPayload, SignalItem, SignalsPayload, DecisionItem, DecisionsPayload, ContextNote, ContextSuggestion, ContextPayload, RuleItem, RulesPayload, StatsUsageRow, StatsPayload } from "./screens.ts"
 
 
 export type CardEvent = {
@@ -284,6 +284,7 @@ export type BoardQuery = {
   type?: string
   blocked?: boolean
   done?: BoardDonePeriod
+  archived?: boolean
 }
 export type BoardCardAttention = {
   tone: "needs" | "blocked" | "fail" | "warn"
@@ -319,6 +320,8 @@ export type BoardPayload = {
   total: number
   options?: { epics: BoardEpicOption[]; agents: string[]; types: string[]; noEpic: number }
   done?: { period: BoardDonePeriod; hidden: number; total: number; counts: Record<BoardDonePeriod, number> }
+  archivedCount?: number
+  archived?: BoardCard[]
   stall?: unknown
 }
 export type RoadmapRow = { id: string; title: string; released: boolean; stages: Record<string, number>; toGo: number }

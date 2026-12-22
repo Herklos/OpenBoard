@@ -56,7 +56,7 @@ export function parseBoardQuery(input?: Record<string, string | string[] | undef
   const s = input ?? {}
   return {
     scope: scopeOf(first(s.scope)), q: first(s.q), epic: first(s.epic), agent: first(s.agent), type: first(s.type),
-    blocked: first(s.blocked) === "1" || first(s.blocked) === "true", done: doneOf(first(s.done)),
+    blocked: first(s.blocked) === "1" || first(s.blocked) === "true", done: doneOf(first(s.done)), archived: first(s.archived) === "1" || first(s.archived) === "true",
   }
 }
 export function serializeBoardParams(query: Required<BoardQuery>, view: "board" | "roadmap", cardId: string | null, roadmap?: { release: string; released: boolean }): Record<string, string> {
@@ -68,6 +68,7 @@ export function serializeBoardParams(query: Required<BoardQuery>, view: "board" 
   if (query.type) out.type = query.type
   if (query.blocked) out.blocked = "1"
   if (query.done !== "7d") out.done = query.done
+  if (query.archived) out.archived = "1"
   if (view === "roadmap") out.view = "roadmap"
   if (cardId) out.card = cardId
   if (roadmap?.release) out.release = roadmap.release
