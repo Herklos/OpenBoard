@@ -104,8 +104,8 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
         <View style={{ ...mt3, ...gap2 }}>
           <Text style={ink}>{item.question.text}</Text>
           {item.question.why ? <Text style={muted}>{item.question.why}</Text> : null}
-          {writeMode ? <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" accessibilityLabel={`Answer ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
-          {writeMode ? <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(needActionKey("answer", item.id), buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button> : null}
+          {canDecideAction ? <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" accessibilityLabel={`Answer ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
+          {canDecideAction ? <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(needActionKey("answer", item.id), buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button> : null}
         </View>
       ) : null}
       {jumps.length ? (

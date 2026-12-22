@@ -1,0 +1,92 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import { ApiError, type ApiClient, type Inbox, type NeedItem, type Snapshot } from "@openboard/api"
+import type { BoardInstance } from "../../../apps/openboard/src/instances/store.ts"
+import { fetchMergedNeeds, mergeInstanceNeeds, type InstanceNeedsSlice } from "../../../apps/openboard/src/needs/merged.ts"
+
+const makeInstance = (over: Partial<BoardInstance> = {}): BoardInstance => ({
+  id: "local",
+  name: "Mac mini",
+  tag: "MM",
+  kind: "local",
+  baseUrl: "",
+  host: "localhost",
+  https: true,
+  scope: "decide",
+  allowHttpDecisions: true,
+  version: "0.13.0",
+  misses: 0,
+  status: "connected",
+  ...over,
+})
+
+const makeNeed = (id: string, ageSeconds = 30): NeedItem => ({
+  id,
+  title: `Title ${id}`,
+  gate: true,
+  ageSeconds,
+})
+
+const snap = (items: NeedItem[], write = true): Snapshot => ({ write, views: { needs: { items } } } as unknown as Snapshot)
+const emptyInbox: Inbox = { items: [] }
+const paired = "a".repeat(64)
+
+test("clientFor identity mismatch invalidates the active connection after pairing check", () => {
+  const access = readFileSync(new URL("../../../apps/openboard/src/instances/use-instance-access.ts", import.meta.url), "utf8")
+  const clientFor = access.slice(access.indexOf("const clientFor"), access.indexOf("const reportInstanceOk"))
+  const mismatch = clientFor.slice(clientFor.indexOf("verifyRemoteIdentity"), clientFor.indexOf("isMissingEndpointError"))
+  assert.match(mismatch, /pairingStillCurrent\(\)/)
+  assert.match(mismatch, /updateInstance\(id,\s*\{\s*status:\s*"unreachable"/)
+  assert.match(mismatch, /invalidateConnection\?\.\(id\)/)
+  assert.match(clientFor, /invalidateConnection/)
+})
+
+test("transient getInstance 503 preserves last verified cards as stale read-only", async () => {
+  const remote = makeInstance({
+    id: "hz", name: "Hetzner", tag: "HZ", kind: "remote",
+    baseUrl: "https://hz.ts.net", host: "hz.ts.net", fingerprint: paired,
+  })
+  const prev: InstanceNeedsSlice = {
+    instance: remote,
+    writeMode: false,
+    items: [makeNeed("K-1"), makeNeed("K-2")],
+    queued: [],
+    refused: [],
+    settled: null,
+    suggestions: null,
+    error: null,
+  }
+  const oks: string[] = []
+  const clients: Record<string, ApiClient> = {
+    hz: {
+      getSnapshot: async () => snap([makeNeed("FRESH-9")]),
+      getInbox: async () => emptyInbox,
+      getInstance: async () => { throw new ApiError("server", true, "unavailable", 503) },
+    } as unknown as ApiClient,
+  }
+  const slices = await fetchMergedNeeds({
+    instances: [remote],
+    clientFor: (id) => clients[id] ?? null,
+    previousSlices: new Map([["hz", prev]]),
+    tokenFor: () => "live-token",
+    onInstanceOk: (id) => oks.push(id),
+  })
+  assert.deepEqual(oks, [])
+  assert.deepEqual(slices[0]?.items.map((item) => item.id), ["K-1", "K-2"])
+  assert.equal(slices[0]?.instance.status, "unreachable")
+  assert.ok(slices[0]?.error)
+  const merged = mergeInstanceNeeds(slices)
+  assert.equal(merged.items[0]?.decideMode, false)
+  assert.equal(merged.items[0]?.readOnlyReason, "unreachable")
+  assert.equal(merged.items.some((entry) => entry.item.id === "FRESH-9"), false)
+})
+
+test("NeedCard gates answer controls on decide capability", () => {
+  const src = readFileSync(new URL("../../../apps/openboard/src/needs/NeedCard.tsx", import.meta.url), "utf8")
+  const question = src.slice(src.indexOf("{item.question ?"), src.indexOf("{jumps.length ?"))
+  assert.match(question, /canDecideAction \? <TextInput value=\{answer\}/)
+  assert.match(question, /canDecideAction \? <Button[\s\S]*?>Answer<\/Button>/)
+  assert.doesNotMatch(question, /writeMode \? <TextInput value=\{answer\}/)
+  assert.doesNotMatch(question, /writeMode \? <Button[\s\S]*?>Answer<\/Button>/)
+})

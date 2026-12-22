@@ -50,7 +50,10 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
       identityRef.current.delete(id)
       try {
         if (!(await verifyRemoteIdentity(baseUrl, id, fingerprint, signal))) {
-          if (pairingStillCurrent()) updateInstance(id, { status: "unreachable", error: "Instance identity mismatch" })
+          if (pairingStillCurrent()) {
+            updateInstance(id, { status: "unreachable", error: "Instance identity mismatch" })
+            invalidateConnection?.(id)
+          }
           return null
         }
       } catch (error) {
@@ -67,7 +70,7 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
       return null
     }
     return createRemoteClient(baseUrl, token)
-  }, [registryRef, updateInstance, bootToken])
+  }, [registryRef, updateInstance, bootToken, invalidateConnection])
 
   const reportInstanceOk = useCallback((id: string, info?: InstanceInfo | null, expectedToken?: string) => {
     const cur = registryRef.current

@@ -1,4 +1,4 @@
-import type { ApiClient, InboxItem, InstanceInfo, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
+import { ApiError, type ApiClient, type InboxItem, type InstanceInfo, type NeedItem, type NeedsSuggestions, type SettledView } from "@openboard/api"
 import { normalizeFingerprint } from "../instances/pairing.ts"
 import { identityMatches, isAuthStop } from "../instances/probe-helpers.ts"
 import { canDecide, mapStatusFromError, showsData, type BoardInstance, type InstanceStatus } from "../instances/store.ts"
@@ -308,6 +308,7 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
             probeIdentity
               ? client.getInstance({ signal: boardSignal }).catch((reason: unknown) => {
                   if (isAuthStop(reason)) throw reason
+                  if (reason instanceof ApiError && reason.retryable) throw reason
                   return null
                 })
               : Promise.resolve(null),
