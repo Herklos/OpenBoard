@@ -177,3 +177,12 @@ test("pair links reject malformed fields and code_used maps to used", async () =
   assert.equal(mapPairError(err), "used")
   void ApiError
 })
+
+test("pair links require exactly one of each field and a well-placed hyphen", () => {
+  const ok = "openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP
+  assert.ok(parsePairLink(ok))
+  assert.equal(parsePairLink(ok + "&h=evil.example"), null)
+  assert.equal(parsePairLink(ok + "&c=7KQM-4F2X"), null)
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7-KQM4F2X&fp=" + FP), null)
+  assert.equal(parsePairRouteParams({ h: ["a.example", "b.example"], c: "7KQM-4F2X", fp: FP }), null)
+})

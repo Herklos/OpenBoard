@@ -13,6 +13,7 @@ export function parsePairRouteParams(
   params: Record<string, string | string[] | undefined>,
 ): PairLink | null {
   if ("#" in params || hasForbiddenPairParam(Object.keys(params))) return null
+  if ([params.h, params.c, params.fp].some((v) => Array.isArray(v) && v.length !== 1)) return null
   const h = firstParam(params.h).trim()
   const c = firstParam(params.c).trim()
   const fp = firstParam(params.fp).trim()

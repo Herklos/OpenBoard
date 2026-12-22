@@ -60,13 +60,15 @@ export function parsePairLink(input: string): PairLink | null {
   if (raw.includes("#")) return null
   const q = /^openboard:\/\/pair\/?\?(.+)$/i.exec(raw)?.[1]
   if (!q) return null
-  const p = new Map(q.split("&").map((kv) => {
+  const pairs = q.split("&").map((kv) => {
     const at = kv.indexOf("=")
     return at < 0 ? [safeDecode(kv), ""] as const : [safeDecode(kv.slice(0, at)), safeDecode(kv.slice(at + 1))] as const
-  }))
-  if (hasForbiddenPairParam(p.keys())) return null
+  })
+  const p = new Map(pairs)
+  if (p.size !== pairs.length || hasForbiddenPairParam(p.keys())) return null
   const host = (p.get("h") ?? "").trim()
-  const rawCode = (p.get("c") ?? "").trim().replace("-", "").toUpperCase()
+  const dashed = /^(.{4})-?(.{4})$/.exec((p.get("c") ?? "").trim().toUpperCase())
+  const rawCode = dashed ? dashed[1]! + dashed[2]! : ""
   const rawFp = (p.get("fp") ?? "").trim()
   if (rawCode.length !== CODE_LENGTH || ![...rawCode].every((ch) => ALPHABET.includes(ch)) || !/^[0-9a-f]{64}$/i.test(rawFp)) return null
   const code = formatCode(rawCode).replace("-", "")
