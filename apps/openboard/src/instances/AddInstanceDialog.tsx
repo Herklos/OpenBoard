@@ -33,6 +33,7 @@ export function AddInstanceDialog() {
   const [step, setStep] = useState<PairStep>({ at: "enter" })
   const [replaceError, setReplaceError] = useState<string | null>(null)
   const runIdRef = useRef(0)
+  const confirmingRef = useRef(false)
   useEffect(() => () => { runIdRef.current += 1 }, [])
 
   const platform = currentPlatform()
@@ -85,31 +86,36 @@ export function AddInstanceDialog() {
   }
 
   const onConfirm = async () => {
-    if (step.at !== "fingerprint") return
+    if (step.at !== "fingerprint" || confirmingRef.current) return
+    confirmingRef.current = true
     const { link, board } = step
     const runId = ++runIdRef.current
     setReplaceError(null)
     setStep({ at: "pairing", link, board })
-    let res: Awaited<ReturnType<typeof executePairFlow>>
     try {
-      res = await executePairFlow(link, { platform, deviceName, browserOrigin })
-    } catch {
-      if (runIdRef.current === runId) setStep({ at: "enter", error: "unreachable" })
-      return
+      let res: Awaited<ReturnType<typeof executePairFlow>>
+      try {
+        res = await executePairFlow(link, { platform, deviceName, browserOrigin })
+      } catch {
+        if (runIdRef.current === runId) setStep({ at: "enter", error: "unreachable" })
+        return
+      }
+      if (runIdRef.current !== runId) {
+        if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).postRevokeSelf().catch(() => {})
+        return
+      }
+      if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
+      const added = await addInstance(res.meta, res.token)
+      if (runIdRef.current !== runId) return
+      if (!added.ok) {
+        setReplaceError(added.error ?? "Could not save instance.")
+        setStep({ at: "enter" })
+        return
+      }
+      setStep({ at: "paired", board: res.meta.name })
+    } finally {
+      if (runIdRef.current === runId) confirmingRef.current = false
     }
-    if (runIdRef.current !== runId) {
-      if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).postRevokeSelf().catch(() => {})
-      return
-    }
-    if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
-    const added = await addInstance(res.meta, res.token)
-    if (runIdRef.current !== runId) return
-    if (!added.ok) {
-      setReplaceError(added.error ?? "Could not save instance.")
-      setStep({ at: "enter" })
-      return
-    }
-    setStep({ at: "paired", board: res.meta.name })
   }
 
   const err = step.at === "enter" && step.error ? PAIR_ERROR[step.error] : null

@@ -28,6 +28,7 @@ export function useRailAgents() {
   const [team, setTeam] = useState<RailTeammate[]>([])
   const [runner, setRunner] = useState<RailRunner>({ on: false, paused: false, busy: 0, max: 1 })
   const [toggling, setToggling] = useState(false)
+  const [dataGen, setDataGen] = useState(-1)
   const loadRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
@@ -35,6 +36,7 @@ export function useRailAgents() {
     setTeam([])
     setRunner({ on: false, paused: false, busy: 0, max: 1 })
     setToggling(false)
+    setDataGen(-1)
     if (!booted || !token || terminal) return
     let live = true
     let ctrl: AbortController | null = null
@@ -66,6 +68,7 @@ export function useRailAgents() {
           return { agent: a.role, presence, line: agentSummaryLine(a, presence) }
         }))
         setRunner({ on: runnerOn, paused, busy, max })
+        setDataGen(generation)
       }).catch(() => { /* keep last known */ })
     }
     loadRef.current = load
@@ -91,11 +94,15 @@ export function useRailAgents() {
     }
   }, [client, runner.paused, toggling])
 
+  const stale = dataGen !== generation || !booted || !token || terminal
+  const shownTeam = stale ? [] : team
   const dot: "ok" | "warn" | "danger" | null =
-    team.some((t) => presenceTone(t.presence) === "danger") ? "danger"
-    : team.some((t) => presenceTone(t.presence) === "warn") ? "warn"
-    : team.some((t) => presenceTone(t.presence) === "ok") ? "ok"
+    shownTeam.some((t) => presenceTone(t.presence) === "danger") ? "danger"
+    : shownTeam.some((t) => presenceTone(t.presence) === "warn") ? "warn"
+    : shownTeam.some((t) => presenceTone(t.presence) === "ok") ? "ok"
     : null
 
-  return { seed, team, runner, toggling, togglePause, dot }
+  return stale
+    ? { seed: FALLBACK_SEED, team: shownTeam, runner: { on: false, paused: false, busy: 0, max: 1 }, toggling: false, togglePause, dot }
+    : { seed, team: shownTeam, runner, toggling, togglePause, dot }
 }
