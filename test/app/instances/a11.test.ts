@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ApiError } from "@openboard/api"
-import rootPkg from "../../../package.json"
+import rootPkg from "../../../package.json" with { type: "json" }
 import {
   APP_VERSION,
   canDecide,
@@ -56,6 +56,9 @@ test("stateOf resolves all 8 instance states with documented precedence", () => 
   assert.equal(stateOf(baseMeta({ scope: "read" }), "0.13.0"), "read_only_scope")
   assert.equal(stateOf(baseMeta({ ended: "revoked", misses: 5 }), "0.13.0"), "revoked")
   assert.equal(stateOf(baseMeta({ ended: "expired", version: "0.11.0" }), "0.13.0"), "expired")
+  assert.equal(APP_VERSION, rootPkg.version)
+  assert.ok(APP_VERSION.length > 0 && APP_VERSION !== "dev")
+  assert.equal(stateOf(baseMeta({ version: rootPkg.version }), APP_VERSION), "connected")
   assert.equal(stateOf(baseMeta({ version: "0.12.6", https: false }), "0.13.0"), "version_mismatch")
   assert.equal(stateOf(baseMeta({ kind: "local", https: false, scope: "read" }), "0.13.0"), "connected")
 })

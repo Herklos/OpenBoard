@@ -1,4 +1,4 @@
-import rootPkg from "../../../../package.json"
+import rootPkg from "../../../../package.json" with { type: "json" }
 import { ApiError, createApiClient, type ApiClient } from "@openboard/api"
 import type { PillTone } from "../components/ui/styles"
 
