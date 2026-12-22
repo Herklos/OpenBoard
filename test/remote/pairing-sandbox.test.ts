@@ -6,6 +6,8 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { acquireLock, processStart } from "../../src/lock.ts"
 import { writePluginSandbox } from "../../src/web/remote/plugin-sandbox.ts"
+import { passwdHome } from "../../src/web/remote/pair-runtime.ts"
+import { spawn, type ChildProcess } from "node:child_process"
 import { runPairCli } from "../../src/web/remote/pair-cli.ts"
 import { tmpProject } from "../helpers.ts"
 
@@ -114,6 +116,58 @@ test("pairing works when the plugin matches and the live opencode recorded the s
   } finally {
     await marked.close()
     lock.release()
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+function peerOpencode(): { pid: number; stop: () => void } {
+  const child: ChildProcess = spawn("sleep", ["60"], { stdio: "ignore" })
+  return { pid: child.pid!, stop: () => { child.kill("SIGKILL") } }
+}
+
+function writePeerMarker(pid: number, start: string): void {
+  const dir = join(passwdHome(), ".local", "state", "openboard", "registry", "plugins")
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  writeFileSync(join(dir, `${pid}.json`), JSON.stringify({ version: 1, pid, start, pairing_guard: true, plugin_sha: "peer" }) + "\n", { mode: 0o600 })
+}
+
+test("pairing stays unpublished when another same-user opencode has no plugin marker", async () => {
+  const { p, version, plugin } = projectPlugin()
+  const state = stateDir()
+  const peer = peerOpencode()
+  const warnings: string[] = []
+  try {
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, listOpencodePids: () => [peer.pid], warn: (line) => warnings.push(line) })
+    try {
+      const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
+      assert.equal(inst.capabilities.pairing, false)
+      assert.equal((await request(web.port, "POST", "/api/pair/start", { authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))).status, 503)
+      assert.equal(filesContaining(state, web.pairToken).length, 0)
+      assert.match(warnings.join("\n"), /Another running opencode process uses an older sandbox plugin/)
+    } finally { await web.close() }
+  } finally {
+    peer.stop()
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test("pairing stays enabled when another same-user opencode has a matching plugin marker", async () => {
+  const { p, version, plugin } = projectPlugin()
+  const state = stateDir()
+  const peer = peerOpencode()
+  const start = processStart(peer.pid)
+  assert.ok(start)
+  writePeerMarker(peer.pid, start)
+  try {
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, listOpencodePids: () => [peer.pid] })
+    try {
+      const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
+      assert.equal(inst.capabilities.pairing, true)
+      assert.equal((await request(web.port, "POST", "/api/pair/start", { authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))).status, 200)
+    } finally { await web.close() }
+  } finally {
+    peer.stop()
+    rmSync(join(passwdHome(), ".local", "state", "openboard", "registry", "plugins", `${peer.pid}.json`), { force: true })
     rmSync(state, { recursive: true, force: true })
   }
 })

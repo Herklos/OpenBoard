@@ -7,6 +7,9 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { tmpProject } from "../helpers.ts"
 import { rateEpochReads, resetRateEpochReads } from "../../src/web/remote/rate-epoch.ts"
+import { SOURCE_RATE_LIMIT, handlePairRoute } from "../../src/web/remote/pair-http.ts"
+import { PairingManager } from "../../src/web/remote/pairing.ts"
+import { EventEmitter } from "node:events"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const TMP = realpathSync(tmpdir())
@@ -61,6 +64,49 @@ await web.close()
     await new Promise((resolve) => child.once("exit", resolve))
     rmSync(xdg, { recursive: true, force: true })
   }
+})
+
+test("a filled source window adopts a rate epoch bumped before the rejecting attempt", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const xdg = mkdtempSync(join(TMP, "openboard-epoch-fresh-"))
+  const stateDir = join(xdg, "instances")
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const b = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const body = JSON.stringify({ code: "1111-1111", device_name: "A", platform: "web" })
+  const hit = () => post(b.port, "/api/pair/exchange", { host: `127.0.0.1:${b.port}` }, body)
+  try {
+    for (let i = 0; i < SOURCE_RATE_LIMIT; i++) await hit()
+    const started = await post(a.port, "/api/pair/start", { host: `127.0.0.1:${a.port}`, authorization: `Bearer ${a.pairToken}` }, JSON.stringify({ access: "read" }))
+    assert.equal(started.status, 200, started.body)
+    assert.notEqual((await hit()).status, 429)
+  } finally {
+    await a.close()
+    await b.close()
+    rmSync(xdg, { recursive: true, force: true })
+  }
+})
+
+test("exchange rejects an oversized header count before transport checks", async () => {
+  const mgr = new PairingManager()
+  const rawHeaders: string[] = []
+  for (let i = 0; i < 60; i++) rawHeaders.push(`X-H${i}`, "1")
+  let transport = false
+  let status = 0
+  let cache = ""
+  const req = Object.assign(new EventEmitter(), { method: "POST", url: "/api/pair/exchange", headers: { "x-forwarded-proto": "https", host: "127.0.0.1:9" }, rawHeaders, socket: { remoteAddress: "127.0.0.1" }, pause() {} })
+  handlePairRoute("POST", "/api/pair/exchange", req, { headersSent: false } as never, {
+    root: "", boundPort: 9, boundAddress: "127.0.0.1", listenHost: "127.0.0.1", remoteHosts: ["192.0.2.1:443"], pairing: mgr,
+    getTransportState: () => { transport = true; return { remoteHosts: ["192.0.2.1:443"], remoteInvalid: false } },
+    getIdentity: () => ({ id: "id", fingerprint: "a".repeat(64) }),
+    json: (_r, st, _body, extra) => { status = st; cache = extra?.["Cache-Control"] ?? "" },
+    empty: (_r, st, extra) => { status = st; cache = extra?.["Cache-Control"] ?? "" },
+  })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(transport, false)
+  assert.equal(status, 431)
+  assert.equal(cache, "no-store")
 })
 
 test("repeated 429s reuse the cached device-store epoch until another listener starts pairing", async () => {

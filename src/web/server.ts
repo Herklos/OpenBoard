@@ -88,7 +88,7 @@ export type WebOptions = {
   warn?: (line: string) => void
   version?: string
   stateDir?: string
-  plugin?: Buffer; spawnedPid?: number
+  plugin?: Buffer; spawnedPid?: number; listOpencodePids?: () => number[] | null; registryParent?: string
   open?: boolean
   opener?: (url: string) => void | Promise<void>
   now?: () => Date
@@ -211,9 +211,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
   const write = Boolean(options.write)
-  const accepted: number[] = []; ensurePairingStateDir(root, { stateDir: options.stateDir }); const pairing = new PairingManager({ root, stateDir: options.stateDir }); bindBoardStateDir(root, { stateDir: options.stateDir, runtimeId: pairing.ownerId })
+  const accepted: number[] = []; const pairing = new PairingManager({ root, stateDir: options.stateDir }); let pairSockError: string | undefined; try { ensurePairingStateDir(root, { stateDir: options.stateDir, registryParent: options.registryParent }) } catch (err) { pairSockError = err instanceof Error ? err.message : String(err); options.warn?.(pairSockError) } if (!pairSockError) bindBoardStateDir(root, { stateDir: options.stateDir, runtimeId: pairing.ownerId })
   const pingMs = options.pingMs ?? PING_MS
-  let streams = 0, pairSockError: string | undefined
+  let streams = 0
   let previous = ""
   let workTitles: Record<string, string> = {}
   let workWaiting: WorkWaiting[] = []
@@ -1229,7 +1229,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const bound = server.address()
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
-  const boundAddress = typeof bound === "object" && bound ? bound.address : host; const sandboxErr = options.plugin ? pairingSandboxError(root, boardDir, { version: options.version, plugin: options.plugin, spawnedPid: options.spawnedPid }) : undefined; if (sandboxErr) { pairSockError = sandboxErr; options.warn?.(sandboxErr); pairSock = { close: async () => {} }; removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }) } else { pairSock = await startPairSocket(() => ({ root, boundPort: actual, boundAddress, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return { remoteHosts: config.remote.hosts, remoteInvalid } }, stateDir: options.stateDir, pairing, proxyToken, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty }), { root, stateDir: options.stateDir, runtimeId: pairing.ownerId, warn: options.warn }); pairSockError = pairSock.error; pairing.setOwnerSocket(pairSock.socketPath) } const url = `http://${shownHost}:${actual}/#t=${token}`; if (!sandboxErr) writeWebRuntime(root, { runtime_id: pairing.ownerId, pid: process.pid, host: boundAddress, port: actual, token: pairing.adminToken, ...(pairSock.socketPath ? { socket: pairSock.socketPath } : {}), ...(pairSock.error ? { socket_error: pairSock.error } : {}) }, { stateDir: options.stateDir, warn: options.warn })
+  const boundAddress = typeof bound === "object" && bound ? bound.address : host; const sandboxErr = options.plugin ? pairingSandboxError(root, boardDir, { version: options.version, plugin: options.plugin, spawnedPid: options.spawnedPid, listOpencodePids: options.listOpencodePids }) : undefined; if (sandboxErr) { pairSockError = sandboxErr; options.warn?.(sandboxErr) } if (sandboxErr || pairSockError) { pairSock = { close: async () => {} }; removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }) } else { pairSock = await startPairSocket(() => ({ root, boundPort: actual, boundAddress, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return { remoteHosts: config.remote.hosts, remoteInvalid } }, stateDir: options.stateDir, pairing, proxyToken, getIdentity: () => (identity ??= loadInstanceIdentity(root, { stateDir: options.stateDir })), json, empty }), { root, stateDir: options.stateDir, runtimeId: pairing.ownerId, warn: options.warn }); pairSockError = pairSock.error; pairing.setOwnerSocket(pairSock.socketPath) } const url = `http://${shownHost}:${actual}/#t=${token}`; if (!sandboxErr && !pairSockError) writeWebRuntime(root, { runtime_id: pairing.ownerId, pid: process.pid, host: boundAddress, port: actual, token: pairing.adminToken, ...(pairSock.socketPath ? { socket: pairSock.socketPath } : {}), ...(pairSock.error ? { socket_error: pairSock.error } : {}) }, { stateDir: options.stateDir, warn: options.warn })
   configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error })
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {

@@ -1,12 +1,14 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, test } from "node:test"
 import { tmpProject } from "../helpers.ts"
 
 const { ensurePairingStateDir, passwdHome, recordActiveShell } = await import("../../src/web/remote/pair-runtime.ts")
+const { startWeb } = await import("../../src/web/server.ts")
 const { PairingManager, PAIR_MAX_FAILURES, PAIR_RATE_LIMIT } = await import("../../src/web/remote/pairing.ts")
 const TMP = realpathSync(tmpdir())
 const SERVER = join(process.cwd(), "src/web/server.ts")
@@ -330,6 +332,61 @@ test("a symlinked or group-writable shells directory fails closed", async () => 
     assert.throws(enable, /shell lease registry is unavailable/)
   } finally {
     rmSync(parent, { recursive: true, force: true })
+    rmSync(custom, { recursive: true, force: true })
+  }
+})
+
+function request(port: number, method: string, path: string, headers: Record<string, string>, body?: string): Promise<{ status: number; body: string; cache: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method, headers: { host: `127.0.0.1:${port}`, ...headers, ...(body ? { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) } : {}) } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8"), cache: String(res.headers["cache-control"] ?? "") }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
+}
+
+test("an active shell blocks pairing without stopping the web listener", async () => {
+  const p = project()
+  const regDir = fresh()
+  mkdirSync(regDir, { recursive: true, mode: 0o700 })
+  const custom = join(fresh(), "custom-state")
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  const unrelated = join(fresh(), "unrelated")
+  mkdirSync(unrelated, { recursive: true, mode: 0o700 })
+  const release = recordActiveShell([unrelated], [unrelated], regDir)
+  const warnings: string[] = []
+  try {
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, stateDir: custom, registryParent: regDir, warn: (line) => warnings.push(line) })
+    try {
+      const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
+      assert.equal(inst.capabilities.pairing, false)
+      const start = await request(web.port, "POST", "/api/pair/start", { authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))
+      assert.equal(start.status, 503)
+      assert.equal(start.cache, "no-store")
+      const exchange = await request(web.port, "POST", "/api/pair/exchange", {}, JSON.stringify({ code: "1111-1111", device_name: "A", platform: "web" }))
+      assert.equal(exchange.status, 503)
+      assert.equal(exchange.cache, "no-store")
+      const cancel = await request(web.port, "POST", "/api/pair/cancel", { authorization: `Bearer ${web.pairToken}` }, "{}")
+      assert.equal(cancel.status, 503)
+      assert.equal(cancel.cache, "no-store")
+      const hits = (dir: string): string[] => {
+        const out: string[] = []
+        for (const name of readdirSync(dir, { withFileTypes: true })) {
+          const child = join(dir, name.name)
+          if (name.isDirectory()) out.push(...hits(child))
+          else if (name.isFile() && readFileSync(child, "utf8").includes(web.pairToken)) out.push(child)
+        }
+        return out
+      }
+      assert.equal(hits(custom).length, 0)
+      assert.match(warnings.join("\n"), /active sandboxed shells must drain/)
+    } finally { await web.close() }
+  } finally {
+    release()
+    rmSync(regDir, { recursive: true, force: true })
     rmSync(custom, { recursive: true, force: true })
   }
 })

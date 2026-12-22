@@ -127,9 +127,20 @@ test("custom stateDir joins the write guard only after registration, and registr
   }
 
   const bad = join(xdg, "bad\nstate")
-  await assert.rejects(() => startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: bad }), /not registered/)
-  assert.equal(protectedPaths(p.dir, process.env).some((dir) => dir.includes("bad\nstate")), false)
   const warnings: string[] = []
+  let degraded: Awaited<ReturnType<typeof startWeb>> | undefined
+  try {
+    degraded = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: bad, warn: (msg) => warnings.push(msg) })
+    assert.match(warnings.join("\n"), /not registered/)
+    const inst = JSON.parse((await get(degraded.port, "/api/instance", { authorization: `Bearer ${degraded.token}` })).body) as { capabilities: { pairing: boolean } }
+    assert.equal(inst.capabilities.pairing, false)
+    const started = await post(degraded.port, "/api/pair/start", { host: `127.0.0.1:${degraded.port}`, authorization: `Bearer ${degraded.pairToken}` }, JSON.stringify({ access: "read" }))
+    assert.equal(started.status, 503)
+    assert.equal(protectedPaths(p.dir, process.env).some((dir) => dir.includes("bad\nstate")), false)
+  } finally {
+    await degraded?.close()
+  }
+  warnings.length = 0
   writeWebRuntime(p.dir, { runtime_id: "x", pid: process.pid, host: "127.0.0.1", port: 1, token: "t" }, { stateDir: bad, warn: (msg) => warnings.push(msg) })
   assert.ok(warnings.length >= 1)
   if (existsSync(bad)) assert.equal(readdirSync(bad).some((name) => name.endsWith(".web.json")), false)

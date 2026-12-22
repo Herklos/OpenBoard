@@ -12,7 +12,7 @@ export { bindBoardStateDir, ensurePairingStateDir, isPrivateSocket, readWebRunti
 
 const PAIR_BODY_MAX = 4096
 const NO_STORE = { "Cache-Control": "no-store" }
-const SOURCE_RATE_LIMIT = 15
+export const SOURCE_RATE_LIMIT = 15
 const AGGREGATE_RATE_LIMIT = 30
 const MAX_INFLIGHT = 8
 const MAX_SOURCE_INFLIGHT = 8
@@ -45,11 +45,11 @@ export type PairSocketHandle = {
   close: () => Promise<void>
 }
 
-const admissionState = new Map<string, { epoch: number; inflight: number; sourceInflight: Map<string, number>; total: number[]; bySource: Map<string, number[]> }>()
+const admissionState = new Map<string, { epoch?: number; inflight: number; sourceInflight: Map<string, number>; total: number[]; bySource: Map<string, number[]> }>()
 
 function reserveAdmission(boardKey: string, source: string, getRateEpoch: () => number, now = Date.now()): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
   let state = admissionState.get(boardKey)
-  if (!state) { state = { epoch: -1, inflight: 0, sourceInflight: new Map(), total: [], bySource: new Map() }; admissionState.set(boardKey, state) }
+  if (!state) { state = { inflight: 0, sourceInflight: new Map(), total: [], bySource: new Map() }; admissionState.set(boardKey, state) }
   const curSrc = state.sourceInflight.get(source) ?? 0
   if (state.inflight >= MAX_INFLIGHT || curSrc >= MAX_SOURCE_INFLIGHT) return { ok: false, retryAfterSec: 1 }
   const prune = (list: number[]) => { while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift() }
@@ -60,10 +60,10 @@ function reserveAdmission(boardKey: string, source: string, getRateEpoch: () => 
   if (list.length) map.set(source, list)
   else map.delete(source)
   const retry = (oldest: number) => ({ ok: false as const, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - oldest)) / 1000)) })
+  if (state.total.length === 0) state.epoch = getRateEpoch()
   if (state.total.length >= AGGREGATE_RATE_LIMIT || list.length >= SOURCE_RATE_LIMIT) {
-    const epoch = getRateEpoch()
-    if (state.epoch >= 0 && state.epoch !== epoch) { state.epoch = epoch; state.total.length = 0; state.bySource.clear(); list = [] }
-    else state.epoch = epoch
+    const next = getRateEpoch()
+    if (state.epoch === undefined || next !== state.epoch) { state.epoch = next; state.total.length = 0; state.bySource.clear(); list = [] }
   }
   if (state.total.length >= AGGREGATE_RATE_LIMIT) return retry(state.total[0]!)
   if (list.length >= SOURCE_RATE_LIMIT) return retry(list[0]!)
@@ -162,8 +162,10 @@ function handleRouteError(res: ServerResponse, ctx: PairRouteCtx, err: unknown):
   ctx.empty(res, 500, NO_STORE)
 }
 
+function tooManyHeaders(req: IncomingMessage): boolean { return req.rawHeaders.length > MAX_RAW_HEADERS }
+
 function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
-  if (req.rawHeaders.length > MAX_RAW_HEADERS) {
+  if (tooManyHeaders(req)) {
     ctx.empty(res, 431, NO_STORE)
     return false
   }
@@ -306,6 +308,7 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
 
 async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (!checkLocalAdmin(req, res, ctx)) return
+  if (ctx.pairSocketError) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const body = await readJsonBody(req, res, ctx, true)
   if (!body) return
   for (const key of Object.keys(body)) {
@@ -317,6 +320,8 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 }
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
+  if (tooManyHeaders(req)) return ctx.empty(res, 431, NO_STORE)
+  if (ctx.pairSocketError) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const peer = req.socket?.remoteAddress
   const transportOk = () => {
     if (ctx.unixSocket) return true
