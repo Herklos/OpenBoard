@@ -33,6 +33,7 @@ export function useRailAgents() {
     setSeed(FALLBACK_SEED)
     setTeam([])
     setRunner({ on: false, paused: false, busy: 0, max: 1 })
+    setToggling(false)
     if (!booted || !token || status === "revoked" || status === "expired") return
     let live = true
     let ctrl: AbortController | null = null

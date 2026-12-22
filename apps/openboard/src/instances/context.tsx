@@ -6,7 +6,7 @@ import { platformStorage, tokenStorage } from "./kv-storage"
 import { normalizeFingerprint } from "./pairing"
 import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isEndedError } from "./probe-helpers"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
-import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, removeRemoteInstance, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
+import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, removeRemoteInstance, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
 import { APP_VERSION, createLocalClient, createRemoteClient, mapStatusFromError, nextTryMs, onFailure, stateOf, type BoardInstance, type InstanceMeta, type InstanceStatus } from "./store"
 
 export type InstancesValue = {
@@ -110,7 +110,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const switchInstance = useCallback((id: string) => {
     setRegistry((prev) => {
       const next = switchActiveInstance(prev, id)
-      saveRegistry(next)
+      saveActiveInstanceId(next.activeId)
       return next
     })
   }, [])
@@ -253,7 +253,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       const nextDelay = nextTryMs(est)
       setRegistry((prev) => {
         const { next, changedEnded } = applyRemoteFailure(prev, targetId, error, localVersionRef.current)
-        if (changedEnded) saveRegistry(next, undefined, undefined, { upsertId: targetId })
+        if (changedEnded) saveRegistry(next, undefined, undefined, { skipShared: true })
         return next
       })
       if (!stopAuth(error) && nextDelay !== null) scheduleRetry(nextDelay)
@@ -298,7 +298,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       if (targetKind === "local" && info?.version) localVersionRef.current = info.version
       setRegistry((prev) => {
         const next = applyInstanceProbe(prev, targetId, targetKind, info, localVersionRef.current)
-        if (targetKind === "remote") saveRegistry(next, undefined, undefined, { upsertId: targetId })
+        if (targetKind === "remote") saveRegistry(next, undefined, undefined, { upsertId: targetId, onlyIfPresent: true })
         return next
       })
       startLiveStream()

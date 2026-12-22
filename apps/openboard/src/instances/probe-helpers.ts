@@ -24,7 +24,15 @@ export function applyRemoteFailure(prev: InstanceRegistry, targetId: string, err
     if (failed.ended && failed.ended !== item.ended) changedEnded = true
     return { ...failed, status: nextStatus, ...(errMsg ? { error: errMsg } : { error: undefined }) }
   })
-  return { next: { ...prev, items }, changedEnded }
+  let credentials = prev.credentials
+  if (changedEnded) {
+    const failedItem = items.find((i) => i.id === targetId)
+    const curCred = prev.credentials[targetId]
+    if (curCred && (failedItem?.ended === "revoked" || failedItem?.ended === "expired")) {
+      credentials = { ...prev.credentials, [targetId]: { ...curCred, ended: failedItem.ended } }
+    }
+  }
+  return { next: { ...prev, items, credentials }, changedEnded }
 }
 
 export function applyInstanceProbe(

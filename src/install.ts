@@ -1,6 +1,6 @@
 // `openboard init`: copies the plugin bundle and the templates into a project. Nothing here imports opencode.
 import { createHash, randomBytes } from "node:crypto"
-import { closeSync, existsSync, fchmodSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { parse } from "yaml"
 import { planDomain } from "./domain.ts"
@@ -348,24 +348,43 @@ function pidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false
   try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException)?.code !== "ESRCH" }
 }
+function readSafeLock(path: string): { text: string; ino: number; mtimeMs: number } | undefined {
+  let rfd: number
+  try { rfd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) } catch { return }
+  try {
+    const st = fstatSync(rfd)
+    if (!st.isFile()) throw new Error(`refusing non-regular lock: ${path}`)
+    return { text: readFileSync(rfd, "utf8").trim(), ino: st.ino, mtimeMs: st.mtimeMs }
+  } finally { closeSync(rfd) }
+}
 export function withConfigLock<T>(root: string, fn: () => T): T {
   const boardDir = join(root, ".board")
   if (!existsSync(boardDir)) mkdirSync(boardDir, { recursive: true })
   if (lstatSync(boardDir).isSymbolicLink()) throw new Error("refusing to lock symlinked .board")
-  const lockPath = join(realpathSync(boardDir), ".config.lock")
+  const realBoard = realpathSync(boardDir), lockPath = join(realBoard, ".config.lock"), reapPath = join(realBoard, ".config.lock.reap")
   if (heldConfigLocks.has(lockPath)) return fn()
-  const owner = `${process.pid}:${randomBytes(8).toString("hex")}`
-  const deadline = Date.now() + 5_000
-  let fd: number | undefined
+  const owner = `${process.pid}:${randomBytes(8).toString("hex")}`, deadline = Date.now() + 5_000
+  let fd: number | undefined, myIno = 0
   while (fd === undefined) {
-    try { fd = openSync(lockPath, "wx", 0o600); writeSync(fd, owner) }
-    catch (err) {
+    try {
+      fd = openSync(lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
+      writeSync(fd, owner); myIno = fstatSync(fd).ino
+    } catch (err) {
       if ((err as NodeJS.ErrnoException)?.code !== "EEXIST") throw err
-      try {
-        const raw = readFileSync(lockPath, "utf8").trim(), pid = Number(raw.split(":")[0])
-        const stale = raw ? !pidAlive(pid) : Date.now() - statSync(lockPath).mtimeMs > CONFIG_LOCK_STALE_MS
-        if (stale && readFileSync(lockPath, "utf8").trim() === raw) rmSync(lockPath, { force: true })
-      } catch { /* gone */ }
+      const cur = readSafeLock(lockPath)
+      if (cur) {
+        const pid = Number(cur.text.split(":")[0])
+        const stale = cur.text ? !pidAlive(pid) : Date.now() - cur.mtimeMs > CONFIG_LOCK_STALE_MS
+        if (stale) {
+          let rfd: number | undefined
+          try {
+            rfd = openSync(reapPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
+            const again = readSafeLock(lockPath)
+            if (again && again.ino === cur.ino) rmSync(lockPath, { force: true })
+          } catch { /* another reaper */ }
+          finally { if (rfd !== undefined) { try { closeSync(rfd) } catch {}; try { rmSync(reapPath, { force: true }) } catch {} } }
+        }
+      }
       if (Date.now() >= deadline) throw new Error("config lock timed out")
       Atomics.wait(CONFIG_SLEEP, 0, 0, 15)
     }
@@ -375,6 +394,6 @@ export function withConfigLock<T>(root: string, fn: () => T): T {
   finally {
     heldConfigLocks.delete(lockPath)
     try { closeSync(fd) } catch { /* closed */ }
-    try { if (readFileSync(lockPath, "utf8").trim() === owner) rmSync(lockPath, { force: true }) } catch { /* gone */ }
+    try { const st = lstatSync(lockPath); if (st.isFile() && st.ino === myIno) rmSync(lockPath, { force: true }) } catch { /* gone */ }
   }
 }

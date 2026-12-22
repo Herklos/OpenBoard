@@ -361,6 +361,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     if (!origin.ok || (reqOrigin && origin.value && origin.value !== reqOrigin)) return ctx.json(res, 400, { error: "invalid_origin" }, hdrs)
 
     const identity = ctx.getIdentity()
+    if (reqOrigin && body.expected_fingerprint === undefined) return ctx.json(res, 400, { error: "fingerprint_required" }, hdrs)
     if (body.expected_fingerprint !== undefined) { const want = typeof body.expected_fingerprint === "string" ? body.expected_fingerprint.replace(/[^0-9a-f]/gi, "").toLowerCase() : ""; if (want.length !== 64 || want !== identity.fingerprint.toLowerCase()) return ctx.json(res, 409, { error: "fingerprint_mismatch" }, hdrs) }
     const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value ?? reqOrigin }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch, beforeCommit: () => !transportOk() ? "tls_required" : pairSocketErr(ctx) ? "pair_socket_unavailable" : true })
     if (!exchanged.ok) {

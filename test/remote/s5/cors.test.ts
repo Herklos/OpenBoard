@@ -269,12 +269,20 @@ test("S5 CORS: cross-origin web pairing preflight and exchange binds origin for 
       body: JSON.stringify({ access: "decide" }),
     })
     assert.equal(started.status, 200, started.body)
-    const { code } = JSON.parse(started.body) as { code: string }
+    const { code, fingerprint } = JSON.parse(started.body) as { code: string; fingerprint: string }
+
+    const missingFp = await call(env.port, "/api/pair/exchange", {
+      method: "POST",
+      headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A }),
+    })
+    assert.equal(missingFp.status, 400)
+    assert.equal(missingFp.headers["access-control-allow-origin"], ORIGIN_A)
 
     const mismatch = await call(env.port, "/api/pair/exchange", {
       method: "POST",
       headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
-      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_B }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_B, expected_fingerprint: fingerprint }),
     })
     assert.equal(mismatch.status, 400)
     assert.equal(mismatch.headers["access-control-allow-origin"], ORIGIN_A)
@@ -282,7 +290,7 @@ test("S5 CORS: cross-origin web pairing preflight and exchange binds origin for 
     const exchanged = await call(env.port, "/api/pair/exchange", {
       method: "POST",
       headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
-      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A, expected_fingerprint: fingerprint }),
     })
     assert.equal(exchanged.status, 200, exchanged.body)
     assert.equal(exchanged.headers["access-control-allow-origin"], ORIGIN_A)

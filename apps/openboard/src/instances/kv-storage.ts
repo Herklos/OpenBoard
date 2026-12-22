@@ -1,7 +1,13 @@
 import type { MinimalStorage } from "./registry"
 
-export const platformStorage: MinimalStorage | null =
-  typeof window !== "undefined" && window.localStorage ? window.localStorage : null
+function safeStorage(kind: "localStorage" | "sessionStorage"): MinimalStorage | null {
+  try {
+    if (typeof window === "undefined") return null
+    return window[kind] ?? null
+  } catch {
+    return null
+  }
+}
 
-export const tokenStorage: MinimalStorage | null =
-  typeof window !== "undefined" && window.sessionStorage ? window.sessionStorage : null
+export const platformStorage: MinimalStorage | null = safeStorage("localStorage")
+export const tokenStorage: MinimalStorage | null = safeStorage("sessionStorage")

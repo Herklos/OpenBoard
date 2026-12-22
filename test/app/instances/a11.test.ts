@@ -248,9 +248,13 @@ test("multi-instance registry adds, switches, persists ended status across reloa
 
   const mem = new Map<string, string>()
   const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v) } }
-  const endedReg = { ...reg, items: reg.items.map((i) => i.id === "board-mac" ? { ...i, ended: "revoked" as const, status: "revoked" as const } : i) }
-  saveRegistry(endedReg, storage)
-  const reloaded = loadRegistry("http://127.0.0.1:4173", storage)
+  const endedReg = {
+    ...reg,
+    items: reg.items.map((i) => i.id === "board-mac" ? { ...i, ended: "revoked" as const, status: "revoked" as const } : i),
+    credentials: { ...reg.credentials, "board-mac": { ...reg.credentials["board-mac"]!, ended: "revoked" as const } },
+  }
+  saveRegistry(endedReg, storage, storage)
+  const reloaded = loadRegistry("http://127.0.0.1:4173", storage, storage)
   assert.equal(reloaded.items.find((i) => i.id === "board-mac")?.status, "revoked")
 
   reg = switchActiveInstance(reg, "board-mac")
@@ -357,4 +361,35 @@ test("multi-tab saveRegistry merges shared metadata without erasing another tab'
   const loadedByTab2 = loadRegistry("", sharedStore, t2)
   assert.deepEqual(loadedByTab2.items.map((i) => i.id).sort(), ["b1", "b2", "local"])
   assert.equal(loadedByTab2.activeId, "b2")
+})
+
+test("credential binds baseUrl/fingerprint and isolates terminal status per tab", () => {
+  const shared = new Map<string, string>()
+  const tab1Tok = new Map<string, string>()
+  const tab2Tok = new Map<string, string>()
+  const sharedStore = { getItem: (k: string) => shared.get(k) ?? null, setItem: (k: string, v: string) => { shared.set(k, v) } }
+  const t1 = { getItem: (k: string) => tab1Tok.get(k) ?? null, setItem: (k: string, v: string) => { tab1Tok.set(k, v) } }
+  const t2 = { getItem: (k: string) => tab2Tok.get(k) ?? null, setItem: (k: string, v: string) => { tab2Tok.set(k, v) } }
+
+  const fp = "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233"
+  const meta = { ...baseMeta(), id: "b1", name: "Alpha", baseUrl: "https://mac.tail.ts.net", fingerprint: fp }
+  const r1 = addRemoteInstance(createRegistry(""), meta, "obd_tab1")
+  const r2 = addRemoteInstance(createRegistry(""), meta, "obd_tab2")
+  saveRegistry(r1, sharedStore, t1, { upsertId: "b1" })
+  saveRegistry(r2, sharedStore, t2, { upsertId: "b1" })
+
+  // Mark tab 1 revoked (session-only); tab 2 must remain unaffected
+  const r1Revoked = { ...r1, credentials: { ...r1.credentials, b1: { ...r1.credentials.b1!, ended: "revoked" as const } } }
+  saveRegistry(r1Revoked, sharedStore, t1, { skipShared: true })
+  const load1 = loadRegistry("", sharedStore, t1)
+  const load2 = loadRegistry("", sharedStore, t2)
+  assert.equal(load1.items.find((i) => i.id === "b1")?.status, "revoked")
+  assert.equal(load2.items.find((i) => i.id === "b1")?.status, "connecting")
+  assert.equal(load2.tokens["b1"], "obd_tab2")
+
+  // Tampered shared baseUrl must not receive tab 2's bearer token
+  sharedStore.setItem("ob.instances.v1", JSON.stringify({ remotes: [{ ...meta, baseUrl: "https://evil.example" }] }))
+  const loadTampered = loadRegistry("", sharedStore, t2)
+  assert.equal(loadTampered.tokens["b1"], undefined)
+  assert.equal(loadTampered.items.find((i) => i.id === "b1")?.status, "expired")
 })
