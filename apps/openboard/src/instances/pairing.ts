@@ -34,6 +34,10 @@ export function baseUrlForHost(host: string): { baseUrl: string; https: boolean 
   return { baseUrl: `${local ? "http" : "https"}://${clean}`, https: !local }
 }
 
+export function isSameOrigin(a: string, b: string): boolean {
+  try { return new URL(a).origin === new URL(b).origin } catch { return false }
+}
+
 export function normalizeFingerprint(fp: string | undefined): string {
   return (fp ?? "").replace(/[^0-9a-f]/gi, "").toUpperCase()
 }

@@ -10,6 +10,7 @@ import {
   PAIR_ERROR,
   baseUrlForHost,
   formatCode,
+  isSameOrigin,
   isValidPairHost,
   parsePairLink,
   showFingerprint,
@@ -57,7 +58,7 @@ export function AddInstanceDialog() {
       const link = parsePairLink(linkInput)
       if (!link) { setStep({ at: "enter", error: "not_a_link" }); return }
       const { baseUrl, https } = baseUrlForHost(link.host)
-      if (platform === "web" && browserOrigin && browserOrigin !== baseUrl) {
+      if (platform === "web" && browserOrigin && !isSameOrigin(browserOrigin, baseUrl)) {
         setStep({ at: "enter", error: "cross_origin" })
         return
       }

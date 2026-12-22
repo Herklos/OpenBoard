@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, View } from "react-native"
+import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native"
 import { useTheme, useViewport } from "../theme"
 import { PresenceAvatar } from "./PresenceAvatar"
 import { byNeed, presenceTone } from "./presence"
@@ -194,12 +194,13 @@ export function GlobalAgentsRail({
   )
 
   if (drawer) {
-    return (
-      <View style={{ position: "fixed" as unknown as "absolute", inset: 0, zIndex: 55, flexDirection: "row" }}>
+    const overlay = (
+      <View style={{ position: Platform.OS === "web" ? ("fixed" as unknown as "absolute") : "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 55, flexDirection: "row" }}>
         {body}
         <Pressable aria-label="Close agents sidebar" onPress={rail.closeDrawer} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }} />
       </View>
     )
+    return Platform.OS === "web" ? overlay : <Modal transparent visible animationType="fade" onRequestClose={rail.closeDrawer}>{overlay}</Modal>
   }
   return body
 }

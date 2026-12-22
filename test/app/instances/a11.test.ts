@@ -15,6 +15,7 @@ import {
   CODE_LENGTH,
   PAIR_ERROR,
   formatCode,
+  isSameOrigin,
   isValidPairHost,
   parsePairLink,
   showFingerprint,
@@ -96,6 +97,9 @@ test("pairing helpers validate hostnames/IPv6, format codes, parse links, and fo
   assert.equal(isValidPairHost("user@mac.tail.ts.net"), false)
   assert.equal(isValidPairHost("mac.tail.ts.net/path"), false)
   assert.equal(isValidPairHost("mac.tail.ts.net:99999"), false)
+  assert.equal(isSameOrigin("https://mac.tail.ts.net", "https://Mac.Tail.Ts.Net:443"), true)
+  assert.equal(isSameOrigin("http://127.0.0.1", "http://127.0.0.1:80"), true)
+  assert.equal(isSameOrigin("https://a.ts.net", "https://b.ts.net"), false)
 
   const parsed = parsePairLink("openboard://pair?h=mac.tail.ts.net:3000&c=7kqm-4f2x&fp=a1b2c3d4e5f60718")
   assert.deepEqual(parsed, { host: "mac.tail.ts.net:3000", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" })

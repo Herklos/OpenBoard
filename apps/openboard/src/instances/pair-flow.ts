@@ -1,5 +1,5 @@
 import { ApiError, createApiClient, type PairExchangeBody, type PairExchangeResult } from "@openboard/api"
-import { baseUrlForHost, normalizeFingerprint, type PairError, type PairLink } from "./pairing.ts"
+import { baseUrlForHost, isSameOrigin, normalizeFingerprint, type PairError, type PairLink } from "./pairing.ts"
 import { tagForName, type InstanceMeta } from "./store.ts"
 
 export type PairTransport = {
@@ -38,7 +38,7 @@ export async function executePairFlow(
   },
 ): Promise<PairFlowResult> {
   const { baseUrl, https } = baseUrlForHost(link.host)
-  if (opts.platform === "web" && opts.browserOrigin && opts.browserOrigin !== baseUrl) {
+  if (opts.platform === "web" && opts.browserOrigin && !isSameOrigin(opts.browserOrigin, baseUrl)) {
     return { ok: false, error: "cross_origin" }
   }
   const transport = opts.transport ?? defaultTransport

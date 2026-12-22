@@ -38,7 +38,7 @@ export function InstanceBanner() {
       <Text style={{ flex: 1, color: fg, fontSize: 13 }}>
         {`${active.name}: ${badge.label}${active.error ? ` — ${active.error}` : ""}`}
       </Text>
-      {badge.action && status !== "read_only_http" ? (
+      {badge.action && status !== "read_only_http" && (status !== "version_mismatch" || Platform.OS === "web") ? (
         <Pressable role="button" onPress={onAction} style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
           <Text style={{ color: colors.accent, fontSize: 12, fontWeight: "600" }}>{copied ? "Copied" : badge.action}</Text>
         </Pressable>
