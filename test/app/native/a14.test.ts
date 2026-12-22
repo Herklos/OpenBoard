@@ -105,3 +105,12 @@ test("pairLinkKey is stable across distinct object instances with identical para
   assert.equal(pairLinkKey(a), pairLinkKey(b))
   assert.equal(pairLinkKey(null), "")
 })
+
+test("shell keeps /pair visible for expired or revoked instances", async () => {
+  const { hidesContent } = await import("../../../apps/openboard/src/components/shell/content-gate.ts")
+  assert.equal(hidesContent("expired", "/board"), true)
+  assert.equal(hidesContent("revoked", "/board"), true)
+  assert.equal(hidesContent("expired", "/pair"), false)
+  assert.equal(hidesContent("revoked", "/pair"), false)
+  assert.equal(hidesContent("connected", "/board"), false)
+})
