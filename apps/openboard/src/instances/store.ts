@@ -1,3 +1,4 @@
+import rootPkg from "../../../../package.json"
 import { ApiError, createApiClient, type ApiClient } from "@openboard/api"
 import type { PillTone } from "../components/ui/styles"
 
@@ -146,3 +147,5 @@ export function mapStatusFromError(error: unknown): InstanceStatus {
 export function statusBadge(status: InstanceStatus): { label: string; glyph: string; tone: PillTone; action?: string } {
   return BADGES[status]
 }
+
+export const APP_VERSION: string = typeof rootPkg.version === "string" && rootPkg.version ? rootPkg.version : "dev"

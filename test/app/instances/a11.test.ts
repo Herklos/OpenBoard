@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ApiError } from "@openboard/api"
+import rootPkg from "../../../package.json"
 import {
+  APP_VERSION,
   canDecide,
   nextTryMs,
   onFailure,

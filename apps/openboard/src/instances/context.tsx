@@ -17,6 +17,7 @@ import {
   mapStatusFromError,
   nextTryMs,
   onFailure,
+  APP_VERSION,
   stateOf,
   type BoardInstance,
   type InstanceMeta,
@@ -48,7 +49,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const [registry, setRegistry] = useState<InstanceRegistry>(() => createRegistry(""))
   const [addOpen, setAddOpen] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
-  const localVersionRef = useRef("0.13.0")
+  const localVersionRef = useRef(APP_VERSION)
 
   useLayoutEffect(() => {
     const next = bootWebSession()
