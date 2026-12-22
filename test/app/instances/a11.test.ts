@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { ApiError } from "../../../packages/api/src/index.ts"
+import { ApiError } from "@openboard/api"
 import {
   canDecide,
   nextTryMs,

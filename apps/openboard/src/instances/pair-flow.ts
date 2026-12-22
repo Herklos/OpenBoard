@@ -13,13 +13,14 @@ const defaultTransport: PairTransport = {
 }
 
 export function mapPairError(error: unknown): PairError {
-  if (error instanceof ApiError) {
+  if (error instanceof ApiError || (error instanceof Error && error.name === "ApiError")) {
+    const status = "status" in error && typeof error.status === "number" ? error.status : undefined
     const msg = error.message.toLowerCase()
-    if (error.status === 429 || msg.includes("rate_limited")) return "locked"
+    if (status === 429 || msg.includes("rate_limited")) return "locked"
     if (msg.includes("expired")) return "expired"
     if (msg.includes("used")) return "used"
     if (msg.includes("tls_required") || msg.includes("host")) return "host_not_allowed"
-    if (error.status === 400 || error.status === 401 || error.status === 404) return "invalid"
+    if (status === 400 || status === 401 || status === 404) return "invalid"
   }
   return "unreachable"
 }
