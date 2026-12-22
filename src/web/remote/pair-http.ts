@@ -27,6 +27,8 @@ export type PairRouteCtx = {
   boundAddress: string
   listenHost: string
   remoteHosts: readonly string[]
+  remoteInvalid?: boolean
+  getTransportState?: () => { remoteHosts: readonly string[]; remoteInvalid: boolean }
   stateDir?: string
   pairing: PairingManager
   getIdentity: () => { id: string; fingerprint: string }
@@ -158,14 +160,8 @@ export async function startPairSocket(
 
 function handleRouteError(res: ServerResponse, ctx: PairRouteCtx, err: unknown): void {
   if (res.headersSent) return
-  if (err instanceof LockHeld) {
-    ctx.json(res, 503, { error: "busy" }, { ...NO_STORE, "Retry-After": "1" })
-    return
-  }
-  if (err instanceof PostRenameSyncError) {
-    ctx.json(res, 503, { error: "commit_uncertain" }, NO_STORE)
-    return
-  }
+  if (err instanceof LockHeld) return ctx.json(res, 503, { error: "busy" }, { ...NO_STORE, "Retry-After": "1" })
+  if (err instanceof PostRenameSyncError) return ctx.json(res, 503, { error: "commit_uncertain" }, NO_STORE)
   ctx.empty(res, 500, NO_STORE)
 }
 
@@ -326,9 +322,13 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   const peer = req.socket?.remoteAddress
-  if (!exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, ctx.remoteHosts, peer, ctx.unixSocket)) {
-    return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
+  const transportOk = () => {
+    if (ctx.unixSocket) return true
+    const live = ctx.getTransportState?.() ?? { remoteHosts: ctx.remoteHosts, remoteInvalid: Boolean(ctx.remoteInvalid) }
+    if (live.remoteInvalid) return false
+    return exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket)
   }
+  if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
   const source = peer ?? "unknown"
   const slot = reserveAdmission(admissionKey(ctx), source)
   if (!slot.ok) {
@@ -345,6 +345,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
       res.once("finish", () => { req.socket?.destroy() })
       return
     }
+    if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
     const body = await readJsonBody(req, res, ctx)
     if (!body) return
     for (const key of Object.keys(body)) {
@@ -359,7 +360,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     if (!origin.ok) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
 
     const identity = ctx.getIdentity()
-    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId })
+    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, beforeCommit: () => transportOk() })
     if (!exchanged.ok) {
       const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : NO_STORE
       if (exchanged.status === 429) {

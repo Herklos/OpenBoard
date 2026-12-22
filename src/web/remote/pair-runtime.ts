@@ -124,6 +124,25 @@ function bindingLive(row: BoardBinding): boolean {
   return Boolean(start && sameProcessStart(start, row.start))
 }
 
+function holdDir(dir: string): ReturnType<typeof acquireLock> {
+  const deadline = Date.now() + 2000
+  for (;;) {
+    try { return acquireLock(dir) } catch (err) {
+      if (!(err instanceof LockHeld) || Date.now() >= deadline) throw err
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+    }
+  }
+}
+
+export function withRegistryLock<T>(parent: string | undefined, fn: (base: string) => T): T {
+  const base = parent ? privateOwnedDir(parent, true) : stableRegistryDir(true)
+  if (!base) throw new Error("Refusing to enable pairing: registry is unavailable.")
+  const lockDir = join(base, ".registry.lock")
+  if (!privateOwnedDir(lockDir, true)) throw new Error("Refusing an unsafe registry directory.")
+  const lock = holdDir(lockDir)
+  try { return fn(base) } finally { lock.release() }
+}
+
 function withBoardBindings<T>(root: string, fn: (rows: BoardBinding[]) => { result: T; rows?: BoardBinding[] }): T {
   const base = stableRegistryDir(true)
   if (!base) throw new Error("Refusing to start: board state directory cannot be recorded.")
@@ -131,15 +150,7 @@ function withBoardBindings<T>(root: string, fn: (rows: BoardBinding[]) => { resu
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const st = lstatSync(dir)
   if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0) throw new Error("Refusing an unsafe board binding directory.")
-  const deadline = Date.now() + 2000
-  let lock: ReturnType<typeof acquireLock> | undefined
-  for (;;) {
-    try { lock = acquireLock(dir); break }
-    catch (err) {
-      if (!(err instanceof LockHeld) || Date.now() >= deadline) throw err
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
-    }
-  }
+  const lock = holdDir(dir)
   try {
     const file = join(dir, `${instanceStateKey(root)}.json`)
     const out = fn(readBoardRows(file).filter(bindingLive))
@@ -149,7 +160,7 @@ function withBoardBindings<T>(root: string, fn: (rows: BoardBinding[]) => { resu
       renameSync(tmp, file)
     }
     return out.result
-  } finally { lock!.release() }
+  } finally { lock.release() }
 }
 
 export function bindBoardStateDir(root: string, opts: { stateDir?: string; runtimeId: string; env?: NodeJS.ProcessEnv }): void {
@@ -226,23 +237,25 @@ export function recordActiveShell(protectedDirs: readonly string[], readDeniedDi
     try { unlinkSync(file) } catch { /* gone */ }
   }
   shellReleases.add(release)
-  if (!shellExitHooked) {
-    shellExitHooked = true
-    process.on("exit", () => { for (const fn of [...shellReleases]) fn() })
-  }
+  if (!shellExitHooked) { shellExitHooked = true; process.on("exit", () => { for (const fn of [...shellReleases]) fn() }) }
   return release
 }
+
+export function acquireShellLease<T>(build: () => { protectedDirs: readonly string[]; readDeniedDirs: readonly string[]; value: T }, parent?: string): { value: T; release: () => void } {
+  return withRegistryLock(parent, () => { const built = build(); return { value: built.value, release: recordActiveShell(built.protectedDirs, built.readDeniedDirs, parent) } })
+}
+
+export { createShellLeaseTracker } from "./shell-lease.ts"
 
 export function ensurePairingStateDir(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv; registryParent?: string }): void {
   let dir: string
   try { dir = canonical(resolveInstanceStateDir(root, opts)) } catch { return }
-  if (coveredByDefault(dir)) {
-    registerStateDir(dir, opts?.registryParent)
-    return
-  }
-  if (!registerStateDir(dir, opts?.registryParent)) throw new Error("Refusing to enable pairing: custom state directory is not registered with the write guard.")
-  if (liveShellLeases(opts?.registryParent).some((lease) => !covers(lease.protected, dir) || !covers(lease.readDenied, dir)))
-    throw new Error("Refusing to enable pairing: active sandboxed shells must drain before using a newly registered state directory.")
+  if (coveredByDefault(dir)) { registerStateDir(dir, opts?.registryParent); return }
+  withRegistryLock(opts?.registryParent, (base) => {
+    if (!registerStateDir(dir, base)) throw new Error("Refusing to enable pairing: custom state directory is not registered with the write guard.")
+    if (liveShellLeases(base).some((lease) => !covers(lease.protected, dir) || !covers(lease.readDenied, dir)))
+      throw new Error("Refusing to enable pairing: active sandboxed shells must drain before using a newly registered state directory.")
+  })
 }
 
 function readRegisteredStateDirs(): string[] {
@@ -261,10 +274,7 @@ function readRegisteredStateDirs(): string[] {
         if (fst.isSymbolicLink() || !fst.isFile() || !owned(fst.uid)) continue
         const raw = readFileSync(entry, "utf8")
         let dir = ""
-        try {
-          const parsed = JSON.parse(raw) as { dir?: unknown }
-          if (parsed && typeof parsed === "object" && typeof parsed.dir === "string") dir = parsed.dir
-        } catch { dir = "" }
+        try { const parsed = JSON.parse(raw) as { dir?: unknown }; if (typeof parsed?.dir === "string") dir = parsed.dir } catch { dir = "" }
         if (!dir) dir = raw.replace(/\r?\n$/, "")
         if (!dir || !isAbsolute(dir)) continue
         const dst = lstatSync(dir)

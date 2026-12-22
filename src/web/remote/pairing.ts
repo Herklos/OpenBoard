@@ -27,8 +27,8 @@ export type PairStartResult = {
 
 export type ConsumeError = {
   ok: false
-  status: 401 | 409 | 410 | 429
-  error: "invalid_code" | "code_used" | "code_expired" | "rate_limited"
+  status: 401 | 403 | 409 | 410 | 429
+  error: "invalid_code" | "tls_required" | "code_used" | "code_expired" | "rate_limited"
   retryAfterSec?: number
 }
 
@@ -289,7 +289,7 @@ export class PairingManager {
     rawCode: unknown,
     input: { name: string; platform: string; origin?: string },
     probeOwner?: (socketPath: string) => Promise<boolean>,
-    opts?: { alreadyAdmitted?: boolean; admittedSessionId?: string },
+    opts?: { alreadyAdmitted?: boolean; admittedSessionId?: string; beforeCommit?: () => boolean },
   ): Promise<{ ok: true; token: string; device: PublicDevice } | ConsumeError> {
     return this.mutateAsync<{ ok: true; token: string; device: PublicDevice } | ConsumeError>(async (state, devices) => {
       const ts0 = this.now()
@@ -323,6 +323,7 @@ export class PairingManager {
         } else {
           const matched = sameDigestHex(digest, state.active.digest)
           if (normalized && matched) {
+            if (opts?.beforeCommit && !opts.beforeCommit()) return { result: { ok: false, status: 403, error: "tls_required" }, save: dirty }
             const built = buildDeviceRecord({ ...input, access: state.active.access }, new Date(ts))
             devices.push(built.record)
             state.recentUsed = { digest: state.active.digest, retainUntil: Math.max(state.active.expiresAt, ts + RECENT_RETENTION_MS) }

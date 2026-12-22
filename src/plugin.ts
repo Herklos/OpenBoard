@@ -20,7 +20,7 @@ import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
-import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, recordActiveShell, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { confineReadEffect, createShellLeaseTracker, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { guardReadFailure } from "./stall/read-hook.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
@@ -570,7 +570,7 @@ export default {
 
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     const toolStarts = new Map<string, { at: number; target?: string }>()
-    const shellLeases = new Map<string, Array<() => void>>()
+    const shellLeases = createShellLeaseTracker()
     const guardsFor = (sid: string) => {
       const base = fileRoot(sid)
       if (base === root || base === principal) return guarded()
@@ -599,7 +599,7 @@ export default {
     })
     await ctx.tool.hook("execute.after", (e: any) => {
       const sid = String(e.sessionID ?? "")
-      if (e.tool === "bash" || e.tool === "shell") shellLeases.get(sid)?.pop()?.()
+      if (e.tool === "bash" || e.tool === "shell") shellLeases.release(e)
       const runner = locationRunner()
       if (!runner || typeof e.tool !== "string" || e.tool.startsWith("board_")) return
       const key = typeof e.id === "string" && e.id ? e.id : `${sid}\0${e.tool}`
@@ -616,13 +616,15 @@ export default {
       const command = e.command
       const sid = String(e.sessionID ?? "")
       const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
-      const reads = readRules(), dirs = guarded()
-      const boxed = tree
-        ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree), sb)
-        : sandboxEnv(dirs, process.platform, reads.active, sb)
-      for (const [k, v] of Object.entries(boxed)) e.env[k] = v
-      e.command = wrapShell(command, e.shell || "/bin/bash", dirs, process.platform, reads.active, sb)
-      shellLeases.set(sid, [...(shellLeases.get(sid) ?? []), recordActiveShell(dirs, reads.active)])
+      const held = shellLeases.acquire(e, () => {
+        const reads = readRules(), dirs = guarded()
+        const boxed = tree
+          ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree), sb)
+          : sandboxEnv(dirs, process.platform, reads.active, sb)
+        return { protectedDirs: dirs, readDeniedDirs: reads.active, value: { boxed, wrapped: wrapShell(command, e.shell || "/bin/bash", dirs, process.platform, reads.active, sb) } }
+      })
+      for (const [k, v] of Object.entries(held.boxed)) e.env[k] = v
+      e.command = held.wrapped
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)
     })

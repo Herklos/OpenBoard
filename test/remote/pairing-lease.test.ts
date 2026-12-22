@@ -1,13 +1,13 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, test } from "node:test"
 import { tmpProject } from "../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
-const { ensurePairingStateDir, passwdHome, recordActiveShell } = await import("../../src/web/remote/pair-runtime.ts")
+const { passwdHome, recordActiveShell } = await import("../../src/web/remote/pair-runtime.ts")
 const { PairingManager, PAIR_MAX_FAILURES, PAIR_RATE_LIMIT } = await import("../../src/web/remote/pairing.ts")
 const TMP = realpathSync(tmpdir())
 const SERVER = join(process.cwd(), "src/web/server.ts")
@@ -44,27 +44,25 @@ function collect(child: ChildProcess): Promise<{ status: number | null; out: str
 }
 
 describe("pairing registry and shell leases", { concurrency: 1 }, () => {
-  test("a live shell blocks a new custom state dir until it drains, and the default root stays allowed", () => {
-    const registry = fresh()
-    const root = fresh()
+  test("a live shell blocks a new custom state dir until it drains, and the default root stays allowed", async () => {
+    process.env.OPENBOARD_UNSAFE_NO_SANDBOX = "1"
+    const p = project()
     const custom = join(fresh(), "custom-state")
     mkdirSync(custom, { recursive: true, mode: 0o700 })
     const unrelated = join(fresh(), "unrelated")
     mkdirSync(unrelated, { recursive: true, mode: 0o700 })
-    const release = recordActiveShell([unrelated], [unrelated], registry)
-    try {
-      assert.throws(
-        () => ensurePairingStateDir(root, { stateDir: custom, registryParent: registry }),
-        /active sandboxed shells must drain/,
-      )
-    } finally { release() }
-    ensurePairingStateDir(root, { stateDir: custom, registryParent: registry })
+    const release = recordActiveShell([unrelated], [unrelated])
+    const blocked = startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "lease", stateDir: custom })
+    release()
+    await assert.rejects(() => blocked, /active sandboxed shells must drain/)
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "lease", stateDir: custom })
+    await web.close()
     const homeState = join(passwdHome(), ".local", "state", "openboard")
     const covered = join(homeState, `lease-${process.pid}-${Date.now()}`)
-    const hold = recordActiveShell([homeState], [homeState], registry)
-    try {
-      ensurePairingStateDir(root, { stateDir: covered, registryParent: registry })
-    } finally { hold() }
+    const hold = recordActiveShell([homeState], [homeState])
+    const allowed = startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "lease", stateDir: covered })
+    hold()
+    try { await (await allowed).close() } finally { rmSync(covered, { recursive: true, force: true }) }
   })
 
   test("two homes share one registry for the same board", async () => {
@@ -153,4 +151,32 @@ test("an exchange admitted before a new session does not spend the replacement c
     assert.equal(limited.error, "rate_limited")
   }
   assert.notEqual(prior.code, second.code)
+})
+
+test("out-of-order shell completion keeps the still-running shell lease", async () => {
+  const { createShellLeaseTracker, ensurePairingStateDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const isolatedRegDir = join(fresh(), "registry")
+  const custom = join(fresh(), "custom-state")
+  const unrelated = join(fresh(), "unrelated")
+  mkdirSync(isolatedRegDir, { recursive: true, mode: 0o700 })
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  mkdirSync(unrelated, { recursive: true, mode: 0o700 })
+  const tracker = createShellLeaseTracker(isolatedRegDir)
+  const lease = (command: string) => ({ protectedDirs: [unrelated], readDeniedDirs: [unrelated], value: command })
+  const open = () => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: isolatedRegDir })
+  try {
+    tracker.acquire({ sessionID: "s", callID: "shell-a", command: "echo one" }, () => lease("one"))
+    tracker.acquire({ sessionID: "s", callID: "shell-b", command: "echo two" }, () => lease("two"))
+    tracker.release({ sessionID: "s", id: "other" })
+    tracker.release({ sessionID: "s", id: "shell-b" })
+    assert.throws(open, /active sandboxed shells must drain/)
+    tracker.release({ sessionID: "s", id: "shell-a" })
+    open()
+  } finally {
+    tracker.releaseAll()
+    rmSync(custom, { recursive: true, force: true })
+    rmSync(isolatedRegDir, { recursive: true, force: true })
+    rmSync(unrelated, { recursive: true, force: true })
+  }
 })

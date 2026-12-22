@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"; import { openboardProtectedDirs, recordActiveShell } from "./web/remote/pair-runtime.ts"
-export { recordActiveShell }
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"; import { acquireShellLease, createShellLeaseTracker, openboardProtectedDirs, recordActiveShell } from "./web/remote/pair-runtime.ts"
+export { acquireShellLease, createShellLeaseTracker, recordActiveShell }
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
