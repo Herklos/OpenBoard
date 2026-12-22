@@ -198,3 +198,8 @@ test("native deep links are validated from the original URL and codes are ASCII-
   assert.equal(resolvePairParams(params, "dev.openboard.app://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP, true), null)
   assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2%C3%9F&fp=" + FP), null)
 })
+
+test("native pair screen reads the cached incoming URL so warm-app links validate", () => {
+  const src = readFileSync(join(ROOT, "apps/openboard/src/pair/PairScreen.tsx"), "utf8")
+  assert.ok(src.includes("useLinkingURL()") && !/\buseURL\(/.test(src))
+})
