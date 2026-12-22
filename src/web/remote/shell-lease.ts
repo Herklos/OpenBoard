@@ -24,13 +24,28 @@ function releaseKeys(e: LeaseEnd): string[] {
   ]
 }
 
+type LeaseBucket = { active: number; releases: Array<() => void> }
+
 export function createShellLeaseTracker(parent?: string) {
-  const queues = new Map<string, Array<() => void>>()
+  const buckets = new Map<string, LeaseBucket>()
   const enqueue = (key: string, release: () => void) => {
     if (!key) return
-    const queue = queues.get(key)
-    if (queue) queue.push(release)
-    else queues.set(key, [release])
+    const bucket = buckets.get(key)
+    if (bucket) { bucket.active++; bucket.releases.push(release) }
+    else buckets.set(key, { active: 1, releases: [release] })
+  }
+  const drop = (key: string): boolean => {
+    const bucket = buckets.get(key)
+    if (!bucket?.active) return false
+    if (!key.startsWith("cmd:")) {
+      bucket.releases.shift()?.()
+      if (--bucket.active <= 0) buckets.delete(key)
+      return true
+    }
+    if (--bucket.active > 0) return true
+    for (const release of bucket.releases) release()
+    buckets.delete(key)
+    return true
   }
   return {
     acquire<T>(e: LeaseStart, build: () => { protectedDirs: readonly string[]; readDeniedDirs: readonly string[]; value: T }): T {
@@ -39,17 +54,11 @@ export function createShellLeaseTracker(parent?: string) {
       return held.value
     },
     release(e: LeaseEnd): void {
-      for (const key of releaseKeys(e)) {
-        const queue = key ? queues.get(key) : undefined
-        if (!queue?.length) continue
-        queue.shift()?.()
-        if (queue.length === 0) queues.delete(key)
-        return
-      }
+      for (const key of releaseKeys(e)) if (key && drop(key)) return
     },
     releaseAll(): void {
-      for (const queue of queues.values()) for (const release of queue) release()
-      queues.clear()
+      for (const bucket of buckets.values()) for (const release of bucket.releases) release()
+      buckets.clear()
     },
   }
 }

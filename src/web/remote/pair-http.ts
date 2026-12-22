@@ -45,11 +45,12 @@ export type PairSocketHandle = {
   close: () => Promise<void>
 }
 
-const admissionState = new Map<string, { inflight: number; sourceInflight: Map<string, number>; total: number[]; bySource: Map<string, number[]> }>()
+const admissionState = new Map<string, { epoch: number; inflight: number; sourceInflight: Map<string, number>; total: number[]; bySource: Map<string, number[]> }>()
 
-function reserveAdmission(boardKey: string, source: string, now = Date.now()): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
+function reserveAdmission(boardKey: string, source: string, rateEpoch = 0, now = Date.now()): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
   let state = admissionState.get(boardKey)
-  if (!state) { state = { inflight: 0, sourceInflight: new Map(), total: [], bySource: new Map() }; admissionState.set(boardKey, state) }
+  if (!state) { state = { epoch: rateEpoch, inflight: 0, sourceInflight: new Map(), total: [], bySource: new Map() }; admissionState.set(boardKey, state) }
+  if (state.epoch !== rateEpoch) { state.epoch = rateEpoch; state.total.length = 0; state.bySource.clear() }
   const curSrc = state.sourceInflight.get(source) ?? 0
   if (state.inflight >= MAX_INFLIGHT || curSrc >= MAX_SOURCE_INFLIGHT) return { ok: false, retryAfterSec: 1 }
   while (state.total.length && now - state.total[0]! >= PAIR_RATE_WINDOW_MS) state.total.shift()
@@ -90,13 +91,6 @@ function reserveAdmission(boardKey: string, source: string, now = Date.now()): {
 
 function admissionKey(ctx: PairRouteCtx): string {
   return ctx.root
-}
-
-function resetRateWindows(boardKey: string): void {
-  const state = admissionState.get(boardKey)
-  if (!state) return
-  state.total.length = 0
-  state.bySource.clear()
 }
 
 function sameToken(a: string, b: string): boolean {
@@ -305,7 +299,6 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
   }
   const identity = ctx.getIdentity()
   const result = await ctx.pairing.startAsync({ access, host, fingerprint: identity.fingerprint })
-  resetRateWindows(admissionKey(ctx))
   ctx.json(res, 200, result, NO_STORE)
 }
 
@@ -331,7 +324,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
   }
   if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
   const source = peer ?? "unknown"
-  const slot = reserveAdmission(admissionKey(ctx), source)
+  const slot = reserveAdmission(admissionKey(ctx), source, ctx.pairing.currentRateEpoch())
   if (!slot.ok) {
     req.pause()
     ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(slot.retryAfterSec), Connection: "close" })

@@ -57,9 +57,9 @@ export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.p
 const expandHome = (path: string, env: NodeJS.ProcessEnv) =>
   path === "~" || path.startsWith("~/") ? join(env.HOME ?? "/nonexistent", path.slice(2)) : path
 
-export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: string[] = [], platform = process.platform): { active: string[]; removed: string[] } {
+export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: string[] = [], platform = process.platform, registry?: { strict?: boolean; parent?: string }): { active: string[]; removed: string[] } {
   const allowAbs = allow.map((p) => resolve(expandHome(p, env)))
-  const mandatory = openboardProtectedDirs(env, false)
+  const mandatory = openboardProtectedDirs(env, false, undefined, registry)
   const listed = [...new Set([...credentialReadPaths(env, platform), ...mandatory, ...extra.map((p) => resolve(expandHome(p, env)))])]
   const removed: string[] = []
   const active = listed.filter((path) => {
@@ -72,8 +72,8 @@ export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: 
 }
 
 /** Directories and files an agent's shell and file tools must not write. */
-export function protectedPaths(root: string, env: NodeJS.ProcessEnv): string[] {
-  const opencode = opencodeDirs(env), obDirs = openboardProtectedDirs(env, true)
+export function protectedPaths(root: string, env: NodeJS.ProcessEnv, registry?: { strict?: boolean; parent?: string }): string[] {
+  const opencode = opencodeDirs(env), obDirs = openboardProtectedDirs(env, true, undefined, registry)
   for (const d of opencode) mkdirSync(d, { recursive: true })
   return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...opencode, ...obDirs]
 }

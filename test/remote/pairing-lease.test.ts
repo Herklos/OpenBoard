@@ -224,6 +224,59 @@ test("out-of-order shell completion keeps the still-running shell lease", async 
   }
 })
 
+test("identical commands without a call id keep every lease until the last shell finishes", async () => {
+  const { createShellLeaseTracker, ensurePairingStateDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const isolatedRegDir = join(fresh(), "registry")
+  const custom = join(fresh(), "custom-state")
+  const unrelated = join(fresh(), "unrelated")
+  mkdirSync(isolatedRegDir, { recursive: true, mode: 0o700 })
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  mkdirSync(unrelated, { recursive: true, mode: 0o700 })
+  const tracker = createShellLeaseTracker(isolatedRegDir)
+  const command = "echo same"
+  const hook = () => ({ env: {}, command, cwd: p.dir, timeout: 1000, shell: "/bin/sh" })
+  const open = () => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: isolatedRegDir })
+  try {
+    tracker.acquire(hook(), () => ({ protectedDirs: [unrelated], readDeniedDirs: [unrelated], value: "old" }))
+    tracker.acquire(hook(), () => ({ protectedDirs: [unrelated, custom], readDeniedDirs: [unrelated, custom], value: "new" }))
+    tracker.release({ tool: "bash", sessionID: "", input: { command } })
+    assert.throws(open, /active sandboxed shells must drain/)
+    tracker.release({ tool: "bash", sessionID: "", input: { command } })
+    open()
+  } finally {
+    tracker.releaseAll()
+    rmSync(custom, { recursive: true, force: true })
+    rmSync(isolatedRegDir, { recursive: true, force: true })
+    rmSync(unrelated, { recursive: true, force: true })
+  }
+})
+
+test("a symlinked or group-writable registry fails closed for shell launch and a missing one does not", async () => {
+  const { openboardProtectedDirs, readRegisteredStateDirs } = await import("../../src/web/remote/pair-runtime.ts")
+  const { readDenies } = await import("../../src/sandbox.ts")
+  const parent = join(fresh(), "registry")
+  const missing = join(fresh(), "missing-registry")
+  mkdirSync(parent, { recursive: true, mode: 0o700 })
+  const real = join(parent, "real-dirs")
+  mkdirSync(real, { mode: 0o700 })
+  symlinkSync(real, join(parent, "dirs"))
+  const linked = { strict: true, parent }
+  try {
+    assert.throws(() => readRegisteredStateDirs(linked), /registry cannot be loaded safely/)
+    assert.throws(() => openboardProtectedDirs(process.env, false, undefined, linked), /registry cannot be loaded safely/)
+    assert.throws(() => readDenies(process.env, [], [], process.platform, linked), /registry cannot be loaded safely/)
+    rmSync(join(parent, "dirs"))
+    mkdirSync(join(parent, "dirs"), { mode: 0o700 })
+    chmodSync(join(parent, "dirs"), 0o770)
+    assert.throws(() => readDenies(process.env, [], [], process.platform, { strict: true, parent }), /registry cannot be loaded safely/)
+    assert.deepEqual(readRegisteredStateDirs({ strict: true, parent: missing }), [])
+    assert.equal(Array.isArray(openboardProtectedDirs(process.env, false, undefined, { strict: true, parent: missing })), true)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
+
 test("a symlinked or group-writable shells directory fails closed", async () => {
   const { acquireShellLease, ensurePairingStateDir } = await import("../../src/web/remote/pair-runtime.ts")
   const p = project()

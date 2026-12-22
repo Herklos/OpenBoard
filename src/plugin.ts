@@ -571,10 +571,11 @@ export default {
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     const toolStarts = new Map<string, { at: number; target?: string }>()
     const shellLeases = createShellLeaseTracker()
-    const guardsFor = (sid: string) => {
+    const guardsFor = (sid: string, strict = false) => {
       const base = fileRoot(sid)
-      if (base === root || base === principal) return guarded()
-      return [...guarded(), join(base, ".board"), join(base, ".opencode")]
+      const paths = strict ? protectedPaths(root, process.env, { strict: true }) : guarded()
+      if (base === root || base === principal) return paths
+      return [...paths, join(base, ".board"), join(base, ".opencode")]
     }
     await ctx.tool.hook("execute.before", (e: any) => {
       const sid = String(e.sessionID ?? "")
@@ -617,9 +618,10 @@ export default {
       const sid = String(e.sessionID ?? "")
       const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
       const held = shellLeases.acquire(e, () => {
-        const reads = readRules(), dirs = guarded()
+        const reads = readDenies(process.env, config().sandbox.deny_read, config().sandbox.allow_read, process.platform, { strict: true })
+        const dirs = protectedPaths(root, process.env, { strict: true })
         const boxed = tree
-          ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree), sb)
+          ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid, true), process.platform, reads.active, dirname(tree), sb)
           : sandboxEnv(dirs, process.platform, reads.active, sb)
         return { protectedDirs: dirs, readDeniedDirs: reads.active, value: { boxed, wrapped: wrapShell(command, e.shell || "/bin/bash", dirs, process.platform, reads.active, sb) } }
       })

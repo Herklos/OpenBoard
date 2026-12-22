@@ -5,7 +5,10 @@ import { homedir, userInfo } from "node:os"
 import { dirname, isAbsolute, join, sep } from "node:path"
 import { acquireLock, LockHeld } from "../../lock.ts"
 import { assertHeld, canonical, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
+import { readRegisteredStateDirs, type RegistryReadOpts } from "./registry-dirs.ts"
 import { instanceStateKey, processAlive, processStart, readPrivateFile, sameProcessStart, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
+export type { RegistryReadOpts }
+export { readRegisteredStateDirs }
 export type WebRuntimeRecord = {
   version: 1
   runtime_id: string
@@ -56,7 +59,7 @@ export function safeFallbackSocketDir(create = false, fallbackBase?: string): st
     try { mkdirSync(dir, { mode: 0o700 }); return dir } catch { return undefined }
   }
 }
-export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false, fallbackBase?: string): string[] {
+export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false, fallbackBase?: string, registry?: RegistryReadOpts): string[] {
   const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir()
   const xdgState = env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? join(env.XDG_STATE_HOME, "openboard") : undefined
   const defaultState = join(home, ".local", "state", "openboard")
@@ -67,7 +70,7 @@ export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false, f
   }
   const sock = safeFallbackSocketDir(create, fallbackBase)
   if (sock) dirs.add(sock)
-  for (const extra of readRegisteredStateDirs()) dirs.add(extra)
+  for (const extra of readRegisteredStateDirs(registry)) dirs.add(extra)
   return [...dirs]
 }
 function stableRegistryDir(create = false): string | undefined {
@@ -258,33 +261,6 @@ export function ensurePairingStateDir(root: string, opts?: { stateDir?: string; 
     if (liveShellLeases(base).some((lease) => !covers(lease.protected, dir) || !covers(lease.readDenied, dir)))
       throw new Error("Refusing to enable pairing: active sandboxed shells must drain before using a newly registered state directory.")
   })
-}
-
-export function readRegisteredStateDirs(): string[] {
-  const base = stableRegistryDir(false)
-  if (!base) return []
-  const regDir = join(base, "dirs")
-  try {
-    const st = lstatSync(regDir)
-    if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0) return []
-    const out: string[] = []
-    for (const name of readdirSync(regDir)) {
-      if (!name.endsWith(".txt")) continue
-      const entry = join(regDir, name)
-      try {
-        const fst = lstatSync(entry)
-        if (fst.isSymbolicLink() || !fst.isFile() || !owned(fst.uid)) continue
-        const raw = readFileSync(entry, "utf8")
-        let dir = ""
-        try { const parsed = JSON.parse(raw) as { dir?: unknown }; if (typeof parsed?.dir === "string") dir = parsed.dir } catch { dir = "" }
-        if (!dir) dir = raw.replace(/\r?\n$/, "")
-        if (!dir || !isAbsolute(dir)) continue
-        const dst = lstatSync(dir)
-        if (!dst.isSymbolicLink() && dst.isDirectory() && owned(dst.uid)) out.push(dir)
-      } catch { /* gone */ }
-    }
-    return out
-  } catch { return [] }
 }
 
 export function shortSocketDir(fallbackBase?: string): string {

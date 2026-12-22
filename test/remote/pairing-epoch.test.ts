@@ -1,0 +1,63 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import http from "node:http"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { tmpProject } from "../helpers.ts"
+
+const { startWeb } = await import("../../src/web/server.ts")
+const TMP = realpathSync(tmpdir())
+
+function post(port: number, path: string, headers: Record<string, string>, body: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method: "POST", headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
+}
+
+test("a fresh pairing session clears another process's stale admission window", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const xdg = mkdtempSync(join(TMP, "openboard-epoch-"))
+  const stateDir = join(xdg, "instances")
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+  const script = join(xdg, "peer.ts")
+  writeFileSync(script, `
+const { startWeb } = await import(${JSON.stringify(join(process.cwd(), "src/web/server.ts"))})
+const web = await startWeb({ root: ${JSON.stringify(p.dir)}, host: "127.0.0.1", port: 0, version: "review", stateDir: ${JSON.stringify(stateDir)} })
+process.stdout.write(JSON.stringify({ port: web.port }) + "\\n")
+await new Promise((resolve) => process.once("SIGTERM", resolve))
+await web.close()
+`)
+  const child = spawn(process.execPath, ["--experimental-strip-types", script], { cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"] })
+  const err: Buffer[] = []
+  child.stderr.on("data", (chunk) => err.push(chunk))
+  const line = await new Promise<string>((resolve, reject) => {
+    let buf = ""
+    child.stdout.on("data", (chunk) => { buf += chunk.toString(); const nl = buf.indexOf("\n"); if (nl >= 0) resolve(buf.slice(0, nl)) })
+    child.once("exit", (code) => reject(new Error(`peer exited ${code}: ${Buffer.concat(err).toString()}`)))
+  })
+  const peer = JSON.parse(line) as { port: number }
+  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const body = JSON.stringify({ code: "1111-1111", device_name: "A", platform: "web" })
+  const hit = () => post(peer.port, "/api/pair/exchange", { host: `127.0.0.1:${peer.port}` }, body)
+  try {
+    for (let i = 0; i < 20; i++) await hit()
+    assert.equal((await hit()).status, 429)
+    const started = await post(a.port, "/api/pair/start", { host: `127.0.0.1:${a.port}`, authorization: `Bearer ${a.pairToken}` }, JSON.stringify({ access: "read" }))
+    assert.equal(started.status, 200, started.body)
+    assert.notEqual((await hit()).status, 429)
+  } finally {
+    await a.close()
+    child.kill("SIGTERM")
+    await new Promise((resolve) => child.once("exit", resolve))
+    rmSync(xdg, { recursive: true, force: true })
+  }
+})

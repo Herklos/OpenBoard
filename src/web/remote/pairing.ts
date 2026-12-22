@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto"
 import { join } from "node:path"
 import { buildDeviceRecord, type DeviceAccess, type DeviceRecord, parseDeviceStore, type PublicDevice } from "./devices.ts"
-import { processAlive, processStart, readPrivateFile, sameProcessStart, withStateLock, withStateLockAsync, writePrivateFileAtomic } from "./state.ts"
+import { processAlive, processStart, readPrivateFile, sameProcessStart, withPrivateStateDir, withStateLock, withStateLockAsync, writePrivateFileAtomic } from "./state.ts"
 
 export const PAIR_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 export const PAIR_CODE_LEN = 8
@@ -153,6 +153,12 @@ export class PairingManager {
     this.root = opts?.root
     this.stateDir = opts?.stateDir
     this.syncDir = opts?.syncDir
+  }
+
+  currentRateEpoch(): number {
+    if (!this.root) return this.mem.pairing.rate_epoch
+    try { return withPrivateStateDir(this.root, { stateDir: this.stateDir }, (ctx) => parsePair(parseDeviceStore(readPrivateFile(join(ctx.dir, `${ctx.key}.devices.json`))).pairing).rate_epoch) }
+    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0; throw error }
   }
 
   setOwnerSocket(socketPath: string | undefined): void {
@@ -340,7 +346,6 @@ export class PairingManager {
         }
       }
       const ts = this.now()
-
       if (state.recentUsed) {
         if (ts >= state.recentUsed.retainUntil) { state.recentUsed = undefined; dirty = true }
         else if (normalized && sameDigestHex(digest, state.recentUsed.digest))
@@ -387,10 +392,8 @@ export class PairingManager {
           return { result: { ok: false, status: 401, error: "invalid_code" }, save: true }
         }
       }
-      if (state.recentUsed && ts < state.recentUsed.retainUntil && normalized && sameDigestHex(digest, state.recentUsed.digest))
-        return { result: { ok: false, status: 409, error: "code_used" }, save: true }
-      if (state.recentExpired && ts < state.recentExpired.retainUntil && normalized && sameDigestHex(digest, state.recentExpired.digest))
-        return { result: { ok: false, status: 410, error: "code_expired" }, save: true }
+      if (state.recentUsed && ts < state.recentUsed.retainUntil && normalized && sameDigestHex(digest, state.recentUsed.digest)) return { result: { ok: false, status: 409, error: "code_used" }, save: true }
+      if (state.recentExpired && ts < state.recentExpired.retainUntil && normalized && sameDigestHex(digest, state.recentExpired.digest)) return { result: { ok: false, status: 410, error: "code_expired" }, save: true }
       return { result: { ok: false, status: 401, error: "invalid_code" }, save: true }
     })
   }

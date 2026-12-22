@@ -52,6 +52,23 @@ function project() {
   return p
 }
 
+test("loopback requests carrying X-OpenBoard-Proxy-Token are rejected on local-only pair routes", async () => {
+  const p = project()
+  const stateDir = join(freshState(), "instances")
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  try {
+    const token = { host: `127.0.0.1:${web.port}`, "x-openboard-proxy-token": "spoofed" }
+    const start = await post(web.port, "/api/pair/start", { ...token, authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))
+    assert.equal(start.status, 403)
+    const exchange = await post(web.port, "/api/pair/exchange", token, JSON.stringify({ code: "1111-1111", device_name: "Phone", platform: "ios" }))
+    assert.equal(exchange.status, 403)
+    assert.equal(JSON.parse(exchange.body).error, "tls_required")
+  } finally {
+    await web.close()
+    rmSync(stateDir, { recursive: true, force: true })
+  }
+})
+
 test("two listeners share pairing start, exchange, replay, and the board-wide attempt window", async () => {
   const p = project()
   const xdg = freshState()
