@@ -229,6 +229,9 @@ export function filterMergedNeeds(items: MergedNeedEntry[], instanceFilter: stri
   return items.filter((entry) => entry.instanceId === instanceFilter)
 }
 
+export const NEEDS_FETCH_TIMEOUT_MS = 10_000
+export const NEEDS_IDLE_REFRESH_MS = 15_000
+
 export type FetchMergedNeedsOptions = {
   instances: BoardInstance[]
   clientFor: (id: string, signal?: AbortSignal) => ApiClient | null | Promise<ApiClient | null>
@@ -236,49 +239,70 @@ export type FetchMergedNeedsOptions = {
   previousSlices?: ReadonlyMap<string, InstanceNeedsSlice>
   onInstanceOk?: (id: string, info: InstanceInfo | null) => void
   onInstanceError?: (id: string, error: unknown) => void
+  onSlice?: (slice: InstanceNeedsSlice) => void
+  timeoutMs?: number
 }
 
 function emptySlice(instance: BoardInstance, error: string | null = null): InstanceNeedsSlice {
   return { instance, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error }
 }
 
+function withBoardTimeout<T>(ms: number, parent: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const local = new AbortController()
+  const timer = setTimeout(() => local.abort(), ms)
+  const onParent = () => local.abort()
+  parent?.addEventListener("abort", onParent)
+  if (parent?.aborted) local.abort()
+  return run(local.signal).finally(() => {
+    clearTimeout(timer)
+    parent?.removeEventListener("abort", onParent)
+  }).catch((reason: unknown) => {
+    if (parent?.aborted) throw reason
+    if (aborted(reason) || local.signal.aborted) throw Object.assign(new Error("timeout"), { kind: "timeout" })
+    throw reason
+  })
+}
+
 export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promise<InstanceNeedsSlice[]> {
-  const { instances, clientFor, signal, previousSlices, onInstanceOk, onInstanceError } = options
+  const { instances, clientFor, signal, previousSlices, onInstanceOk, onInstanceError, onSlice, timeoutMs = NEEDS_FETCH_TIMEOUT_MS } = options
   return Promise.all(instances.map(async (instance): Promise<InstanceNeedsSlice> => {
-    if (!showsData(instance.status)) return emptySlice(instance)
+    const publish = (slice: InstanceNeedsSlice) => { onSlice?.(slice); return slice }
+    if (!showsData(instance.status)) return publish(emptySlice(instance))
     try {
-      const client = await clientFor(instance.id, signal)
-      if (!client) return emptySlice(instance)
-      const needsProbe = instance.kind === "remote"
-      const [snapshot, inbox, info] = await Promise.all([
-        client.getSnapshot({ signal }),
-        client.getInbox({ signal }),
-        needsProbe && typeof client.getInstance === "function" ? client.getInstance({ signal }).catch(() => null) : Promise.resolve(null),
-      ])
-      onInstanceOk?.(instance.id, info)
-      const view = extractNeedsView(snapshot)
-      return {
-        instance,
-        writeMode: instance.kind === "local" ? snapshot.write === true : false,
-        items: view.items ?? [],
-        queued: extractQueuedItems(inbox),
-        refused: extractRefusedItems(inbox),
-        settled: view.settled ?? null,
-        suggestions: view.suggestions ?? null,
-        error: null,
-      }
+      return publish(await withBoardTimeout(timeoutMs, signal, async (boardSignal) => {
+        const client = await clientFor(instance.id, boardSignal)
+        if (!client) return emptySlice(instance)
+        const needsProbe = instance.kind === "remote"
+        const [snapshot, inbox, info] = await Promise.all([
+          client.getSnapshot({ signal: boardSignal }),
+          client.getInbox({ signal: boardSignal }),
+          needsProbe && typeof client.getInstance === "function" ? client.getInstance({ signal: boardSignal }).catch(() => null) : Promise.resolve(null),
+        ])
+        onInstanceOk?.(instance.id, info)
+        const view = extractNeedsView(snapshot)
+        return {
+          instance,
+          writeMode: instance.kind === "local" ? snapshot.write === true : false,
+          items: view.items ?? [],
+          queued: extractQueuedItems(inbox),
+          refused: extractRefusedItems(inbox),
+          settled: view.settled ?? null,
+          suggestions: view.suggestions ?? null,
+          error: null,
+        }
+      }))
     } catch (reason: unknown) {
       if (aborted(reason)) throw reason
       onInstanceError?.(instance.id, reason)
       const mapped = mapStatusFromError(reason)
       if (mapped === "revoked" || mapped === "expired") {
-        return emptySlice({ ...instance, status: mapped, ended: mapped })
+        return publish(emptySlice({ ...instance, status: mapped, ended: mapped }))
       }
       const prev = previousSlices?.get(instance.id)
       if (prev && showsData(mapped)) {
-        return { ...prev, instance: { ...instance, status: mapped }, error: errMsg(reason) }
+        return publish({ ...prev, instance: { ...instance, status: mapped }, error: errMsg(reason) })
       }
-      return emptySlice({ ...instance, status: mapped }, errMsg(reason))
+      return publish(emptySlice({ ...instance, status: mapped }, errMsg(reason)))
     }
   }))
 }

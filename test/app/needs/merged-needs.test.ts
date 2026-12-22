@@ -225,3 +225,64 @@ test("board switch keeps the pending card in the route query", async () => {
   assert.equal(cardQueryAfterSwitch("?card=T-1&x=1", "T-9"), "card=T-9&x=1")
   assert.equal(cardQueryAfterSwitch("?card=T-1&x=1", null), "x=1")
 })
+
+test("fetchMergedNeeds publishes each board as it settles and bounds a stalled peer", async () => {
+  const local = makeInstance({ id: "local", name: "Mac mini", tag: "MM", status: "connected" })
+  const stalled = makeInstance({ id: "hz", name: "Hetzner box", tag: "HZ", kind: "remote", status: "connected" })
+  const snap = (items: NeedItem[], write: boolean): Snapshot => ({ write, views: { needs: { items } } } as unknown as Snapshot)
+  const emptyInbox: Inbox = { items: [] }
+  const waitAbort = (signal?: AbortSignal) => new Promise<never>((_, reject) => {
+    if (signal?.aborted) {
+      reject(new ApiError("aborted", false, "aborted"))
+      return
+    }
+    signal?.addEventListener("abort", () => reject(new ApiError("aborted", false, "aborted")), { once: true })
+  })
+  const clients: Record<string, ApiClient> = {
+    local: {
+      getSnapshot: async () => snap([makeNeed("T-1", 30)], true),
+      getInbox: async () => emptyInbox,
+    } as unknown as ApiClient,
+    hz: {
+      getSnapshot: async ({ signal }: { signal?: AbortSignal }) => waitAbort(signal),
+      getInbox: async ({ signal }: { signal?: AbortSignal }) => waitAbort(signal),
+      getInstance: async ({ signal }: { signal?: AbortSignal }) => waitAbort(signal),
+    } as unknown as ApiClient,
+  }
+  const seen: string[] = []
+  let localAt = 0
+  const started = Date.now()
+  const pending = fetchMergedNeeds({
+    instances: [local, stalled],
+    clientFor: (id) => clients[id] ?? null,
+    timeoutMs: 80,
+    onSlice: (slice) => {
+      seen.push(slice.instance.id)
+      if (slice.instance.id === "local") localAt = Date.now()
+    },
+  })
+  await new Promise((resolve) => setTimeout(resolve, 30))
+  assert.ok(seen.includes("local"), "healthy board must publish before the stalled peer finishes")
+  assert.ok(localAt > 0 && localAt - started < 80)
+  const slices = await pending
+  assert.ok(Date.now() - started < 400)
+  assert.deepEqual(seen.filter((id) => id === "local" || id === "hz").sort(), ["hz", "local"])
+  const healthy = slices.find((slice) => slice.instance.id === "local")
+  const hung = slices.find((slice) => slice.instance.id === "hz")
+  assert.deepEqual(healthy?.items.map((item) => item.id), ["T-1"])
+  assert.equal(healthy?.error, null)
+  assert.ok(hung?.error)
+  assert.equal(hung?.instance.status, "unreachable")
+})
+
+test("useNeedsData keeps an idle refresh path for included boards beyond active-board live events", async () => {
+  const { readFileSync } = await import("node:fs")
+  const src = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
+  assert.match(src, /NEEDS_IDLE_REFRESH_MS/)
+  assert.match(src, /setInterval\(/)
+  assert.match(src, /subscribeBoardLive/)
+  const merged = readFileSync(new URL("../../../apps/openboard/src/needs/merged.ts", import.meta.url), "utf8")
+  assert.match(merged, /onSlice/)
+  assert.match(merged, /timeoutMs/)
+  assert.match(merged, /NEEDS_FETCH_TIMEOUT_MS/)
+})

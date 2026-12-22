@@ -8,6 +8,7 @@ import {
   fetchMergedNeeds,
   mergeInstanceNeeds,
   mergedNeedKey,
+  NEEDS_IDLE_REFRESH_MS,
   type InstanceNeedsSlice,
   type MergedNeedsResult,
 } from "./merged"
@@ -56,6 +57,17 @@ export function useNeedsData(): NeedsData {
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
+    const publish = (slice: InstanceNeedsSlice) => {
+      if (!live) return
+      slicesRef.current.set(slice.instance.id, slice)
+      const ordered = instancesRef.current.map((inst) =>
+        slicesRef.current.get(inst.id) ?? { instance: inst, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error: null },
+      )
+      setSlices(ordered)
+      const included = ordered.filter((row) => showsData(row.instance.status))
+      setError(included.length === 1 ? included[0]!.error : null)
+      setLoading(false)
+    }
     const load = (asRecovery = false) => {
       const id = ++reqId
       inFlight?.abort()
@@ -68,6 +80,7 @@ export function useNeedsData(): NeedsData {
         previousSlices: slicesRef.current,
         onInstanceOk: reportInstanceOk,
         onInstanceError: reportInstanceError,
+        onSlice: (slice) => { if (live && id === reqId) publish(slice) },
       }).then((nextSlices) => {
         if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const cache = new Map<string, InstanceNeedsSlice>()
@@ -100,7 +113,8 @@ export function useNeedsData(): NeedsData {
     })
     const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
     jobIdRef.current = job.id
-    return () => { off(); job.stop() }
+    const tick = setInterval(() => { void loadRef.current?.() }, NEEDS_IDLE_REFRESH_MS)
+    return () => { off(); job.stop(); clearInterval(tick) }
   }, [])
 
   const run = useCallback(async (instanceId: string, key: string, work: () => Promise<unknown>): Promise<boolean> => {
