@@ -186,3 +186,14 @@ test("pair links require exactly one of each field and a well-placed hyphen", ()
   assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7-KQM4F2X&fp=" + FP), null)
   assert.equal(parsePairRouteParams({ h: ["a.example", "b.example"], c: "7KQM-4F2X", fp: FP }), null)
 })
+
+test("native deep links are validated from the original URL and codes are ASCII-checked first", async () => {
+  const { resolvePairParams } = await import("../../../apps/openboard/src/pair/pair-link.ts")
+  const params = { h: "mac.tail.ts.net", c: "7KQM-4F2X", fp: FP }
+  const url = "openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP
+  assert.ok(resolvePairParams(params, url))
+  assert.ok(resolvePairParams(params, null))
+  assert.equal(resolvePairParams(params, url + "#"), null)
+  assert.equal(resolvePairParams(params, "dev.openboard.app://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP), null)
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2%C3%9F&fp=" + FP), null)
+})

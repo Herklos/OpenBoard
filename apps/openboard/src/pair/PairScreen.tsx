@@ -14,7 +14,8 @@ import {
 } from "../instances/pairing"
 import { useTheme } from "../theme"
 import { QrScanner, canScanQr } from "./QrScanner"
-import { pairLinkKey, parsePairRouteParams } from "./pair-link"
+import { useURL } from "expo-linking"
+import { pairLinkKey, resolvePairParams } from "./pair-link"
 
 type ScreenState =
   | { at: "confirm"; link: PairLink }
@@ -35,7 +36,8 @@ export function PairScreen() {
   const router = useRouter()
   const { addInstance, setAddOpen } = useInstances()
   const rawParams = useLocalSearchParams<Record<string, string | string[]>>()
-  const parsed = parsePairRouteParams(rawParams)
+  const incomingUrl = useURL()
+  const parsed = resolvePairParams(rawParams, Platform.OS === "web" ? null : incomingUrl)
   const parsedKey = pairLinkKey(parsed)
   const [state, setState] = useState<ScreenState>(() =>
     parsed ? { at: "confirm", link: parsed } : { at: "error", error: "not_a_link" },

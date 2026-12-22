@@ -67,8 +67,8 @@ export function parsePairLink(input: string): PairLink | null {
   const p = new Map(pairs)
   if (p.size !== pairs.length || hasForbiddenPairParam(p.keys())) return null
   const host = (p.get("h") ?? "").trim()
-  const dashed = /^(.{4})-?(.{4})$/.exec((p.get("c") ?? "").trim().toUpperCase())
-  const rawCode = dashed ? dashed[1]! + dashed[2]! : ""
+  const dashed = /^([0-9a-z]{4})-?([0-9a-z]{4})$/i.exec((p.get("c") ?? "").trim())
+  const rawCode = dashed ? (dashed[1]! + dashed[2]!).toUpperCase() : ""
   const rawFp = (p.get("fp") ?? "").trim()
   if (rawCode.length !== CODE_LENGTH || ![...rawCode].every((ch) => ALPHABET.includes(ch)) || !/^[0-9a-f]{64}$/i.test(rawFp)) return null
   const code = formatCode(rawCode).replace("-", "")
