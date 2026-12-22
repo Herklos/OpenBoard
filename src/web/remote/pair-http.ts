@@ -3,6 +3,7 @@ import { chmodSync, unlinkSync } from "node:fs"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
+import { canonicalOrigin } from "./cors/policy.ts"
 import { exchangeTransportOk, isLocalRequest, isLoopbackAddr } from "./host.ts"
 import { blockDeviceExchange } from "./policy/http.ts"
 import { bindBoardStateDir, ensurePairingStateDir, isPrivateSocket, probeUnixSocket, readWebRuntime, releaseBoardStateDir, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
@@ -323,6 +324,9 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (tooManyHeaders(req)) return ctx.empty(res, 431, NO_STORE)
   if (blockDeviceExchange(req, res, ctx)) return
+  const reqOrigin = canonicalOrigin(req.headers.origin)
+  if (req.headers.origin !== undefined && !reqOrigin) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
+  const hdrs = reqOrigin ? { ...NO_STORE, "Access-Control-Allow-Origin": reqOrigin, Vary: "Origin" } : NO_STORE
   const peer = req.socket?.remoteAddress
   const transportOk = () => {
     if (ctx.localPair) return peer === undefined
@@ -330,13 +334,13 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     if (live.remoteInvalid) return false
     return exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket, ctx.proxyToken)
   }
-  if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
-  if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
+  if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, hdrs)
+  if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, hdrs)
   const source = peer ?? "unknown"
   const slot = reserveAdmission(ctx.root, source, () => ctx.pairing.currentRateEpoch())
   if (!slot.ok) {
     req.pause()
-    ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(slot.retryAfterSec), Connection: "close" })
+    ctx.json(res, 429, { error: "rate_limited" }, { ...hdrs, "Retry-After": String(slot.retryAfterSec), Connection: "close" })
     res.once("finish", () => { req.socket?.destroy() })
     return
   }
@@ -344,28 +348,28 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     const admitted = await ctx.pairing.admitExchangeAsync()
     if (!admitted.ok) {
       req.pause()
-      ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(admitted.retryAfterSec), Connection: "close" })
+      ctx.json(res, 429, { error: "rate_limited" }, { ...hdrs, "Retry-After": String(admitted.retryAfterSec), Connection: "close" })
       res.once("finish", () => { req.socket?.destroy() })
       return
     }
-    if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
+    if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, hdrs)
     const body = await readJsonBody(req, res, ctx)
     if (!body) return
     for (const key of Object.keys(body)) {
       if (key !== "code" && key !== "device_name" && key !== "platform" && key !== "origin")
-        return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
+        return ctx.json(res, 400, { error: "invalid" }, hdrs)
     }
-    if (typeof body.code !== "string") return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
+    if (typeof body.code !== "string") return ctx.json(res, 400, { error: "invalid" }, hdrs)
     const name = validateDeviceName(body.device_name)
     const platform = validatePlatform(body.platform)
     const origin = validateOrigin(body.origin)
-    if (!name || !platform) return ctx.json(res, 400, { error: "invalid" }, NO_STORE)
-    if (!origin.ok) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
+    if (!name || !platform) return ctx.json(res, 400, { error: "invalid" }, hdrs)
+    if (!origin.ok || (reqOrigin && origin.value && origin.value !== reqOrigin)) return ctx.json(res, 400, { error: "invalid_origin" }, hdrs)
 
     const identity = ctx.getIdentity()
-    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch, beforeCommit: () => !transportOk() ? "tls_required" : pairSocketErr(ctx) ? "pair_socket_unavailable" : true })
+    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value ?? reqOrigin }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch, beforeCommit: () => !transportOk() ? "tls_required" : pairSocketErr(ctx) ? "pair_socket_unavailable" : true })
     if (!exchanged.ok) {
-      const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : NO_STORE
+      const extra = exchanged.retryAfterSec ? { ...hdrs, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : hdrs
       if (exchanged.status === 429) {
         req.pause()
         ctx.json(res, exchanged.status, { error: exchanged.error }, extra)
@@ -379,22 +383,13 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
       token: exchanged.token,
       device: exchanged.device,
       instance: { id: identity.id, name: basename(ctx.root), fingerprint: identity.fingerprint },
-    }, NO_STORE)
+    }, hdrs)
   } finally { slot.release() }
 }
 export function handlePairRoute(method: string, path: string, req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
   if (method !== "POST") return false
-  if (path === "/api/pair/start") {
-    void handleStart(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
-    return true
-  }
-  if (path === "/api/pair/cancel") {
-    void handleCancel(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
-    return true
-  }
-  if (path === "/api/pair/exchange") {
-    void handleExchange(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
-    return true
-  }
-  return false
+  const fn = path === "/api/pair/start" ? handleStart : path === "/api/pair/cancel" ? handleCancel : path === "/api/pair/exchange" ? handleExchange : null
+  if (!fn) return false
+  void fn(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
+  return true
 }

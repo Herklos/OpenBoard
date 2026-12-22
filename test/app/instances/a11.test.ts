@@ -117,7 +117,7 @@ test("pairing helpers validate hostnames/IPv6, format codes, parse links, and fo
   assert.ok(PAIR_ERROR.cross_origin.copy.length > 0)
 })
 
-test("executePairFlow enforces fail-closed fingerprint binding, revokes on mismatch, and blocks cross-origin web pair", async () => {
+test("executePairFlow enforces fail-closed fingerprint binding, revokes on mismatch, and supports cross-origin web pair", async () => {
   const revoked: string[] = []
   const okRes = await executePairFlow(
     { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233" },
@@ -197,7 +197,8 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
   assert.deepEqual(tailMismatch, { ok: false, error: "fingerprint_mismatch" })
   assert.deepEqual(revoked, ["obd_tok2", "obd_tok3", "obd_tok4"])
 
-  // Cross-origin browser pairing returns explicit cross_origin error without calling exchange
+  // Cross-origin browser pairing succeeds and binds the browser origin for per-origin CORS
+  let sentOrigin: string | undefined
   const crossOrigin = await executePairFlow(
     { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233" },
     {
@@ -205,12 +206,20 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
       deviceName: "OpenBoard Web",
       browserOrigin: "http://127.0.0.1:4173",
       transport: {
-        exchange: async () => { throw new Error("should not call cross-origin") },
+        exchange: async (_url, body) => {
+          sentOrigin = body.origin
+          return {
+            token: "obd_tok_cross",
+            device: { id: "d-cross", name: "OpenBoard Web", platform: "web", access: "decide" },
+            instance: { id: "b-remote", name: "RemoteBoard", fingerprint: "a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233" },
+          }
+        },
         revokeSelf: async () => {},
       },
     },
   )
-  assert.deepEqual(crossOrigin, { ok: false, error: "cross_origin" })
+  assert.equal(crossOrigin.ok, true)
+  assert.equal(sentOrigin, "http://127.0.0.1:4173")
 
   // Rate-limited error maps to locked
   const locked = await executePairFlow(

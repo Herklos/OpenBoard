@@ -68,6 +68,25 @@ export function applyDeviceCors(req: IncomingMessage, res: ServerResponse, path:
 
 export function handleCorsPreflight(method: string, path: string, req: IncomingMessage, res: ServerResponse, ctx: CorsPreflightCtx): boolean {
   if (method !== "OPTIONS") return false
+  if (path === "/api/pair/exchange") {
+    const origin = canonicalOrigin(req.headers.origin)
+    const reqMethod = typeof req.headers["access-control-request-method"] === "string"
+      ? req.headers["access-control-request-method"].trim().toUpperCase()
+      : ""
+    if (!origin || reqMethod !== "POST") {
+      ctx.empty(res, 403, NO_STORE)
+      return true
+    }
+    ctx.empty(res, 204, {
+      ...NO_STORE,
+      "Access-Control-Allow-Origin": origin,
+      "Access-Control-Allow-Methods": "POST",
+      "Access-Control-Allow-Headers": "Content-Type",
+      "Access-Control-Max-Age": "600",
+      Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+    })
+    return true
+  }
   if (!isCorsEligiblePath(path)) {
     ctx.empty(res, 403, NO_STORE)
     return true

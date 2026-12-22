@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -51,4 +51,17 @@ test("a malformed value is left alone, ignored, and never breaks the config", ()
   assert.equal(loadConfig(join(root, ".board")).avatarSeed, undefined)
   assert.equal(ensureAvatarSeed(root), fallbackAvatarSeed(root))
   assert.match(read(root), /avatar_seed: hello/)
+})
+
+test("a symlinked .board directory is never written through outside the repo", () => {
+  const outside = mkdtempSync(join(tmpdir(), "ob-avatar-outside-"))
+  writeFileSync(join(outside, "config.yaml"), CONFIG)
+  const root = mkdtempSync(join(tmpdir(), "ob-avatar-sym-"))
+  symlinkSync(outside, join(root, ".board"))
+  git(root, "init", "-q")
+  const seed = ensureAvatarSeed(root)
+  assert.equal(seed, fallbackAvatarSeed(root))
+  assert.equal(readFileSync(join(outside, "config.yaml"), "utf8"), CONFIG)
+  rmSync(root, { recursive: true, force: true })
+  rmSync(outside, { recursive: true, force: true })
 })

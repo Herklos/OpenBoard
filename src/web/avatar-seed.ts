@@ -1,8 +1,8 @@
 // The one value behind a repo's agent avatars. Saved as `avatar_seed` in .board/config.yaml, so git carries it to every clone.
 import { createHash, randomBytes } from "node:crypto"
 import { spawnSync } from "node:child_process"
-import { lstatSync } from "node:fs"
-import { basename, join } from "node:path"
+import { lstatSync, realpathSync } from "node:fs"
+import { basename, isAbsolute, join, relative } from "node:path"
 import { gitBin, gitEnv } from "../root.ts"
 import { readSettings, writeSettings } from "../settings.ts"
 
@@ -30,7 +30,14 @@ export function ensureAvatarSeed(root: string): string {
   try {
     const settings = readSettings(root), saved = settings.values.avatar_seed
     if (saved !== undefined && saved !== null || settings.readonly) return parseAvatarSeed(saved) ?? fallbackAvatarSeed(root)
-    try { if (lstatSync(join(root, ".board", "config.yaml")).isSymbolicLink()) return fallbackAvatarSeed(root) } catch { /* missing */ }
+    const boardDir = join(root, ".board")
+    try {
+      const boardStat = lstatSync(boardDir)
+      if (boardStat.isSymbolicLink()) return fallbackAvatarSeed(root)
+      const rel = relative(realpathSync(root), realpathSync(boardDir))
+      if (isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) return fallbackAvatarSeed(root)
+    } catch { /* missing */ }
+    try { if (lstatSync(join(boardDir, "config.yaml")).isSymbolicLink()) return fallbackAvatarSeed(root) } catch { /* missing */ }
     const commit = firstCommit(root), seed = commit ? digest(commit) : randomAvatarSeed()
     writeSettings(root, { files: { [settings.path]: settings.version }, changes: [{ key: "avatar_seed", value: seed }] })
     return seed

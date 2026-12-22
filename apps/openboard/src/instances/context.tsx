@@ -250,6 +250,10 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           if (!live || authFailed) return
           if (error instanceof ApiError && error.kind === "aborted") return
           recordFailure(error)
+          if (stopAuth(error)) {
+            authFailed = true
+            ctrl.abort()
+          }
         })
     void runProbe()
     const recoverLive = () => {

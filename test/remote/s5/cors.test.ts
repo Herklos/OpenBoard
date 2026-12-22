@@ -243,3 +243,56 @@ test("S5 CORS: paired origin preflight, GET/POST decision, isolation, and immedi
     await env.done()
   }
 })
+
+test("S5 CORS: cross-origin web pairing preflight and exchange binds origin for subsequent API calls", async () => {
+  const env = await setup()
+  try {
+    const pre = await call(env.port, "/api/pair/exchange", {
+      method: "OPTIONS",
+      headers: httpsHeaders(ORIGIN_A, {
+        "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "Content-Type",
+      }),
+    })
+    assert.equal(pre.status, 204)
+    assert.equal(pre.headers["access-control-allow-origin"], ORIGIN_A)
+    assert.equal(pre.headers["access-control-allow-methods"], "POST")
+
+    const started = await call(env.port, "/api/pair/start", {
+      method: "POST",
+      headers: {
+        Host: `127.0.0.1:${env.port}`,
+        Authorization: `Bearer ${env.pairToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ access: "decide" }),
+    })
+    assert.equal(started.status, 200, started.body)
+    const { code } = JSON.parse(started.body) as { code: string }
+
+    const mismatch = await call(env.port, "/api/pair/exchange", {
+      method: "POST",
+      headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_B }),
+    })
+    assert.equal(mismatch.status, 400)
+    assert.equal(mismatch.headers["access-control-allow-origin"], ORIGIN_A)
+
+    const exchanged = await call(env.port, "/api/pair/exchange", {
+      method: "POST",
+      headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A }),
+    })
+    assert.equal(exchanged.status, 200, exchanged.body)
+    assert.equal(exchanged.headers["access-control-allow-origin"], ORIGIN_A)
+    const { token } = JSON.parse(exchanged.body) as { token: string }
+
+    const apiRes = await call(env.port, "/api/instance", {
+      headers: httpsHeaders(ORIGIN_A, { Authorization: `Bearer ${token}` }),
+    })
+    assert.equal(apiRes.status, 200)
+    assert.equal(apiRes.headers["access-control-allow-origin"], ORIGIN_A)
+  } finally {
+    await env.done()
+  }
+})
