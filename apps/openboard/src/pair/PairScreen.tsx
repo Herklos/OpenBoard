@@ -37,7 +37,7 @@ export function PairScreen() {
   const { addInstance, setAddOpen } = useInstances()
   const rawParams = useLocalSearchParams<Record<string, string | string[]>>()
   const incomingUrl = useURL()
-  const parsed = resolvePairParams(rawParams, Platform.OS === "web" ? null : incomingUrl)
+  const parsed = resolvePairParams(rawParams, incomingUrl, Platform.OS !== "web")
   const parsedKey = pairLinkKey(parsed)
   const [state, setState] = useState<ScreenState>(() =>
     parsed ? { at: "confirm", link: parsed } : { at: "error", error: "not_a_link" },

@@ -191,9 +191,10 @@ test("native deep links are validated from the original URL and codes are ASCII-
   const { resolvePairParams } = await import("../../../apps/openboard/src/pair/pair-link.ts")
   const params = { h: "mac.tail.ts.net", c: "7KQM-4F2X", fp: FP }
   const url = "openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP
-  assert.ok(resolvePairParams(params, url))
+  assert.ok(resolvePairParams(params, url, true))
   assert.ok(resolvePairParams(params, null))
-  assert.equal(resolvePairParams(params, url + "#"), null)
-  assert.equal(resolvePairParams(params, "dev.openboard.app://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP), null)
+  assert.equal(resolvePairParams(params, null, true), null)
+  assert.equal(resolvePairParams(params, url + "#", true), null)
+  assert.equal(resolvePairParams(params, "dev.openboard.app://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP, true), null)
   assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2%C3%9F&fp=" + FP), null)
 })

@@ -31,9 +31,10 @@ export function buildPairRoute(link: PairLink): string {
   return `/pair?h=${encodeURIComponent(link.host)}&c=${encodeURIComponent(link.code)}&fp=${encodeURIComponent(link.fingerprint)}`
 }
 
-export function resolvePairParams(params: Record<string, string | string[] | undefined>, incomingUrl: string | null): PairLink | null {
+export function resolvePairParams(params: Record<string, string | string[] | undefined>, incomingUrl: string | null, native = false): PairLink | null {
   const routed = parsePairRouteParams(params)
-  if (!incomingUrl || !/pair/i.test(incomingUrl)) return routed
+  if (!native) return routed
+  if (!incomingUrl) return null
   const direct = parsePairLink(incomingUrl)
   return direct && pairLinkKey(direct) === pairLinkKey(routed) ? direct : null
 }
