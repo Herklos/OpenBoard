@@ -248,7 +248,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const gate = runnerAvailability(board.config.runner, process.env, sandbox, false)
         facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
       }
-      const runner = { state: facts.runner.state, why: facts.runner.why }
+      const runner = { state: facts.runner.state, why: facts.runner.why, paused: Boolean(opts.stopFile), slots: { max: board.config.runner.max_concurrent } }
       if (filters?.view === "record") {
         try {
           const part = viewsFromBoard(board, { ...opts, view: "record" })

@@ -8,19 +8,13 @@ export type NavItem = {
   href: "/board" | "/needs" | "/activity" | "/agents" | "/settings"
 }
 
-const TOP: NavItem[] = [
+const MAIN_TABS: NavItem[] = [
   { key: "needs", label: "Needs me", href: "/needs" },
   { key: "board", label: "Board", href: "/board" },
 ]
 
-export function getNavItems(mode: NavMode, platform: string): NavItem[] {
-  if (mode === "topbar") return TOP
-  return [
-    { key: "needs", label: "Needs me", href: "/needs" },
-    { key: "board", label: "Board", href: "/board" },
-    { key: "activity", label: "Activity", href: "/activity" },
-    { key: "settings", label: platform === "web" ? "Settings" : "Instances", href: "/settings" },
-  ]
+export function getNavItems(_mode: NavMode, _platform: string): NavItem[] {
+  return MAIN_TABS
 }
 
 export function resolveActiveTab(pathname: string): NavKey | null {

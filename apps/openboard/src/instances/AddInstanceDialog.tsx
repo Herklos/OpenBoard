@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Platform, Text, TextInput, View } from "react-native"
 import { createApiClient } from "@openboard/api"
 import { Button, Dialog } from "../components/ui"
@@ -33,6 +33,8 @@ export function AddInstanceDialog() {
   const [hostInput, setHostInput] = useState("")
   const [codeInput, setCodeInput] = useState("")
   const [step, setStep] = useState<PairStep>({ at: "enter" })
+  const runIdRef = useRef(0)
+  useEffect(() => () => { runIdRef.current += 1 }, [])
 
   const platform = currentPlatform()
   const deviceName = platform === "ios" ? "OpenBoard iOS" : platform === "android" ? "OpenBoard Android" : "OpenBoard Web"
@@ -45,6 +47,7 @@ export function AddInstanceDialog() {
     }
   }
   const reset = () => {
+    runIdRef.current += 1
     revokePending()
     setStep({ at: "enter" })
     setLinkInput("")
@@ -72,8 +75,13 @@ export function AddInstanceDialog() {
       return
     }
     const link: PairLink = { host, code, fingerprint: "" }
+    const runId = ++runIdRef.current
     setStep({ at: "pairing", link, board: host })
     const res = await executePairFlow(link, { platform, deviceName, browserOrigin })
+    if (runIdRef.current !== runId) {
+      if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
+      return
+    }
     if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
     setStep({
       at: "fingerprint",
@@ -108,8 +116,13 @@ export function AddInstanceDialog() {
       setStep({ at: "paired", board })
       return
     }
+    const runId = ++runIdRef.current
     setStep({ at: "pairing", link, board })
     const res = await executePairFlow(link, { platform, deviceName, browserOrigin })
+    if (runIdRef.current !== runId) {
+      if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
+      return
+    }
     if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
     addInstance(res.meta, res.token)
     setStep({ at: "paired", board: res.meta.name })

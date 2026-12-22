@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ApiError, subscribeLive, type ApiClient } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
+import { setRailStorage } from "../team/rail-pref"
+import { platformStorage } from "./kv-storage"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
 import {
   addRemoteInstance,
@@ -8,6 +10,7 @@ import {
   loadRegistry,
   removeRemoteInstance,
   saveRegistry,
+  setRegistryStorage,
   switchActiveInstance,
   type InstanceRegistry,
 } from "./registry"
@@ -36,9 +39,12 @@ export type InstancesValue = {
   setAddOpen: (open: boolean) => void
   switchInstance: (id: string) => void
   addInstance: (meta: InstanceMeta, token: string) => void
-  removeInstance: (id: string) => Promise<void>
+  removeInstance: (id: string, force?: boolean) => Promise<{ ok: boolean; error?: string }>
   retry: () => void
 }
+
+setRegistryStorage(platformStorage)
+setRailStorage(platformStorage)
 
 const InstancesContext = createContext<InstancesValue | null>(null)
 const emptyBoot: WebBoot = { token: "", redirectPath: null }
@@ -99,20 +105,26 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const removeInstance = useCallback(async (id: string) => {
-    if (id === "local") return
+  const removeInstance = useCallback(async (id: string, force = false): Promise<{ ok: boolean; error?: string }> => {
+    if (id === "local") return { ok: false, error: "Cannot remove local board." }
     const target = registry.items.find((i) => i.id === id)
     const tok = registry.tokens[id]
-    if (target && tok) {
+    if (target && tok && !force) {
       try {
         await createRemoteClient(target.baseUrl, tok).revokeSelf()
-      } catch { /* revoke best-effort when reachable, always delete locally */ }
+      } catch (error) {
+        const status = error instanceof ApiError ? error.status : undefined
+        if (status !== 401 && status !== 403 && status !== 404) {
+          return { ok: false, error: "Could not revoke device on server. Retry or remove locally." }
+        }
+      }
     }
     setRegistry((prev) => {
       const next = removeRemoteInstance(prev, id)
       saveRegistry(next)
       return next
     })
+    return { ok: true }
   }, [registry])
 
   const retry = useCallback(() => {
@@ -200,7 +212,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
             version: info.version || active.version,
             fingerprint: info.fingerprint || active.fingerprint,
             allowHttpDecisions: info.capabilities?.http_decisions ?? active.allowHttpDecisions,
-            scope: info.capabilities?.decide === false ? "read" : active.scope,
+            scope: info.capabilities?.decide === false && (active.https || (info.capabilities?.http_decisions ?? active.allowHttpDecisions)) ? "read" : active.scope,
             misses: 0,
             ended: undefined,
           }
@@ -215,19 +227,35 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         if (error instanceof ApiError && error.kind === "aborted") return
         recordFailure(error)
       })
+    const recoverLive = () => {
+      setRegistry((prev) => {
+        const cur = prev.items.find((i) => i.id === prev.activeId)
+        if (!cur || (cur.status !== "reconnecting" && cur.status !== "unreachable")) return prev
+        const healed: InstanceMeta = { ...cur, misses: 0 }
+        const nextStatus = cur.kind === "local" ? "connected" : stateOf(healed, localVersionRef.current)
+        return {
+          ...prev,
+          items: prev.items.map((item) => item.id === prev.activeId ? { ...healed, status: nextStatus, error: undefined } : item),
+        }
+      })
+    }
     void subscribeLive({
       baseUrl: active.baseUrl,
       token: activeToken,
       signal: ctrl.signal,
       onEvent: (event) => {
+        recoverLive()
         if (event.type === "reset") noteStreamReset()
         publishLive(event)
       },
-      onPoll: () => { publishLive({ type: "poll" }) },
+      onPoll: () => {
+        recoverLive()
+        publishLive({ type: "poll" })
+      },
       onError: (error) => {
+        recordFailure(error)
         if (!stopAuth(error)) return
         authFailed = true
-        recordFailure(error)
         ctrl.abort()
       },
     })

@@ -44,6 +44,16 @@ export function useNeedsData(): NeedsData {
 
   useEffect(() => {
     if (!booted) return
+    clickIds.current.clear()
+    setLoading(true)
+    setWriteMode(false)
+    setItems([])
+    setSuggestions(null)
+    setSettled(null)
+    setQueued([])
+    setRefused([])
+    setError(null)
+    setActionError(null)
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null

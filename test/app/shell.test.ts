@@ -55,17 +55,10 @@ test("a second pointer click on More closes the menu and Shift+Tab still closes 
   assert.doesNotMatch(menu, /shiftKey/)
 })
 
-test("getNavItems returns 2 desktop topbar tabs and 4 phone bottom tabs", () => {
-  const desktop = getNavItems("topbar", "web")
-  assert.deepEqual(desktop.map((item) => item.key), ["needs", "board"])
-
-  const phoneWeb = getNavItems("tabs", "web")
-  assert.deepEqual(phoneWeb.map((item) => item.key), ["needs", "board", "activity", "settings"])
-  assert.equal(phoneWeb[3]!.label, "Settings")
-
-  const phoneNative = getNavItems("tabs", "ios")
-  assert.deepEqual(phoneNative.map((item) => item.key), ["needs", "board", "activity", "settings"])
-  assert.equal(phoneNative[3]!.label, "Instances")
+test("getNavItems keeps Needs me and Board as the only main tabs across web and native", () => {
+  assert.deepEqual(getNavItems("topbar", "web").map((item) => item.key), ["needs", "board"])
+  assert.deepEqual(getNavItems("tabs", "web").map((item) => item.key), ["needs", "board"])
+  assert.deepEqual(getNavItems("tabs", "ios").map((item) => item.key), ["needs", "board"])
 })
 
 test("resolveActiveTab matches the active tab from root paths", () => {

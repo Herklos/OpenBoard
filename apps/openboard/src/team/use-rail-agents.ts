@@ -29,6 +29,8 @@ export function useRailAgents() {
 
   useEffect(() => {
     if (!booted || !token) return
+    setTeam([])
+    setRunner({ on: false, paused: false, busy: 0, max: 1 })
     let live = true
     let ctrl: AbortController | null = null
     const load = () => {
@@ -42,11 +44,12 @@ export function useRailAgents() {
         if (!live || signal.aborted) return
         if (agentsRes.avatarSeed) setSeed(agentsRes.avatarSeed)
         const rows = agentsRes.agents ?? []
-        const s = snap as (Snapshot & { runner?: { state?: string; paused?: boolean; slots?: { used?: number; max?: number } } }) | null
+        const s = snap as (Snapshot & { runner?: { state?: string; why?: string; paused?: boolean; slots?: { used?: number; max?: number } } }) | null
         const runnerOn = s?.runner?.state === "on"
-        const paused = s?.runner?.paused === true || s?.runner?.state === "paused"
+        const paused = s?.runner?.paused === true || s?.runner?.state === "paused" || (s?.runner?.state === "off" && s?.runner?.why === "stop file")
         const busy = rows.filter((r) => r.state === "running").length
-        const max = s?.runner?.slots?.max ?? Math.max(busy, 1)
+        const cfgMax = typeof s?.runner?.slots?.max === "number" && s.runner.slots.max > 0 ? s.runner.slots.max : undefined
+        const max = cfgMax ?? Math.max(busy, 1)
         const ctx = {
           now: Date.now(),
           runner: paused ? "paused" as const : "on" as const,

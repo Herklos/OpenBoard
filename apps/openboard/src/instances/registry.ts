@@ -13,6 +13,12 @@ export type MinimalStorage = {
   setItem: (key: string, value: string) => void
 }
 
+let defaultStore: MinimalStorage | null = null
+export function setRegistryStorage(storage: MinimalStorage | null): void { defaultStore = storage }
+function resolveStorage(storage?: MinimalStorage | null): MinimalStorage | null {
+  return storage ?? defaultStore ?? (typeof window !== "undefined" ? window.localStorage : null)
+}
+
 export function createRegistry(localBaseUrl = ""): InstanceRegistry {
   return { activeId: "local", items: [createLocalInstance(localBaseUrl)], tokens: {} }
 }
@@ -41,7 +47,7 @@ export function removeRemoteInstance(reg: InstanceRegistry, id: string): Instanc
 
 export function loadRegistry(localBaseUrl = "", storage?: MinimalStorage | null): InstanceRegistry {
   const fallback = createRegistry(localBaseUrl)
-  const store = storage ?? (typeof window !== "undefined" ? window.localStorage : null)
+  const store = resolveStorage(storage)
   if (!store) return fallback
   try {
     const raw = store.getItem(REGISTRY_STORAGE_KEY)
@@ -61,7 +67,7 @@ export function loadRegistry(localBaseUrl = "", storage?: MinimalStorage | null)
 }
 
 export function saveRegistry(reg: InstanceRegistry, storage?: MinimalStorage | null): void {
-  const store = storage ?? (typeof window !== "undefined" ? window.localStorage : null)
+  const store = resolveStorage(storage)
   if (!store) return
   try {
     const remotes = reg.items.filter((i) => i.kind === "remote").map(({ status: _s, error: _e, ...meta }) => meta)

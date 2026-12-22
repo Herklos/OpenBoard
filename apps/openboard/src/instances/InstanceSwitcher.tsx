@@ -10,6 +10,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
   const { colors, space } = theme
   const { instances, active, status, switchInstance, removeInstance, setAddOpen } = useInstances()
   const [open, setOpen] = useState(false)
+  const [removeFail, setRemoveFail] = useState<{ id: string; msg: string } | null>(null)
   const badge = statusBadge(status)
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
         <Text aria-hidden style={{ color: colors.ink3, fontSize: 11 }}>▾</Text>
       </Pressable>
       <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
-      <Dialog open={open} onClose={() => setOpen(false)} title="Boards" testID="instance-menu">
+      <Dialog open={open} onClose={() => { setOpen(false); setRemoveFail(null) }} title="Boards" testID="instance-menu">
         <View style={{ gap: 6 }}>
           {instances.map((item) => {
             const b = statusBadge(item.status)
@@ -76,7 +77,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
                   <Pressable
                     role="button"
                     aria-label={`Remove ${item.name}`}
-                    onPress={() => { void removeInstance(item.id) }}
+                    onPress={() => { setRemoveFail(null); void removeInstance(item.id).then((r) => { if (!r.ok && r.error) setRemoveFail({ id: item.id, msg: r.error }) }) }}
                     style={{ minWidth: 34, minHeight: 34, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
                   >
                     <Text style={{ color: colors.ink3, fontSize: 16 }}>×</Text>
@@ -85,6 +86,14 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
               </View>
             )
           })}
+          {removeFail ? (
+            <View role="alert" testID="instance-remove-error" style={{ gap: 6, padding: 8, borderRadius: 8, backgroundColor: colors.surface2 }}>
+              <Text style={{ color: colors.danger, fontSize: 12 }}>{removeFail.msg}</Text>
+              <Pressable role="button" onPress={() => { const id = removeFail.id; setRemoveFail(null); void removeInstance(id, true) }}>
+                <Text style={{ color: colors.accent, fontSize: 12, fontWeight: "600" }}>Remove locally anyway</Text>
+              </Pressable>
+            </View>
+          ) : null}
           <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
           <Pressable
             testID="add-instance-open"

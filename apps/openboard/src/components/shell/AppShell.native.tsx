@@ -99,7 +99,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <View style={barStyle}>
         <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={phone} />
         {brand}
-        {phone ? <View style={endRow}>{tools}<InstanceSwitcher compact iconOnly /></View> : (
+        {phone ? <View style={endRow}>{tools}<GhostBtn label="Activity" role="link" testID="util-activity" color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => router.replace("/activity")} /><GhostBtn label="Settings" role="link" testID="util-settings" color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => router.replace("/settings")} /><InstanceSwitcher compact iconOnly /></View> : (
           <>
             <InstanceSwitcher />
             {tabRow(false)}
