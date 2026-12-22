@@ -141,7 +141,7 @@ function NeedCard({ item, left, picked, onPick, causedBy, blockers = [] }: { ite
     el(Body, { item }),
     <ActionRow item={item} left={left} onExit={() => { if (card.current) focusAfterLeave(card.current) }} />,
     form,
-    pending ? el(PendingAction, { action: pending.action, state: actionState({ writerAlive: writerAlive.value }, Date.now(), Date.now() - (pending.ageMs ?? 0)), onCancel: pending.requestId ? () => { void cancelQueued(pending.requestId) } : undefined }) : null,
+    pending ? el(PendingAction, { action: pending.action, state: actionState({ writerAlive: writerAlive.value }, Date.now(), Date.now() - (pending.ageMs ?? 0)), onCancel: pending.requestId ? () => { void cancelQueued(pending.requestId).catch(() => 0) } : undefined }) : null,
   )
 }
 

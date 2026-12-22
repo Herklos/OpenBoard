@@ -87,3 +87,17 @@ test("a guard block on the board is Blocked in Needs you and a queued card stays
   assert.equal(metaLine(blocked), "T-1 can't start: needs an approved spec")
   assert.equal(metaLine(queued), "No runner is on.")
 })
+
+test("inbox_refused maps known error codes instead of showing rejected: unknown", () => {
+  const fromEvents = withJournalSentences(
+    [{ ts: "2026-12-21T22:54:00.000Z", verb: "inbox_refused", actor: "System", detail: "The primary turn failed." }],
+    [{ ts: "2026-12-21T22:54:00.000Z", type: "inbox_refused", data: { action: "chat", error: { code: "primary_failed", message: "The primary turn failed." } } }],
+    {},
+  )
+  assert.doesNotMatch(fromEvents[0]!.sentence, /rejected:s*unknown/i)
+  assert.match(fromEvents[0]!.sentence, /primary|failed/i)
+
+  const direct = journalSentence({ ts: "2026-12-21T22:54:00.000Z", verb: "inbox_refused", actor: "System", code: "primary_failed", detail: "The primary turn failed." })
+  assert.doesNotMatch(direct, /unknown/i)
+  assert.match(direct, /primary|failed/i)
+})

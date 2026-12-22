@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto"
+import { chatTurnState } from "./app/orchestrator-model.ts"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { isDeepStrictEqual } from "node:util"
@@ -514,7 +515,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try {
       const used = new Set(messages.map((message) => message.id))
       const pending = waiting.filter(({ item }) => item.action === "chat" && !used.has(item.id)).map(({ item }) => ({
-        type: "message", id: item.id, role: "user", text: item.args.text, at: item.created_at, pending: true,
+        type: "message" as const, id: item.id, role: "user" as const, text: String(item.args.text ?? ""), at: item.created_at, pending: true,
       }))
       const audited = new Map<string, { state: "Applied" | "Refused"; reason?: string; recordId?: string }>()
       for (const { type, data } of board.events) {
@@ -549,7 +550,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           if (targetChanged(board, proposal)) return { ...proposal, state: "Stale", reason: "target_changed" }
           return { ...proposal, state: "Pending" }
         }),
-        write: writable,
+        turn: chatTurnState(visible), write: writable,
       }
     } finally { board.close() }
   }

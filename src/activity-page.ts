@@ -12,7 +12,7 @@ const DAY = 24 * HOUR
 
 const SKIP = new Set([
   "server_started", "server_demoted", "domain_installed", "domain_removed",
-  "lease_release_skipped", "inbox_applied", "inbox_refused",
+  "lease_release_skipped", "inbox_applied",
   "runner_provider_paused", "runner_provider_resumed",
 ])
 
@@ -200,15 +200,8 @@ function stamp(ts: string): { day: string; clock: string } {
 }
 
 const PILL_LABEL: Record<string, string> = {
-  advanced: "Advanced",
-  done: "Advanced",
-  approved: "Approved",
-  rejected: "Rejected",
-  failed: "Failed",
-  check: "Check failed",
-  expired: "Lease expired",
-  held: "Needs you",
-  needs_you: "Needs you",
+  advanced: "Advanced", done: "Advanced", approved: "Approved", rejected: "Rejected",
+  failed: "Failed", check: "Check failed", expired: "Lease expired", held: "Needs you", needs_you: "Needs you",
 }
 
 function whoOf(role: string | undefined): ActivityWho {
@@ -225,31 +218,21 @@ function pillOf(code: string | undefined): ActivityPill | undefined {
 
 function signalOf(data: Record<string, unknown>): string | undefined {
   const signal = data.signal
-  if (typeof signal === "string") {
-    const id = clean(signal, 40)
-    return id || undefined
-  }
-  if (isObject(signal) && typeof signal.id === "string") {
-    const id = clean(signal.id, 40)
-    return id || undefined
-  }
-  return undefined
+  const raw = typeof signal === "string" ? signal : isObject(signal) && typeof signal.id === "string" ? signal.id : ""
+  const id = clean(raw, 40)
+  return id || undefined
 }
 
 function serverLine(value: string): string | undefined {
   const text = clean(value, SHORT)
-  if (!text || text.length > SHORT) return undefined
-  return text
+  return text && text.length <= SHORT ? text : undefined
 }
 
 function toolsOf(counts: Map<string, number>): ActivityTools | undefined {
   if (!counts.size) return undefined
   const byName: Record<string, number> = {}
   let total = 0
-  for (const [name, count] of counts) {
-    byName[name] = count
-    total += count
-  }
+  for (const [name, count] of counts) { byName[name] = count; total += count }
   return total > 0 ? { total, byName } : undefined
 }
 
@@ -271,6 +254,14 @@ function boardSentence(type: string, drafted: string): string {
   }
   if (SNAKE.test(drafted) || (drafted === type && SNAKE.test(type))) return "OpenBoard updated the board"
   return drafted
+}
+
+function inboxRefusedSummary(data: Record<string, unknown>, card: string | undefined): string {
+  const err = isObject(data.error) ? data.error : undefined
+  const code = typeof err?.code === "string" ? err.code : ""
+  const detail = typeof data.reason === "string" ? data.reason : typeof err?.message === "string" ? err.message : ""
+  const label = code === "primary_failed" ? "Orchestrator reply failed" : code === "primary_unavailable" ? "Orchestrator unavailable" : code === "cancelled" ? "Orchestrator turn cancelled" : `rejected${card ? ` ${card}` : ""}${code ? `: ${code}` : ""}`
+  return detail && !label.includes(detail) ? `${label} · ${clean(detail, DETAIL)}` : label
 }
 
 function topRole(counts: Map<string, number>): string | null {
@@ -559,19 +550,22 @@ export function activityPage(input: {
       })
       continue
     }
-    const problem = isRejection(data) || isLease(event.type, data) || isCheck(event.type, data) || isFailed(data)
-    const outcome = isRejection(data) ? "rejected" : isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isFailed(data) ? "failed" : isDone(data) ? "done" : undefined
+    const refused = event.type === "inbox_refused", cancelled = refused && isObject(data.error) && data.error.code === "cancelled"
+    const problem = refused && !cancelled || isRejection(data) || isLease(event.type, data) || isCheck(event.type, data) || isFailed(data)
+    const outcome = cancelled ? "cancelled" : refused || isFailed(data) ? "failed" : isRejection(data) ? "rejected" : isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isDone(data) ? "done" : undefined
     let summary = title || event.type
-    if (isRejection(data)) summary = clean(String(data.reason).slice("rejected:".length), DETAIL) || "rejected"
+    if (refused) summary = inboxRefusedSummary(data, card)
+    else if (isRejection(data)) summary = clean(String(data.reason).slice("rejected:".length), DETAIL) || "rejected"
     else if (isLease(event.type, data)) summary = "lease expired"
     else if (problem) summary = causeOf(data) || summary
     else summary = boardSentence(event.type, summary)
-    const person = role === "owner"
+    const person = role === "owner" && !refused
     push({
       ts: event.ts, kind: person ? "person" : problem ? "problem" : "agent", card: card ?? null,
-      ...(title ? { title } : {}), ...(role ? { role } : {}), actor: actorOf(role, data.via),
+      ...(title ? { title } : {}), ...(role && !refused ? { role } : {}), actor: refused ? "System" : actorOf(role, data.via),
       summary, eventCount: 1, ...(outcome ? { outcome } : {}), ...(problem ? { problem: true as const } : {}),
-      verb: event.type === "filed" ? "created" : event.type === "approved" ? "approved" : event.type === "held" ? "held" : "updated",
+      who: refused ? { kind: "system", name: "OpenBoard" } : undefined,
+      verb: refused ? "inbox_refused" : event.type === "filed" ? "created" : event.type === "approved" ? "approved" : event.type === "held" ? "held" : "updated",
       sort: `a|${card ?? ""}|${event.ts}`,
     })
   }

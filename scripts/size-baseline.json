@@ -9,13 +9,13 @@
     "files": 67
   },
   "src/activity-page.ts": {
-    "lines": 709
+    "lines": 703
   },
   "src/board-stage.ts": {
-    "lines": 663
+    "lines": 661
   },
   "src/cli.ts": {
-    "lines": 1774
+    "lines": 1751
   },
   "src/config.ts": {
     "lines": 814
@@ -24,10 +24,10 @@
     "lines": 435
   },
   "src/inbox.ts": {
-    "lines": 988
+    "lines": 986
   },
   "src/plugin.ts": {
-    "lines": 769
+    "lines": 767
   },
   "src/sandbox.ts": {
     "lines": 471
@@ -39,40 +39,40 @@
     "lines": 762
   },
   "src/status.ts": {
-    "lines": 658
+    "lines": 657
   },
   "src/tail.ts": {
     "lines": 471
   },
   "src/tools.ts": {
-    "lines": 459
+    "lines": 451
   },
   "src/up-log.ts": {
     "lines": 568
   },
   "src/views.ts": {
-    "lines": 1795
+    "lines": 1735
   },
   "src/web/app": {
     "files": 33
   },
   "src/web/app/data.ts": {
-    "lines": 447
+    "lines": 440
   },
   "src/web/app/model.ts": {
-    "lines": 1025
+    "lines": 983
   },
   "src/web/app/present.ts": {
-    "lines": 443
+    "lines": 437
   },
   "src/web/app/styles/screens.css": {
-    "lines": 460
+    "lines": 434
   },
   "src/web/server.ts": {
     "lines": 1257
   },
   "src/web/text.ts": {
-    "lines": 513
+    "lines": 493
   },
   "test": {
     "files": 145
@@ -108,10 +108,10 @@
     "lines": 745
   },
   "test/web_browser.test.ts": {
-    "lines": 812
+    "lines": 810
   },
   "test/web_card_drawer.test.ts": {
-    "lines": 888
+    "lines": 885
   },
   "test/worktree.test.ts": {
     "lines": 1016
