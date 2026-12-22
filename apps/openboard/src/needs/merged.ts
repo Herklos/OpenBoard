@@ -208,9 +208,8 @@ export function mergeInstanceNeeds(slices: InstanceNeedsSlice[]): MergedNeedsRes
 }
 
 export function buildInstanceChips(instances: BoardInstance[], mergedItems: MergedNeedEntry[]): InstanceFilterChip[] {
-  if (instances.length <= 1) return []
   const included = instances.filter((instance) => showsData(instance.status))
-  if (included.length === 0) return []
+  if (included.length <= 1) return []
   const counts = new Map<string, number>()
   for (const entry of mergedItems) counts.set(entry.instanceId, (counts.get(entry.instanceId) ?? 0) + 1)
   return [

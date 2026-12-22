@@ -26,15 +26,13 @@ const AUTH_OR_PERMISSION = new Set(["revoked", "expired", "unauthorized", "scope
 const unchanged = (a: BoardInstance, b: BoardInstance) => SHARED_KEYS.every((key) => a[key] === b[key])
 
 export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRegistry, updateInstance }: Deps): InstanceAccess {
-  const bootTokenRef = useRef(bootToken)
-  bootTokenRef.current = bootToken
   const identityRef = useRef(new Map<string, { key: string; until: number }>())
 
   const clientFor = useCallback(async (id: string, signal?: AbortSignal): Promise<ApiClient | null> => {
     const cur = registryRef.current
     const target = cur.items.find((i) => i.id === id)
     if (!target) return null
-    if (target.kind === "local") return bootTokenRef.current ? createLocalClient("", bootTokenRef.current) : null
+    if (target.kind === "local") return bootToken ? createLocalClient("", bootToken) : null
     const token = cur.tokens[id] ?? ""
     if (!token || target.ended) return null
     const fingerprint = normalizeFingerprint(target.fingerprint)
@@ -57,7 +55,7 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
       identityRef.current.set(id, { key, until: Date.now() + IDENTITY_TTL_MS })
     }
     return createRemoteClient(target.baseUrl, token)
-  }, [registryRef, updateInstance])
+  }, [registryRef, updateInstance, bootToken])
 
   const reportInstanceOk = useCallback((id: string, info?: InstanceInfo | null) => {
     const cur = registryRef.current

@@ -163,6 +163,7 @@ test("buildInstanceChips builds All + per-instance chips with counts and filterM
     { instance: local, writeMode: true, items: [makeNeed("T-1", 60)], queued: [], refused: [], settled: null, suggestions: null, error: null },
   ])
   assert.deepEqual(buildInstanceChips([local], singleMerged.items), [])
+  assert.deepEqual(buildInstanceChips([local, nuc], singleMerged.items), [])
 })
 
 test("fetchMergedNeeds fans out in parallel and isolates per-instance errors (revoked/expired/http/network)", async () => {

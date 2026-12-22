@@ -28,7 +28,7 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { instances, sessionBooted: booted, token, clientFor, reportInstanceOk, reportInstanceError } = useInstances()
+  const { instances, sessionBooted: booted, clientFor, reportInstanceOk, reportInstanceError } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -91,7 +91,7 @@ export function useNeedsData(): NeedsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [booted, token, clientFor, instanceSig, reportInstanceOk, reportInstanceError])
+  }, [booted, clientFor, instanceSig, reportInstanceOk, reportInstanceError])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
