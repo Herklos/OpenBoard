@@ -104,6 +104,10 @@ export function resolveNeedActions(item: NeedItem): NeedAction[] {
 }
 
 export const isBulkApprovable = (item: NeedItem) => item.gate === true && validSeen(item.seen) !== null
+export const bulkSelectionKey = (instanceId: string, item: NeedItem): string => {
+  const seen = validSeen(item.seen)
+  return `${instanceId}:${item.id}:${seen?.pendingHash ?? ""}:${typeof item.version === "number" ? item.version : ""}`
+}
 const seenBody = (item: NeedItem): Record<string, unknown> => ({
   ...(item.seen ? { seen: item.seen } : {}),
   ...(typeof item.version === "number" ? { baseVersion: item.version } : {}),

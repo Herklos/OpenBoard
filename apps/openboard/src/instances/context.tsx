@@ -67,7 +67,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     setBoot(next)
     setBooted(true)
     const loaded = loadRegistry("")
-    if (!next.token && loaded.activeId === "local") {
+    if (!next.token) {
       loaded.items = loaded.items.map((item) => item.id === "local" ? { ...item, status: "expired", error: "This link has expired" } : item)
     }
     registryRef.current = loaded

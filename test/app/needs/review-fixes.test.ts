@@ -451,3 +451,55 @@ test("network failure on background board probes device status for revoked or ex
   assert.equal(merged.excluded[0]?.status, "revoked")
   assert.equal(merged.excluded[0]?.actionLabel, "Pair again")
 })
+
+test("bulk selection keys bind to decision revision so a revised approval drops the prior pick", async () => {
+  const { bulkSelectionKey } = await import("../../../apps/openboard/src/needs/model.ts")
+  const first = {
+    id: "T-1",
+    title: "Approve me",
+    gate: true as const,
+    version: 1,
+    seen: { phase: "held", step: "decide", pendingHash: "hash-a" },
+  }
+  const revised = { ...first, version: 2, seen: { ...first.seen, pendingHash: "hash-b" } }
+  const keyA = bulkSelectionKey("hz", first)
+  const keyB = bulkSelectionKey("hz", revised)
+  assert.notEqual(keyA, keyB)
+  assert.match(keyA, /^hz:T-1:/)
+  assert.equal(keyA.includes("hash-a"), true)
+  assert.equal(keyB.includes("hash-b"), true)
+  const view = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
+  assert.match(view, /bulkSelectionKey/)
+  assert.match(view, /picked\.includes\(bulkSelectionKey/)
+  assert.doesNotMatch(view, /picked\.includes\(entry\.key\)/)
+})
+
+test("selected-board banner uses the synchronized slice instance and writeMode", () => {
+  const registry = makeInstance({ id: "hz", kind: "remote", status: "connected", scope: "decide", serverCanDecide: false, baseUrl: "https://hz.ts.net", host: "hz.ts.net" })
+  const failed: InstanceNeedsSlice = {
+    instance: { ...registry, status: "unreachable" },
+    writeMode: false,
+    items: [makeNeed("K-1")],
+    queued: [],
+    refused: [],
+    settled: null,
+    suggestions: null,
+    error: "inbox failed",
+  }
+  const synced = syncNeedsSlice(registry, failed)
+  assert.equal(synced.instance.status, "unreachable")
+  const merged = mergeInstanceNeeds([synced])
+  assert.equal(merged.items[0]?.readOnlyReason, "unreachable")
+  const view = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
+  assert.match(view, /selectedSlice\?\.instance/)
+  assert.match(view, /selectedWriteMode=\{selectedSlice\?\.writeMode/)
+  assert.doesNotMatch(view, /selectedInstance=\{!data\.loading \? selectedInstance : null\}/)
+})
+
+test("tokenless local expires on boot even when a remote board is active", () => {
+  const ctx = readFileSync(new URL("../../../apps/openboard/src/instances/context.tsx", import.meta.url), "utf8")
+  const boot = ctx.slice(ctx.indexOf("useLayoutEffect(() => {"), ctx.indexOf("useEffect(() => {"))
+  assert.match(boot, /if \(!next\.token\)/)
+  assert.match(boot, /status: "expired"/)
+  assert.doesNotMatch(boot, /activeId === "local"/)
+})
