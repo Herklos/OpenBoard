@@ -82,3 +82,13 @@ test("timeout cancel failure loads chat and falls back to failed with Retry", ()
   assert.match(retryFn, /loadRef\.current\(\)/)
   assert.doesNotMatch(retryFn, /setCancelPending\(false\); return/)
 })
+
+test("manual Cancel uses its own cancelling reason and does not trigger timeout auto-DELETE", () => {
+  assert.match(orch, /cancelKind === "timeout" \? "No reply after 10 minutes" : "Cancelling…"/)
+  const timeoutFx = orch.slice(orch.indexOf("timedOutCancel"), orch.indexOf('if (!open || Platform.OS !== "web")'))
+  assert.match(timeoutFx, /!overdue/)
+  assert.match(timeoutFx, /cancelPending/)
+  assert.match(timeoutFx, /setCancelKind\("timeout"\)/)
+  const cancelFn = orch.slice(orch.indexOf("const cancelWait"), orch.indexOf("const act"))
+  assert.match(cancelFn, /setCancelKind\("manual"\)/)
+})

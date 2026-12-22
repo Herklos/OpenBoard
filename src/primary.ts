@@ -119,13 +119,16 @@ export class Primary {
           const stored = session ?? await storage.get(key).catch(() => undefined)
           let fresh = false
           if (typeof stored === "string" && await client.get(stored).catch(() => undefined)) {
+            if (abort.signal.aborted) throw new BoardError("cancelled", "Cancelled by you.")
             session = stored
             this.session = stored
           } else {
             fresh = true
-            session = await client.create("primary", "OpenBoard primary")
-            this.session = session
-            await storage.set(key, session).catch(() => {})
+            const created = await client.create("primary", "OpenBoard primary")
+            if (abort.signal.aborted) throw new BoardError("cancelled", "Cancelled by you.")
+            session = created
+            this.session = created
+            await storage.set(key, created).catch(() => {})
           }
           if (abort.signal.aborted || turnSettled(chat.read().messages, id) === "system") {
             throw new BoardError("cancelled", "Cancelled by you.")

@@ -550,9 +550,9 @@ export function activityPage(input: {
       })
       continue
     }
-    const refused = event.type === "inbox_refused"
-    const problem = refused || isRejection(data) || isLease(event.type, data) || isCheck(event.type, data) || isFailed(data)
-    const outcome = refused || isFailed(data) ? "failed" : isRejection(data) ? "rejected" : isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isDone(data) ? "done" : undefined
+    const refused = event.type === "inbox_refused", cancelled = refused && data.code === "cancelled"
+    const problem = refused && !cancelled || isRejection(data) || isLease(event.type, data) || isCheck(event.type, data) || isFailed(data)
+    const outcome = cancelled ? "cancelled" : refused || isFailed(data) ? "failed" : isRejection(data) ? "rejected" : isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isDone(data) ? "done" : undefined
     let summary = title || event.type
     if (refused) summary = inboxRefusedSummary(data, card)
     else if (isRejection(data)) summary = clean(String(data.reason).slice("rejected:".length), DETAIL) || "rejected"
