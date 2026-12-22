@@ -69,7 +69,7 @@ test("archive and delete reject actively leased cards and invalid state transiti
 test("delete permanently removes item and cleans dangling links and cites across replay", () => {
   const t = tmpBoard()
   const { s, task } = approvedSpecAndTask(t)
-  const child = t.board.file({ kind: "task", title: "Follow up", cites: [s.id], dependsOn: [task.id] }, "planner")
+  const child = t.board.file({ kind: "task", title: "Follow up", cites: [s.id], refs: [s.id], dependsOn: [task.id] }, "planner")
 
   assert.ok(t.board.get(child.id).links.some((l) => l.target === task.id))
   assert.ok(t.board.get(child.id).cites.includes(s.id))
@@ -81,6 +81,7 @@ test("delete permanently removes item and cleans dangling links and cites across
 
   t.board.deleteRecord(s.id)
   assert.equal(t.board.get(child.id).cites.includes(s.id), false)
+  assert.equal((t.board.get(child.id).refs ?? []).includes(s.id), false)
   t.board.close()
   const reopened = t.reopen()
   assert.equal(codeOf(() => reopened.get(task.id)), "not_found")
@@ -138,4 +139,12 @@ test("archived cards are excluded from views.needs, views.board, list(needsYou),
   const classicBoard = viewsFromBoard(t.board, { view: "board", kind: "task", now: new Date() }).board as { columns: Record<string, { id: string }[]> }
   const allClassicIds = Object.values(classicBoard.columns).flat().map((c) => c.id)
   assert.equal(allClassicIds.includes(task.id), false)
+
+  // Archiving a repeat series stops manual and automatic repeat spawning
+  const rep = t.board.file({ kind: "task", title: "Weekly job", repeat: { every: "1d" } })
+  t.board.archive(rep.id)
+  assert.equal(codeOf(() => t.board.runRepeat(rep.id)), "card_archived")
+  assert.equal(codeOf(() => t.board.pauseRepeat(rep.id)), "card_archived")
+  assert.equal(codeOf(() => t.board.resumeRepeat(rep.id)), "card_archived")
+  assert.equal(codeOf(() => t.board.setRepeat(rep.id, { every: "2d" })), "card_archived")
 })

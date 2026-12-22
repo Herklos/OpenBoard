@@ -88,7 +88,12 @@ export function archiveFile(root: string, relPath: string): ArchivedFile {
   const entry: ArchivedFile = { id, originalPath: rel, area: areaOfRelPath(rel), bytes: st.size, archivedAt: new Date().toISOString() }
   const entries = readManifest(root)
   entries.push(entry)
-  writeManifest(root, entries)
+  try {
+    writeManifest(root, entries)
+  } catch (error) {
+    try { moveFile(dest, abs) } catch { /* best-effort rollback */ }
+    throw error
+  }
   return entry
 }
 

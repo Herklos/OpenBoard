@@ -78,6 +78,7 @@ export function applyArchiveEvent(s: State, e: BoardEvent): boolean {
     for (const other of s.records.values()) {
       if (other.links.some((l) => l.target === id)) other.links = other.links.filter((l) => l.target !== id)
       if (other.cites.includes(id)) other.cites = other.cites.filter((c) => c !== id)
+      if (other.refs?.includes(id)) other.refs = other.refs.filter((ref) => ref !== id)
     }
     return true
   }

@@ -280,6 +280,10 @@ export function register(op: Ops) {
     if (manual) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
     return
   }
+  if (current.archivedAt) {
+    if (manual) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before running.")
+    return
+  }
   if (current.status === "cancelled" || current.run.phase === "cancelled") {
     if (manual) throw new BoardError("repeat_blocked", `${id} is cancelled.`, "File a new series.")
     return
@@ -316,6 +320,7 @@ export function register(op: Ops) {
 /** Owner only. Replace the schedule. An existing pause stays until resume. */
   op.setRepeat = function fn_setRepeat(self: Open, id: string, value: unknown): BoardRecord{
   const record = op.rec(self, id)
+  if (record.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before editing repeat.")
   const next = op.checkedRepeat(self, value, record.kind, record.workflow)
   if (record.repeat?.paused) next.paused = record.repeat.paused
   op.commit(self, "repeat_set", { id, repeat: next })
@@ -323,12 +328,14 @@ export function register(op: Ops) {
 }
   op.pauseRepeat = function fn_pauseRepeat(self: Open, id: string): BoardRecord{
   const record = op.rec(self, id)
+  if (record.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before pausing repeat.")
   if (!record.repeat) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
   op.commit(self, "repeat_set", { id, repeat: { ...record.repeat, paused: { reason: "paused by the owner.", ts: self.now().toISOString() } } })
   return op.rec(self, id)
 }
   op.resumeRepeat = function fn_resumeRepeat(self: Open, id: string): BoardRecord{
   const record = op.rec(self, id)
+  if (record.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before resuming repeat.")
   if (!record.repeat) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
   const { paused: _paused, ...rest } = record.repeat
   op.commit(self, "repeat_set", { id, repeat: rest })

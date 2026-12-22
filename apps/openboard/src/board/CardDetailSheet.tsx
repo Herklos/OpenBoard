@@ -35,7 +35,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const acceptance = record ? extractAcceptance(record) : []
   const files = record ? extractEvidenceFiles(record) : []
   const usage = record ? formatUsage(record) : ""
-  const actions = write && record ? resolveCardActions(record) : []
+  const actions = write && record && !record.archivedAt ? resolveCardActions(record) : []
   const history = record && Array.isArray(record.history) ? record.history as Record<string, unknown>[] : []
   const timeline = mergeTimelineEvents(detail.events, history)
   const parked = record?.parked && typeof record.parked === "object" ? record.parked as { reason?: string; attempts?: number; error?: string; last?: string } : null
