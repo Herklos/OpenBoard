@@ -781,7 +781,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
   if (!want || want === "needs") {
     const items: NeedsItem[] = []
     const waitingSeq = new Map<string, number>()
-    for (const record of [...phaseOf(index, "awaiting_approval"), ...phaseOf(index, "held")]) {
+    for (const record of [...phaseOf(index, "awaiting_approval"), ...phaseOf(index, "held")]) { if (record.archivedAt) continue
       const history = state.history(record.id)
       const entry = waitingEntry(record, history)
       const sinceUtc = entry?.ts ?? history?.updated ?? history?.created ?? ""
@@ -816,7 +816,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     for (const record of index.records) {
       const routed = needsQuestionState(state, opts.boardDir, record)
       const blocks = routed.blocks
-      if (!blocks.length || record.run.phase === "cancelled" || record.status === "cancelled") continue
+      if (!blocks.length || record.archivedAt || record.run.phase === "cancelled" || record.status === "cancelled") continue
       const line = `Blocked: ${blocks[0]!.kind} · ${blocks[0]!.cause}`
       const asked = routed.question ? { waitingReason: { kind: "question" as const, code: "question", text: "Waiting for an answer." }, question: routed.question, ...(routed.questions.length ? { questions: routed.questions } : {}) } : {}
       const existing = items.find((item) => item.id === record.id)
@@ -905,7 +905,7 @@ export function views(state: ViewsInput, opts: ViewsOpts): Record<string, unknow
     let boardCut = false
     const matched: BoardRecord[] = []
     for (const record of ofKind(index, kind)) {
-      if (tag && !record.tags.includes(tag)) continue
+      if (record.archivedAt || (tag && !record.tags.includes(tag))) continue
       const role = expectedRole(record)
       const lease = leaseActive(record, now)
       if (opts.role && opts.role !== role && opts.role !== lease?.role) continue

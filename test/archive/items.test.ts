@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { actionFrom } from "../../src/actions.ts"
+import { viewsFromBoard } from "../../src/views.ts"
 import { boardTab } from "../../src/action/board-tab.ts"
 import { applyItem, deposit } from "../../src/inbox.ts"
 import { A, approvedSpecAndTask, codeOf, doneTask, tmpBoard } from "../helpers.ts"
@@ -111,4 +112,30 @@ test("actionFrom and inbox applyItem handle archive_card, unarchive_card, and de
   const q3 = deposit(bDir, del.action, del.args)
   applyItem(t.board, q3.item)
   assert.equal(codeOf(() => t.board.get(task.id)), "not_found")
+})
+
+test("archived cards are excluded from views.needs, views.board, list(needsYou), and reject owner mutations", () => {
+  const t = tmpBoard()
+  const s = t.board.file({ kind: "spec_row", title: "Awaiting gate" }, "planner")
+  t.board.claim("planner", { session: "s-p1", model: "anthropic/claude-opus-5-5", agent: "planner" }, s.id)
+  t.board.submit("s-p1", s.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "s-r1", model: "openai/gpt-6.2-sol", agent: "reviewer" }, s.id)
+  t.board.verify("s-r1", s.id, { verdict: "accept" })
+  assert.equal(t.board.get(s.id).run.phase, "awaiting_approval")
+
+  const task = t.board.file({ kind: "task", title: "Board task" }, "planner")
+  t.board.archive(s.id)
+  t.board.archive(task.id)
+
+  assert.equal(codeOf(() => t.board.decide(s.id, "approve")), "card_archived")
+  assert.equal(codeOf(() => t.board.requeue(s.id)), "card_archived")
+  assert.equal(codeOf(() => t.board.cancel(task.id, "no")), "card_archived")
+  assert.equal(t.board.list({ needsYou: true }).some((r) => r.id === s.id), false)
+
+  const needs = viewsFromBoard(t.board, { view: "needs", now: new Date() }).needs as { items: { id: string }[] }
+  assert.equal(needs.items.some((r) => r.id === s.id), false)
+
+  const classicBoard = viewsFromBoard(t.board, { view: "board", kind: "task", now: new Date() }).board as { columns: Record<string, { id: string }[]> }
+  const allClassicIds = Object.values(classicBoard.columns).flat().map((c) => c.id)
+  assert.equal(allClassicIds.includes(task.id), false)
 })

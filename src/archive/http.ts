@@ -4,7 +4,6 @@ import { FileArchiveError } from "./paths.ts"
 
 export type FilesRouteCtx = {
   root: string
-  write: boolean
   readBody: (req: IncomingMessage) => Promise<Buffer | null>
   writeChecks: (req: IncomingMessage, res: ServerResponse) => boolean
   json: (res: ServerResponse, status: number, body: unknown) => void

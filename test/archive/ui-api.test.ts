@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { createClient } from "../../packages/api/src/index.ts"
+import { createApiClient } from "../../packages/api/src/index.ts"
 import { parseBoardQuery, serializeBoardParams } from "../../apps/openboard/src/board/model.ts"
 import { filterActiveFiles, filterArchivedFiles, formatBytes } from "../../apps/openboard/src/files/model.ts"
 
@@ -35,7 +35,7 @@ test("packages/api client wires getBoard(archived), getFiles, archiveFile, resto
     seen.push({ method: init?.method ?? "GET", url: String(input), body: typeof init?.body === "string" ? init.body : undefined })
     return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
   }
-  const client = createClient({ baseUrl: "http://127.0.0.1:4321", token: "tok", fetch: fakeFetch })
+  const client = createApiClient({ baseUrl: "http://127.0.0.1:4321", token: "tok", fetch: fakeFetch })
   await client.getBoard({ archived: true })
   await client.getFiles()
   await client.archiveFile("docs/spec.md")

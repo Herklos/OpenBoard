@@ -875,7 +875,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         void handleSettings(req, res, method === "POST").catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
-      if (method === "POST" && (path === "/api/files/archive" || path === "/api/files/restore" || path === "/api/files/delete")) { void handleFilesWrite(path, req, res, { root, write: canWrite, readBody: (r) => readLimited(r, 64 * 1024), writeChecks: (r, s) => { const a = writeChecks(r, s); if (!a) return false; if (!write) { fail(405, { Allow: "GET, HEAD" }); return false } return acceptWrite(s) }, json }).catch(() => { if (!res.headersSent) empty(res, 500) }); return }
+      if (method === "POST" && (path === "/api/files/archive" || path === "/api/files/restore" || path === "/api/files/delete")) { void handleFilesWrite(path, req, res, { root, readBody: (r) => readLimited(r, 64 * 1024), writeChecks: (r, s) => { const a = writeChecks(r, s); if (!a) return false; if (!write) { fail(405, { Allow: "GET, HEAD" }); return false } return acceptWrite(s) }, json }).catch(() => { if (!res.headersSent) empty(res, 500) }); return }
       if (method === "POST" && (path === "/api/chat" || path === "/api/action")) { void handleWrite(req, res, path === "/api/chat").catch(() => { if (!res.headersSent) empty(res, 500) }); return }
       const rejectedRetry = /^\/api\/inbox\/rejected\/([^/]+)\/retry$/.exec(path)
       const rejectedDrop = /^\/api\/inbox\/rejected\/([^/]+)$/.exec(path)

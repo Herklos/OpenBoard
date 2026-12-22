@@ -164,6 +164,7 @@ export function register(op: Ops) {
   op.decide = function fn_decide(self: Open, id: string, decision: "approve" | "reject", note?: string, choice = false): BoardRecord{
   op.sweep(self)
   const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before deciding.")
   if (!r.run.pending || (r.run.phase !== "awaiting_approval" && !(choice && r.run.phase === "held" && r.run.pending.reason)))
     throw new BoardError("not_awaiting_approval", `${id} is not waiting for a decision.`)
   if (decision === "reject") {
@@ -191,6 +192,7 @@ export function register(op: Ops) {
   op.requeue = function fn_requeue(self: Open, id: string, note?: string, pos?: number): BoardRecord{
   op.sweep(self)
   const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before requeuing.")
   const back = typeof pos === "number" && pos >= 0 && pos < r.flow.length && r.status !== "done" && r.status !== "cancelled" && r.run.phase !== "done" && r.run.phase !== "cancelled" && r.run.pos > pos
   const gate = r.run.phase === "awaiting_approval" && r.run.pending?.gate === true
   const ok = r.run.phase === "held" || (r.run.phase === "awaiting_approval" && !gate)
@@ -343,7 +345,6 @@ export function register(op: Ops) {
   } finally { self.repeatsBusy = false }
 }
 
-/** Owner only. A record that is not done becomes cancelled and is never claimed. */
   op.archive = function fn_archive(self: Open, id: string, note?: string): BoardRecord{
   op.sweep(self)
   const r = op.rec(self, id)
@@ -369,9 +370,11 @@ export function register(op: Ops) {
   const kept = decisionNote(note)
   op.commit(self, "deleted", { id, ...(kept ? { note: kept } : {}) })
 }
+/** Owner only. A record that is not done becomes cancelled and is never claimed. */
   op.cancel = function fn_cancel(self: Open, id: string, note?: string): BoardRecord{
   op.sweep(self)
   const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before cancelling.")
   if (r.status === "done" || r.run.phase === "done" || r.status === "cancelled" || r.run.phase === "cancelled")
     throw new BoardError("not_cancellable", r.run.phase === "cancelled" || r.status === "cancelled" ? `${id} is already cancelled.` : `${id} is done.`, "A done record stays done.")
   const kept = decisionNote(note)
