@@ -78,6 +78,7 @@ export type {
   RoadmapRow,
   RoadmapPayload,
   DeviceAccess,
+  DeviceStatus,
   InstanceCapabilities,
   InstanceInfo,
   PairedDevice,

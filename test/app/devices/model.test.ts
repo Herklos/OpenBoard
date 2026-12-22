@@ -46,12 +46,23 @@ test("canManageDevices enforces localhost-only and capability checks", () => {
 
 test("splitDevices separates active and revoked devices sorted newest first", () => {
   const { active, ended } = splitDevices([
-    { id: "a", name: "Old", platform: "ios", access: "read", created_at: "2026-12-01T00:00:00Z", last_seen_at: null, revoked_at: null },
-    { id: "b", name: "New", platform: "android", access: "decide", created_at: "2026-12-10T00:00:00Z", last_seen_at: "2026-12-22T08:00:00Z", revoked_at: null },
-    { id: "c", name: "Revoked", platform: "web", access: "read", created_at: "2026-12-05T00:00:00Z", last_seen_at: null, revoked_at: "2026-12-15T00:00:00Z" },
+    { id: "a", name: "Old", platform: "ios", access: "read", created_at: "2026-12-01T00:00:00Z", last_seen_at: null, status: "active", revoked_at: null, expired_at: null },
+    { id: "b", name: "New", platform: "android", access: "decide", created_at: "2026-12-10T00:00:00Z", last_seen_at: "2026-12-22T08:00:00Z", status: "active", revoked_at: null, expired_at: null },
+    { id: "c", name: "Revoked", platform: "web", access: "read", created_at: "2026-12-05T00:00:00Z", last_seen_at: null, status: "revoked", revoked_at: "2026-12-15T00:00:00Z", expired_at: null },
   ])
   assert.deepEqual(active.map((d) => d.id), ["b", "a"])
   assert.deepEqual(ended.map((d) => d.id), ["c"])
+})
+
+test("splitDevices treats expired devices as ended even when revoked_at is null", () => {
+  const { active, ended } = splitDevices([
+    { id: "a", name: "Live", platform: "ios", access: "read", created_at: "2026-12-01T00:00:00Z", last_seen_at: null, status: "active", revoked_at: null, expired_at: null },
+    { id: "e", name: "Stale", platform: "android", access: "read", created_at: "2026-11-01T00:00:00Z", last_seen_at: null, status: "expired", revoked_at: null, expired_at: "2026-12-01T00:00:00Z" },
+  ])
+  assert.deepEqual(active.map((d) => d.id), ["a"])
+  assert.deepEqual(ended.map((d) => d.id), ["e"])
+  assert.equal(ended[0]?.status, "expired")
+  assert.equal(ended[0]?.expired_at, "2026-12-01T00:00:00Z")
 })
 
 test("formatting helpers render fingerprint, countdown, dates, access labels, and errors", () => {

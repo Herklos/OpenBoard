@@ -324,4 +324,4 @@ export type BoardPayload = {
 export type RoadmapRow = { id: string; title: string; released: boolean; stages: Record<string, number>; toGo: number }
 export type RoadmapPayload = { releases: RoadmapRow[] }
 
-export type { DeviceAccess, InstanceCapabilities, InstanceInfo, PairedDevice, DevicesPayload, PairStartBody, PairStartResult, PairCancelBody, PairCancelResult, DeviceRevokeResult, SelfRevokeResult } from "./remote.ts"
+export type { DeviceAccess, DeviceStatus, InstanceCapabilities, InstanceInfo, PairedDevice, DevicesPayload, PairStartBody, PairStartResult, PairCancelBody, PairCancelResult, DeviceRevokeResult, SelfRevokeResult } from "./remote.ts"

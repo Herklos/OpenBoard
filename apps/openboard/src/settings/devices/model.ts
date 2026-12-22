@@ -40,10 +40,14 @@ export function canManageDevices(input: {
   return { mode: "manage" }
 }
 
+export function isEndedDevice(device: PairedDevice): boolean {
+  return device.status !== "active" || Boolean(device.revoked_at) || Boolean(device.expired_at)
+}
+
 export function splitDevices(devices: PairedDevice[]): { active: PairedDevice[]; ended: PairedDevice[] } {
   const byNewest = (a: PairedDevice, b: PairedDevice) => Date.parse(b.created_at) - Date.parse(a.created_at)
-  const active = devices.filter((d) => !d.revoked_at).sort(byNewest)
-  const ended = devices.filter((d) => Boolean(d.revoked_at)).sort(byNewest)
+  const active = devices.filter((d) => !isEndedDevice(d)).sort(byNewest)
+  const ended = devices.filter((d) => isEndedDevice(d)).sort(byNewest)
   return { active, ended }
 }
 

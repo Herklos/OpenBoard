@@ -18,6 +18,8 @@ export type InstanceInfo = {
   capabilities: InstanceCapabilities
 }
 
+export type DeviceStatus = "active" | "revoked" | "expired"
+
 export type PairedDevice = {
   id: string
   name: string
@@ -26,7 +28,9 @@ export type PairedDevice = {
   origin?: string
   created_at: string
   last_seen_at: string | null
+  status: DeviceStatus
   revoked_at: string | null
+  expired_at: string | null
 }
 
 export type DevicesPayload = {

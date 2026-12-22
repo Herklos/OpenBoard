@@ -23,7 +23,9 @@ test("packages/api exposes instance, pairing, and device management endpoints", 
     access: "decide" as const,
     created_at: "2026-12-20T10:00:00.000Z",
     last_seen_at: "2026-12-22T09:00:00.000Z",
+    status: "active" as const,
     revoked_at: null,
+    expired_at: null,
   }
   const { fn, calls } = mockFetch({
     "GET /api/instance": {
@@ -49,7 +51,7 @@ test("packages/api exposes instance, pairing, and device management endpoints", 
       },
     },
     "POST /api/pair/cancel": { status: 200, body: { cancelled: true } },
-    "POST /api/devices/dev-1/revoke": { status: 200, body: { revoked: true, device: { ...device, revoked_at: "2026-12-22T10:00:00.000Z" } } },
+    "POST /api/devices/dev-1/revoke": { status: 200, body: { revoked: true, device: { ...device, status: "revoked", revoked_at: "2026-12-22T10:00:00.000Z" } } },
     "POST /api/devices/self/revoke": { status: 200, body: { revoked: true, id: "dev-1" } },
   })
 

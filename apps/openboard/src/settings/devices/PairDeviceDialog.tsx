@@ -52,6 +52,7 @@ export function PairDeviceDialog({ open, onClose, onChanged }: PairDeviceDialogP
     setLoading(true)
     setError("")
     setCopied("")
+    setSession(null)
     try {
       const trimmed = nextAddress.trim()
       const res = await client.postPairStart(trimmed ? { access: nextScope, address: trimmed } : { access: nextScope })

@@ -210,7 +210,10 @@ export function DevicesCard({ writeMode, saving, settingsVersion, onSave }: Devi
               <div style={{ display: "grid", gap: "6px", marginTop: "6px" }}>
                 {data.ended.map((device) => (
                   <div key={device.id} className="meta" style={{ overflowWrap: "anywhere" }}>
-                    <strong>{device.name}</strong> ({device.platform}) · {accessLabel(device.access)} · Revoked {formatDeviceDate(device.revoked_at)}
+                    <strong>{device.name}</strong> ({device.platform}) · {accessLabel(device.access)} ·{" "}
+                    {device.status === "expired" || device.expired_at
+                      ? `Expired ${formatDeviceDate(device.expired_at)}`
+                      : `Revoked ${formatDeviceDate(device.revoked_at)}`}
                   </div>
                 ))}
               </div>
