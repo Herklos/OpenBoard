@@ -1,7 +1,8 @@
 // The one value behind a repo's agent avatars. Saved as `avatar_seed` in .board/config.yaml, so git carries it to every clone.
 import { createHash, randomBytes } from "node:crypto"
 import { spawnSync } from "node:child_process"
-import { basename } from "node:path"
+import { lstatSync } from "node:fs"
+import { basename, join } from "node:path"
 import { gitBin, gitEnv } from "../root.ts"
 import { readSettings, writeSettings } from "../settings.ts"
 
@@ -29,6 +30,7 @@ export function ensureAvatarSeed(root: string): string {
   try {
     const settings = readSettings(root), saved = settings.values.avatar_seed
     if (saved !== undefined && saved !== null || settings.readonly) return parseAvatarSeed(saved) ?? fallbackAvatarSeed(root)
+    try { if (lstatSync(join(root, ".board", "config.yaml")).isSymbolicLink()) return fallbackAvatarSeed(root) } catch { /* missing */ }
     const commit = firstCommit(root), seed = commit ? digest(commit) : randomAvatarSeed()
     writeSettings(root, { files: { [settings.path]: settings.version }, changes: [{ key: "avatar_seed", value: seed }] })
     return seed

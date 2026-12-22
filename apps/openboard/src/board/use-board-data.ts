@@ -81,7 +81,8 @@ function useTokenResource<T>(
     return () => job.stop()
   }, [])
 
-  return { data, loading, error, refresh }
+  const stale = resetKey !== undefined && lastKeyRef.current !== resetKey
+  return { data: stale ? null : data, loading: stale || loading, error: stale ? null : error, refresh }
 }
 
 export function useBoardData(query: Required<BoardQuery>): Resource<BoardPayload> {

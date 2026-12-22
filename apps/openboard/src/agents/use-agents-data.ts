@@ -22,6 +22,13 @@ export function useAgentsData() {
 
   useEffect(() => {
     setAvatarSeed("v1-0000000000000000")
+    setAgents([])
+    setSummary(EMPTY)
+    setFallbacks(null)
+    setOverrides([])
+    setRunnerEvents([])
+    setError(null)
+    setLoading(true)
     if (!booted) return
     let live = true
     let reqId = 0

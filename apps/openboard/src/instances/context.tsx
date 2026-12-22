@@ -167,9 +167,9 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         if (live) setRetryTick((n) => n + 1)
       }, delayMs)
     }
-    const apply = (status: InstanceStatus, error?: string) => {
+    const apply = (status: InstanceStatus, error?: string, misses?: number) => {
       if (!live) return
-      updateInstance(targetId, { status, ...(error ? { error } : { error: undefined }) })
+      updateInstance(targetId, { status, ...(misses !== undefined ? { misses } : {}), ...(error ? { error } : { error: undefined }) })
     }
     const recordFailure = (error: unknown) => {
       if (!live) return
@@ -178,10 +178,12 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       const errMsg = error instanceof Error ? error.message : undefined
       if (targetKind === "local") {
         const mapped = mapStatusFromError(error)
-        apply(mapStatusFromError(error), errMsg)
         if (mapped === "unreachable" || mapped === "reconnecting") {
           localMisses += 1
+          apply(mapStatusFromError(error), errMsg, localMisses)
           scheduleRetry(nextTryMs({ ...active, misses: localMisses }) ?? 2000)
+        } else {
+          apply(mapStatusFromError(error), errMsg)
         }
         return
       }
@@ -209,8 +211,10 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     }
     const applyProbeSuccess = (snapshot: { write?: boolean }, info: Awaited<ReturnType<ApiClient["getInstance"]>> | null) => {
       if (!live || authFailed || ctrl.signal.aborted) return
+      const recovered = localMisses > 0 || retryTick > 0
       localMisses = 0
       noteShellWrite(snapshot.write === true)
+      if (recovered) publishLive({ type: "poll" })
       if (targetKind === "local" && info?.version) localVersionRef.current = info.version
       setRegistry((prev) => {
         const items = prev.items.map((item) => {

@@ -81,10 +81,7 @@ export function GlobalAgentsRail({
   const width = drawer ? Math.min(320, Math.max(240, viewport.width - 48)) : mini ? 64 : 256
   const sorted = [...team].sort((a, b) => byNeed(a.presence, b.presence))
 
-  const pick = (agent: string) => {
-    onOpen(agent)
-    if (drawer) rail.dismissDrawer()
-  }
+  const pick = (agent: string) => { onOpen(agent) }
 
   const body = (
     <View
@@ -105,7 +102,7 @@ export function GlobalAgentsRail({
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: mini ? "center" : "space-between", paddingHorizontal: mini ? 6 : 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
         <Pressable
-          onPress={() => { onHub(); if (drawer) rail.dismissDrawer() }}
+          onPress={onHub}
           role="link"
           aria-label="Agents"
           style={{ minHeight: 28, justifyContent: "center" }}
