@@ -343,8 +343,8 @@ export function pluginDrift(root: string, current: { version: string; plugin: Bu
 const CONFIG_SLEEP = new Int32Array(new SharedArrayBuffer(4))
 const heldConfigLocks = new Set<string>()
 export function withConfigLock<T>(root: string, fn: () => T): T {
-  const boardDir = join(root, ".board")
-  if (!existsSync(boardDir)) mkdirSync(boardDir, { recursive: true })
+  const boardDir = join(root, ".board"), hadBoard = existsSync(boardDir)
+  if (!hadBoard) mkdirSync(boardDir, { recursive: true })
   if (lstatSync(boardDir).isSymbolicLink()) throw new Error("refusing to lock symlinked .board")
   const realBoard = realpathSync(boardDir), lockPath = join(realBoard, ".config.lock")
   if (heldConfigLocks.has(lockPath)) return fn()
@@ -359,6 +359,11 @@ export function withConfigLock<T>(root: string, fn: () => T): T {
     }
   }
   heldConfigLocks.add(lockPath)
+  let failed = false
   try { return fn() }
-  finally { heldConfigLocks.delete(lockPath); lock.release() }
+  catch (err) { failed = true; throw err }
+  finally {
+    heldConfigLocks.delete(lockPath); lock.release()
+    if (failed && !hadBoard) { try { if (readdirSync(realBoard).every((e) => e === ".config.lock")) { rmSync(lockPath, { force: true }); rmdirSync(realBoard) } } catch {} }
+  }
 }
