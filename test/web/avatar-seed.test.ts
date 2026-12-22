@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -64,4 +64,14 @@ test("a symlinked .board directory is never written through outside the repo", (
   assert.equal(readFileSync(join(outside, "config.yaml"), "utf8"), CONFIG)
   rmSync(root, { recursive: true, force: true })
   rmSync(outside, { recursive: true, force: true })
+})
+
+test("ensureAvatarSeed preserves existing config.yaml file permissions", () => {
+  const root = repo()
+  const cfg = join(root, ".board/config.yaml")
+  chmodSync(cfg, 0o600)
+  const seed = ensureAvatarSeed(root)
+  assert.match(seed, AVATAR_SEED)
+  assert.equal(statSync(cfg).mode & 0o777, 0o600)
+  rmSync(root, { recursive: true, force: true })
 })

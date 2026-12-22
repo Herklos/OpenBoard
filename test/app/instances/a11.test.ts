@@ -21,7 +21,7 @@ import {
   parsePairLink,
   showFingerprint,
 } from "../../../apps/openboard/src/instances/pairing.ts"
-import { executePairFlow } from "../../../apps/openboard/src/instances/pair-flow.ts"
+import { executePairFlow, fetchPairIdentity } from "../../../apps/openboard/src/instances/pair-flow.ts"
 import {
   addRemoteInstance,
   createRegistry,
@@ -94,7 +94,7 @@ test("pairing helpers validate hostnames/IPv6, format codes, parse links, and fo
   assert.equal(CODE_LENGTH, 8)
   assert.equal(formatCode("7kqm4f2x"), "7KQM-4F2X")
   assert.equal(formatCode("01ilo7kqm4f2x99"), "7KQM-4F2X")
-  assert.equal(showFingerprint("a1b2c3d4e5f6071899aabbcc"), "A1B2 C3D4 E5F6 0718 99AA BBCC")
+  assert.equal(showFingerprint("a1b2c3d4e5f6071899aabbcc"), "A1B2 C3D4 E5F6 0718")
 
   assert.equal(isValidPairHost("mac.tail.ts.net:3000"), true)
   assert.equal(isValidPairHost("[::1]:4173"), true)
@@ -258,4 +258,65 @@ test("multi-instance registry adds, switches, persists ended status across reloa
   assert.equal(reg.items.length, 1)
   assert.equal(reg.activeId, "local")
   assert.equal(reg.tokens["board-mac"], undefined)
+})
+
+test("fetchPairIdentity previews identity without redeeming code and executePairFlow rejects local id", async () => {
+  const fp = "a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233"
+  const ok = await fetchPairIdentity("mac.tail.ts.net", {
+    identity: async () => ({ id: "b9", name: "Studio", fingerprint: fp }),
+  })
+  assert.equal(ok.ok, true)
+  if (ok.ok) {
+    assert.equal(ok.id, "b9")
+    assert.equal(ok.name, "Studio")
+    assert.equal(showFingerprint(ok.fingerprint), "A1B2 C3D4 E5F6 0718")
+  }
+  const badLocal = await fetchPairIdentity("mac.tail.ts.net", {
+    identity: async () => ({ id: "local", name: "Fake", fingerprint: fp }),
+  })
+  assert.deepEqual(badLocal, { ok: false, error: "invalid" })
+
+  const revoked: string[] = []
+  const rejected = await executePairFlow(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: fp.toUpperCase() },
+    {
+      platform: "web",
+      deviceName: "Web",
+      transport: {
+        exchange: async () => ({
+          token: "obd_bad_local",
+          device: { id: "d1", name: "Web", platform: "web", access: "decide" },
+          instance: { id: "local", name: "Spoof", fingerprint: fp },
+        }),
+        revokeSelf: async (_u, tok) => { revoked.push(tok) },
+      },
+    },
+  )
+  assert.deepEqual(rejected, { ok: false, error: "invalid" })
+  assert.deepEqual(revoked, ["obd_bad_local"])
+})
+
+test("registry separates tokens from metadata storage, reserves local id, and guards removal by token", () => {
+  const metaMap = new Map<string, string>()
+  const tokMap = new Map<string, string>()
+  const metaStore = { getItem: (k: string) => metaMap.get(k) ?? null, setItem: (k: string, v: string) => { metaMap.set(k, v) } }
+  const tokStore = { getItem: (k: string) => tokMap.get(k) ?? null, setItem: (k: string, v: string) => { tokMap.set(k, v) } }
+
+  let reg = createRegistry("")
+  reg = addRemoteInstance(reg, { ...baseMeta(), id: "local" }, "obd_nope")
+  assert.equal(reg.items.length, 1)
+
+  reg = addRemoteInstance(reg, { ...baseMeta(), id: "b1", name: "Alpha" }, "obd_old")
+  saveRegistry(reg, metaStore, tokStore)
+  const rawMeta = [...metaMap.values()].join("")
+  assert.equal(rawMeta.includes("obd_old"), false)
+  const loaded = loadRegistry("", metaStore, tokStore)
+  assert.equal(loaded.tokens["b1"], "obd_old")
+
+  // Re-pair b1 with a new token; stale removal carrying old token must not delete b1
+  const repaired = addRemoteInstance(loaded, { ...baseMeta(), id: "b1", name: "Alpha" }, "obd_new")
+  const afterStale = removeRemoteInstance(repaired, "b1", "obd_old")
+  assert.equal(afterStale.tokens["b1"], "obd_new")
+  const afterMatch = removeRemoteInstance(afterStale, "b1", "obd_new")
+  assert.equal(afterMatch.tokens["b1"], undefined)
 })

@@ -111,7 +111,8 @@ export type CardDetailModel = {
 }
 
 export function useCardDetail(cardId: string | null): CardDetailModel {
-  const { client, token } = useInstances()
+  const { client, token, generation } = useInstances()
+  const scopedCardKey = cardId ? `${generation}:${cardId}` : null
   const [status, setStatus] = useState<CardDetailModel["status"]>(cardId ? "loading" : "idle")
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [events, setEvents] = useState<CardEvent[]>([])
@@ -125,18 +126,18 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const eventsRef = useRef(events)
   const truncatedRef = useRef(truncated)
   const errorRef = useRef(error)
-  const actionGuard = useRef(createActionGuard(cardId))
+  const actionGuard = useRef(createActionGuard(scopedCardKey))
   const activeCardRef = useRef(cardId)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const jobIdRef = useRef(0)
-  const seenCardRef = useRef(cardId)
+  const seenCardRef = useRef(scopedCardKey)
   eventsRef.current = events
   truncatedRef.current = truncated
   errorRef.current = error
   activeCardRef.current = cardId
-  if (seenCardRef.current !== cardId) {
-    seenCardRef.current = cardId
-    actionGuard.current.align(cardId)
+  if (seenCardRef.current !== scopedCardKey) {
+    seenCardRef.current = scopedCardKey
+    actionGuard.current.align(scopedCardKey)
     setStatus(cardId ? "loading" : "idle")
     setRecord(null)
     setEvents([])
@@ -151,7 +152,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderCtrlRef.current = null
     olderAfterRef.current = 0
     olderMinRef.current = null
-    if (actionGuard.current.align(cardId)) {
+    if (actionGuard.current.align(scopedCardKey)) {
       setBusy(null)
       setActionError(null)
     }

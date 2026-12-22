@@ -856,7 +856,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const bound = server.address()
       boundPort = typeof bound === "object" && bound ? bound.port : port; refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
       const method = req.method ?? "GET"; const url = req.url ?? ""; const q = url.indexOf("?"); const path = q === -1 ? url : url.slice(0, q)
-      const isPairPath = path === "/api/pair/start" || path === "/api/pair/cancel" || path === "/api/pair/exchange"; const isDevicePath = path === "/api/devices" || path.startsWith("/api/devices/"); const nostore = isPairPath || isDevicePath ? { "Cache-Control": "no-store" } : undefined
+      const isPairPath = path === "/api/pair/start" || path === "/api/pair/cancel" || path === "/api/pair/exchange" || path === "/api/pair/identity"; const isDevicePath = path === "/api/devices" || path.startsWith("/api/devices/"); const nostore = isPairPath || isDevicePath ? { "Cache-Control": "no-store" } : undefined
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1)); const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && !remoteInvalid && config.remote.hosts.length === 0 && localReq
       if (!isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress, unixSocket)) return fail(403)
       if (url.length > URL_MAX) return fail(414, nostore)

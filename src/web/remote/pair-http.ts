@@ -379,16 +379,20 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
       return ctx.json(res, exchanged.status, { error: exchanged.error }, extra)
     }
 
-    ctx.json(res, 200, {
-      token: exchanged.token,
-      device: exchanged.device,
-      instance: { id: identity.id, name: basename(ctx.root), fingerprint: identity.fingerprint },
-    }, hdrs)
+    ctx.json(res, 200, { token: exchanged.token, device: exchanged.device, instance: { id: identity.id, name: basename(ctx.root), fingerprint: identity.fingerprint } }, hdrs)
   } finally { slot.release() }
 }
+async function handleIdentity(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
+  const reqOrigin = canonicalOrigin(req.headers.origin), hdrs: Record<string, string> = reqOrigin ? { ...NO_STORE, "Access-Control-Allow-Origin": reqOrigin, Vary: "Origin" } : NO_STORE
+  const peer = req.socket?.remoteAddress, live = ctx.getTransportState ? ctx.getTransportState() : { remoteHosts: ctx.remoteHosts, remoteInvalid: Boolean(ctx.remoteInvalid) }
+  if (live.remoteInvalid || !exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket, ctx.proxyToken)) return ctx.json(res, 403, { error: "tls_required" }, hdrs)
+  if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, hdrs)
+  const slot = reserveAdmission(ctx.root, peer ?? "unknown", () => ctx.pairing.currentRateEpoch())
+  if (!slot.ok) return ctx.json(res, 429, { error: "rate_limited" }, { ...hdrs, "Retry-After": String(slot.retryAfterSec) })
+  try { const id = ctx.getIdentity(); ctx.json(res, 200, { id: id.id, name: basename(ctx.root), fingerprint: id.fingerprint }, hdrs) } finally { slot.release() }
+}
 export function handlePairRoute(method: string, path: string, req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
-  if (method !== "POST") return false
-  const fn = path === "/api/pair/start" ? handleStart : path === "/api/pair/cancel" ? handleCancel : path === "/api/pair/exchange" ? handleExchange : null
+  const fn = method === "GET" && path === "/api/pair/identity" ? handleIdentity : method !== "POST" ? null : path === "/api/pair/start" ? handleStart : path === "/api/pair/cancel" ? handleCancel : path === "/api/pair/exchange" ? handleExchange : null
   if (!fn) return false
   void fn(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
   return true

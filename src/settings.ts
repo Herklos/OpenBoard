@@ -8,7 +8,7 @@ import { parseRoutingConfig, ROUTING_LIVE, routingDefaultValues } from "./routin
 import { listDomains } from "./domain.ts"
 import { unified } from "./fallback/diff.ts"
 import { providerProblem } from "./fallback/providers.ts"
-import { writeAtomic } from "./install.ts"
+import { withConfigLock, writeAtomic } from "./install.ts"
 
 export type Apply = "live" | "restart" | "next_session"
 
@@ -376,7 +376,8 @@ function assertIndependent(cfg: Config, models: Record<string, string | undefine
   }
 }
 
-export function writeSettings(root: string, input: SettingsWrite): { files: SettingsFileResult[] } {
+export function writeSettings(root: string, input: SettingsWrite): { files: SettingsFileResult[] } { return withConfigLock(root, () => writeSettingsBody(root, input)) }
+function writeSettingsBody(root: string, input: SettingsWrite): { files: SettingsFileResult[] } {
   const currentPath = join(root, CONFIG_FILE)
   const currentText = readBytes(currentPath).toString("utf8")
   const problem = syntaxProblem(currentText)
@@ -442,7 +443,6 @@ export function writeSettings(root: string, input: SettingsWrite): { files: Sett
   }
   return { files }
 }
-
 export function setPaused(root: string, paused: boolean): { paused: boolean } {
   const path = join(root, ".board", "runner.stop")
   mkdirSync(dirname(path), { recursive: true })

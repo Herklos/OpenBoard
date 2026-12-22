@@ -58,8 +58,10 @@ export function parsePairLink(input: string): PairLink | null {
   return { host, code, fingerprint }
 }
 
-export const showFingerprint = (fp: string): string =>
-  normalizeFingerprint(fp).match(/.{1,4}/g)?.join(" ") ?? ""
+export const showFingerprint = (fp: string): string => {
+  const hex = normalizeFingerprint(fp)
+  return hex.length >= 16 ? hex.slice(0, 16).match(/.{1,4}/g)!.join(" ") : ""
+}
 
 export type PairError =
   | "expired"
@@ -73,7 +75,7 @@ export type PairError =
 
 export type PairStep =
   | { at: "enter"; error?: PairError }
-  | { at: "fingerprint"; link: PairLink; board: string; https: boolean; scope: "read" | "decide"; pendingToken?: string; instanceId?: string }
+  | { at: "fingerprint"; link: PairLink; board: string; https: boolean; scope: "read" | "decide" }
   | { at: "pairing"; link: PairLink; board: string }
   | { at: "paired"; board: string }
 

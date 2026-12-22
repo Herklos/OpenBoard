@@ -7,6 +7,7 @@ import { loadConfig } from "../../../src/config.ts"
 import { pendingHash } from "../../../src/inbox.ts"
 import { Board, stepLabel } from "../../../src/store.ts"
 import { addDevice } from "../../../src/web/remote/devices.ts"
+import { revokeDeviceById } from "../../../src/web/remote/devices/store.ts"
 import { startWeb } from "../../../src/web/server.ts"
 import { shellLeaseRegistry, tmpProject } from "../../helpers.ts"
 
@@ -294,5 +295,45 @@ test("S5 CORS: cross-origin web pairing preflight and exchange binds origin for 
     assert.equal(apiRes.headers["access-control-allow-origin"], ORIGIN_A)
   } finally {
     await env.done()
+  }
+})
+
+test("revoked origin is denied board preflight but can read terminal status via self/status and preview pair identity", async () => {
+  const s = await setup()
+  try {
+    const dev = await addDevice(s.dir, { name: "RevokedWeb", platform: "web", access: "decide", origin: ORIGIN_A }, { stateDir: s.stateDir })
+    await revokeDeviceById(s.dir, dev.device.id, { stateDir: s.stateDir })
+
+    const boardPre = await call(s.port, "/api/board", {
+      method: "OPTIONS",
+      headers: { host: TS_HOST, "x-openboard-proxy": PROXY, "x-forwarded-proto": "https", origin: ORIGIN_A, "access-control-request-method": "GET" },
+    })
+    assert.equal(boardPre.status, 403)
+
+    const statusPre = await call(s.port, "/api/devices/self/status", {
+      method: "OPTIONS",
+      headers: { host: TS_HOST, "x-openboard-proxy": PROXY, "x-forwarded-proto": "https", origin: ORIGIN_A, "access-control-request-method": "GET" },
+    })
+    assert.equal(statusPre.status, 204)
+    assert.equal(statusPre.headers["access-control-allow-origin"], ORIGIN_A)
+
+    const statusRes = await call(s.port, "/api/devices/self/status", {
+      method: "GET",
+      headers: { host: TS_HOST, "x-openboard-proxy": PROXY, "x-forwarded-proto": "https", origin: ORIGIN_A, authorization: `Bearer ${dev.token}` },
+    })
+    assert.equal(statusRes.status, 401)
+    assert.equal(statusRes.headers["access-control-allow-origin"], ORIGIN_A)
+    assert.deepEqual(JSON.parse(statusRes.body), { error: "revoked" })
+
+    const idRes = await call(s.port, "/api/pair/identity", {
+      method: "GET",
+      headers: httpsHeaders(ORIGIN_A),
+    })
+    assert.equal(idRes.status, 200)
+    assert.equal(idRes.headers["access-control-allow-origin"], ORIGIN_A)
+    const idBody = JSON.parse(idRes.body) as { id: string; fingerprint: string }
+    assert.ok(idBody.id && idBody.fingerprint.length === 64)
+  } finally {
+    await s.done()
   }
 })

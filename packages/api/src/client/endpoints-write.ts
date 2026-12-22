@@ -19,10 +19,7 @@ export function writeEndpoints(transport: Transport) {
       return transport.request("PUT", "/api/settings", { json: body, signal: init?.signal })
     },
     pairExchange(body: PairExchangeBody, init?: Query): Promise<PairExchangeResult> {
-      return transport.request<PairExchangeResult>("POST", "/api/pair/exchange", { json: body, signal: init?.signal })
-    },
-    revokeSelf(init?: Query): Promise<{ revoked?: boolean }> {
-      return transport.request<{ revoked?: boolean }>("POST", "/api/devices/self/revoke", { json: {}, signal: init?.signal })
+      return transport.request<PairExchangeResult>("POST", "/api/pair/exchange", { json: body, signal: init?.signal, redirect: "error" })
     },
     postSettingsPause(body: PauseBody, init?: Query): Promise<{ paused: boolean }> {
       return transport.request("POST", "/api/settings/pause", { json: body, signal: init?.signal })

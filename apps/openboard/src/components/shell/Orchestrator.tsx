@@ -104,9 +104,11 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   }, [open, messages.length, chat.proposals?.length, turn.is, error])
 
   const pendingId = [...messages].reverse().find((m) => m.role === "user")?.id
-  const cancelInbox = (id: string) => fetch(`${active.baseUrl}/api/inbox/${encodeURIComponent(id)}`, {
+  const originBase = active.baseUrl
+  const originToken = token
+  const cancelInbox = (id: string, base = originBase, tok = originToken) => fetch(`${base}/api/inbox/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${tok}` },
   })
   useEffect(() => {
     if (!isReplying) { timedOutCancel.current = false; setCancelKind(null) }
@@ -130,7 +132,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
       setCancelFailed(true)
       loadRef.current()
     })
-  }, [open, token, pendingId, turn.is, isReplying, overdue, cancelPending, cancelFailed])
+  }, [open, token, originBase, pendingId, turn.is, isReplying, overdue, cancelPending, cancelFailed])
 
   if (!open || Platform.OS !== "web") return null
   const proposals = chat.proposals ?? []

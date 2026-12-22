@@ -1,3 +1,4 @@
+import { buildExpoCsp } from "../../src/web/expo/csp.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
@@ -418,4 +419,11 @@ test("stats reloads on board live events after a recovery failure", async () => 
   assert.ok(loads >= 2)
   off()
   job.stop()
+})
+
+test("Expo CSP permits IPv6 loopback pairing alongside IPv4 and localhost", () => {
+  const csp = buildExpoCsp({ scriptHashes: [], styleHashes: [] })
+  assert.match(csp, /http:\/\/\[::1\]:\*/)
+  assert.match(csp, /http:\/\/127\.0\.0\.1:\*/)
+  assert.match(csp, /http:\/\/localhost:\*/)
 })

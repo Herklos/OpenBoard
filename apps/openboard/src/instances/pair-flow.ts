@@ -1,15 +1,17 @@
-import { ApiError, createApiClient, type PairExchangeBody, type PairExchangeResult } from "@openboard/api"
+import { ApiError, createApiClient, type PairExchangeBody, type PairExchangeResult, type PairIdentity } from "@openboard/api"
 import { baseUrlForHost, normalizeFingerprint, type PairError, type PairLink } from "./pairing.ts"
 import { tagForName, type InstanceMeta } from "./store.ts"
 
 export type PairTransport = {
+  identity?: (baseUrl: string) => Promise<PairIdentity>
   exchange: (baseUrl: string, body: PairExchangeBody) => Promise<PairExchangeResult>
   revokeSelf: (baseUrl: string, token: string) => Promise<unknown>
 }
 
 const defaultTransport: PairTransport = {
+  identity: (baseUrl) => createApiClient({ baseUrl }).getPairIdentity(),
   exchange: (baseUrl, body) => createApiClient({ baseUrl }).pairExchange(body),
-  revokeSelf: (baseUrl, token) => createApiClient({ baseUrl, token }).revokeSelf(),
+  revokeSelf: (baseUrl, token) => createApiClient({ baseUrl, token }).postRevokeSelf(),
 }
 
 export function mapPairError(error: unknown): PairError {
@@ -23,6 +25,26 @@ export function mapPairError(error: unknown): PairError {
     if (status === 400 || status === 401 || status === 404) return "invalid"
   }
   return "unreachable"
+}
+
+export type PairIdentityResult =
+  | { ok: true; id: string; name: string; fingerprint: string; https: boolean }
+  | { ok: false; error: PairError }
+
+export async function fetchPairIdentity(host: string, transport?: Pick<PairTransport, "identity">): Promise<PairIdentityResult> {
+  const { baseUrl, https } = baseUrlForHost(host)
+  const fn = transport?.identity ?? defaultTransport.identity!
+  let info: PairIdentity
+  try {
+    info = await fn(baseUrl)
+  } catch (error) {
+    return { ok: false, error: mapPairError(error) }
+  }
+  const fp = normalizeFingerprint(info?.fingerprint)
+  const id = typeof info?.id === "string" ? info.id.trim() : ""
+  if (!id || id === "local" || fp.length !== 64) return { ok: false, error: "invalid" }
+  const name = typeof info?.name === "string" && info.name.trim() ? info.name.trim() : host
+  return { ok: true, id, name, fingerprint: fp, https }
 }
 
 export type PairFlowResult =
@@ -52,25 +74,28 @@ export async function executePairFlow(
     return { ok: false, error: mapPairError(error) }
   }
   const expectedFp = normalizeFingerprint(link.fingerprint)
-  const remoteFp = normalizeFingerprint(result.instance?.fingerprint)
-  if (remoteFp.length !== 64 || (expectedFp && remoteFp !== expectedFp)) {
-    try { await transport.revokeSelf(baseUrl, result.token) } catch { /* best-effort revoke */ }
-    return { ok: false, error: "fingerprint_mismatch" }
+  const remoteFp = normalizeFingerprint(result?.instance?.fingerprint)
+  const token = typeof result?.token === "string" ? result.token.trim() : ""
+  const id = typeof result?.instance?.id === "string" ? result.instance.id.trim() : ""
+  const access = result?.device?.access
+  if (!token || !id || id === "local" || (access !== "read" && access !== "decide") || remoteFp.length !== 64 || (expectedFp && remoteFp !== expectedFp)) {
+    if (token) { try { await transport.revokeSelf(baseUrl, token) } catch { /* best-effort revoke */ } }
+    return { ok: false, error: remoteFp.length !== 64 || (expectedFp && remoteFp !== expectedFp) ? "fingerprint_mismatch" : "invalid" }
   }
-  const name = result.instance?.name || link.host
+  const name = typeof result.instance?.name === "string" && result.instance.name.trim() ? result.instance.name.trim() : link.host
   const meta: InstanceMeta = {
-    id: result.instance?.id || link.host,
+    id,
     name,
     tag: tagForName(name),
     kind: "remote",
     baseUrl,
     host: link.host,
     https,
-    scope: result.device?.access === "read" ? "read" : "decide",
+    scope: access,
     allowHttpDecisions: false,
     version: "",
     fingerprint: remoteFp,
     misses: 0,
   }
-  return { ok: true, meta, token: result.token }
+  return { ok: true, meta, token }
 }

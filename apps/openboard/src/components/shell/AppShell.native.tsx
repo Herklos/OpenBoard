@@ -47,7 +47,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets()
   const pathname = usePathname()
   const router = useRouter()
-  const { status } = useInstances()
+  const { status , generation } = useInstances()
   const { needs, write } = useShellMeta()
   const [panel, setPanel] = useState<ShellPanel>("")
   const [hydrated, setHydrated] = useState(false)
@@ -118,8 +118,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help">
         <Text>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</Text>
       </Dialog>
-      <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
-      <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
+      <SearchDialog key={generation} open={panel === "search"} onClose={() => setPanel("")} />
+      <NewCardDialog key={generation} open={panel === "new"} onClose={() => setPanel("")} />
       <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
       <AddInstanceDialog />
       {phone ? <View style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingHorizontal: space[2], borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface1 }}>{tabRow(true)}</View> : null}

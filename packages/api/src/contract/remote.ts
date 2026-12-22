@@ -81,3 +81,15 @@ export type PairExchangeResult = {
   device: { id: string; name: string; platform: string; access: DeviceAccess; origin?: string }
   instance: { id: string; name: string; fingerprint: string }
 }
+
+export type PairIdentity = {
+  id: string
+  name: string
+  fingerprint: string
+}
+
+export type SelfStatusResult = {
+  status: "active"
+  id: string
+  access: DeviceAccess
+}
