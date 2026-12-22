@@ -4,7 +4,6 @@ import type { MinimalStorage } from "./registry"
 
 const STORE_FILE = "openboard-kv.json"
 let cache: Record<string, string> | null = null
-let writeQueue: Promise<void> = Promise.resolve()
 
 function file(): File | null {
   try { return new File(Paths.document, STORE_FILE) } catch { return null }
@@ -32,12 +31,11 @@ export const platformStorage: MinimalStorage = {
     return Object.prototype.hasOwnProperty.call(map, key) ? (map[key] ?? null) : null
   },
   setItem(key: string, value: string): void {
-    const map = load()
-    map[key] = value
-    const snapshot = JSON.stringify(map)
-    writeQueue = writeQueue
-      .then(() => { const f = file(); if (f) return f.write(snapshot) })
-      .catch(() => { /* ignore write failure */ })
+    const f = file()
+    if (!f) throw new Error("Persistent storage unavailable")
+    const next = { ...load(), [key]: value }
+    f.writeSync(JSON.stringify(next))
+    cache = next
   },
 }
 

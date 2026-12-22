@@ -10,6 +10,7 @@ export type StoredCredential = {
   baseUrl: string
   fingerprint: string
   ended?: "revoked" | "expired"
+  meta?: InstanceMeta
 }
 
 export type InstanceRegistry = {
@@ -30,10 +31,10 @@ export function setRegistryStorage(storage: MinimalStorage | null): void { defau
 export function setTokenStorage(storage: MinimalStorage | null): void { defaultTokenStore = storage }
 
 function resolveStorage(storage?: MinimalStorage | null): MinimalStorage | null {
-  try { return storage ?? defaultStore ?? (typeof window !== "undefined" ? window.localStorage : null) } catch { return null }
+  try { return storage === undefined ? (defaultStore ?? (typeof window !== "undefined" ? window.localStorage : null)) : storage } catch { return null }
 }
 function resolveTokenStorage(storage?: MinimalStorage | null): MinimalStorage | null {
-  try { return storage ?? defaultTokenStore ?? (typeof window !== "undefined" ? window.sessionStorage : null) } catch { return null }
+  try { return storage === undefined ? (defaultTokenStore ?? (typeof window !== "undefined" ? window.sessionStorage : null)) : storage } catch { return null }
 }
 
 function credMatchesMeta(cred: StoredCredential | undefined, meta: Pick<InstanceMeta, "baseUrl" | "fingerprint">): boolean {
@@ -44,6 +45,14 @@ function credMatchesMeta(cred: StoredCredential | undefined, meta: Pick<Instance
   return true
 }
 
+function sanitizeStoredMeta(id: string, raw: unknown): InstanceMeta | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined
+  const m = raw as Partial<InstanceMeta>
+  if (typeof m.baseUrl !== "string" || !m.baseUrl || typeof m.name !== "string") return undefined
+  const { ended: _e, ...rest } = m as InstanceMeta
+  return { ...rest, id, kind: "remote" }
+}
+
 export function createRegistry(localBaseUrl = ""): InstanceRegistry {
   return { activeId: "local", items: [createLocalInstance(localBaseUrl)], tokens: {}, credentials: {} }
 }
@@ -51,12 +60,12 @@ export function createRegistry(localBaseUrl = ""): InstanceRegistry {
 export function addRemoteInstance(reg: InstanceRegistry, meta: InstanceMeta, token: string): InstanceRegistry {
   if (!meta.id || meta.id === "local" || !token) return reg
   const fp = normalizeFingerprint(meta.fingerprint)
-  const cleanMeta: InstanceMeta = { ...meta, fingerprint: fp || meta.fingerprint, ended: undefined }
+  const cleanMeta: InstanceMeta = { ...meta, fingerprint: fp || meta.fingerprint, kind: "remote", ended: undefined }
   const next: BoardInstance = { ...cleanMeta, kind: "remote", status: "connecting" }
   const items = reg.items.some((i) => i.id === meta.id)
     ? reg.items.map((i) => (i.id === meta.id ? next : i))
     : [...reg.items, next]
-  const cred: StoredCredential = { token, baseUrl: meta.baseUrl, fingerprint: fp }
+  const cred: StoredCredential = { token, baseUrl: meta.baseUrl, fingerprint: fp, meta: cleanMeta }
   return {
     activeId: meta.id,
     items,
@@ -104,11 +113,13 @@ function readCredentials(tStore: MinimalStorage | null): Record<string, StoredCr
       if (k === "local" || !v || typeof v !== "object" || Array.isArray(v)) continue
       const c = v as Partial<StoredCredential>
       if (typeof c.token === "string" && c.token && typeof c.baseUrl === "string") {
+        const meta = sanitizeStoredMeta(k, c.meta)
         out[k] = {
           token: c.token,
           baseUrl: c.baseUrl,
           fingerprint: typeof c.fingerprint === "string" ? normalizeFingerprint(c.fingerprint) : "",
           ...(c.ended === "revoked" || c.ended === "expired" ? { ended: c.ended } : {}),
+          ...(meta ? { meta } : {}),
         }
       }
     }
@@ -120,20 +131,29 @@ export function loadRegistry(localBaseUrl = "", storage?: MinimalStorage | null,
   const fallback = createRegistry(localBaseUrl)
   const store = resolveStorage(storage)
   const tStore = resolveTokenStorage(tokStorage)
-  if (!store) return fallback
+  if (!store && !tStore) return fallback
   try {
     const rawCreds = readCredentials(tStore)
     const tokens: Record<string, string> = {}
     const credentials: Record<string, StoredCredential> = {}
+    const seen = new Set<string>()
     const remotes: BoardInstance[] = readSharedRemotes(store).map((r) => {
+      seen.add(r.id)
       const cred = rawCreds[r.id]
       if (credMatchesMeta(cred, r)) {
-        credentials[r.id] = cred!
+        credentials[r.id] = { ...cred!, meta: cred!.meta ?? r }
         tokens[r.id] = cred!.token
         return { ...r, ended: cred!.ended, kind: "remote" as const, status: (cred!.ended ?? "connecting") as BoardInstance["status"] }
       }
       return { ...r, ended: undefined, kind: "remote" as const, status: "expired" as const }
     })
+    for (const [id, cred] of Object.entries(rawCreds)) {
+      if (seen.has(id) || !cred.meta || !credMatchesMeta(cred, cred.meta)) continue
+      seen.add(id)
+      credentials[id] = cred
+      tokens[id] = cred.token
+      remotes.push({ ...cred.meta, ended: cred.ended, kind: "remote", status: (cred.ended ?? "connecting") as BoardInstance["status"] })
+    }
     const items = [createLocalInstance(localBaseUrl), ...remotes]
     let savedActive: string | null = null
     try { savedActive = tStore?.getItem(ACTIVE_STORAGE_KEY) ?? null } catch { /* ignore */ }
@@ -153,16 +173,28 @@ export function reconcileSharedRemotes(reg: InstanceRegistry, storage?: MinimalS
   const merged: BoardInstance[] = [local]
   const tokens: Record<string, string> = {}
   const credentials: Record<string, StoredCredential> = {}
+  const seen = new Set<string>()
   for (const meta of shared) {
+    seen.add(meta.id)
     const cur = byId.get(meta.id)
     const cred = reg.credentials[meta.id]
     if (credMatchesMeta(cred, meta)) {
-      credentials[meta.id] = cred!
+      credentials[meta.id] = { ...cred!, meta }
       tokens[meta.id] = cred!.token
       merged.push(cur ? { ...cur, ...meta, ended: cred!.ended, kind: "remote" } : { ...meta, ended: cred!.ended, kind: "remote", status: (cred!.ended ?? "connecting") as BoardInstance["status"] })
     } else {
       merged.push({ ...meta, ended: undefined, kind: "remote", status: "expired" })
     }
+  }
+  for (const [id, cred] of Object.entries(reg.credentials)) {
+    if (seen.has(id)) continue
+    const cur = byId.get(id)
+    const ownMeta = cur ? (() => { const { status: _s, error: _e, ended: _end, ...m } = cur; return m })() : cred.meta
+    if (!ownMeta || !credMatchesMeta(cred, ownMeta)) continue
+    seen.add(id)
+    credentials[id] = { ...cred, meta: ownMeta }
+    tokens[id] = cred.token
+    merged.push(cur ? { ...cur, ended: cred.ended, kind: "remote" } : { ...ownMeta, ended: cred.ended, kind: "remote", status: (cred.ended ?? "connecting") as BoardInstance["status"] })
   }
   const activeId = merged.some((i) => i.id === reg.activeId) ? reg.activeId : "local"
   return { activeId, items: merged, tokens, credentials }
@@ -180,41 +212,53 @@ export function saveRegistry(
   tokStorage?: MinimalStorage | null,
   opts?: { upsertId?: string; onlyIfPresent?: boolean; removeId?: string; strictTokens?: boolean; skipShared?: boolean },
 ): void {
-  if (!opts?.skipShared) {
-    const store = resolveStorage(storage)
-    if (store) {
-      try {
-        const existing = readSharedRemotes(store)
-        const map = new Map(existing.map((r) => [r.id, r]))
-        let changed = false
-        if (opts?.removeId) {
-          changed = map.delete(opts.removeId)
-        } else if (opts?.upsertId) {
-          const hit = reg.items.find((i) => i.kind === "remote" && i.id === opts.upsertId)
-          if (hit && (!opts.onlyIfPresent || map.has(hit.id))) {
-            const { status: _s, error: _e, ended: _end, ...meta } = hit
-            map.set(hit.id, meta)
-            changed = true
-          }
-        } else {
-          for (const item of reg.items) {
-            if (item.kind !== "remote") continue
-            const { status: _s, error: _e, ended: _end, ...meta } = item
-            map.set(item.id, meta)
-            changed = true
-          }
+  const strict = Boolean(opts?.strictTokens)
+  const store = opts?.skipShared ? null : resolveStorage(storage)
+  const tStore = resolveTokenStorage(tokStorage)
+  if (strict && !opts?.skipShared && !store) throw new Error("Metadata storage unavailable")
+  if (strict && !tStore) throw new Error("Credential storage unavailable")
+  let wroteShared = false
+  let prevShared: string | null = null
+  if (!opts?.skipShared && store) {
+    try {
+      prevShared = store.getItem(REGISTRY_STORAGE_KEY)
+      const existing = readSharedRemotes(store)
+      const map = new Map(existing.map((r) => [r.id, r]))
+      let changed = false
+      if (opts?.removeId) {
+        changed = map.delete(opts.removeId)
+      } else if (opts?.upsertId) {
+        const hit = reg.items.find((i) => i.kind === "remote" && i.id === opts.upsertId)
+        if (hit && (!opts.onlyIfPresent || map.has(hit.id))) {
+          const { status: _s, error: _e, ended: _end, ...meta } = hit
+          map.set(hit.id, meta)
+          changed = true
         }
-        if (changed) store.setItem(REGISTRY_STORAGE_KEY, JSON.stringify({ remotes: [...map.values()] }))
-      } catch { /* ignore private mode */ }
+      } else {
+        for (const item of reg.items) {
+          if (item.kind !== "remote") continue
+          const { status: _s, error: _e, ended: _end, ...meta } = item
+          map.set(item.id, meta)
+          changed = true
+        }
+      }
+      if (changed) {
+        store.setItem(REGISTRY_STORAGE_KEY, JSON.stringify({ remotes: [...map.values()] }))
+        wroteShared = true
+      }
+    } catch (err) {
+      if (strict) throw err
     }
   }
-  const tStore = resolveTokenStorage(tokStorage)
   if (tStore) {
     try {
       tStore.setItem(TOKEN_STORAGE_KEY, JSON.stringify(reg.credentials))
       tStore.setItem(ACTIVE_STORAGE_KEY, reg.activeId)
     } catch (err) {
-      if (opts?.strictTokens) throw err
+      if (strict && wroteShared && store) {
+        try { store.setItem(REGISTRY_STORAGE_KEY, prevShared ?? JSON.stringify({ remotes: [] })) } catch { /* best-effort rollback */ }
+      }
+      if (strict) throw err
     }
   }
 }

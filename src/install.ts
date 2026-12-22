@@ -249,9 +249,7 @@ export function init(target: string, o: InitOptions): InitReport {
   const rooted = boardRoot(resolve(target))
   if (existsSync(rooted) && !statSync(rooted).isDirectory()) throw new InitError("not_a_directory", `${rooted} exists and is not a directory.`)
   if (!existsSync(rooted)) mkdirSync(rooted, { recursive: true })
-  const { plan, report } = planInit(rooted, o)
-  applyPlan(realpathSync(rooted), plan, o.write)
-  return report
+  return withConfigLock(rooted, () => { const { plan, report } = planInit(rooted, o); applyPlan(realpathSync(rooted), plan, o.write); return report })
 }
 
 export function planFiles(dir: string, wanted: Record<string, Buffer>, previous: Record<string, string> = {}, force = false,
@@ -341,7 +339,7 @@ export function pluginDrift(root: string, current: { version: string; plugin: Bu
   return { installed: inst.version, current: current.version, reason }
 }
 
-const CONFIG_LOCK_STALE_MS = 15_000
+const CONFIG_LOCK_STALE_MS = 1_500
 const CONFIG_SLEEP = new Int32Array(new SharedArrayBuffer(4))
 const heldConfigLocks = new Set<string>()
 function pidAlive(pid: number): boolean {
@@ -357,6 +355,8 @@ function readSafeLock(path: string): { text: string; ino: number; mtimeMs: numbe
     return { text: readFileSync(rfd, "utf8").trim(), ino: st.ino, mtimeMs: st.mtimeMs }
   } finally { closeSync(rfd) }
 }
+const lockStale = (c: { text: string; mtimeMs: number }) => c.text ? !pidAlive(Number(c.text.split(":")[0])) : Date.now() - c.mtimeMs > CONFIG_LOCK_STALE_MS
+const unlinkInode = (path: string, ino: number) => { try { const st = lstatSync(path); if (st.isFile() && st.ino === ino) rmSync(path, { force: true }) } catch { /* gone */ } }
 export function withConfigLock<T>(root: string, fn: () => T): T {
   const boardDir = join(root, ".board")
   if (!existsSync(boardDir)) mkdirSync(boardDir, { recursive: true })
@@ -372,18 +372,19 @@ export function withConfigLock<T>(root: string, fn: () => T): T {
     } catch (err) {
       if ((err as NodeJS.ErrnoException)?.code !== "EEXIST") throw err
       const cur = readSafeLock(lockPath)
-      if (cur) {
-        const pid = Number(cur.text.split(":")[0])
-        const stale = cur.text ? !pidAlive(pid) : Date.now() - cur.mtimeMs > CONFIG_LOCK_STALE_MS
-        if (stale) {
-          let rfd: number | undefined
-          try {
-            rfd = openSync(reapPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
-            const again = readSafeLock(lockPath)
-            if (again && again.ino === cur.ino) rmSync(lockPath, { force: true })
-          } catch { /* another reaper */ }
-          finally { if (rfd !== undefined) { try { closeSync(rfd) } catch {}; try { rmSync(reapPath, { force: true }) } catch {} } }
-        }
+      if (cur && lockStale(cur)) {
+        let rfd: number | undefined, reapIno = 0
+        try {
+          rfd = openSync(reapPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
+          writeSync(rfd, owner); reapIno = fstatSync(rfd).ino
+          const again = readSafeLock(lockPath)
+          if (again && again.ino === cur.ino) unlinkInode(lockPath, cur.ino)
+        } catch (rerr) {
+          if ((rerr as NodeJS.ErrnoException)?.code === "EEXIST") {
+            const curReap = readSafeLock(reapPath)
+            if (curReap && lockStale(curReap)) unlinkInode(reapPath, curReap.ino)
+          }
+        } finally { if (rfd !== undefined) { try { closeSync(rfd) } catch {}; unlinkInode(reapPath, reapIno) } }
       }
       if (Date.now() >= deadline) throw new Error("config lock timed out")
       Atomics.wait(CONFIG_SLEEP, 0, 0, 15)
@@ -391,9 +392,5 @@ export function withConfigLock<T>(root: string, fn: () => T): T {
   }
   heldConfigLocks.add(lockPath)
   try { return fn() }
-  finally {
-    heldConfigLocks.delete(lockPath)
-    try { closeSync(fd) } catch { /* closed */ }
-    try { const st = lstatSync(lockPath); if (st.isFile() && st.ino === myIno) rmSync(lockPath, { force: true }) } catch { /* gone */ }
-  }
+  finally { heldConfigLocks.delete(lockPath); try { closeSync(fd) } catch {}; unlinkInode(lockPath, myIno) }
 }

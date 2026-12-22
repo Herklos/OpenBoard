@@ -65,9 +65,8 @@ export function onFailure(i: InstanceMeta, status: number, code?: string): Insta
   if (status === 401 && (code === "expired" || code === "device_expired")) return { ...i, ended: "expired" }
   if (status === 401 || code === "revoked" || code === "device_revoked") return { ...i, ended: "revoked" }
   if (code === "expired" || code === "device_expired") return { ...i, ended: "expired" }
-  if (status === 403 && (code === "scope_read" || code === "scope" || code === "forbidden")) return { ...i, scope: "read" }
-  if (status === 0 || status >= 500 || code === "network" || code === "timeout") return { ...i, misses: i.misses + 1 }
-  return i
+  if (status === 403 && (code === "scope_read" || code === "scope")) return { ...i, scope: "read" }
+  return { ...i, misses: i.misses + 1 }
 }
 
 const BADGES: Record<InstanceStatus, { label: string; glyph: string; tone: PillTone; action?: string }> = {
@@ -89,7 +88,6 @@ const KIND_STATUS: Record<string, InstanceStatus> = {
   http_read_only: "read_only_http",
   http_decisions_disabled: "read_only_http",
   scope: "read_only_scope",
-  forbidden: "read_only_scope",
   network: "unreachable",
   timeout: "unreachable",
   version_mismatch: "version_mismatch",
@@ -125,8 +123,21 @@ export function createLocalClient(baseUrl: string, token: string): ApiClient {
   return createApiClient({ baseUrl, token })
 }
 
+export const PROBE_TIMEOUT_MS = 10_000
+
 export function createRemoteClient(baseUrl: string, token: string): ApiClient {
   return createLocalClient(baseUrl, token)
+}
+
+export function createProbeClient(baseUrl: string, token?: string, timeoutMs = PROBE_TIMEOUT_MS): ApiClient {
+  return createApiClient({ baseUrl, ...(token ? { token } : {}), timeoutMs })
+}
+
+export function createUnverifiedClient(baseUrl: string): ApiClient {
+  return createApiClient({
+    baseUrl,
+    fetch: async () => { throw new ApiError("network", true, "Instance identity not verified") },
+  })
 }
 
 const readKind = (error: unknown): string => {

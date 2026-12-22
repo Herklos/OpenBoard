@@ -224,7 +224,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           onHub={() => go("/agents")}
           onTogglePause={() => { void railData.togglePause() }}
         />
-        <main key={generation} className="screen" data-dim="false" style={fill} {...(rail.mode === "drawer" ? { inert: true } : {})}>{status === "revoked" || status === "expired" ? null : <><RestartStrip /><StallBanner /><div style={fill}>{children}</div></>}</main>
+        <main className="screen" data-dim="false" style={fill} {...(rail.mode === "drawer" ? { inert: true } : {})}>{status === "revoked" || status === "expired" ? null : <><RestartStrip /><StallBanner /><div style={fill}>{children}</div></>}</main>
       </div>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help" className="dialog" asSheet={false}>
         <div {...webAttrs({ className: "shortcuts" })}>

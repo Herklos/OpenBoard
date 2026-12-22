@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -74,4 +74,42 @@ test("ensureAvatarSeed preserves existing config.yaml file permissions", () => {
   assert.match(seed, AVATAR_SEED)
   assert.equal(statSync(cfg).mode & 0o777, 0o600)
   rmSync(root, { recursive: true, force: true })
+})
+
+test("withConfigLock recovers from interrupted reaper and serializes competing processes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "ob-lock-"))
+  try {
+    mkdirSync(join(root, ".board"), { recursive: true })
+    writeFileSync(join(root, ".board/config.yaml"), "version: 1\n")
+    // Simulate crashed primary holder + crashed reaper left behind
+    writeFileSync(join(root, ".board/.config.lock"), "99999999:deadlock")
+    writeFileSync(join(root, ".board/.config.lock.reap"), "99999998:deadreap")
+
+    const { spawn } = await import("node:child_process")
+    const worker = `
+      import { readFileSync, writeFileSync } from "node:fs";
+      import { withConfigLock } from ${JSON.stringify(join(process.cwd(), "src/install.ts"))};
+      const root = process.argv[1], id = process.argv[2];
+      for (let i = 0; i < 4; i++) {
+        withConfigLock(root, () => {
+          const p = root + "/.board/counter.txt";
+          const n = Number((() => { try { return readFileSync(p, "utf8").trim() } catch { return "0" } })());
+          writeFileSync(p, String(n + 1));
+        });
+      }
+      process.stdout.write(id);
+    `
+    const runChild = (id: string) => new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, ["--input-type=module", "-e", worker, root, id], { stdio: "pipe" })
+      let stderr = ""
+      child.stderr.on("data", (d) => { stderr += String(d) })
+      child.on("exit", (code) => code === 0 ? resolve() : reject(new Error(`child ${id} failed (${code}): ${stderr}`)))
+    })
+    await Promise.all([runChild("A"), runChild("B"), runChild("C")])
+    assert.equal(readFileSync(join(root, ".board/counter.txt"), "utf8").trim(), "12")
+    assert.equal(existsSync(join(root, ".board/.config.lock")), false)
+    assert.equal(existsSync(join(root, ".board/.config.lock.reap")), false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

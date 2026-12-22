@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { ApiError } from "@openboard/api"
+import { applyRemoteFailure, isAuthStop } from "../../../apps/openboard/src/instances/probe-helpers.ts"
 import rootPkg from "../../../package.json" with { type: "json" }
 import {
   APP_VERSION,
   canDecide,
+  createUnverifiedClient,
   nextTryMs,
   onFailure,
   showsData,
@@ -26,6 +28,7 @@ import {
   addRemoteInstance,
   createRegistry,
   loadRegistry,
+  reconcileSharedRemotes,
   removeRemoteInstance,
   saveRegistry,
   switchActiveInstance,
@@ -392,4 +395,66 @@ test("credential binds baseUrl/fingerprint and isolates terminal status per tab"
   const loadTampered = loadRegistry("", sharedStore, t2)
   assert.equal(loadTampered.tokens["b1"], undefined)
   assert.equal(loadTampered.items.find((i) => i.id === "b1")?.status, "expired")
+})
+
+test("failed initial probe (404, 429, generic 403) never marks board connected or stops retries", () => {
+  const reg = addRemoteInstance(createRegistry(""), { ...baseMeta(), id: "b1", https: true, scope: "decide" }, "obd_tok")
+  for (const err of [
+    new ApiError("not_found", false, "not found", 404),
+    new ApiError("rate_limited", true, "slow down", 429),
+    new ApiError("forbidden", false, "proxy denied", 403),
+  ]) {
+    assert.equal(isAuthStop(err), false)
+    const { next } = applyRemoteFailure(reg, "b1", err, "0.13.0")
+    const item = next.items.find((i) => i.id === "b1")!
+    assert.equal(item.status, "reconnecting")
+    assert.equal(item.misses, 1)
+    assert.equal(item.scope, "decide")
+  }
+})
+
+test("removing a board in one tab keeps independently paired tabs connected on reconcile and reload", () => {
+  const shared = new Map<string, string>()
+  const tab1Tok = new Map<string, string>()
+  const tab2Tok = new Map<string, string>()
+  const sharedStore = { getItem: (k: string) => shared.get(k) ?? null, setItem: (k: string, v: string) => { shared.set(k, v) } }
+  const t1 = { getItem: (k: string) => tab1Tok.get(k) ?? null, setItem: (k: string, v: string) => { tab1Tok.set(k, v) } }
+  const t2 = { getItem: (k: string) => tab2Tok.get(k) ?? null, setItem: (k: string, v: string) => { tab2Tok.set(k, v) } }
+
+  const fp = "a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233"
+  const meta = { ...baseMeta(), id: "b1", name: "Alpha", baseUrl: "https://mac.tail.ts.net", fingerprint: fp }
+  const r1 = addRemoteInstance(createRegistry(""), meta, "obd_tab1")
+  const r2 = addRemoteInstance(createRegistry(""), meta, "obd_tab2")
+  saveRegistry(r1, sharedStore, t1, { upsertId: "b1", strictTokens: true })
+  saveRegistry(r2, sharedStore, t2, { upsertId: "b1", strictTokens: true })
+
+  // Tab 1 removes b1
+  const r1Removed = removeRemoteInstance(r1, "b1", "obd_tab1")
+  saveRegistry(r1Removed, sharedStore, t1, { removeId: "b1" })
+
+  // Tab 2 reconciles storage event and reloads: b1 must remain intact with obd_tab2
+  const reconciled = reconcileSharedRemotes(r2, sharedStore)
+  assert.equal(reconciled.tokens["b1"], "obd_tab2")
+  assert.equal(reconciled.items.find((i) => i.id === "b1")?.status, "connecting")
+  const reloaded2 = loadRegistry("", sharedStore, t2)
+  assert.equal(reloaded2.tokens["b1"], "obd_tab2")
+  assert.equal(reloaded2.items.find((i) => i.id === "b1")?.status, "connecting")
+  const reloaded1 = loadRegistry("", sharedStore, t1)
+  assert.equal(reloaded1.items.some((i) => i.id === "b1"), false)
+})
+
+test("strictTokens requires both stores to succeed and rolls back shared metadata on token failure", async () => {
+  const shared = new Map<string, string>()
+  const sharedStore = { getItem: (k: string) => shared.get(k) ?? null, setItem: (k: string, v: string) => { shared.set(k, v) } }
+  const failingStore = { getItem: () => null, setItem: () => { throw new Error("quota") } }
+  const reg = addRemoteInstance(createRegistry(""), { ...baseMeta(), id: "b1" }, "obd_tok")
+
+  assert.throws(() => saveRegistry(reg, null, sharedStore, { upsertId: "b1", strictTokens: true }))
+  assert.throws(() => saveRegistry(reg, sharedStore, null, { upsertId: "b1", strictTokens: true }))
+  assert.throws(() => saveRegistry(reg, failingStore, sharedStore, { upsertId: "b1", strictTokens: true }))
+  assert.throws(() => saveRegistry(reg, sharedStore, failingStore, { upsertId: "b1", strictTokens: true }))
+  assert.equal(JSON.parse(shared.get("ob.instances.v1") ?? '{"remotes":[]}').remotes.length, 0)
+
+  const unverified = createUnverifiedClient("https://evil.example")
+  await assert.rejects(() => unverified.getHealth(), /not verified/)
 })

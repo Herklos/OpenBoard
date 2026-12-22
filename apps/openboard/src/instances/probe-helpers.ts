@@ -1,11 +1,11 @@
 import { ApiError, type ApiClient } from "@openboard/api"
-import { normalizeFingerprint } from "./pairing"
-import { onFailure, stateOf, type BoardInstance, type InstanceMeta } from "./store"
-import type { InstanceRegistry } from "./registry"
+import { normalizeFingerprint } from "./pairing.ts"
+import { onFailure, stateOf, type BoardInstance, type InstanceMeta } from "./store.ts"
+import type { InstanceRegistry } from "./registry.ts"
 
 export function isAuthStop(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false
-  return error.status === 401 || error.status === 403 || error.kind === "unauthorized" || error.kind === "forbidden" || error.kind === "expired" || error.kind === "revoked"
+  return error.status === 401 || error.kind === "unauthorized" || error.kind === "expired" || error.kind === "revoked"
 }
 
 export function isEndedError(error: unknown): boolean {
@@ -20,7 +20,8 @@ export function applyRemoteFailure(prev: InstanceRegistry, targetId: string, err
   const items = prev.items.map((item) => {
     if (item.id !== targetId) return item
     const failed = onFailure(item, errStatus, errKind)
-    const nextStatus = stateOf(failed, localVersion)
+    const rawStatus = stateOf(failed, localVersion)
+    const nextStatus = rawStatus === "connected" ? "reconnecting" : rawStatus
     if (failed.ended && failed.ended !== item.ended) changedEnded = true
     return { ...failed, status: nextStatus, ...(errMsg ? { error: errMsg } : { error: undefined }) }
   })
@@ -58,10 +59,17 @@ export function applyInstanceProbe(
     const nextStatus = targetKind === "local" ? "connected" : stateOf(updated, localVersion)
     return { ...updated, status: nextStatus, error: undefined }
   })
-  return { ...prev, items }
+  let credentials = prev.credentials
+  const updatedItem = items.find((i) => i.id === targetId)
+  const curCred = prev.credentials[targetId]
+  if (targetKind === "remote" && updatedItem && curCred) {
+    const { status: _s, error: _e, ended: _end, ...meta } = updatedItem
+    credentials = { ...prev.credentials, [targetId]: { ...curCred, meta } }
+  }
+  return { ...prev, items, credentials }
 }
 
-export function identityMatches(info: Awaited<ReturnType<ApiClient["getInstance"]>> | null, targetId: string, expectedFp: string): boolean {
+export function identityMatches(info: { id?: string; fingerprint?: string } | null, targetId: string, expectedFp: string): boolean {
   const gotFp = normalizeFingerprint(info?.fingerprint)
   return Boolean(info && info.id === targetId && (!expectedFp || gotFp === expectedFp))
 }
