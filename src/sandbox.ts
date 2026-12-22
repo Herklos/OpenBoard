@@ -230,11 +230,11 @@ function sandboxReadsCheckUnchecked(active: string[], platform: string): "ok" | 
   return "not verified"
 }
 
+const stripSbArgs = `eval $(env | sed -n "s/^\\(${SB_ARGS}[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); `
 export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = [], opts: SandboxOptions = {}): string {
   const strip = stripOpencode + stripUnlisted(opts.env_allow)
-  if (platform === "darwin")
-    return `exec /bin/sh -c '${strip}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
-  return `exec /bin/sh -c '${strip}shell=$1; cmd=$2; n=\${${SB_ARGS}_N:-}; case "$n" in ""|*[!0-9]*|0) exit 126;; esac; [ -n "\${${SB_ARGS}:-}" ] || exit 126; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; i=1; while [ "$i" -lt "$n" ]; do eval "[ -n \\"\\\${${SB_ARGS}_$i:-}\\" ] || exit 126; set -- \\"\\$@\\" \\$${SB_ARGS}_$i"; i=$((i+1)); done; eval $(env | sed -nE "s/^(${SB_ARGS}(_[A-Za-z0-9_]*)?)=.*/unset \\1;/p"); exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
+  if (platform === "darwin") return `exec /bin/sh -c '${strip}${stripSbArgs}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
+  return `exec /bin/sh -c '${strip}shell=$1; cmd=$2; n=\${${SB_ARGS}_N:-}; case "$n" in ""|*[!0-9]*|0) exit 126;; esac; [ -n "\${${SB_ARGS}:-}" ] || exit 126; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; i=1; while [ "$i" -lt "$n" ]; do eval "[ -n \\"\\\${${SB_ARGS}_$i:-}\\" ] || exit 126; set -- \\"\\$@\\" \\$${SB_ARGS}_$i"; i=$((i+1)); done; ${stripSbArgs}exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {

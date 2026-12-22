@@ -544,12 +544,13 @@ test("linux sandbox chunks large OB_SB_ARGS past MAX_ARG_STRLEN without weakenin
       assert.equal(fail.stdout, "")
     }
     const small = sandboxEnv([special], "linux")
-    const stale = spawnSync("/bin/sh", ["-c", wrapShell("env | grep '^OB_SB_ARGS' || printf ok", "/bin/sh", [special], "linux")], {
+    const stale = spawnSync("/bin/sh", ["-c", wrapShell("env | grep '^OB_SB_ARGS' || printf ok", "/bin/sh", [special], "linux", [], { env_allow: ["*"] })], {
       encoding: "utf8",
-      env: { ...process.env, OB_SB_ARGS_1: "--invalid-bwrap-flag", OB_SB_ARGS_2: "leak", ...small },
+      env: { ...process.env, OB_SB_ARGS_1: "--invalid-bwrap-flag", OB_SB_ARGS_2: "leak", OB_SB_ARGSFOO: "leak", ...small },
     })
     assert.equal(stale.status, 0, stale.stderr)
     assert.equal(stale.stdout, "ok")
+    assert.match(wrapShell("true", "/bin/sh", [], "darwin", [], { env_allow: ["*"] }), /OB_SB_ARGS[A-Za-z0-9_]*/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
