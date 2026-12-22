@@ -230,7 +230,7 @@ function sandboxReadsCheckUnchecked(active: string[], platform: string): "ok" | 
   return "not verified"
 }
 
-const stripSbArgs = `nl=$(printf "\\nx"); nl=\${nl%x}; u=$(env) || exit 126; u=$(printf "%s\\n" "$u" | sed -n "s/^\\(${SB_ARGS}[A-Za-z0-9_]*\\)=.*/unset \\1;/p") || exit 126; eval "$u" || exit 126; u=$(env) || exit 126; case "\${nl}\${u}" in *"\${nl}${SB_ARGS}"*=*) exit 126;; esac; unset u nl; `
+const stripSbArgs = `env >/dev/null || exit 126; __ob_u=$(env | sed -n "s/^\\(${SB_ARGS}[A-Za-z0-9_]*\\)=.*/unset \\1;/p") || exit 126; eval "$__ob_u" || exit 126; __ob_u=$(env | sed -n "/^${SB_ARGS}[A-Za-z0-9_]*=/p") || exit 126; [ -z "$__ob_u" ] || exit 126; unset __ob_u; `
 export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = [], opts: SandboxOptions = {}): string {
   const strip = stripOpencode + stripUnlisted(opts.env_allow)
   if (platform === "darwin") return `exec /bin/sh -c '${strip}${stripSbArgs}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
