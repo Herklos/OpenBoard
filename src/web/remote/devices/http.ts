@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
+import { canonicalOrigin, deviceCorsHeaders } from "../cors/policy.ts"
 import { isLocalRequest } from "../host.ts"
 import { blockDeviceExchange } from "../policy/http.ts"
 import { LockHeld, PostRenameSyncError } from "../state.ts"
@@ -127,11 +128,26 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
         const token = header.startsWith("Bearer obd_") ? header.slice("Bearer ".length) : ""
         if (!token || /\s/.test(token) || header.length > 256) { ctx.empty(res, 401, NO_STORE); return }
         if (!await limitedBody(req, res, ctx)) return
-        const result = await revokeDeviceByToken(ctx.root, token, { stateDir: ctx.stateDir })
+        const rawOrigin = req.headers.origin
+        const site = req.headers["sec-fetch-site"]
+        const result = await revokeDeviceByToken(ctx.root, token, {
+          stateDir: ctx.stateDir,
+          allowOrigin: (deviceOrigin) => {
+            if (rawOrigin === undefined) return site === undefined || site === "same-origin" || site === "none"
+            const origin = canonicalOrigin(rawOrigin)
+            if (!origin) return false
+            const paired = canonicalOrigin(deviceOrigin)
+            if (paired && origin === paired) return site === undefined || site === "same-origin" || site === "same-site" || site === "cross-site" || site === "none"
+            const host = typeof req.headers.host === "string" ? req.headers.host : ""
+            if (host && (origin === `http://${host}` || origin === `https://${host}`)) return site === undefined || site === "same-origin" || site === "none"
+            return false
+          },
+        })
         if (result.status === "unauthorized") return ctx.empty(res, 401, NO_STORE)
         if (result.status === "revoked") return ctx.json(res, 401, { error: "revoked" }, NO_STORE)
         if (result.status === "expired") return ctx.json(res, 401, { error: "expired" }, NO_STORE)
-        ctx.json(res, 200, { revoked: true, id: result.id }, NO_STORE)
+        if (result.status === "forbidden") return ctx.empty(res, 403, NO_STORE)
+        ctx.json(res, 200, { revoked: true, id: result.id }, { ...NO_STORE, ...deviceCorsHeaders(rawOrigin, result.origin) })
         ctx.onRevoke?.(result.id)
       } catch (err) { routeError(res, ctx, err) }
     })()

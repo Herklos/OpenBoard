@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { join } from "node:path"
+import { applyDeviceCors, canonicalOrigin } from "../cors/policy.ts"
 import { authenticateRequest, type AuthContext } from "../devices/auth.ts"
 import { parseDeviceStore, readDevices } from "../devices.ts"
 import { deviceState, matchToken } from "../devices/store.ts"
@@ -52,14 +53,6 @@ export function canDecide(opts: { auth: AuthContext; write: boolean; remoteInval
   return opts.secureTransport || opts.allowHttpDecisions
 }
 
-function canonicalOrigin(raw: string): string | undefined {
-  try {
-    const url = new URL(raw)
-    if ((url.protocol === "http:" || url.protocol === "https:") && url.origin === raw) return url.origin
-  } catch { /* not a URL */ }
-  return
-}
-
 function authorityOrigin(scheme: "http:" | "https:", authority: string): string | undefined {
   try { return new URL(`${scheme}//${authority}`).origin } catch { return }
 }
@@ -96,24 +89,38 @@ export function authorizeWrite(req: IncomingMessage, res: ServerResponse, ctx: W
     }
     return auth
   }
+  if (req.headers.origin !== undefined) {
+    const origin = canonicalOrigin(req.headers.origin)
+    const paired = canonicalOrigin(auth.device.origin)
+    if (origin && paired && origin === paired) applyDeviceCors(req, res, "/api/action", auth)
+  }
   if (!ctx.allowDeviceDecision) { ctx.json(res, 403, { error: "scope" }, NO_STORE); return }
   if (auth.device.access !== "decide") { ctx.json(res, 403, { error: "scope" }, NO_STORE); return }
+  let pairedOriginMatch = false
   if (req.headers.origin !== undefined) {
-    const authority = requestAuthority(req.headers, remote.remoteHosts, ctx.boundPort, ctx.listenHost, ctx.unixSocket)
-      ?? (typeof req.headers.host === "string" ? req.headers.host : undefined)
-    if (typeof req.headers.origin !== "string" || !authority) { ctx.empty(res, 403, NO_STORE); return }
     const origin = canonicalOrigin(req.headers.origin)
-    const httpsOrigin = authorityOrigin("https:", authority)
-    const httpOrigin = authorityOrigin("http:", authority)
-    if (!origin || !httpsOrigin || !httpOrigin) { ctx.empty(res, 403, NO_STORE); return }
-    if (origin === httpsOrigin) {
-      if (!secure(req, ctx, remote) && remote.allowHttpDecisions && !remote.remoteInvalid) { ctx.empty(res, 403, NO_STORE); return }
-    } else if (origin !== httpOrigin || secure(req, ctx, remote)) {
-      ctx.empty(res, 403, NO_STORE); return
+    const pairedOrigin = canonicalOrigin(auth.device.origin)
+    if (origin && pairedOrigin && origin === pairedOrigin) {
+      pairedOriginMatch = true
+    } else {
+      const authority = requestAuthority(req.headers, remote.remoteHosts, ctx.boundPort, ctx.listenHost, ctx.unixSocket)
+        ?? (typeof req.headers.host === "string" ? req.headers.host : undefined)
+      if (typeof req.headers.origin !== "string" || !authority) { ctx.empty(res, 403, NO_STORE); return }
+      const httpsOrigin = authorityOrigin("https:", authority)
+      const httpOrigin = authorityOrigin("http:", authority)
+      if (!origin || !httpsOrigin || !httpOrigin) { ctx.empty(res, 403, NO_STORE); return }
+      if (origin === httpsOrigin) {
+        if (!secure(req, ctx, remote) && remote.allowHttpDecisions && !remote.remoteInvalid) { ctx.empty(res, 403, NO_STORE); return }
+      } else if (origin !== httpOrigin || secure(req, ctx, remote)) {
+        ctx.empty(res, 403, NO_STORE); return
+      }
     }
   }
   const site = req.headers["sec-fetch-site"]
-  if (site !== undefined && site !== "same-origin" && site !== "none") { ctx.empty(res, 403, NO_STORE); return }
+  if (site !== undefined && site !== "same-origin" && site !== "none" && !(pairedOriginMatch && (site === "cross-site" || site === "same-site"))) {
+    ctx.empty(res, 403, NO_STORE); return
+  }
+  if (pairedOriginMatch) applyDeviceCors(req, res, "/api/action", auth)
   return auth
 }
 

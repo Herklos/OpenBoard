@@ -61,7 +61,7 @@ function instanceBody(raw: string) {
   assert.match(body.fingerprint, /^[0-9a-f]{64}$/)
   assert.equal(body.capabilities.pairing, true)
   assert.equal(body.capabilities.device_tokens, true)
-  assert.equal(body.capabilities.notifications, false)
+  assert.equal(body.capabilities.notifications, true)
   assert.equal(typeof body.capabilities.write, "boolean")
   assert.equal(typeof body.capabilities.remote_hosts, "boolean")
   assert.deepEqual(Object.keys(body.capabilities).sort(), ["decide", "device_tokens", "http_decisions", "notifications", "pairing", "remote_hosts", "write"])
