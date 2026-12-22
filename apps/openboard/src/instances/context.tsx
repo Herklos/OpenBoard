@@ -54,40 +54,54 @@ const emptyBoot: WebBoot = { token: "", redirectPath: null }
 export function InstanceProvider({ children }: { children: ReactNode }) {
   const [boot, setBoot] = useState<WebBoot>(emptyBoot)
   const [booted, setBooted] = useState(false)
+  const [tokensReady, setTokensReady] = useState(!nativeSecureTokens)
   const [registry, setRegistry] = useState<InstanceRegistry>(() => createRegistry(""))
   const [addOpen, setAddOpen] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
   const localVersionRef = useRef(APP_VERSION)
-  const legacyMigratedRef = useRef(!nativeSecureTokens)
+  const loadedRef = useRef<InstanceRegistry | null>(null)
 
   useLayoutEffect(() => {
     const next = bootWebSession()
     setBoot(next)
-    setBooted(true)
     const loaded = loadRegistry("")
     if (!next.token && loaded.activeId === "local") {
       loaded.items = loaded.items.map((item) => item.id === "local" ? { ...item, status: "expired", error: undefined } : item)
     }
+    loadedRef.current = loaded
     setRegistry(loaded)
-    if (!nativeSecureTokens) return
-    const hasLegacy = Object.values(loaded.tokens).some(Boolean)
-    legacyMigratedRef.current = !hasLegacy
-    const remoteIds = loaded.items.filter((item) => item.kind === "remote").map((item) => item.id)
-    if (remoteIds.length === 0 && !hasLegacy) return
-    let cancelled = false
-    void hydrateAndMigrateNativeTokens(loaded, tokenStore, () => {
-      legacyMigratedRef.current = true
-      setRegistry((prev) => {
-        saveRegistry(prev, undefined, { persistTokens: false })
-        return prev
-      })
-    }).then(({ tokens, migrated }) => {
-      if (migrated) legacyMigratedRef.current = true
-      if (cancelled || Object.keys(tokens).length === 0) return
-      setRegistry((prev) => ({ ...prev, tokens: { ...tokens, ...prev.tokens } }))
-    })
-    return () => { cancelled = true }
+    if (!nativeSecureTokens) {
+      setBooted(true)
+      setTokensReady(true)
+    }
   }, [])
+
+  useEffect(() => {
+    if (!nativeSecureTokens || tokensReady) return
+    const loaded = loadedRef.current
+    if (!loaded) return
+    let cancelled = false
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    const runHydrate = () => {
+      void hydrateAndMigrateNativeTokens(loaded, tokenStore, () => {
+        saveRegistry(loaded, undefined, { persistTokens: false })
+      }).then(({ tokens, failedIds }) => {
+        if (cancelled) return
+        if (failedIds.length > 0) {
+          retryTimer = setTimeout(runHydrate, 2_000)
+          return
+        }
+        setRegistry((prev) => ({ ...prev, tokens: { ...prev.tokens, ...tokens } }))
+        setTokensReady(true)
+        setBooted(true)
+      })
+    }
+    runHydrate()
+    return () => {
+      cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
+    }
+  }, [tokensReady, retryTick])
 
   const active = useMemo(
     () => registry.items.find((i) => i.id === registry.activeId) ?? registry.items[0]!,
@@ -105,7 +119,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         ...prev,
         items: prev.items.map((item) => item.id === targetId ? { ...item, ...patch } : item),
       }
-      if (persist) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
+      if (persist) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
       return next
     })
   }, [])
@@ -113,7 +127,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const switchInstance = useCallback((id: string) => {
     setRegistry((prev) => {
       const next = switchActiveInstance(prev, id)
-      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
+      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
       return next
     })
   }, [])
@@ -122,7 +136,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     if (nativeSecureTokens) await tokenStore.set(meta.id, token)
     setRegistry((prev) => {
       const next = addRemoteInstance(prev, meta, token)
-      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
+      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
       return next
     })
   }, [])
@@ -150,7 +164,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     }
     setRegistry((prev) => {
       const next = removeRemoteInstance(prev, id)
-      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
+      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
       return next
     })
     return { ok: true }
@@ -229,7 +243,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           return { ...failed, status: nextStatus, ...(errMsg ? { error: errMsg } : { error: undefined }) }
         })
         const next: InstanceRegistry = { ...prev, items }
-        if (changedEnded) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
+        if (changedEnded) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
         return next
       })
       if (!stopAuth(error) && nextDelay !== null) scheduleRetry(nextDelay)
@@ -263,7 +277,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           return { ...updated, status: nextStatus, error: undefined }
         })
         const next: InstanceRegistry = { ...prev, items }
-        if (targetKind === "remote") saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
+        if (targetKind === "remote") saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
         return next
       })
     }
@@ -332,7 +346,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       if (retryTimer) clearTimeout(retryTimer)
       ctrl.abort()
     }
-  }, [client, activeToken, active.id, active.baseUrl, active.kind, retryTick, updateInstance])
+  }, [tokensReady, client, activeToken, active.id, active.baseUrl, active.kind, retryTick, updateInstance])
 
   const value = useMemo<InstancesValue>(
     () => ({

@@ -235,3 +235,29 @@ test("pairLinkKey is stable across distinct object instances with identical para
   assert.equal(pairLinkKey(a), pairLinkKey(b))
   assert.equal(pairLinkKey(null), "")
 })
+
+test("hydrateAndMigrateNativeTokens reports SecureStore read failures for retry and prefers SecureStore over stale KV", async () => {
+  const { hydrateAndMigrateNativeTokens } = await import("../../../apps/openboard/src/auth/token-store-core.ts")
+  const { adapter } = memorySecureStore()
+  const tokenStore = createSecureTokenStore(adapter)
+  await tokenStore.set(remoteMeta.id, "obd_keychain_wins")
+
+  const loaded = { items: [remoteMeta], tokens: { [remoteMeta.id]: "obd_stale_kv" } }
+  let scrubbed = false
+  const res = await hydrateAndMigrateNativeTokens(loaded, tokenStore, () => { scrubbed = true })
+  assert.equal(res.migrated, true)
+  assert.deepEqual(res.failedIds, [])
+  assert.equal(res.tokens[remoteMeta.id], "obd_keychain_wins")
+  assert.equal(scrubbed, true)
+
+  const readFailStore = createSecureTokenStore({
+    getItemAsync: async () => { throw new Error("Keychain unavailable") },
+    setItemAsync: async () => {},
+    deleteItemAsync: async () => {},
+  })
+  let scrubbedOnReadFail = false
+  const failRes = await hydrateAndMigrateNativeTokens({ items: [remoteMeta], tokens: {} }, readFailStore, () => { scrubbedOnReadFail = true })
+  assert.equal(failRes.migrated, false)
+  assert.deepEqual(failRes.failedIds, [remoteMeta.id])
+  assert.equal(scrubbedOnReadFail, false)
+})
