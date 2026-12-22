@@ -55,6 +55,15 @@ export function built() {
 }
 export const tmp = () => mkdtempSync(join(tmpdir(), "openboard-t-"))
 
+let leaseRegistryDir: string | undefined
+export function shellLeaseRegistry(): string {
+  if (!leaseRegistryDir) {
+    leaseRegistryDir = mkdtempSync(join(tmpdir(), "openboard-lease-reg-"))
+    mkdirSync(join(leaseRegistryDir, "shells"), { mode: 0o700 })
+  }
+  return leaseRegistryDir
+}
+
 /** An installed project (openboard init) and a runner for the CLI from source. */
 export function tmpProject() {
   built()

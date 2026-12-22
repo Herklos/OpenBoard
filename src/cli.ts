@@ -50,7 +50,7 @@ import { missingModels } from "./models.ts"
 import { auditGit } from "./gitaudit.ts"
 import { openQuestionWarnings, routingStatusLines, runAnswerCli, runSettledCli } from "./routing/cli.ts"
 import { startWeb } from "./web/server.ts"
-import { runUp } from "./up.ts"
+import { runUp } from "./up.ts"; import { runPairCli } from "./web/remote/pair-cli.ts"
 import { familyOfAgent, independentFamilies } from "./plugin.ts"
 import { parse } from "yaml"
 import { boardRoot, gitBin, gitEnv } from "./root.ts"
@@ -124,6 +124,7 @@ const HELP = `openboard ${version}
   openboard inbox [--clear-rejected]
   openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--open]
                                         board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; --open opens the printed URL in the default browser; default port 0, host 127.0.0.1
+  openboard pair [--access read|decide] [--address <host[:port]>] [--json] [--no-wait]
   openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose | -v]
                                         start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|normal|verbose overrides .board/config.yaml observability.terminal (default normal)
 
@@ -149,7 +150,6 @@ function expiredLease(board: Board, r: BoardRecord, now: Date): string | undefin
 }
 
 const DEV_TREE_EDITS = "Edits to src/ reload the plugin and end the builder's session. Set roles.builder.isolation: worktree."
-
 function devTreeEdits(root: string): boolean {
   if (!devPluginEntry(root)) return false
   try {
@@ -587,8 +587,7 @@ Next:
       case "runner":
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         return await gesture(cmd, rest, root, boardDir, out, err)
-      case "web": {
-        if (!existsSync(configPath)) throw new InitError("no_project", projectError)
+      case "web": { if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         const webFlags = parseWebFlags(rest, flag, value, ["--open"])
         const pluginBuf = readFileSync(here("../dist/plugin.js"))
         warnPluginDrift(root, version, pluginBuf, err)
@@ -651,6 +650,7 @@ Next:
           plugin: pluginBuf,
         })
       }
+      case "pair": { if (!existsSync(configPath)) throw new InitError("no_project", projectError); return await runPairCli(rest, { root, out, err }) }
       case "board": {
         if (!existsSync(configPath)) throw new InitError("no_project", projectError)
         const known = new Set(["--kind", "--tag", "--role", "--json"])

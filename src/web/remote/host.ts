@@ -1,14 +1,15 @@
+import { createHash, timingSafeEqual } from "node:crypto"
 import type { IncomingMessage } from "node:http"
 import { dnsName, parseHostToken, type HostToken } from "./config.ts"
 
-const PROXY = ["x-real-ip", "forwarded", "via", "cf-connecting-ip", "true-client-ip", "fly-client-ip"]
+const PROXY = ["x-real-ip", "forwarded", "via", "cf-connecting-ip", "true-client-ip", "fly-client-ip", "x-openboard-proxy-token"]
 
 function isIpv4Loopback(host: string): boolean {
   const parts = host.split(".")
   return parts.length === 4 && parts[0] === "127" && parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255)
 }
 
-function isLoopbackAddr(addr: string): boolean {
+export function isLoopbackAddr(addr: string): boolean {
   return addr === "::1" || isIpv4Loopback(addr) || (addr.startsWith("::ffff:") && isIpv4Loopback(addr.slice(7)))
 }
 
@@ -147,6 +148,104 @@ function forwardedAuthorities(headers: IncomingMessage["headers"]): string[] | u
   const forwarded = forwardedHosts(headers.forwarded)
   if (!direct || !forwarded) return
   return [...direct, ...forwarded]
+}
+
+const PROTO = /^[A-Za-z0-9][A-Za-z0-9+.-]*$/
+
+function oneHttpsToken(value: string | string[] | undefined): boolean {
+  if (typeof value !== "string") return false
+  const token = value.trim()
+  return token.length > 0 && !token.includes(",") && PROTO.test(token) && token.toLowerCase() === "https"
+}
+
+function oneForwardedHttps(value: string | string[] | undefined): boolean {
+  if (typeof value !== "string") return false
+  const elements = splitDelim(value, ",")
+  if (!elements || elements.length !== 1 || !elements[0]!.trim()) return false
+  const pairs = splitDelim(elements[0]!, ";")
+  if (!pairs) return false
+  let proto: string | undefined
+  let saw = false
+  for (const pair of pairs) {
+    if (!pair.trim()) return false
+    const eq = pair.indexOf("=")
+    const key = eq > 0 ? pair.slice(0, eq).trim() : ""
+    const decoded = eq > 0 ? forwardedValue(pair.slice(eq + 1).trim()) : undefined
+    if (!TOKEN.test(key) || decoded === undefined) return false
+    saw = true
+    if (key.toLowerCase() !== "proto") continue
+    if (proto !== undefined || !decoded || !PROTO.test(decoded)) return false
+    proto = decoded.toLowerCase()
+  }
+  return saw && proto === "https"
+}
+
+function httpsProof(headers: IncomingMessage["headers"]): boolean {
+  const xRaw = headers["x-forwarded-proto"]
+  const fRaw = headers.forwarded
+  if (xRaw === undefined && fRaw === undefined) return false
+  if (xRaw !== undefined && !oneHttpsToken(xRaw)) return false
+  if (fRaw !== undefined && !oneForwardedHttps(fRaw)) return false
+  return true
+}
+
+function proxyPrefixed(headers: IncomingMessage["headers"]): boolean {
+  return Object.keys(headers).some((name) => name.startsWith("proxy-"))
+}
+
+function headerPresent(value: string | string[] | undefined): boolean {
+  if (typeof value === "string") return value.trim() !== ""
+  return Array.isArray(value) && value.some((item) => item.trim() !== "")
+}
+
+function forwardedHasFor(value: string | string[] | undefined): boolean {
+  if (typeof value !== "string") return false
+  const elements = splitDelim(value, ",")
+  if (!elements) return false
+  for (const element of elements) {
+    const pairs = splitDelim(element, ";")
+    if (!pairs) return false
+    for (const pair of pairs) {
+      const eq = pair.indexOf("=")
+      const key = eq > 0 ? pair.slice(0, eq).trim() : ""
+      if (key.toLowerCase() !== "for") continue
+      const decoded = forwardedValue(pair.slice(eq + 1).trim())
+      if (decoded) return true
+    }
+  }
+  return false
+}
+
+function hasClientForward(headers: IncomingMessage["headers"]): boolean {
+  return headerPresent(headers["x-forwarded-for"]) || headerPresent(headers["x-real-ip"]) || headerPresent(headers["tailscale-user-login"]) || forwardedHasFor(headers.forwarded)
+}
+
+function proxyAuthed(headers: IncomingMessage["headers"], proxyToken: string | undefined): boolean {
+  if (!proxyToken) return false
+  const raw = headers["x-openboard-proxy-token"]
+  if (typeof raw !== "string" || !raw) return false
+  return timingSafeEqual(createHash("sha256").update(proxyToken).digest(), createHash("sha256").update(raw).digest())
+}
+
+export function exchangeTransportOk(
+  headers: IncomingMessage["headers"],
+  bound: number,
+  bindHost: string,
+  remoteHosts: readonly string[],
+  remoteAddress: string | undefined,
+  unixSocket?: boolean,
+  proxyToken?: string,
+): boolean {
+  if (unixSocket) return true
+  if (remoteHosts.length === 0) return isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)
+  if (!proxyAuthed(headers, proxyToken)) return false
+  if (!remoteAddress || !isLoopbackAddr(remoteAddress)) return false
+  if (!isAllowedRequest(headers, bound, bindHost, remoteHosts, remoteAddress)) return false
+  const host = typeof headers.host === "string" ? headers.host : undefined
+  if (!matchesRemoteHost(host, remoteHosts)) return false
+  const forwarded = forwardedAuthorities(headers)
+  if (!forwarded || !forwarded.every((value) => matchesRemoteHost(value, remoteHosts))) return false
+  return httpsProof(headers) && hasClientForward(headers)
 }
 
 export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[], remoteAddress?: string): boolean {

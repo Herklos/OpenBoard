@@ -9,7 +9,7 @@ import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
 import { isAllowedRequest, isLocalRequest } from "../../src/web/remote/host.ts"
 import { loadInstanceIdentity } from "../../src/web/remote/instance.ts"
-import { built, tmp, tmpProject } from "../helpers.ts"
+import {  built, tmp, tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -59,7 +59,7 @@ function instanceBody(raw: string) {
   assert.equal(typeof body.id, "string")
   assert.ok(body.id.length > 0)
   assert.match(body.fingerprint, /^[0-9a-f]{64}$/)
-  assert.equal(body.capabilities.pairing, false)
+  assert.equal(body.capabilities.pairing, true)
   assert.equal(body.capabilities.device_tokens, false)
   assert.equal(body.capabilities.notifications, false)
   assert.equal(typeof body.capabilities.write, "boolean")
@@ -108,7 +108,7 @@ const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promi
 async function serve(root: string, write = true, warn?: (line: string) => void) {
   const stateDir = mkdtempSync(join(TMP, "openboard-state-"))
   try {
-    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write, version: VERSION, stateDir, warn })
+    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write, version: VERSION, stateDir, warn, registryParent: shellLeaseRegistry() })
     return { stateDir, ...web, async close() { try { await web.close() } finally { rmSync(stateDir, { recursive: true, force: true }) } } }
   } catch (error) {
     rmSync(stateDir, { recursive: true, force: true })
@@ -312,7 +312,7 @@ test("SSE write false stays on hello, reset, changed, and chat changed", async (
   const original = readFileSync(cfg, "utf8")
   writeFileSync(cfg, original + `\nremote:\n  hosts:\n    - "remote.example"\n`)
   const web = await serve(p.dir)
-  const quiet = await serve(p.dir, false)
+  const quiet = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: false, version: VERSION, stateDir: web.stateDir, registryParent: shellLeaseRegistry() })
   const streams: Array<{ close: () => void }> = []
   try {
     const remote = await openStream(web.port, { ...auth(web.token), host: "remote.example" })

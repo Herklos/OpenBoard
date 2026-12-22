@@ -21,7 +21,7 @@ export type InstanceInfo = {
   capabilities: InstanceCapabilities
 }
 
-function canonical(path: string): string {
+export function canonical(path: string): string {
   const abs = resolve(path)
   let end = abs.length
   const missing: string[] = []
@@ -146,6 +146,14 @@ function assertOutside(stateDir: string, root: string): void {
   for (const wt of linkedWorktreeRoots(gits)) {
     if (contained(stateDir, wt)) throw new Error("Refusing an instance state directory inside a linked worktree.")
   }
+  let cur = stateDir
+  while (true) {
+    if (basename(cur) === ".board") throw new Error("Refusing an instance state directory inside .board/.")
+    if (existsSync(join(cur, ".git"))) throw new Error("Refusing an instance state directory inside a Git checkout.")
+    const parent = dirname(cur)
+    if (parent === cur) break
+    cur = parent
+  }
 }
 
 export function resolveInstanceStateDir(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): string {
@@ -173,13 +181,15 @@ export function isTrustedAncestorUid(uid: number, me = process.getuid?.(), rootU
   return uid === 0 || me === undefined || uid === me || (rootUid === 65534 && uid === 65534)
 }
 
-function owned(uid: number): boolean {
+export function owned(uid: number): boolean {
   const me = process.getuid?.()
   return me === undefined || uid === me
 }
 
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
 const PRIVATE_DIR = "Refusing an instance state directory other users can access."
+let missingStateGuard: ((dir: string, create: () => boolean) => boolean) | undefined
+export function onMissingStateDir(guard: (dir: string, create: () => boolean) => boolean): void { missingStateGuard = guard }
 
 function assertSafeAncestors(dir: string): void {
   const chain: string[] = []
@@ -202,7 +212,7 @@ function assertSafeAncestors(dir: string): void {
   }
 }
 
-function assertPublishDir(dir: string, dirFd: number, root: string): void {
+export function assertPublishDir(dir: string, dirFd: number, root: string): void {
   assertSafeAncestors(dir)
   assertHeld(dir, dirFd, root)
   if (realpathSync(dir) !== dir) throw new Error(PRIVATE_DIR)
@@ -239,13 +249,13 @@ function ensurePrivateDir(dir: string): boolean {
   return created
 }
 
-function openStateDir(dir: string): number {
+export function openStateDir(dir: string): number {
   let fd: number
   try {
     fd = openSync(dir, DIR_FLAGS)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-    const created = ensurePrivateDir(dir)
+    const created = missingStateGuard ? missingStateGuard(dir, () => ensurePrivateDir(dir)) : ensurePrivateDir(dir)
     assertSafeAncestors(dir)
     fd = openSync(dir, DIR_FLAGS)
     const st = fstatSync(fd)
@@ -257,7 +267,7 @@ function openStateDir(dir: string): number {
   return fd
 }
 
-function assertHeld(dir: string, fd: number, root: string): void {
+export function assertHeld(dir: string, fd: number, root: string): void {
   const st = fstatSync(fd)
   const lst = lstatSync(dir)
   if (!st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0 || !lst.isDirectory() || lst.dev !== st.dev || lst.ino !== st.ino)
@@ -329,7 +339,7 @@ function versionOf(override?: string): string {
   return packageVersion || "dev"
 }
 
-export function instancePayload(opts: { root: string; version?: string; write: boolean; remoteHosts: readonly string[]; identity: { id: string; fingerprint: string } }): InstanceInfo {
+export function instancePayload(opts: { root: string; version?: string; write: boolean; remoteHosts: readonly string[]; identity: { id: string; fingerprint: string }; pairingReady?: boolean }): InstanceInfo {
   return {
     id: opts.identity.id,
     name: basename(canonical(opts.root)),
@@ -338,7 +348,7 @@ export function instancePayload(opts: { root: string; version?: string; write: b
     capabilities: {
       write: opts.write,
       remote_hosts: opts.remoteHosts.length > 0,
-      pairing: false,
+      pairing: opts.pairingReady ?? true,
       device_tokens: false,
       notifications: false,
     },

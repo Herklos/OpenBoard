@@ -8,7 +8,7 @@ import { boardRoot, isLinkedWorktree } from "./root.ts"
 
 export const LOG_FORMAT = 1
 export const PLUGIN_PATH = ".opencode/plugins/openboard.js"
-const DEV_ENTRY = ".opencode/plugins/board.ts"
+export const DEV_ENTRY = ".opencode/plugins/board.ts"
 
 export function devPluginEntry(root: string): boolean {
   const file = join(root, DEV_ENTRY)

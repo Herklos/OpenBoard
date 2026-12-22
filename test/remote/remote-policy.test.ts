@@ -15,7 +15,7 @@ import { Board } from "../../src/store.ts"
 import { loadRemoteHosts, parseRemote } from "../../src/web/remote/config.ts"
 import { isAllowedRequest, isLocalRequest } from "../../src/web/remote/host.ts"
 import { isTrustedAncestorUid, loadInstanceIdentity, resolveInstanceStateDir } from "../../src/web/remote/instance.ts"
-import { built, ROOT, tmpProject } from "../helpers.ts"
+import {  built, ROOT, tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -80,7 +80,7 @@ const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promi
 async function serve(root: string, warn?: (line: string) => void) {
   const stateDir = mkdtempSync(join(TMP, "openboard-state-"))
   try {
-    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, warn })
+    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, warn, registryParent: shellLeaseRegistry() })
     return { stateDir, ...web, async close() { try { await web.close() } finally { rmSync(stateDir, { recursive: true, force: true }) } } }
   } catch (error) {
     rmSync(stateDir, { recursive: true, force: true })
@@ -237,6 +237,7 @@ test("a paused opener still applies a config reload before it finishes", async (
         status = (await post(port, "/api/chat", { ...auth(token), origin }, JSON.stringify({ text: "hello" }))).status
       } finally { release() }
     },
+    registryParent: shellLeaseRegistry(),
   })
   try {
     const web = await pending
@@ -481,11 +482,13 @@ test("a stateDir inside a linked worktree is refused", () => {
   const base = mkdtempSync(join(TMP, "openboard-wt-"))
   const main = join(base, "main")
   const wt = join(base, "wt")
-  mkdirSync(main)
+  mkdirSync(main, { mode: 0o700 })
   const git = (args: string[]) => spawnSync("git", args, { cwd: main, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } })
   assert.equal(git(["init", "-q"]).status, 0)
   assert.equal(git(["commit", "--allow-empty", "-qm", "init"]).status, 0)
   assert.equal(git(["worktree", "add", "-q", wt, "HEAD"]).status, 0)
+  chmodSync(main, 0o700)
+  chmodSync(wt, 0o700)
   assert.throws(() => resolveInstanceStateDir(main, { stateDir: join(wt, "state") }), /linked worktree/)
   assert.throws(() => resolveInstanceStateDir(wt, { stateDir: join(main, "state") }))
   assert.throws(() => resolveInstanceStateDir(wt, { stateDir: join(main, ".board", "state") }))

@@ -8,7 +8,7 @@ import { basename, join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../../src/config.ts"
 import { loadInstanceIdentity, resolveInstanceStateDir } from "../../src/web/remote/instance.ts"
-import { built, tmp, tmpProject } from "../helpers.ts"
+import {  built, tmp, tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -78,7 +78,7 @@ async function project(hosts?: string[]) {
   }
   const stateDir = freshState()
   try {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: VERSION, stateDir })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: VERSION, stateDir, registryParent: shellLeaseRegistry() })
     return { dir: p.dir, stateDir, ...web }
   } catch (error) {
     dropState(stateDir)
@@ -89,7 +89,7 @@ async function project(hosts?: string[]) {
 async function serve(root: string) {
   const stateDir = freshState()
   try {
-    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir })
+    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, registryParent: shellLeaseRegistry() })
     return { stateDir, ...web }
   } catch (error) {
     dropState(stateDir)
@@ -148,7 +148,7 @@ function instanceBody(raw: string) {
   assert.equal(typeof body.id, "string")
   assert.ok(body.id.length > 0)
   assert.match(body.fingerprint, /^[0-9a-f]{64}$/)
-  assert.equal(body.capabilities.pairing, false)
+  assert.equal(body.capabilities.pairing, true)
   assert.equal(body.capabilities.device_tokens, false)
   assert.equal(body.capabilities.notifications, false)
   assert.equal(typeof body.capabilities.write, "boolean")
@@ -177,7 +177,7 @@ test("GET /api/instance requires a bearer token and describes this board", async
     const root = web.dir
     await web.close()
     web = { ...web, close: async () => {} }
-    const again = await startWeb({ root, host: "127.0.0.1", port: 0, version: VERSION, stateDir: web.stateDir })
+    const again = await startWeb({ root, host: "127.0.0.1", port: 0, version: VERSION, stateDir: web.stateDir, registryParent: shellLeaseRegistry() })
     try {
       const second = instanceBody((await call(again.port, "/api/instance", auth(again.token))).body)
       assert.equal(second.id, body.id)
@@ -208,7 +208,7 @@ test("a stateDir inside .board is refused and writes nothing", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
   const stateDir = join(p.dir, ".board", "remote-state")
-  const opened = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, stateDir })
+  const opened = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, stateDir, registryParent: shellLeaseRegistry() })
   try {
     assert.equal((await call(opened.port, "/")).status, 200)
     const before = tree(p.dir)

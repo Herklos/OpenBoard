@@ -89,6 +89,16 @@ test("the agent shell receives only its own command, apostrophes and newline inc
   assert.equal(readFileSync(out, "utf8"), `-c\n${command}`)
 })
 
+test("wrapShell drops OPENBOARD_PROXY_TOKEN even when every variable is allowed", () => {
+  const wrapped = wrapShell("printf '%s' \"$OPENBOARD_PROXY_TOKEN\"", "/bin/sh", [], process.platform, [], { env_allow: ["*"] })
+  assert.match(wrapped, /unset OPENBOARD_PROXY_TOKEN/)
+  if (!sandboxUsable()) return
+  const dir = mkdtempSync(join(tmpdir(), "ob-proxy-"))
+  const r = spawnSync("/bin/sh", ["-c", wrapped], { cwd: dir, encoding: "utf8", env: { ...process.env, OPENBOARD_PROXY_TOKEN: "sekret", ...sandboxEnv([], process.platform, [], { env_allow: ["*"] }) } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout, "")
+})
+
 test("the wrapper makes the protected paths read-only, drops the PID namespace and quotes the command", () => {
   const dir = mkdtempSync(join(tmpdir(), "ob-"))
   mkdirSync(join(dir, ".board"))

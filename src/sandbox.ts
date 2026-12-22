@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process"
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs"
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path"; import { acquireShellLease, createShellLeaseTracker, openboardProtectedDirs, recordActiveShell } from "./web/remote/pair-runtime.ts"
+export { acquireShellLease, createShellLeaseTracker, recordActiveShell }
 
 export type Rule = { action: string; resource: string; effect: "allow" | "deny" | "ask" }
 
@@ -26,22 +27,18 @@ export function sandboxStatus(sb: SandboxOptions = {}): "off" | "on" | "unavaila
   }
   return ok ? "on" : "unavailable"
 }
-
 /** opencode's own config, data and state directories for this environment. */
 export function opencodeDirs(env: NodeJS.ProcessEnv): string[] {
   const home = env.HOME ?? "/nonexistent"
   const dir = (xdg: string | undefined, fallback: string) => join(xdg && isAbsolute(xdg) ? xdg : join(home, fallback), "opencode")
   return [dir(env.XDG_CONFIG_HOME, ".config"), dir(env.XDG_DATA_HOME, ".local/share"), dir(env.XDG_STATE_HOME, ".local/state")]
 }
+export const openboardStateDir = (env: NodeJS.ProcessEnv): string => join(env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : join(env.HOME ?? "/nonexistent", ".local/state"), "openboard")
 
-/**
- * Paths an agent shell must not read. One list: opencode's directories (absolute XDG or the HOME default),
- * ssh, gnupg, cloud and kube credentials, gh, docker, netrc, npm and pypi tokens, and macOS keychains.
- */
-export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.platform): string[] {
+export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.platform, registry?: { strict?: boolean; parent?: string }): string[] {
   const home = env.HOME ?? "/nonexistent"
   const paths = [
-    ...opencodeDirs(env),
+    ...opencodeDirs(env), ...openboardProtectedDirs(env, false, undefined, registry),
     join(home, ".ssh"),
     join(home, ".gnupg"),
     join(home, ".aws"),
@@ -60,12 +57,13 @@ export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.p
 const expandHome = (path: string, env: NodeJS.ProcessEnv) =>
   path === "~" || path.startsWith("~/") ? join(env.HOME ?? "/nonexistent", path.slice(2)) : path
 
-/** Credential paths plus config extras, minus any list entry that an explicit allow_read sits on or under. */
-export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: string[] = [], platform = process.platform): { active: string[]; removed: string[] } {
+export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: string[] = [], platform = process.platform, registry?: { strict?: boolean; parent?: string }): { active: string[]; removed: string[] } {
   const allowAbs = allow.map((p) => resolve(expandHome(p, env)))
-  const listed = [...credentialReadPaths(env, platform), ...extra.map((p) => resolve(expandHome(p, env)))]
+  const mandatory = openboardProtectedDirs(env, false, undefined, registry)
+  const listed = [...new Set([...credentialReadPaths(env, platform), ...mandatory, ...extra.map((p) => resolve(expandHome(p, env)))])]
   const removed: string[] = []
   const active = listed.filter((path) => {
+    if (mandatory.includes(path)) return true
     const hit = allowAbs.some((a) => a === path || a.startsWith(path + sep))
     if (hit) removed.push(path)
     return !hit
@@ -74,10 +72,10 @@ export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: 
 }
 
 /** Directories and files an agent's shell and file tools must not write. */
-export function protectedPaths(root: string, env: NodeJS.ProcessEnv): string[] {
-  const opencode = opencodeDirs(env)
+export function protectedPaths(root: string, env: NodeJS.ProcessEnv, registry?: { strict?: boolean; parent?: string }): string[] {
+  const opencode = opencodeDirs(env), obDirs = openboardProtectedDirs(env, true, undefined, registry)
   for (const d of opencode) mkdirSync(d, { recursive: true })
-  return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...opencode]
+  return [join(root, ".board"), join(root, ".opencode"), join(root, "opencode.jsonc"), join(root, "opencode.json"), ...opencode, ...obDirs]
 }
 
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
@@ -119,7 +117,7 @@ export function seatbeltProfile(protectedPaths: string[], denyRead: string[] = [
 }
 
 /** POSIX unset of OPENCODE and OPENCODE_*. No apostrophe: one single-quoted script for bash, dash, zsh and fish. */
-const stripOpencode = `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); `
+const stripOpencode = `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); unset OPENBOARD_PROXY_TOKEN; `
 
 // SHELLOPTS and BASHOPTS are read-only in bash; OB_SB_* are read by the wrapper after the unset.
 export const ENV_ALLOW = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "PWD", "SHLVL", "HOSTNAME", "TERM", "COLORTERM", "NO_COLOR", "FORCE_COLOR", "LANG", "LANGUAGE", "LC_*", "TZ", "TMPDIR", "TMP", "TEMP", "EDITOR", "VISUAL", "PAGER", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CI", "SHELLOPTS", "BASHOPTS", "OB_SB_PROFILE", "OB_SB_ARGS", "GIT_AUTHOR_*", "GIT_COMMITTER_*", "NVM_DIR", "VOLTA_HOME", "CARGO_HOME", "RUSTUP_HOME", "GOPATH", "GOROOT", "HOMEBREW_PREFIX"]
@@ -130,6 +128,10 @@ function stripUnlisted(extra: string[] = []): string {
   if (extra.includes("*")) return ""
   const alt = [...ENV_ALLOW, ...extra].map((name) => name.endsWith("*") ? `${name.slice(0, -1)}[A-Za-z0-9_]*` : name).join("|")
   return `eval $(env | sed -nE -e "/^((${alt}))=/d" -e "s/^([A-Za-z_][A-Za-z0-9_]*)=.*/unset \\1;/p"); `
+}
+
+export function effectiveSandboxDirs(dirs: readonly string[], platform = process.platform): string[] {
+  return platform === "darwin" ? [...dirs] : dirs.filter((dir) => existsSync(dir))
 }
 
 function readMaskArgs(paths: string[]): string[] {

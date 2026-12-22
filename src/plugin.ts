@@ -1,6 +1,3 @@
-// OpenBoard server plugin for opencode V2. Thin glue around the engine, which holds every rule and is tested with
-// Node alone. Facts this file relies on were checked against a live opencode 2.5.1, 2.5.0 and 2.4.6 (spikes/REPORT.md, VERIFIED_OPENCODE in src/versions.ts).
-// It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -23,12 +20,13 @@ import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
-import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { confineReadEffect, createShellLeaseTracker, effectiveSandboxDirs, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { guardReadFailure } from "./stall/read-hook.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
 import { gitWriteRoots } from "./worktree.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
+import { writePluginSandbox } from "./web/remote/plugin-sandbox.ts"
 import { reconcileForms } from "./forms.ts"
 import { Presence } from "./presence.ts"
 import { drainInbox, summaryOf, watchInbox } from "./inbox.ts"
@@ -177,7 +175,7 @@ export default {
       bindStatus(snapshot, facts)
       return snapshot
     }
-    const guarded = protectedPaths(root, process.env)
+    const guarded = () => protectedPaths(root, process.env)
     const readRules = () => readDenies(process.env, config().sandbox.deny_read, config().sandbox.allow_read)
 
     const sandbox = sandboxStatus(config().sandbox)
@@ -573,10 +571,12 @@ export default {
 
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     const toolStarts = new Map<string, { at: number; target?: string }>()
-    const guardsFor = (sid: string) => {
+    const shellLeases = createShellLeaseTracker()
+    const guardsFor = (sid: string, strict = false) => {
       const base = fileRoot(sid)
-      if (base === root || base === principal) return guarded
-      return [...guarded, join(base, ".board"), join(base, ".opencode")]
+      const paths = strict ? protectedPaths(root, process.env, { strict: true }) : guarded()
+      if (base === root || base === principal) return paths
+      return [...paths, join(base, ".board"), join(base, ".opencode")]
     }
     await ctx.tool.hook("execute.before", (e: any) => {
       const sid = String(e.sessionID ?? "")
@@ -601,6 +601,7 @@ export default {
     })
     await ctx.tool.hook("execute.after", (e: any) => {
       const sid = String(e.sessionID ?? "")
+      if (e.tool === "bash" || e.tool === "shell") shellLeases.release(e)
       const runner = locationRunner()
       if (!runner || typeof e.tool !== "string" || e.tool.startsWith("board_")) return
       const key = typeof e.id === "string" && e.id ? e.id : `${sid}\0${e.tool}`
@@ -613,19 +614,26 @@ export default {
       const sb = config().sandbox
       if (sandbox === "unavailable" || (sandbox === "on" && sandboxStatus(sb) === "unavailable")) throw noSandbox()
       if (sandbox === "off") return
+      e.env.OPENBOARD_PROXY_TOKEN = undefined
       for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
       const sid = String(e.sessionID ?? "")
       const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
-      const reads = readRules()
-      const boxed = tree
-        ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree), sb)
-        : sandboxEnv(guarded, process.platform, reads.active, sb)
-      for (const [k, v] of Object.entries(boxed)) e.env[k] = v
-      e.command = wrapShell(command, e.shell || "/bin/bash", guarded, process.platform, reads.active, sb)
+      const held = shellLeases.acquire(e, () => {
+        const reads = readDenies(process.env, config().sandbox.deny_read, config().sandbox.allow_read, process.platform, { strict: true })
+        const dirs = effectiveSandboxDirs(protectedPaths(root, process.env, { strict: true }))
+        const denied = effectiveSandboxDirs(reads.active)
+        const boxed = tree
+          ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid, true), process.platform, denied, dirname(tree), sb)
+          : sandboxEnv(dirs, process.platform, denied, sb)
+        return { protectedDirs: dirs, readDeniedDirs: denied, value: { boxed, wrapped: wrapShell(command, e.shell || "/bin/bash", dirs, process.platform, denied, sb) } }
+      })
+      for (const [k, v] of Object.entries(held.boxed)) e.env[k] = v
+      e.command = held.wrapped
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)
     })
+    try { writePluginSandbox(root) } catch { /* pairing stays closed until a marker exists */ }
     const FILE = new Set(["edit", "write", "patch", "apply_patch", "multiedit"])
     await ctx.permission.hook("evaluate", async (e: any) => {
       const sid = String(e.sessionID ?? "")
