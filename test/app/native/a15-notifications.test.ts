@@ -161,7 +161,7 @@ test("poller aborts in-flight fetch on stop() and cursor persists monotonically 
   setNotificationStorage(kv)
   const { getInstanceNotificationCursor, setInstanceNotificationCursor } = await import("../../../apps/openboard/src/notifications/policy.ts")
 
-  assert.equal(getInstanceNotificationCursor("inst-persist"), 0)
+  assert.equal(getInstanceNotificationCursor("inst-persist"), null)
   setInstanceNotificationCursor("inst-persist", 25)
   assert.equal(getInstanceNotificationCursor("inst-persist"), 25)
   setInstanceNotificationCursor("inst-persist", 10)
@@ -191,4 +191,66 @@ test("poller aborts in-flight fetch on stop() and cursor persists monotonically 
   poller.stop()
   await pending
   assert.equal(aborted, true)
+})
+
+test("cold start seeds cursor via tier 0 without replaying history, tier 0 advances cursor, and has_more paginates", async () => {
+  const calls: string[] = []
+  const responses: NotificationsPayload[] = [
+    makePayload({ tier: 0, cursor: 50, items: [] }),
+    makePayload({
+      tier: 2,
+      cursor: 51,
+      has_more: true,
+      counts: { needs_you: 1, problems: 0, total: 1 },
+      items: [{ seq: 51, ts: "2026-12-22T12:05:00Z", tier: 1, kind: "approval_needed", category: "needs_you" }],
+    }),
+    makePayload({
+      tier: 2,
+      cursor: 52,
+      has_more: false,
+      counts: { needs_you: 0, problems: 1, total: 1 },
+      items: [{ seq: 52, ts: "2026-12-22T12:06:00Z", tier: 2, kind: "card_blocked", category: "problem" }],
+    }),
+    makePayload({ tier: 0, cursor: 70, items: [] }),
+  ]
+  let idx = 0
+  const client = createApiClient({
+    baseUrl: "https://mac.tail.ts.net",
+    token: "obd_test",
+    fetch: async (input) => {
+      calls.push(String(input))
+      const body = responses[Math.min(idx++, responses.length - 1)]!
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
+    },
+  })
+
+  const sent: LocalNotificationEvent[] = []
+  const persisted: number[] = []
+  let tier: NotificationTier = 2
+  const poller = createNotificationPoller({
+    instanceId: "inst-cold",
+    client,
+    getTier: () => tier,
+    dispatcher: { relayEnabled: false, dispatch: (ev) => { sent.push(ev) } },
+    initialCursor: null,
+    onCursorChange: (c) => { persisted.push(c) },
+  })
+
+  // Cold start seeds cursor via tier=0 and dispatches 0 historical events
+  await poller.pollOnce()
+  assert.match(calls[0]!, /tier=0/)
+  assert.equal(poller.getCursor(), 50)
+  assert.equal(sent.length, 0)
+
+  // Next poll drains has_more across both pages (51 and 52)
+  await poller.pollOnce()
+  assert.equal(poller.getCursor(), 52)
+  assert.deepEqual(sent.map((e) => e.seq), [51, 52])
+
+  // Tier 0 still advances cursor to 70 without dispatching
+  tier = 0
+  await poller.pollOnce()
+  assert.equal(poller.getCursor(), 70)
+  assert.equal(sent.length, 2)
+  assert.deepEqual(persisted, [50, 51, 52, 70])
 })

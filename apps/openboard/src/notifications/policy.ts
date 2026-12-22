@@ -146,15 +146,16 @@ function readCursorMap(): Record<string, number> {
   }
 }
 
-export function getInstanceNotificationCursor(instanceId: string): number {
-  return readCursorMap()[instanceId] ?? 0
+export function getInstanceNotificationCursor(instanceId: string): number | null {
+  const val = readCursorMap()[instanceId]
+  return typeof val === "number" ? val : null
 }
 
 export function setInstanceNotificationCursor(instanceId: string, cursor: number): void {
   if (!storageRef || !Number.isSafeInteger(cursor) || cursor < 0) return
   const map = readCursorMap()
-  const prev = map[instanceId] ?? 0
-  if (cursor <= prev) return
+  const prev = map[instanceId]
+  if (prev !== undefined && cursor <= prev) return
   map[instanceId] = cursor
   try {
     storageRef.setItem(CURSOR_STORAGE_KEY, JSON.stringify(map))

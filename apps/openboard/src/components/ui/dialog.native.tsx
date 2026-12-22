@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native"
+import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { computeSheetInsets } from "../../native/safe-area"
 import { MIN_TOUCH_TARGET } from "../../native/touch-target"
@@ -85,29 +85,27 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
               <View style={{ width: 36, height: 4, borderRadius: 2, backgroundColor: theme.colors.borderStrong }} />
             </View>
           ) : null}
-          {isDrawer ? null : (
-            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: title ? 12 : 0 }}>
-              {title ? (
-                <Text accessibilityRole="header" style={{ flex: 1, color: theme.colors.ink, fontSize: theme.typography.card.fontSize, lineHeight: theme.typography.card.lineHeight, fontWeight: "600" }}>
-                  {title}
-                </Text>
-              ) : (
-                <View style={{ flex: 1 }} />
-              )}
-              <Button
-                variant="ghost"
-                size="sm"
-                accessibilityLabel="Close"
-                onPress={onClose}
-                style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
-              >
-                Close
-              </Button>
-            </View>
-          )}
-          <ScrollView keyboardShouldPersistTaps="handled">
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: title && !isDrawer ? 12 : 4 }}>
+            {title && !isDrawer ? (
+              <Text accessibilityRole="header" style={{ flex: 1, color: theme.colors.ink, fontSize: theme.typography.card.fontSize, lineHeight: theme.typography.card.lineHeight, fontWeight: "600" }}>
+                {title}
+              </Text>
+            ) : (
+              <View style={{ flex: 1 }} />
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              accessibilityLabel="Close"
+              onPress={onClose}
+              style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET }}
+            >
+              Close
+            </Button>
+          </View>
+          <View style={{ flexShrink: 1 }}>
             {children}
-          </ScrollView>
+          </View>
         </View>
       </KeyboardAvoidingView>
     </Modal>

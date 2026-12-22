@@ -22,7 +22,7 @@ export type NotificationPollerOptions = {
   getTier: () => NotificationTier
   dispatcher: LocalNotificationDispatcher
   intervalMs?: number
-  initialCursor?: number
+  initialCursor?: number | null
   onCursorChange?: (cursor: number) => void
 }
 
@@ -34,8 +34,11 @@ export type NotificationPoller = {
   readonly relayEnabled: false
 }
 
+const MAX_PAGES_PER_POLL = 5
+
 export function createNotificationPoller(options: NotificationPollerOptions): NotificationPoller {
-  let cursor = options.initialCursor ?? 0
+  let seeded = typeof options.initialCursor === "number"
+  let cursor = typeof options.initialCursor === "number" ? options.initialCursor : 0
   let timer: ReturnType<typeof setInterval> | null = null
   let activeController: AbortController | null = null
   let inFlight = false
@@ -46,40 +49,65 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
 
   const pollOnce = async (): Promise<NotificationsPayload | null> => {
     if (stopped || inFlight) return null
-    const tier = options.getTier()
-    if (tier === 0) {
-      await options.dispatcher.setBadgeCount?.(0)
-      return null
-    }
     inFlight = true
     const controller = new AbortController()
     activeController = controller
     try {
-      const prevCursor = cursor
-      const payload = await options.client.getNotifications({ since: prevCursor, tier, signal: controller.signal })
-      if (stopped || controller.signal.aborted || payload.error) return null
-      const board = payload.board || resolveBoardName()
-      const items = Array.isArray(payload.items) ? payload.items : []
-      const batchSeen = new Set<number>()
-      let nextCursor = prevCursor
-      for (const raw of items) {
-        const clean = sanitizeNotificationItem(raw)
-        if (!clean || clean.seq <= prevCursor || batchSeen.has(clean.seq)) continue
-        batchSeen.add(clean.seq)
-        if (clean.seq > nextCursor) nextCursor = clean.seq
-        const event = buildLocalNotification(options.instanceId, board, clean, tier)
-        if (event) await options.dispatcher.dispatch(event)
+      const requestedTier = options.getTier()
+      if (!seeded || requestedTier === 0) {
+        const payload = await options.client.getNotifications({ since: cursor, tier: 0, signal: controller.signal })
+        if (stopped || controller.signal.aborted || payload.error) return null
+        seeded = true
+        if (typeof payload.cursor === "number" && payload.cursor > cursor) {
+          cursor = payload.cursor
+          options.onCursorChange?.(cursor)
+        } else if (cursor === 0) {
+          options.onCursorChange?.(0)
+        }
+        await options.dispatcher.setBadgeCount?.(0)
+        return payload
       }
-      if (typeof payload.cursor === "number" && payload.cursor > nextCursor) {
-        nextCursor = payload.cursor
+
+      let lastPayload: NotificationsPayload | null = null
+      let dispatchedInPoll = 0
+      for (let page = 0; page < MAX_PAGES_PER_POLL; page++) {
+        if (stopped || controller.signal.aborted) return lastPayload
+        const prevCursor = cursor
+        const payload = await options.client.getNotifications({
+          since: prevCursor,
+          tier: requestedTier,
+          signal: controller.signal,
+        })
+        if (stopped || controller.signal.aborted || payload.error) return lastPayload
+        lastPayload = payload
+        const board = payload.board || resolveBoardName()
+        const items = Array.isArray(payload.items) ? payload.items : []
+        const batchSeen = new Set<number>()
+        let nextCursor = prevCursor
+        for (const raw of items) {
+          const clean = sanitizeNotificationItem(raw)
+          if (!clean || clean.seq <= prevCursor || batchSeen.has(clean.seq)) continue
+          batchSeen.add(clean.seq)
+          if (clean.seq > nextCursor) nextCursor = clean.seq
+          const event = buildLocalNotification(options.instanceId, board, clean, requestedTier)
+          if (event) {
+            dispatchedInPoll += 1
+            await options.dispatcher.dispatch(event)
+          }
+        }
+        if (typeof payload.cursor === "number" && payload.cursor > nextCursor) {
+          nextCursor = payload.cursor
+        }
+        if (nextCursor > cursor) {
+          cursor = nextCursor
+          options.onCursorChange?.(cursor)
+        }
+        if (!payload.has_more || nextCursor <= prevCursor) break
       }
-      if (nextCursor > cursor) {
-        cursor = nextCursor
-        options.onCursorChange?.(cursor)
+      if (lastPayload) {
+        await options.dispatcher.setBadgeCount?.(dispatchedInPoll)
       }
-      const badge = typeof payload.counts?.total === "number" ? payload.counts.total : 0
-      await options.dispatcher.setBadgeCount?.(badge)
-      return payload
+      return lastPayload
     } catch {
       return null
     } finally {
