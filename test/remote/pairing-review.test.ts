@@ -201,16 +201,16 @@ test("exchange accepts direct local and trusted HTTPS proxy paths, and rejects e
     const forwarded = await post(port, "/api/pair/exchange", { host: remote, forwarded: "proto=https;for=203.0.113.8", "x-openboard-proxy-token": PROXY }, bodyFor(fwdCode))
     assert.equal(forwarded.status, 200, forwarded.body)
 
-    const plain = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "http" }, bodyFor("2222-2222"))
+    const plain = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "http", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY }, bodyFor("2222-2222"))
     assert.equal(plain.status, 403)
     assert.equal(JSON.parse(plain.body).error, "tls_required")
     assert.equal(plain.headers["cache-control"], "no-store")
 
-    const missing = await post(port, "/api/pair/exchange", { host: remote }, bodyFor("2222-2222"))
+    const missing = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY }, bodyFor("2222-2222"))
     assert.equal(missing.status, 403)
     assert.equal(JSON.parse(missing.body).error, "tls_required")
 
-    const conflict = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "http, https" }, bodyFor("2222-2222"))
+    const conflict = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "http, https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY }, bodyFor("2222-2222"))
     assert.equal(conflict.status, 403)
     assert.equal(JSON.parse(conflict.body).error, "tls_required")
 

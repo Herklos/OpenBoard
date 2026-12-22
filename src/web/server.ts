@@ -211,8 +211,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
   const write = Boolean(options.write)
-  const accepted: number[] = []; const pairing = new PairingManager({ root, stateDir: options.stateDir }); let pairSockError: string | undefined; try { ensurePairingStateDir(root, { stateDir: options.stateDir, registryParent: options.registryParent }) } catch (err) { pairSockError = err instanceof Error ? err.message : String(err); options.warn?.(pairSockError) } if (!pairSockError) bindBoardStateDir(root, { stateDir: options.stateDir, runtimeId: pairing.ownerId })
-  const pingMs = options.pingMs ?? PING_MS
+  const accepted: number[] = []; const pairing = new PairingManager({ root, stateDir: options.stateDir }); let pairSockError: string | undefined; let pairSock: { close: () => Promise<void>; error?: string; socketPath?: string } | undefined; try { ensurePairingStateDir(root, { stateDir: options.stateDir, registryParent: options.registryParent }) } catch (err) { pairSockError = err instanceof Error ? err.message : String(err); options.warn?.(pairSockError) } if (!pairSockError) bindBoardStateDir(root, { stateDir: options.stateDir, runtimeId: pairing.ownerId })
+  const pingMs = options.pingMs ?? PING_MS; let pairingWatch = false; const checkSandbox = (): string | undefined => { if (!options.plugin || !pairingWatch) return pairSockError; if (pairSockError) return pairSockError; const err = pairingSandboxError(root, boardDir, { version: options.version, plugin: options.plugin, listOpencodePids: options.listOpencodePids }); if (!err) return; pairSockError = err; options.warn?.(err); removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }); void pairing.cancelAsync(); const sock = pairSock; pairSock = { close: async () => {} }; void sock?.close(); return err }
   let streams = 0
   let previous = ""
   let workTitles: Record<string, string> = {}
@@ -447,8 +447,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     debounce = setTimeout(() => { debounce = undefined; publish() }, DEBOUNCE_MS)
   }
   let watcher: FSWatcher | undefined
-  let poll: ReturnType<typeof setInterval> | undefined
-  let beat: ReturnType<typeof setInterval> | undefined
+  let poll: ReturnType<typeof setInterval> | undefined; let beat: ReturnType<typeof setInterval> | undefined; let sandboxBeat: ReturnType<typeof setInterval> | undefined
   let inboxWatcher: FSWatcher | undefined
   let inboxPoll: ReturnType<typeof setInterval> | undefined
   let inboxDebounce: ReturnType<typeof setTimeout> | undefined
@@ -860,7 +859,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (url.length > URL_MAX) return fail(414, nostore)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401, nostore)
       const transportState = () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return { remoteHosts: config.remote.hosts, remoteInvalid } }
-      if (handlePairRoute(method, path, req, res, { root, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: transportState, stateDir: options.stateDir, pairing, pairSocketError: pairSockError, proxyToken, getIdentity: () => (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), json, empty })) return
+      if (handlePairRoute(method, path, req, res, { root, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: transportState, stateDir: options.stateDir, pairing, pairSocketError: checkSandbox, proxyToken, getIdentity: () => (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), json, empty })) return
       if (isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress)) return fail(403, { "Cache-Control": "no-store" })
       if (method === "PUT" && path === "/api/attachment") {
         void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => writeChecks(req, res) }).catch(() => { if (!res.headersSent) empty(res, 500) })
@@ -926,7 +925,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (serveExpo(req, res, path)) return
       const header = req.headers.authorization ?? ""
       if (!same(header, `Bearer ${token}`)) return fail(401)
-      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite, remoteHosts: config.remote.hosts, identity: (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), pairingReady: !pairSockError }))
+      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite, remoteHosts: config.remote.hosts, identity: (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), pairingReady: !checkSandbox() }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
         void servePreview(req, res, boardDir, preview[1]!, undefined, { readOnly: !localReq || config.remote.hosts.length > 0 || remoteInvalid, allowWrite: () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return localReq && !remoteInvalid && config.remote.hosts.length === 0 } }).catch(() => { if (!res.headersSent) empty(res, 500) })
@@ -1116,7 +1115,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   })
   server.requestTimeout = IDLE_MS
   server.timeout = IDLE_MS
-  let pairSock: { close: () => Promise<void>; error?: string; socketPath?: string } | undefined
   try {
   await new Promise<void>((resolveListen, reject) => { server.once("error", reject); server.listen(port, host, () => resolveListen()) })
   const boot = snapshot()
@@ -1229,7 +1227,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const bound = server.address()
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
-  const boundAddress = typeof bound === "object" && bound ? bound.address : host; const sandboxErr = options.plugin ? pairingSandboxError(root, boardDir, { version: options.version, plugin: options.plugin, spawnedPid: options.spawnedPid, listOpencodePids: options.listOpencodePids }) : undefined; if (sandboxErr) { pairSockError = sandboxErr; options.warn?.(sandboxErr) } if (sandboxErr || pairSockError) { pairSock = { close: async () => {} }; removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }) } else { pairSock = await startPairSocket(() => ({ root, boundPort: actual, boundAddress, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return { remoteHosts: config.remote.hosts, remoteInvalid } }, stateDir: options.stateDir, pairing, proxyToken, getIdentity: () => (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), json, empty }), { root, stateDir: options.stateDir, runtimeId: pairing.ownerId, warn: options.warn }); pairSockError = pairSock.error; pairing.setOwnerSocket(pairSock.socketPath) } const url = `http://${shownHost}:${actual}/#t=${token}`; if (!sandboxErr && !pairSockError) writeWebRuntime(root, { runtime_id: pairing.ownerId, pid: process.pid, host: boundAddress, port: actual, token: pairing.adminToken, ...(pairSock.socketPath ? { socket: pairSock.socketPath } : {}), ...(pairSock.error ? { socket_error: pairSock.error } : {}) }, { stateDir: options.stateDir, warn: options.warn })
+  const boundAddress = typeof bound === "object" && bound ? bound.address : host; const sandboxErr = options.plugin ? pairingSandboxError(root, boardDir, { version: options.version, plugin: options.plugin, spawnedPid: options.spawnedPid, listOpencodePids: options.listOpencodePids }) : undefined; if (sandboxErr) { pairSockError = sandboxErr; options.warn?.(sandboxErr) } if (sandboxErr || pairSockError) { pairSock = { close: async () => {} }; removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }) } else { pairSock = await startPairSocket(() => ({ root, boundPort: actual, boundAddress, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return { remoteHosts: config.remote.hosts, remoteInvalid } }, stateDir: options.stateDir, pairing, pairSocketError: checkSandbox, proxyToken, getIdentity: () => (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), json, empty }), { root, stateDir: options.stateDir, runtimeId: pairing.ownerId, warn: options.warn }); pairSockError = pairSock.error; pairing.setOwnerSocket(pairSock.socketPath) } const url = `http://${shownHost}:${actual}/#t=${token}`; pairingWatch = true; if (!checkSandbox()) { if (options.plugin) { sandboxBeat = setInterval(() => { checkSandbox() }, Math.min(pingMs, 2000)); sandboxBeat.unref() }; writeWebRuntime(root, { runtime_id: pairing.ownerId, pid: process.pid, host: boundAddress, port: actual, token: pairing.adminToken, ...(pairSock.socketPath ? { socket: pairSock.socketPath } : {}), ...(pairSock.error ? { socket_error: pairSock.error } : {}) }, { stateDir: options.stateDir, warn: options.warn }) }
   configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error })
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {
@@ -1241,7 +1239,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       await pairSock!.close(); await pairing.closeAsync(); releaseBoardStateDir(root, pairing.ownerId); removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }); configWatch!.close()
       if (poll) clearInterval(poll)
       if (inboxPoll) clearInterval(inboxPoll)
-      if (beat) clearInterval(beat)
+      if (beat) clearInterval(beat); if (sandboxBeat) clearInterval(sandboxBeat)
       if (debounce) clearTimeout(debounce)
       if (inboxDebounce) clearTimeout(inboxDebounce)
       watcher?.close()

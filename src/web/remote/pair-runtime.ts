@@ -7,6 +7,7 @@ import { acquireLock, LockHeld } from "../../lock.ts"
 import { assertHeld, canonical, onMissingStateDir, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
 import { readRegisteredStateDirs, type RegistryReadOpts } from "./registry-dirs.ts"
 import { scanShellLeases } from "./lease-scan.ts"
+import { effectiveSandboxDirs } from "../../sandbox.ts"
 import { instanceStateKey, processAlive, processStart, readPrivateFile, sameProcessStart, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
 export type { RegistryReadOpts }
 export { readRegisteredStateDirs }
@@ -215,7 +216,7 @@ export function recordActiveShell(protectedDirs: readonly string[], readDeniedDi
   const placed = shellDir(true, parent)
   if (!placed.ok || !placed.dir) throw new Error("Refusing to launch shell: shell lease registry is unavailable.")
   const dir = placed.dir
-  const canon = (list: readonly string[]) => list.map((item) => { try { return canonical(item) } catch { return item } })
+  const canon = (list: readonly string[]) => (process.platform === "darwin" ? list : effectiveSandboxDirs(list)).map((item) => { try { return canonical(item) } catch { return item } })
   const lease: ShellLease = { pid: process.pid, start: processStart(process.pid) ?? "unknown", protected: canon(protectedDirs), readDenied: canon(readDeniedDirs) }
   const file = join(dir, `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`)
   try { writeFileSync(file, JSON.stringify(lease) + "\n", { mode: 0o600 }) } catch { throw new Error("Refusing to launch shell: shell lease registry is unavailable.") }

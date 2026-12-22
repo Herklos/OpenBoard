@@ -323,6 +323,7 @@ export class PairingManager {
         let live = ownerLiveSync(state.active, this.ownerId)
         if (live && state.active.owner_id !== this.ownerId && state.active.owner_socket && probeOwner) {
           live = (await probeOwner(state.active.owner_socket)) && ownerLiveSync(state.active, this.ownerId)
+          if (opts?.beforeCommit && !opts.beforeCommit()) return { result: { ok: false, status: 403, error: "tls_required" }, save: dirty }
         }
         const ts = this.now()
         if (!live) {

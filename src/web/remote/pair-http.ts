@@ -35,7 +35,7 @@ export type PairRouteCtx = {
   json: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void
   empty: (res: ServerResponse, status: number, extra?: Record<string, string>) => void
   unixSocket?: boolean
-  pairSocketError?: string
+  pairSocketError?: string | (() => string | undefined)
   proxyToken?: string
 }
 
@@ -91,6 +91,7 @@ function reserveAdmission(boardKey: string, source: string, getRateEpoch: () => 
   }
 }
 
+const pairDown = (ctx: PairRouteCtx): boolean => Boolean(typeof ctx.pairSocketError === "function" ? ctx.pairSocketError() : ctx.pairSocketError)
 function admissionKey(ctx: PairRouteCtx): string {
   return ctx.root
 }
@@ -283,7 +284,7 @@ async function readJsonBody(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (!checkLocalAdmin(req, res, ctx)) return
-  if (ctx.pairSocketError) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
+  if (pairDown(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const body = await readJsonBody(req, res, ctx)
   if (!body) return
   for (const key of Object.keys(body)) {
@@ -308,7 +309,7 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
 
 async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (!checkLocalAdmin(req, res, ctx)) return
-  if (ctx.pairSocketError) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
+  if (pairDown(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const body = await readJsonBody(req, res, ctx, true)
   if (!body) return
   for (const key of Object.keys(body)) {
@@ -321,7 +322,7 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (tooManyHeaders(req)) return ctx.empty(res, 431, NO_STORE)
-  if (ctx.pairSocketError) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
+  if (pairDown(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const peer = req.socket?.remoteAddress
   const transportOk = () => {
     if (ctx.unixSocket) return true

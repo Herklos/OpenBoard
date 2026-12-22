@@ -130,6 +130,10 @@ function stripUnlisted(extra: string[] = []): string {
   return `eval $(env | sed -nE -e "/^((${alt}))=/d" -e "s/^([A-Za-z_][A-Za-z0-9_]*)=.*/unset \\1;/p"); `
 }
 
+export function effectiveSandboxDirs(dirs: readonly string[], platform = process.platform): string[] {
+  return platform === "darwin" ? [...dirs] : dirs.filter((dir) => existsSync(dir))
+}
+
 function readMaskArgs(paths: string[]): string[] {
   const args: string[] = []
   for (const path of paths) {

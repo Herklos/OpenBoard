@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -107,6 +107,30 @@ test("exchange rejects an oversized header count before transport checks", async
   assert.equal(transport, false)
   assert.equal(status, 431)
   assert.equal(cache, "no-store")
+})
+
+test("exchange returns tls_required when beforeCommit flips during probeOwner", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const xdg = mkdtempSync(join(TMP, "openboard-probe-"))
+  const stateDir = join(xdg, "instances")
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+  const owner = new PairingManager({ root: p.dir, stateDir })
+  owner.setOwnerSocket(join(xdg, "owner.sock"))
+  const code = (await owner.startAsync({ access: "read", host: "127.0.0.1", fingerprint: "a".repeat(64) })).code
+  const other = new PairingManager({ root: p.dir, stateDir })
+  let open = true
+  const exchanged = await other.exchangeDeviceAsync(code, { name: "Phone", platform: "ios" }, async () => { open = false; return true }, { beforeCommit: () => open })
+  try {
+    assert.equal(exchanged.ok, false)
+    if (exchanged.ok) return
+    assert.equal(exchanged.status, 403)
+    assert.equal(exchanged.error, "tls_required")
+    const name = readdirSync(stateDir).find((item) => item.endsWith(".devices.json"))
+    const store = JSON.parse(readFileSync(join(stateDir, name!), "utf8")) as { devices: unknown[]; pairing: { active?: { failures: number } } }
+    assert.equal(store.devices.length, 0)
+    assert.equal(store.pairing.active?.failures, 0)
+  } finally { rmSync(xdg, { recursive: true, force: true }) }
 })
 
 test("repeated 429s reuse the cached device-store epoch until another listener starts pairing", async () => {

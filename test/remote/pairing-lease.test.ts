@@ -217,6 +217,27 @@ test("a missing registered state dir stays masked and is not recreated under a l
   }
 })
 
+test("a shell lease does not cover a custom state dir that was missing when the shell launched", async () => {
+  const { registerStateDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const regDir = fresh()
+  mkdirSync(regDir, { recursive: true, mode: 0o700 })
+  const custom = join(fresh(), "custom-state")
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  assert.equal(registerStateDir(custom, regDir), true)
+  rmSync(custom, { recursive: true, force: true })
+  const release = recordActiveShell([custom], [custom], regDir)
+  try {
+    mkdirSync(custom, { recursive: true, mode: 0o700 })
+    if (process.platform === "darwin") ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: regDir })
+    else assert.throws(() => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: regDir }), /active sandboxed shells must drain/)
+  } finally {
+    release()
+    rmSync(regDir, { recursive: true, force: true })
+    rmSync(custom, { recursive: true, force: true })
+  }
+})
+
 test("a missing custom state dir is created and registered before the registry lock releases", async () => {
   const { ensurePairingStateDir, openboardProtectedDirs, readRegisteredStateDirs } = await import("../../src/web/remote/pair-runtime.ts")
   const p = project()

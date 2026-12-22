@@ -20,7 +20,7 @@ import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
-import { confineReadEffect, createShellLeaseTracker, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { confineReadEffect, createShellLeaseTracker, effectiveSandboxDirs, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { guardReadFailure } from "./stall/read-hook.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
@@ -621,11 +621,12 @@ export default {
       const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
       const held = shellLeases.acquire(e, () => {
         const reads = readDenies(process.env, config().sandbox.deny_read, config().sandbox.allow_read, process.platform, { strict: true })
-        const dirs = protectedPaths(root, process.env, { strict: true })
+        const dirs = effectiveSandboxDirs(protectedPaths(root, process.env, { strict: true }))
+        const denied = effectiveSandboxDirs(reads.active)
         const boxed = tree
-          ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid, true), process.platform, reads.active, dirname(tree), sb)
-          : sandboxEnv(dirs, process.platform, reads.active, sb)
-        return { protectedDirs: dirs, readDeniedDirs: reads.active, value: { boxed, wrapped: wrapShell(command, e.shell || "/bin/bash", dirs, process.platform, reads.active, sb) } }
+          ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid, true), process.platform, denied, dirname(tree), sb)
+          : sandboxEnv(dirs, process.platform, denied, sb)
+        return { protectedDirs: dirs, readDeniedDirs: denied, value: { boxed, wrapped: wrapShell(command, e.shell || "/bin/bash", dirs, process.platform, denied, sb) } }
       })
       for (const [k, v] of Object.entries(held.boxed)) e.env[k] = v
       e.command = held.wrapped

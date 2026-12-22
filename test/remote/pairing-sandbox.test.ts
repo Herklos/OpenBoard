@@ -234,6 +234,33 @@ test("a development plugin entry enables pairing only when its marker matches", 
   }
 })
 
+test("a peer that appears after startup removes the pairing credential", async () => {
+  const { p, version, plugin } = projectPlugin()
+  const state = stateDir()
+  const peer = peerOpencode()
+  let pids: number[] = []
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, pingMs: 50, listOpencodePids: () => pids })
+  try {
+    assert.equal(filesContaining(state, web.pairToken).length, 1)
+    const before = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
+    assert.equal(before.capabilities.pairing, true)
+    pids = [peer.pid]
+    let gone = false
+    for (let i = 0; i < 40 && !gone; i++) {
+      gone = filesContaining(state, web.pairToken).length === 0
+      if (!gone) await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.equal(gone, true)
+    const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
+    assert.equal(inst.capabilities.pairing, false)
+    assert.equal((await request(web.port, "POST", "/api/pair/start", { authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))).status, 503)
+  } finally {
+    await web.close()
+    peer.stop()
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
 test("openboard pair finds a listener started with another state directory", async () => {
   const { p } = projectPlugin()
   const state = stateDir()
