@@ -4,7 +4,7 @@ import { createConnection } from "node:net"
 import { homedir, userInfo } from "node:os"
 import { dirname, isAbsolute, join, sep } from "node:path"
 import { acquireLock, LockHeld } from "../../lock.ts"
-import { assertHeld, canonical, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
+import { assertHeld, canonical, onMissingStateDir, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
 import { readRegisteredStateDirs, type RegistryReadOpts } from "./registry-dirs.ts"
 import { scanShellLeases } from "./lease-scan.ts"
 import { instanceStateKey, processAlive, processStart, readPrivateFile, sameProcessStart, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
@@ -124,13 +124,20 @@ function holdDir(dir: string): ReturnType<typeof acquireLock> {
     }
   }
 }
+let registryHeld: string | undefined
 export function withRegistryLock<T>(parent: string | undefined, fn: (base: string) => T): T {
+  if (registryHeld) {
+    const base = parent ? privateOwnedDir(parent, true) : registryHeld
+    if (base !== registryHeld) throw new Error("Refusing to proceed: shell lease registry is unavailable.")
+    return fn(registryHeld)
+  }
   const base = parent ? privateOwnedDir(parent, true) : stableRegistryDir(true)
   const lockDir = base ? privateOwnedDir(join(base, ".registry.lock"), true) : undefined
   if (!base || !lockDir) throw new Error("Refusing to proceed: shell lease registry is unavailable.")
   let lock: ReturnType<typeof holdDir>
   try { lock = holdDir(lockDir) } catch { throw new Error("Refusing to proceed: shell lease registry is unavailable.") }
-  try { return fn(base) } finally { lock.release() }
+  registryHeld = base
+  try { return fn(base) } finally { registryHeld = undefined; lock.release() }
 }
 
 function withBoardBindings<T>(root: string, fn: (rows: BoardBinding[]) => { result: T; rows?: BoardBinding[] }): T {
@@ -369,3 +376,16 @@ export function resolvePairSocketPath(opts: { root: string; stateDir?: string; r
   }
   return path ? { path } : { error: error ?? "could not resolve private pairing socket path" }
 }
+
+function assertStateDirMayReturn(dir: string, create: () => boolean): boolean {
+  let canon: string
+  try { canon = canonical(dir) } catch { return create() }
+  if (coveredByDefault(canon)) return create()
+  return withRegistryLock(undefined, (base) => {
+    if (!registerStateDir(canon, base)) throw new Error("Refusing to enable pairing: custom state directory is not registered with the write guard.")
+    if (liveShellLeases(base).some((lease) => !covers(lease.protected, canon) || !covers(lease.readDenied, canon)))
+      throw new Error("Refusing to enable pairing: active sandboxed shells must drain before using a newly registered state directory.")
+    return create()
+  })
+}
+onMissingStateDir(assertStateDirMayReturn)

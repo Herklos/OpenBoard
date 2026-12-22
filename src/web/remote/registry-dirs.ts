@@ -44,18 +44,21 @@ export function readRegisteredStateDirs(opts?: RegistryReadOpts): string[] {
   for (const name of names) {
     if (!name.endsWith(".txt")) continue
     const entry = join(regDir, name)
+    let dir = ""
     try {
       const fst = lstatSync(entry)
       if (fst.isSymbolicLink() || !fst.isFile() || !owned(fst.uid)) { if (opts?.strict) refuseRegistry(); continue }
       const raw = readFileSync(entry, "utf8")
-      let dir = ""
+      dir = ""
       try { const parsed = JSON.parse(raw) as { dir?: unknown }; if (typeof parsed?.dir === "string") dir = parsed.dir } catch { dir = "" }
       if (!dir) dir = raw.replace(/\r?\n$/, "")
       if (!dir || !isAbsolute(dir)) continue
       const dst = lstatSync(dir)
       if (!dst.isSymbolicLink() && dst.isDirectory() && owned(dst.uid)) out.push(dir)
     } catch (error) {
-      if (opts?.strict && (error as NodeJS.ErrnoException).code !== "ENOENT") refuseRegistry()
+      const missing = (error as NodeJS.ErrnoException).code === "ENOENT"
+      if (missing && dir && isAbsolute(dir)) out.push(dir)
+      else if (opts?.strict && !missing) refuseRegistry()
     }
   }
   return out

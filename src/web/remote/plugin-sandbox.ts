@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process"
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { PLUGIN_PATH, pluginDrift, sha } from "../../install.ts"
+import { DEV_ENTRY, PLUGIN_PATH, devPluginEntry, pluginDrift, sha } from "../../install.ts"
 import { processAlive, processStart, readLock } from "../../lock.ts"
 import { owned } from "./instance.ts"
 import { passwdHome } from "./pair-runtime.ts"
@@ -85,7 +85,9 @@ export function writePluginSandbox(root: string): void {
   const logDir = join(root, ".board", "log")
   mkdirSync(logDir, { recursive: true, mode: 0o700 })
   let pluginSha = ""
-  try { pluginSha = sha(readFileSync(join(root, PLUGIN_PATH))) } catch { /* the installed plugin is recorded empty until it exists */ }
+  const installed = join(root, PLUGIN_PATH)
+  const source = existsSync(installed) || !devPluginEntry(root) ? installed : join(root, DEV_ENTRY)
+  try { pluginSha = sha(readFileSync(source)) } catch { /* the plugin file is recorded empty until it exists */ }
   const marker: PluginSandboxMarker = { version: 1, pid: process.pid, start: processStart(process.pid) ?? "unknown", pairing_guard: true, plugin_sha: pluginSha }
   const tmp = join(logDir, `.plugin-sandbox.${process.pid}.tmp`)
   writeFileSync(tmp, JSON.stringify(marker) + "\n", { mode: 0o600 })
@@ -132,10 +134,12 @@ function guardedPeer(pid: number): boolean {
 export function pairingSandboxError(root: string, boardDir: string, opts: { version?: string; plugin?: Buffer; spawnedPid?: number; listOpencodePids?: () => number[] | null }): string | undefined {
   let pluginSha: string | undefined
   if (opts.plugin) {
-    pluginSha = sha(opts.plugin)
+    const installed = join(root, PLUGIN_PATH)
+    const dev = !existsSync(installed) && devPluginEntry(root)
     if (opts.version !== undefined && pluginDrift(root, { version: opts.version, plugin: opts.plugin })) return OUTDATED
     try {
-      if (sha(readFileSync(join(root, PLUGIN_PATH))) !== pluginSha) return OUTDATED
+      pluginSha = sha(readFileSync(dev ? join(root, DEV_ENTRY) : installed))
+      if (!dev && pluginSha !== sha(opts.plugin)) return OUTDATED
     } catch { return OUTDATED }
   }
   pruneDeadMarkers()
@@ -143,12 +147,10 @@ export function pairingSandboxError(root: string, boardDir: string, opts: { vers
   if (pids === null) return OTHER
   for (const pid of pids) {
     if (pid === process.pid) continue
-    if (opts.plugin && opts.spawnedPid === pid) continue
     if (!guardedPeer(pid)) return OTHER
   }
   const holder = readLock(join(boardDir, "log"))
   if (!holder) return
-  if (opts.plugin && opts.spawnedPid === holder.pid) return
   const marker = readMarker(boardDir)
   if (!marker || marker.pid !== holder.pid || marker.start !== holder.start || (pluginSha !== undefined && marker.plugin_sha !== pluginSha)) return OLDER
 }

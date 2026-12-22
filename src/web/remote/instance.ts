@@ -188,6 +188,8 @@ export function owned(uid: number): boolean {
 
 const DIR_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW
 const PRIVATE_DIR = "Refusing an instance state directory other users can access."
+let missingStateGuard: ((dir: string, create: () => boolean) => boolean) | undefined
+export function onMissingStateDir(guard: (dir: string, create: () => boolean) => boolean): void { missingStateGuard = guard }
 
 function assertSafeAncestors(dir: string): void {
   const chain: string[] = []
@@ -253,7 +255,7 @@ export function openStateDir(dir: string): number {
     fd = openSync(dir, DIR_FLAGS)
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
-    const created = ensurePrivateDir(dir)
+    const created = missingStateGuard ? missingStateGuard(dir, () => ensurePrivateDir(dir)) : ensurePrivateDir(dir)
     assertSafeAncestors(dir)
     fd = openSync(dir, DIR_FLAGS)
     const st = fstatSync(fd)

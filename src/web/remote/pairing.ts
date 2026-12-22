@@ -300,6 +300,7 @@ export class PairingManager {
     opts?: { alreadyAdmitted?: boolean; admittedSessionId?: string; admittedRateEpoch?: number; beforeCommit?: () => boolean },
   ): Promise<{ ok: true; token: string; device: PublicDevice } | ConsumeError> {
     return this.mutateAsync<{ ok: true; token: string; device: PublicDevice } | ConsumeError>(async (state, devices) => {
+      if (opts?.beforeCommit && !opts.beforeCommit()) return { result: { ok: false, status: 403, error: "tls_required" }, save: false }
       const ts0 = this.now()
       const normalized = normalizePairCode(rawCode)
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
@@ -332,7 +333,6 @@ export class PairingManager {
         } else {
           const matched = sameDigestHex(digest, state.active.digest)
           if (normalized && matched) {
-            if (opts?.beforeCommit && !opts.beforeCommit()) return { result: { ok: false, status: 403, error: "tls_required" }, save: dirty }
             const built = buildDeviceRecord({ ...input, access: state.active.access }, new Date(ts))
             devices.push(built.record)
             state.recentUsed = { digest: state.active.digest, retainUntil: Math.max(state.active.expiresAt, ts + RECENT_RETENTION_MS) }

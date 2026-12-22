@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import http from "node:http"
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -131,6 +131,35 @@ function writePeerMarker(pid: number, start: string): void {
   writeFileSync(join(dir, `${pid}.json`), JSON.stringify({ version: 1, pid, start, pairing_guard: true, plugin_sha: "peer" }) + "\n", { mode: 0o600 })
 }
 
+test("a spawned opencode pid without a plugin marker does not bypass the sandbox gate", async () => {
+  const { p, version, plugin } = projectPlugin()
+  const state = stateDir()
+  const peer = peerOpencode()
+  mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
+  const lock = acquireLock(join(p.dir, ".board", "log"))
+  const warnings: string[] = []
+  try {
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, spawnedPid: process.pid, listOpencodePids: () => [peer.pid], warn: (line) => warnings.push(line) })
+    try {
+      const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
+      assert.equal(inst.capabilities.pairing, false)
+      assert.equal((await request(web.port, "POST", "/api/pair/start", { authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))).status, 503)
+      assert.match(warnings.join("\n"), /older sandbox plugin|Another running opencode/)
+    } finally { await web.close() }
+    warnings.length = 0
+    const held = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, spawnedPid: process.pid, listOpencodePids: () => [], warn: (line) => warnings.push(line) })
+    try {
+      const inst = JSON.parse((await request(held.port, "GET", "/api/instance", { authorization: `Bearer ${held.token}` })).body) as { capabilities: { pairing: boolean } }
+      assert.equal(inst.capabilities.pairing, false)
+      assert.match(warnings.join("\n"), /older sandbox plugin/)
+    } finally { await held.close() }
+  } finally {
+    lock.release()
+    peer.stop()
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
 test("pairing stays unpublished when another same-user opencode has no plugin marker", async () => {
   const { p, version, plugin } = projectPlugin()
   const state = stateDir()
@@ -168,6 +197,39 @@ test("pairing stays enabled when another same-user opencode has a matching plugi
   } finally {
     peer.stop()
     rmSync(join(passwdHome(), ".local", "state", "openboard", "registry", "plugins", `${peer.pid}.json`), { force: true })
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test("a development plugin entry enables pairing only when its marker matches", async () => {
+  const p = tmpProject()
+  mkdirSync(join(p.dir, ".opencode", "plugins"), { recursive: true })
+  writeFileSync(join(p.dir, ".opencode", "plugins", "board.ts"), "import {} from \"../../src/plugin.ts\"\n")
+  const init = p.cli(["init"])
+  assert.equal(init.code, 0, init.out)
+  assert.equal(existsSync(join(p.dir, ".opencode", "plugins", "openboard.js")), false)
+  const installed = JSON.parse(readFileSync(join(p.dir, ".board", "install.json"), "utf8")) as { version: string }
+  const plugin = Buffer.from("dev-plugin")
+  const state = stateDir()
+  mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
+  const lock = acquireLock(join(p.dir, ".board", "log"))
+  const marker = join(p.dir, ".board", "log", "plugin-sandbox.json")
+  const pairing = async () => {
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: installed.version, plugin, stateDir: state })
+    try {
+      const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
+      return inst.capabilities.pairing
+    } finally { await web.close() }
+  }
+  try {
+    writePluginSandbox(p.dir)
+    assert.equal(await pairing(), true)
+    rmSync(marker)
+    assert.equal(await pairing(), false)
+    writeFileSync(marker, JSON.stringify({ version: 1, pid: process.pid, start: processStart(process.pid), pairing_guard: true, plugin_sha: "mismatch" }) + "\n", { mode: 0o600 })
+    assert.equal(await pairing(), false)
+  } finally {
+    lock.release()
     rmSync(state, { recursive: true, force: true })
   }
 })

@@ -122,7 +122,6 @@ export default {
     try { principal = realpathSync(root) } catch { /* the checkout is not on disk yet */ }
     const isPrincipal = here === principal
     const boardDir = join(root, ".board")
-    try { writePluginSandbox(root) } catch { /* pairing stays closed until a marker exists */ }
     const logPath = join(boardDir, "log", "events.ndjson")
     const initialConfig = loadConfig(boardDir, { onRemoteError: () => {} })
     const config = () => presence?.board.config ?? initialConfig
@@ -633,6 +632,7 @@ export default {
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)
     })
+    try { writePluginSandbox(root) } catch { /* pairing stays closed until a marker exists */ }
     const FILE = new Set(["edit", "write", "patch", "apply_patch", "multiedit"])
     await ctx.permission.hook("evaluate", async (e: any) => {
       const sid = String(e.sessionID ?? "")

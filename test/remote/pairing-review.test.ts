@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { EventEmitter } from "node:events"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import https from "node:https"
@@ -132,18 +132,17 @@ test("custom stateDir joins the write guard only after registration, and registr
   try {
     degraded = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: bad, warn: (msg) => warnings.push(msg) })
     assert.match(warnings.join("\n"), /not registered/)
-    const inst = JSON.parse((await get(degraded.port, "/api/instance", { authorization: `Bearer ${degraded.token}` })).body) as { capabilities: { pairing: boolean } }
-    assert.equal(inst.capabilities.pairing, false)
-    const started = await post(degraded.port, "/api/pair/start", { host: `127.0.0.1:${degraded.port}`, authorization: `Bearer ${degraded.pairToken}` }, JSON.stringify({ access: "read" }))
-    assert.equal(started.status, 503)
-    assert.equal(protectedPaths(p.dir, process.env).some((dir) => dir.includes("bad\nstate")), false)
+    assert.equal((await get(degraded.port, "/api/snapshot", { authorization: `Bearer ${degraded.token}` })).status, 200)
+    const inst = JSON.parse((await get(degraded.port, "/api/instance", { authorization: `Bearer ${degraded.token}` })).body) as { capabilities: { pairing: boolean } }; assert.equal(inst.capabilities.pairing, false)
+    const started = await post(degraded.port, "/api/pair/start", { host: `127.0.0.1:${degraded.port}`, authorization: `Bearer ${degraded.pairToken}` }, JSON.stringify({ access: "read" })); assert.equal(started.status, 503)
+    assert.equal(existsSync(bad), false); assert.equal(protectedPaths(p.dir, process.env).some((dir) => dir.includes("bad\nstate")), false)
   } finally {
     await degraded?.close()
   }
   warnings.length = 0
   writeWebRuntime(p.dir, { runtime_id: "x", pid: process.pid, host: "127.0.0.1", port: 1, token: "t" }, { stateDir: bad, warn: (msg) => warnings.push(msg) })
   assert.ok(warnings.length >= 1)
-  if (existsSync(bad)) assert.equal(readdirSync(bad).some((name) => name.endsWith(".web.json")), false)
+  assert.equal(existsSync(bad), false)
 
   const sock = join(xdg, "sock")
   mkdirSync(sock, { mode: 0o700 })
@@ -481,6 +480,32 @@ test("dropping a remote host before an in-flight exchange commits does not mint 
     mgr.close()
     rmSync(xdg, { recursive: true, force: true })
   }
+})
+
+test("dropping a remote host during a wrong-code exchange does not burn the code", async () => {
+  const { PairingManager } = await import("../../src/web/remote/pairing.ts"); const { handlePairRoute } = await import("../../src/web/remote/pair-http.ts")
+  const p = project(); const xdg = freshState(); const stateDir = join(xdg, "openboard", "instances")
+  const mgr = new PairingManager({ root: p.dir, stateDir })
+  const started = await mgr.startAsync({ access: "read", host: "mac.tail.ts.net", fingerprint: "b".repeat(64) })
+  let hosts = ["mac.tail.ts.net"]
+  let checks = 0
+  const body = Buffer.from(JSON.stringify({ code: "0000-0000", device_name: "Phone", platform: "ios" }))
+  const req = Object.assign(new EventEmitter(), { method: "POST", url: "/api/pair/exchange", headers: { host: "mac.tail.ts.net", "content-type": "application/json", "content-length": String(body.length), "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY }, rawHeaders: [], socket: { remoteAddress: "127.0.0.1", destroy() {} }, pause() {} })
+  let status = 0, payload = ""
+  const json = (_res: unknown, code: number, value?: unknown) => { status = code; payload = value === undefined ? "" : JSON.stringify(value) }
+  try {
+    handlePairRoute("POST", "/api/pair/exchange", req as unknown as IncomingMessage, { headersSent: false, once() {} } as unknown as ServerResponse, {
+      root: p.dir, boundPort: 3000, boundAddress: "127.0.0.1", listenHost: "127.0.0.1", remoteHosts: hosts, stateDir, pairing: mgr, proxyToken: PROXY,
+      getIdentity: () => ({ id: "id", fingerprint: "b".repeat(64) }),
+      getTransportState: () => { if (++checks >= 3) hosts = []; return { remoteHosts: hosts, remoteInvalid: false } },
+      json, empty: json,
+    })
+    await new Promise((resolve) => setImmediate(resolve)); req.emit("data", body); req.emit("end")
+    for (let i = 0; i < 20 && status === 0; i++) await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(status, 403); assert.equal(JSON.parse(payload).error, "tls_required")
+    const again = await mgr.exchangeDeviceAsync(started.code, { name: "Phone", platform: "ios" })
+    assert.equal(again.ok, true, JSON.stringify(again))
+  } finally { mgr.close(); rmSync(xdg, { recursive: true, force: true }) }
 })
 
 test("pairing paths reject a disallowed host with tls_required and no-store on early errors", async () => {

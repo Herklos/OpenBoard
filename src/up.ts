@@ -14,6 +14,7 @@ import { Board } from "./store.ts"
 import { canonicalDomain } from "./domain-alias.ts"
 import { installDomain, installedDomains, listDomains } from "./domain.ts"
 import { processCommand, readLock } from "./lock.ts"
+import { pairingSandboxError } from "./web/remote/plugin-sandbox.ts"
 import { runnerAvailability } from "./runner.ts"
 import { sandboxStatus } from "./sandbox.ts"
 import { clearServeRecord, foreignOpencodeHold, reapOrphanedServe, writeServeRecord } from "./stop.ts"
@@ -315,6 +316,12 @@ export async function runUp(opts: UpOptions): Promise<number> {
           await warm(root, port, password)
           const live = readLock(logDir)
           if (live) {
+            const cmd = processCommand(live.pid) ?? ""
+            if (opts.plugin && /(^|[/\s])opencode(\s|$)/.test(cmd)) {
+              const until = Date.now() + 500
+              while (!childGone() && Date.now() < until && pairingSandboxError(root, boardDir, { version: opts.version, plugin: opts.plugin }))
+                await new Promise((r) => setTimeout(r, 50))
+            }
             ready = true
             break
           }

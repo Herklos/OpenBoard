@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -191,6 +191,30 @@ test("an exchange admitted before a new session does not spend the replacement c
     assert.equal(limited.error, "rate_limited")
   }
   assert.notEqual(prior.code, second.code)
+})
+
+test("a missing registered state dir stays masked and is not recreated under a live shell", async () => {
+  const { readRegisteredStateDirs, registerStateDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const { openStateDir } = await import("../../src/web/remote/instance.ts")
+  const parent = join(fresh(), "registry")
+  mkdirSync(join(parent, "dirs"), { recursive: true, mode: 0o700 })
+  const absent = join(fresh(), "absent-state")
+  assert.equal(registerStateDir(absent, parent), true)
+  assert.equal(readRegisteredStateDirs({ parent }).includes(absent), true)
+  const p = project()
+  const custom = join(fresh(), "custom-state")
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  ensurePairingStateDir(p.dir, { stateDir: custom })
+  rmSync(custom, { recursive: true, force: true })
+  const unrelated = join(fresh(), "unrelated")
+  mkdirSync(unrelated, { recursive: true, mode: 0o700 })
+  const release = recordActiveShell([unrelated], [unrelated])
+  try {
+    assert.throws(() => openStateDir(custom), /active sandboxed shells must drain/)
+    assert.equal(existsSync(custom), false)
+  } finally {
+    release()
+  }
 })
 
 test("a missing custom state dir is created and registered before the registry lock releases", async () => {
