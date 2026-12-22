@@ -1120,7 +1120,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   server.timeout = IDLE_MS
   try {
   configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: () => boundPort, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error, unixSocket }); refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
-  const boundSock = await bindWebListener(server, { port, host, socketPath: options.socketPath }); unixSocket = boundSock.unixSocket; socketCleanup = boundSock.cleanup; closeBound = boundSock.close; if (boundSock.path) socketUrl = `unix://${boundSock.path}`; { const addr = server.address(); if (typeof addr === "object" && addr) boundPort = addr.port }
+  const boundSock = await bindWebListener(server, { port, host, socketPath: options.socketPath, registryParent: options.registryParent }); unixSocket = boundSock.unixSocket; socketCleanup = boundSock.cleanup; closeBound = boundSock.close; if (boundSock.path) socketUrl = `unix://${boundSock.path}`; { const addr = server.address(); if (typeof addr === "object" && addr) boundPort = addr.port }
   const boot = snapshot()
   if (!("broken" in boot) && !("missing" in boot)) {
     lastSeq = boot.seq
@@ -1227,7 +1227,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const actual = typeof bound === "object" && bound ? bound.port : port
   const shownHost = loopback(host) ? "127.0.0.1" : host
   const boundAddress = typeof bound === "object" && bound ? bound.address : host
-  const booted = await openPairSocket({ root, boardDir, host, boundAddress, actual, shownHost, token, options, pairing, proxyToken, json, empty, pairSockError, yamlStamp, reloadConfig: () => configWatch?.reload(), remoteState: () => ({ hosts: config.remote.hosts, invalid: remoteInvalid }), identityOf: () => identity, rememberIdentity: (value) => { identity = value }, checkSandbox })
+  const booted = await openPairSocket({ root, boardDir, host, boundAddress, actual, shownHost, token, options, pairing, proxyToken, json, empty, pairSockError, yamlStamp, reloadConfig: () => configWatch?.reload(), remoteState: () => ({ hosts: config.remote.hosts, invalid: remoteInvalid }), identityOf: () => identity, rememberIdentity: (value) => { identity = value }, checkSandbox, onDeviceRevoke: (id) => deviceStreams.revoke(id) })
   pairSock = booted.pairSock; pairSockError = booted.pairSockError; const url = socketUrl ?? booted.url; pairingWatch = true; sandboxBeat = publishWebRuntime({ root, boundAddress, actual, pingMs, options, pairing, pairSock, checkSandbox })
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {

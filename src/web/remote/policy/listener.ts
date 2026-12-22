@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto"
 import { chmodSync, closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from "node:fs"
 import { createConnection } from "node:net"
-import { dirname, resolve } from "node:path"
+import { dirname, resolve, sep } from "node:path"
 import type { Server } from "node:http"
+import { openboardProtectedDirs } from "../pair-runtime.ts"
 
 export type BoundWebListener = {
   unixSocket: boolean
@@ -49,6 +50,19 @@ function assertPrivateParent(parent: string): void {
     if (next === cur) break
     cur = next
   }
+}
+
+function assertProtectedDir(parent: string, registryParent?: string): void {
+  const protectedDirs = openboardProtectedDirs(process.env, false, undefined, registryParent ? { parent: registryParent } : undefined)
+  for (const entry of protectedDirs) {
+    let dir: string
+    try { dir = realpathSync(entry) } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue
+      throw error
+    }
+    if (parent === dir || parent.startsWith(dir + sep)) return
+  }
+  throw new Error(`Unix socket parent must live inside a sandbox-protected OpenBoard state directory: ${parent}`)
 }
 
 function resolveSocketPath(socketPath: string): string {
@@ -165,28 +179,32 @@ function sameIdentity(path: string, identity: SocketIdentity): boolean {
 }
 
 async function closeUnixServer(server: Server, identity: SocketIdentity): Promise<void> {
-  let parked: string | undefined
-  if (!sameIdentity(identity.path, identity)) {
-    let cur
-    try { cur = lstatSync(identity.path) } catch { cur = undefined }
-    if (cur) {
-      parked = `${identity.path}.ob-close-${process.pid}`
-      renameSync(identity.path, parked)
+  await withSocketBindLock(identity.path, async () => {
+    let parked: string | undefined
+    if (!sameIdentity(identity.path, identity)) {
+      let cur
+      try { cur = lstatSync(identity.path) } catch { cur = undefined }
+      if (cur) {
+        parked = `${identity.path}.ob-close-${process.pid}`
+        renameSync(identity.path, parked)
+      }
     }
-  }
-  try {
-    await new Promise<void>((resolveClose) => {
-      server.close(() => resolveClose())
-      server.closeAllConnections?.()
-    })
-  } finally {
-    if (parked) {
-      try { renameSync(parked, identity.path) } catch { /* gone */ }
+    try {
+      await new Promise<void>((resolveClose) => {
+        server.close(() => resolveClose())
+        server.closeAllConnections?.()
+      })
+    } finally {
+      if (!parked) return
+      let free = false
+      try { lstatSync(identity.path) } catch (error) { free = (error as NodeJS.ErrnoException).code === "ENOENT" }
+      if (free) { try { renameSync(parked, identity.path) } catch { /* gone */ } }
+      else { try { unlinkSync(parked) } catch { /* gone */ } }
     }
-  }
+  })
 }
 
-export async function bindWebListener(server: Server, opts: { port: number; host: string; socketPath?: string }): Promise<BoundWebListener> {
+export async function bindWebListener(server: Server, opts: { port: number; host: string; socketPath?: string; registryParent?: string }): Promise<BoundWebListener> {
   const raw = opts.socketPath
   if (!raw) {
     await new Promise<void>((resolveListen, reject) => {
@@ -203,7 +221,9 @@ export async function bindWebListener(server: Server, opts: { port: number; host
     }
   }
   const resolved = resolveSocketPath(raw)
-  assertPrivateParent(dirname(resolved))
+  const parent = dirname(resolved)
+  assertPrivateParent(parent)
+  assertProtectedDir(parent, opts.registryParent)
   return withSocketBindLock(resolved, async () => {
     await unlinkOwnedSocket(resolved)
     await new Promise<void>((resolveListen, reject) => {

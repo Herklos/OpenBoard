@@ -101,7 +101,7 @@ function sameToken(a: string, b: string): boolean {
 
 export async function startPairSocket(
   ctxFactory: () => PairRouteCtx,
-  opts: { root: string; stateDir?: string; runtimeId: string; warn?: (msg: string) => void },
+  opts: { root: string; stateDir?: string; runtimeId: string; warn?: (msg: string) => void; onRoute?: (method: string, path: string, req: IncomingMessage, res: ServerResponse) => boolean },
 ): Promise<PairSocketHandle> {
   const resolved = resolvePairSocketPath({ ...opts, maxBytes: MAX_UNIX_PATH })
   if (!resolved.path) {
@@ -128,6 +128,7 @@ export async function startPairSocket(
       void handleExchange(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
       return
     }
+    if (opts.onRoute?.(method, path, req, res)) return
     ctx.empty(res, 404, NO_STORE)
   })
   try {

@@ -11,6 +11,7 @@ import { loadConfig } from "../../src/config.ts"
 import { pendingHash } from "../../src/inbox.ts"
 import { Board, stepLabel } from "../../src/store.ts"
 import { addDevice, parseDeviceStore } from "../../src/web/remote/devices.ts"
+import { registerStateDir } from "../../src/web/remote/pair-runtime.ts"
 import { bindWebListener } from "../../src/web/remote/policy/http.ts"
 import { withSocketBindLock } from "../../src/web/remote/policy/listener.ts"
 import { readPrivateFile, withStateLockAsync, writePrivateFileAtomic } from "../../src/web/remote/state.ts"
@@ -43,7 +44,14 @@ function send(port: number, method: string, path: string, token: string, body?: 
   })
 }
 
-async function boot(opts: { write?: boolean; remote?: string; socketPath?: string; proxyToken?: string } = {}) {
+function ownDir(prefix: string): { dir: string; registryParent: string } {
+  const dir = mkdtempSync(join(tmpdir(), prefix)); chmodSync(dir, 0o700)
+  const registryParent = shellLeaseRegistry()
+  registerStateDir(dir, registryParent)
+  return { dir, registryParent }
+}
+
+async function boot(opts: { write?: boolean; remote?: string; socket?: boolean; proxyToken?: string } = {}) {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   if (opts.remote) {
@@ -51,11 +59,12 @@ async function boot(opts: { write?: boolean; remote?: string; socketPath?: strin
     writeFileSync(cfg, readFileSync(cfg, "utf8") + opts.remote)
   }
   const stateDir = mkdtempSync(join(tmpdir(), "openboard-s4h-"))
+  const socketPath = opts.socket ? join(stateDir, "web.sock") : undefined
   const web = await startWeb({
     root: project.dir, host: "127.0.0.1", port: 0, write: opts.write ?? true, version: VERSION,
-    stateDir, socketPath: opts.socketPath, proxyToken: opts.proxyToken, registryParent: shellLeaseRegistry(),
+    stateDir, socketPath, proxyToken: opts.proxyToken, registryParent: shellLeaseRegistry(),
   })
-  return { dir: project.dir, stateDir, ...web, async done() { await web.close(); rmSync(stateDir, { recursive: true, force: true }) } }
+  return { dir: project.dir, stateDir, socketPath, ...web, async done() { await web.close(); rmSync(stateDir, { recursive: true, force: true }) } }
 }
 
 function gate(dir: string) {
@@ -127,9 +136,8 @@ function viaTls(port: number, method: string, path: string, token: string, body?
 }
 
 test("Tailscale Serve over an isolated unix socket can decide with a proxy token", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ob-sock-")); chmodSync(dir, 0o700)
-  const socketPath = join(dir, "web.sock")
-  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socketPath, proxyToken: "sock-secret" })
+  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socket: true, proxyToken: "sock-secret" })
+  const socketPath = web.socketPath!
   const proxy = await tlsProxy(socketPath, "sock-secret")
   try {
     assert.equal(statSync(socketPath).mode & 0o777, 0o600)
@@ -145,7 +153,6 @@ test("Tailscale Serve over an isolated unix socket can decide with a proxy token
   } finally {
     await proxy.close()
     await web.done()
-    rmSync(dir, { recursive: true, force: true })
   }
 })
 
@@ -155,14 +162,14 @@ test("bindWebListener rejects a non-private parent and leaves a non-socket file 
   const server = createServer()
   await assert.rejects(() => bindWebListener(server, { port: 0, host: "127.0.0.1", socketPath: open }), /private/)
   server.close()
-  const priv = mkdtempSync(join(tmpdir(), "ob-priv-")); chmodSync(priv, 0o700)
-  const file = join(priv, "not-a-sock"); writeFileSync(file, "keep")
+  const priv = ownDir("ob-priv-")
+  const file = join(priv.dir, "not-a-sock"); writeFileSync(file, "keep")
   const again = createServer()
-  await assert.rejects(() => bindWebListener(again, { port: 0, host: "127.0.0.1", socketPath: file }), /non-socket/)
+  await assert.rejects(() => bindWebListener(again, { port: 0, host: "127.0.0.1", socketPath: file, registryParent: priv.registryParent }), /non-socket/)
   assert.equal(readFileSync(file, "utf8"), "keep")
   again.close()
   rmSync(wide, { recursive: true, force: true })
-  rmSync(priv, { recursive: true, force: true })
+  rmSync(priv.dir, { recursive: true, force: true })
 })
 
 test("bindWebListener rejects a writable non-sticky ancestor", async () => {
@@ -177,10 +184,10 @@ test("bindWebListener rejects a writable non-sticky ancestor", async () => {
 })
 
 test("bindWebListener refuses to replace an active same-owner socket", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ob-live-")); chmodSync(dir, 0o700)
-  const path = join(dir, "web.sock")
+  const home = ownDir("ob-live-")
+  const path = join(home.dir, "web.sock")
   const live = createServer()
-  const bound = await bindWebListener(live, { port: 0, host: "127.0.0.1", socketPath: path })
+  const bound = await bindWebListener(live, { port: 0, host: "127.0.0.1", socketPath: path, registryParent: home.registryParent })
   const before = lstatSync(path)
   const again = createServer()
   await assert.rejects(() => bindWebListener(again, { port: 0, host: "127.0.0.1", socketPath: path }), /active/)
@@ -189,12 +196,12 @@ test("bindWebListener refuses to replace an active same-owner socket", async () 
   again.close()
   await bound.close(live)
   bound.cleanup()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(home.dir, { recursive: true, force: true })
 })
 
 test("concurrent bindWebListener recovery keeps exactly one live socket", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ob-race-")); chmodSync(dir, 0o700)
-  const path = join(dir, "web.sock")
+  const home = ownDir("ob-race-")
+  const path = join(home.dir, "web.sock")
   const tmp = `${path}.tmp`
   const stale = createNetServer()
   await new Promise<void>((resolve, reject) => { stale.once("error", reject); stale.listen(tmp, () => resolve()) })
@@ -204,8 +211,8 @@ test("concurrent bindWebListener recovery keeps exactly one live socket", async 
   assert.equal(existsSync(path), true)
   const a = createServer(); const b = createServer()
   const settled = await Promise.allSettled([
-    bindWebListener(a, { port: 0, host: "127.0.0.1", socketPath: path }),
-    bindWebListener(b, { port: 0, host: "127.0.0.1", socketPath: path }),
+    bindWebListener(a, { port: 0, host: "127.0.0.1", socketPath: path, registryParent: home.registryParent }),
+    bindWebListener(b, { port: 0, host: "127.0.0.1", socketPath: path, registryParent: home.registryParent }),
   ])
   const wins = settled.flatMap((item, i) => item.status === "fulfilled" ? [{ bound: item.value, server: i === 0 ? a : b }] : [])
   assert.equal(wins.length, 1)
@@ -222,7 +229,7 @@ test("concurrent bindWebListener recovery keeps exactly one live socket", async 
   await winner.close(winnerServer)
   winner.cleanup()
   a.close(); b.close()
-  rmSync(dir, { recursive: true, force: true })
+  rmSync(home.dir, { recursive: true, force: true })
 })
 
 test("stale unix bind lock recovery is ownership-aware across concurrent callers", async () => {
@@ -266,12 +273,12 @@ test("stale unix bind lock recovery is ownership-aware across concurrent callers
 })
 
 test("closing a listener whose socket path was replaced does not unlink the replacement", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ob-clean-")); chmodSync(dir, 0o700)
-  const path = join(dir, "web.sock")
+  const home = ownDir("ob-clean-")
+  const path = join(home.dir, "web.sock")
   const server = createServer()
-  const bound = await bindWebListener(server, { port: 0, host: "127.0.0.1", socketPath: path })
+  const bound = await bindWebListener(server, { port: 0, host: "127.0.0.1", socketPath: path, registryParent: home.registryParent })
   assert.equal(bound.unixSocket, true)
-  renameSync(path, join(dir, "old.sock"))
+  renameSync(path, join(home.dir, "old.sock"))
   const replacement = createNetServer()
   try {
     await new Promise<void>((resolve, reject) => { replacement.once("error", reject); replacement.listen(path, () => resolve()) })
@@ -285,7 +292,7 @@ test("closing a listener whose socket path was replaced does not unlink the repl
   } finally {
     await new Promise<void>((resolve) => replacement.close(() => resolve()))
     try { rmSync(path, { force: true }) } catch { /* gone */ }
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(home.dir, { recursive: true, force: true })
   }
 })
 
@@ -473,12 +480,13 @@ test("openboard web --socket serves Tailscale HTTPS decisions", async () => {
   const home = mkdtempSync(join(tmpdir(), "ob-cli-home-"))
   const cfg = join(project.dir, ".board", "config.yaml")
   writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts: ["${TS_HOST}"]\n`)
-  const dir = mkdtempSync(join(tmpdir(), "ob-cli-sock-")); chmodSync(dir, 0o700)
-  const socketPath = join(dir, "web.sock")
+  const xdg = join(home, "state"); mkdirSync(xdg, { mode: 0o700 }); chmodSync(xdg, 0o700)
+  const sockDir = join(xdg, "openboard"); mkdirSync(sockDir, { mode: 0o700 }); chmodSync(sockDir, 0o700)
+  const socketPath = join(sockDir, "web.sock")
   let out = ""
   const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--socket", socketPath], {
     cwd: project.dir,
-    env: { ...process.env, HOME: home, XDG_STATE_HOME: join(home, "state"), TMPDIR: process.env.TMPDIR || tmpdir(), OPENBOARD_PROXY_TOKEN: "cli-proxy-secret" },
+    env: { ...process.env, HOME: home, XDG_STATE_HOME: xdg, TMPDIR: process.env.TMPDIR || tmpdir(), OPENBOARD_PROXY_TOKEN: "cli-proxy-secret" },
     stdio: ["ignore", "pipe", "pipe"],
   })
   child.stdout?.on("data", (chunk) => { out += chunk })
@@ -491,10 +499,10 @@ test("openboard web --socket serves Tailscale HTTPS decisions", async () => {
     const proxy = await tlsProxy(socketPath, "cli-proxy-secret")
     try {
       const card = gate(project.dir)
-      const dev = addDevice(project.dir, { name: "Phone", platform: "ios", access: "decide" }, { env: { HOME: home, XDG_STATE_HOME: join(home, "state") } })
+      const dev = addDevice(project.dir, { name: "Phone", platform: "ios", access: "decide" }, { env: { HOME: home, XDG_STATE_HOME: xdg } })
       const queued = await viaTls(proxy.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen })
       assert.equal(queued.status, 202)
-      const env = { ...process.env, HOME: home, XDG_STATE_HOME: join(home, "state"), TMPDIR: process.env.TMPDIR || tmpdir() }
+      const env = { ...process.env, HOME: home, XDG_STATE_HOME: xdg, TMPDIR: process.env.TMPDIR || tmpdir() }
       const pairOut = execFileSync(process.execPath, [join(ROOT, "src/main.ts"), "pair", "--access", "decide", "--address", TS_HOST, "--json", "--no-wait"], {
         cwd: project.dir, env, encoding: "utf8",
       })
@@ -512,7 +520,6 @@ test("openboard web --socket serves Tailscale HTTPS decisions", async () => {
       child.kill("SIGTERM")
       await new Promise((resolve) => child.once("exit", resolve))
     }
-    rmSync(dir, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })
   }
 })
@@ -534,9 +541,8 @@ function httpUnixProxy(socketPath: string, rewrite: (headers: Record<string, str
 }
 
 test("unauthenticated unix proxy cannot promote a spoofed https proto", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ob-plain-")); chmodSync(dir, 0o700)
-  const socketPath = join(dir, "web.sock")
-  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socketPath })
+  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socket: true })
+  const socketPath = web.socketPath!
   const proxy = await httpUnixProxy(socketPath, (headers) => {
     headers.host = "localhost"
     headers["x-forwarded-host"] = TS_HOST
@@ -553,14 +559,13 @@ test("unauthenticated unix proxy cannot promote a spoofed https proto", async ()
     const exchanged = await send(proxy.port, "POST", "/api/pair/exchange", "unused", { code: "1111-1111", device_name: "X", platform: "ios" }, spoof)
     assert.equal(exchanged.status, 403)
     assert.deepEqual(JSON.parse(exchanged.body), { error: "tls_required" })
-  } finally { await proxy.close(); await web.done(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await proxy.close(); await web.done() }
 })
 
 test("authenticated unix proxy that advertises http rejects a spoofed https decision", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ob-httpfwd-")); chmodSync(dir, 0o700)
-  const socketPath = join(dir, "web.sock")
   const token = "plain-proxy-secret"
-  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socketPath, proxyToken: token })
+  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socket: true, proxyToken: token })
+  const socketPath = web.socketPath!
   const proxy = await httpUnixProxy(socketPath, (headers) => {
     headers.host = "localhost"
     headers["x-forwarded-host"] = TS_HOST
@@ -575,22 +580,21 @@ test("authenticated unix proxy that advertises http rejects a spoofed https deci
     const action = await send(proxy.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen }, spoof)
     assert.equal(action.status, 403)
     assert.deepEqual(JSON.parse(action.body), { error: "http_read_only" })
-  } finally { await proxy.close(); await web.done(); rmSync(dir, { recursive: true, force: true }) }
+  } finally { await proxy.close(); await web.done() }
 })
 
 test("concurrent unix binds do not change process umask", async () => {
   const saved = process.umask(0o022)
-  const a = mkdtempSync(join(tmpdir(), "ob-umask-a-")); chmodSync(a, 0o700)
-  const b = mkdtempSync(join(tmpdir(), "ob-umask-b-")); chmodSync(b, 0o700)
+  const a = ownDir("ob-umask-a-"); const b = ownDir("ob-umask-b-")
   const sa = createServer(); const sb = createServer()
   try {
     const [ba, bb] = await Promise.all([
-      bindWebListener(sa, { port: 0, host: "127.0.0.1", socketPath: join(a, "a.sock") }),
-      bindWebListener(sb, { port: 0, host: "127.0.0.1", socketPath: join(b, "b.sock") }),
+      bindWebListener(sa, { port: 0, host: "127.0.0.1", socketPath: join(a.dir, "a.sock"), registryParent: a.registryParent }),
+      bindWebListener(sb, { port: 0, host: "127.0.0.1", socketPath: join(b.dir, "b.sock"), registryParent: b.registryParent }),
     ])
     assert.equal(process.umask(0o022), 0o022)
-    const made = join(a, "kept"); mkdirSync(made)
+    const made = join(a.dir, "kept"); mkdirSync(made)
     assert.equal(statSync(made).mode & 0o100, 0o100)
     await ba.close(sa); await bb.close(sb)
-  } finally { process.umask(saved); rmSync(a, { recursive: true, force: true }); rmSync(b, { recursive: true, force: true }) }
+  } finally { process.umask(saved); rmSync(a.dir, { recursive: true, force: true }); rmSync(b.dir, { recursive: true, force: true }) }
 })
