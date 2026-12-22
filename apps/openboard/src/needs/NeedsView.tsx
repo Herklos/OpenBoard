@@ -82,6 +82,8 @@ export function NeedsView() {
     () => scopedEntries.filter((entry) => picked.includes(entry.key) && entry.decideMode && isBulkApprovable(entry.item)),
     [scopedEntries, picked],
   )
+  const scopedEntriesRef = useRef(scopedEntries)
+  scopedEntriesRef.current = scopedEntries
 
   const toggle = (key: string) => setPicked((prev) => prev.includes(key) ? prev.filter((row) => row !== key) : [...prev, key])
 
@@ -97,6 +99,11 @@ export function NeedsView() {
     switchInstance(instanceId)
   }
 
+  const openSourceRoute = (instanceId: string, route: string) => {
+    if (instanceId !== activeInstance.id) switchInstance(instanceId)
+    router.push(route)
+  }
+
   const approveSelected = async () => {
     if (data.actionsLocked()) return { failed: [] as string[] }
     const epoch = boardEpochRef.current
@@ -104,7 +111,12 @@ export function NeedsView() {
     const failed: string[] = []
     for (const entry of batch) {
       if (boardEpochRef.current !== epoch) break
-      const ok = await data.runAction(entry.instanceId, needActionKey("approve", entry.item.id), buildApprovePayload(entry.item))
+      const latest = scopedEntriesRef.current.find((row) => row.key === entry.key)
+      if (!latest?.decideMode || !isBulkApprovable(latest.item)) {
+        failed.push(entry.key)
+        continue
+      }
+      const ok = await data.runAction(latest.instanceId, needActionKey("approve", latest.item.id), buildApprovePayload(latest.item))
       if (!ok) failed.push(entry.key)
     }
     if (boardEpochRef.current === epoch) setPicked(failed)
@@ -173,7 +185,7 @@ export function NeedsView() {
                 picked={picked.includes(entry.key)}
                 onPick={toggle}
                 onOpen={openEntryCard}
-                onNavigate={(route) => router.push(route)}
+                onNavigate={(route) => openSourceRoute(entry.instanceId, route)}
               />
             ))}
           </View>
@@ -194,7 +206,7 @@ export function NeedsView() {
                   picked={picked.includes(entry.key)}
                   onPick={toggle}
                   onOpen={openEntryCard}
-                  onNavigate={(route) => router.push(route)}
+                  onNavigate={(route) => openSourceRoute(entry.instanceId, route)}
                 />
               ))}
             </View>
@@ -207,10 +219,7 @@ export function NeedsView() {
             <Card key={`sugg-${entry.instanceId}`} padding="compact">
               <Text style={{ ...ink, fontWeight: "700" }}>{data.multiInstance ? `${entry.instanceTag} · Context & rules` : "Context & rules"}</Text>
               <Text style={muted}>{total === 1 ? "1 suggestion" : `${total} suggestions`}{refs.length ? ` · ${refs.slice(0, 5).join(" · ")}` : ""}</Text>
-              <Button size="sm" variant="secondary" onPress={() => {
-                if (entry.instanceId !== activeInstance.id) switchInstance(entry.instanceId)
-                router.push("/product/context")
-              }}>Review</Button>
+              <Button size="sm" variant="secondary" onPress={() => openSourceRoute(entry.instanceId, "/product/context")}>Review</Button>
             </Card>
           )
         })}

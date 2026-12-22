@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, type MutableRefObject } from "react"
 import { ApiError, type ApiClient, type InstanceInfo } from "@openboard/api"
 import { normalizeFingerprint } from "./pairing"
-import { applyInstanceProbe, applyRemoteFailure, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
+import { applyInstanceProbe, applyRemoteFailure, identityMatches, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
 import { saveRegistry, type InstanceRegistry } from "./registry"
 import { createLocalClient, createRemoteClient, mapStatusFromError, stateOf, type BoardInstance } from "./store"
 
@@ -36,31 +36,43 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
     const token = cur.tokens[id] ?? ""
     if (!token || target.ended) return null
     const fingerprint = normalizeFingerprint(target.fingerprint)
-    const key = `${target.baseUrl}|${fingerprint}|${token}`
+    const baseUrl = target.baseUrl
+    const key = `${baseUrl}|${fingerprint}|${token}`
+    const pairingStillCurrent = () => {
+      const now = registryRef.current
+      const item = now.items.find((i) => i.id === id)
+      if (!item || item.kind !== "remote" || item.ended) return false
+      return item.baseUrl === baseUrl && normalizeFingerprint(item.fingerprint) === fingerprint && (now.tokens[id] ?? "") === token
+    }
     const seen = identityRef.current.get(id)
     if (seen?.key !== key || seen.until < Date.now()) {
       identityRef.current.delete(id)
       try {
-        if (!(await verifyRemoteIdentity(target.baseUrl, id, fingerprint, signal))) {
-          updateInstance(id, { status: "unreachable", error: "Instance identity mismatch" })
+        if (!(await verifyRemoteIdentity(baseUrl, id, fingerprint, signal))) {
+          if (pairingStillCurrent()) updateInstance(id, { status: "unreachable", error: "Instance identity mismatch" })
           return null
         }
       } catch (error) {
         if (isMissingEndpointError(error)) {
-          updateInstance(id, { status: "version_mismatch", error: "Board needs an update to connect" })
+          if (pairingStillCurrent()) updateInstance(id, { status: "version_mismatch", error: "Board needs an update to connect" })
           return null
         }
         throw error
       }
+      if (!pairingStillCurrent()) return null
       identityRef.current.set(id, { key, until: Date.now() + IDENTITY_TTL_MS })
+    } else if (!pairingStillCurrent()) {
+      identityRef.current.delete(id)
+      return null
     }
-    return createRemoteClient(target.baseUrl, token)
+    return createRemoteClient(baseUrl, token)
   }, [registryRef, updateInstance, bootToken])
 
   const reportInstanceOk = useCallback((id: string, info?: InstanceInfo | null) => {
     const cur = registryRef.current
     const item = cur.items.find((i) => i.id === id)
     if (!item) return
+    if (item.kind === "remote" && info && !identityMatches(info, id, normalizeFingerprint(item.fingerprint))) return
     const after = applyInstanceProbe(cur, id, item.kind, info ?? null, versionRef.current).items.find((i) => i.id === id)
     if (!after || unchanged(item, after)) return
     commitRegistry((prev) => applyInstanceProbe(prev, id, item.kind, info ?? null, versionRef.current), item.kind === "remote" ? { upsertId: id, onlyIfPresent: true } : undefined)

@@ -30,6 +30,9 @@ export type NeedsData = {
   actionsLocked: () => boolean
 }
 
+const boardKey = (instance: BoardInstance, token: string) =>
+  `${instance.id}:${instance.baseUrl}:${instance.ended ?? ""}:${token}`
+
 export function useNeedsData(): NeedsData {
   const { instances, active, sessionBooted: booted, clientFor, reportInstanceOk, reportInstanceError, tokens } = useInstances()
   const [loading, setLoading] = useState(true)
@@ -48,23 +51,25 @@ export function useNeedsData(): NeedsData {
   const loadOneRef = useRef<((instance: BoardInstance, asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const boardCtl = useRef(new Map<string, AbortController>())
   const boardReq = useRef(new Map<string, number>())
+  const boardKeys = useRef(new Map<string, string>())
   const jobIdRef = useRef(0)
   const clickIds = useRef<Map<string, string>>(new Map())
   const guard = useRef(createActionGuard())
   const epochRef = useRef(0)
+  const liveRef = useRef(false)
   const refresh = useCallback(() => { void loadAllRef.current?.() }, [])
 
   const instanceSig = useMemo(
-    () => instances.map((i) => `${i.id}:${i.baseUrl}:${i.ended ?? ""}:${i.scope}:${i.allowHttpDecisions ? 1 : 0}:${tokens[i.id] ?? ""}`).join("|"),
+    () => instances.map((i) => boardKey(i, tokens[i.id] ?? "")).join("|"),
     [instances, tokens],
   )
 
   useEffect(() => {
     if (!booted) return
     epochRef.current += 1
-    let live = true
+    liveRef.current = true
     const publish = (slice: InstanceNeedsSlice) => {
-      if (!live) return
+      if (!liveRef.current) return
       slicesRef.current.set(slice.instance.id, slice)
       const ordered = instancesRef.current.map((inst) =>
         slicesRef.current.get(inst.id) ?? { instance: inst, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error: null },
@@ -90,17 +95,21 @@ export function useNeedsData(): NeedsData {
         tokenFor,
         onInstanceOk: reportInstanceOk,
         onInstanceError: reportInstanceError,
-        onSlice: (slice) => { if (live && boardReq.current.get(id) === req) publish(slice) },
+        onSlice: (slice) => { if (liveRef.current && boardReq.current.get(id) === req) publish(slice) },
       }).then((nextSlices) => {
-        if (!live || boardReq.current.get(id) !== req) { staleRecovery(asRecovery); return }
+        if (!liveRef.current || boardReq.current.get(id) !== req) { staleRecovery(asRecovery); return }
         const slice = nextSlices[0]
         if (slice) {
           slicesRef.current.set(slice.instance.id, slice)
           publish(slice)
         }
-        if (!asRecovery) notifyRecovered(jobIdRef.current)
+        if (slice?.error) {
+          if (id === activeIdRef.current && asRecovery) throw Object.assign(new Error(slice.error), { kind: "needs_refresh" })
+          return
+        }
+        if (!asRecovery && id === activeIdRef.current) notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || boardReq.current.get(id) !== req || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        if (!liveRef.current || boardReq.current.get(id) !== req || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
@@ -108,19 +117,41 @@ export function useNeedsData(): NeedsData {
     }
     const loadAll = (asRecovery = false) =>
       Promise.all(instancesRef.current.map((inst) => loadOne(inst, asRecovery))).then(() => {
-        if (live && asRecovery) notifyRecovered(jobIdRef.current)
+        if (liveRef.current && asRecovery) notifyRecovered(jobIdRef.current)
       })
     loadOneRef.current = loadOne
     loadAllRef.current = loadAll
+    boardKeys.current = new Map(instancesRef.current.map((inst) => [inst.id, boardKey(inst, tokensRef.current[inst.id] ?? "")]))
     void loadAll()
     return () => {
-      live = false
+      liveRef.current = false
       loadOneRef.current = null
       loadAllRef.current = null
       for (const ctl of boardCtl.current.values()) ctl.abort()
       boardCtl.current.clear()
+      boardKeys.current.clear()
     }
-  }, [booted, clientFor, instanceSig, reportInstanceOk, reportInstanceError])
+  }, [booted, clientFor, reportInstanceOk, reportInstanceError])
+
+  useEffect(() => {
+    if (!booted || !loadOneRef.current) return
+    const prev = boardKeys.current
+    const next = new Map(instances.map((inst) => [inst.id, boardKey(inst, tokens[inst.id] ?? "")]))
+    for (const id of prev.keys()) {
+      if (next.has(id)) continue
+      boardCtl.current.get(id)?.abort()
+      boardCtl.current.delete(id)
+      boardReq.current.delete(id)
+      slicesRef.current.delete(id)
+    }
+    boardKeys.current = next
+    for (const inst of instances) {
+      const key = next.get(inst.id)!
+      if (prev.get(inst.id) === key) continue
+      epochRef.current += 1
+      void loadOneRef.current(inst)
+    }
+  }, [booted, instanceSig, instances, tokens])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
@@ -134,7 +165,7 @@ export function useNeedsData(): NeedsData {
     return () => { off(); job.stop(); clearInterval(tick) }
   }, [])
 
-  const run = useCallback(async (instanceId: string, key: string, work: () => Promise<unknown>): Promise<boolean> => {
+  const run = useCallback(async (instanceId: string, key: string, work: () => Promise<unknown>, expectedToken?: string): Promise<boolean> => {
     const composite = mergedNeedKey(instanceId, key)
     const started = guard.current.start(composite)
     if (!started) return false
@@ -156,7 +187,7 @@ export function useNeedsData(): NeedsData {
       return true
     } catch (reason) {
       if (epochRef.current === epoch && !aborted(reason)) {
-        reportInstanceError(instanceId, reason)
+        reportInstanceError(instanceId, reason, expectedToken)
         setActionError(errMsg(reason))
       }
       return false
@@ -167,13 +198,14 @@ export function useNeedsData(): NeedsData {
   }, [reportInstanceError])
 
   const resolveClient = useCallback(async (instanceId: string) => {
+    const expectedToken = tokensRef.current[instanceId] ?? ""
     try {
       const target = await clientFor(instanceId)
       if (!target) setActionError("Instance is not connected.")
-      return target
+      return target ? { client: target, token: expectedToken } : null
     } catch (reason) {
       if (!aborted(reason)) {
-        reportInstanceError(instanceId, reason)
+        reportInstanceError(instanceId, reason, expectedToken)
         setActionError(errMsg(reason))
       }
       return null
@@ -181,8 +213,9 @@ export function useNeedsData(): NeedsData {
   }, [clientFor, reportInstanceError])
 
   const runAction = useCallback(async (instanceId: string, key: string, payload: Record<string, unknown>, channel?: "pause") => {
-    const targetClient = await resolveClient(instanceId)
-    if (!targetClient) return false
+    const resolved = await resolveClient(instanceId)
+    if (!resolved) return false
+    const { client: targetClient, token: expectedToken } = resolved
     if (channel === "pause") {
       return run(instanceId, key, async () => {
         const pause = await targetClient.postSettingsPause({ paused: false })
@@ -194,7 +227,7 @@ export function useNeedsData(): NeedsData {
           changes: [{ key: "runner.enabled", value: true }],
         })
         return pause
-      })
+      }, expectedToken)
     }
     const action = typeof payload.action === "string" ? payload.action : ""
     const idempotent = action === "approve" || action === "reject" || action === "choose"
@@ -216,25 +249,25 @@ export function useNeedsData(): NeedsData {
         if (epochRef.current === epoch && idempotent && !shouldKeepClickId(error)) clickIds.current.delete(clickKey)
         throw error
       }
-    })
+    }, expectedToken)
   }, [resolveClient, run])
 
   const retryRejected = useCallback(async (instanceId: string, id: string) => {
-    const targetClient = await resolveClient(instanceId)
-    if (!targetClient) return
-    await run(instanceId, `retry:${id}`, () => targetClient.retryRejected(id))
+    const resolved = await resolveClient(instanceId)
+    if (!resolved) return
+    await run(instanceId, `retry:${id}`, () => resolved.client.retryRejected(id), resolved.token)
   }, [resolveClient, run])
 
   const dismissRejected = useCallback(async (instanceId: string, id: string) => {
-    const targetClient = await resolveClient(instanceId)
-    if (!targetClient) return
-    await run(instanceId, `dismiss:${id}`, () => targetClient.dismissRejected(id))
+    const resolved = await resolveClient(instanceId)
+    if (!resolved) return
+    await run(instanceId, `dismiss:${id}`, () => resolved.client.dismissRejected(id), resolved.token)
   }, [resolveClient, run])
 
   const cancelQueued = useCallback(async (instanceId: string, id: string) => {
-    const targetClient = await resolveClient(instanceId)
-    if (!targetClient) return
-    await run(instanceId, `cancel:${id}`, () => targetClient.cancelQueued(id))
+    const resolved = await resolveClient(instanceId)
+    if (!resolved) return
+    await run(instanceId, `cancel:${id}`, () => resolved.client.cancelQueued(id), resolved.token)
   }, [resolveClient, run])
 
   const syncedSlices = useMemo(

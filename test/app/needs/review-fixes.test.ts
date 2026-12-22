@@ -194,3 +194,85 @@ test("Needs empty state keeps the single-board copy", () => {
   assert.match(view, /Nothing needs you/)
   assert.doesNotMatch(view, /Nothing waiting for you/)
 })
+
+test("clientFor rechecks pairing before registry updates and returns, and actions pass expectedToken", () => {
+  const access = readFileSync(new URL("../../../apps/openboard/src/instances/use-instance-access.ts", import.meta.url), "utf8")
+  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
+  assert.match(access, /pairingStillCurrent/)
+  assert.match(access, /if \(pairingStillCurrent\(\)\) updateInstance/)
+  assert.match(access, /if \(!pairingStillCurrent\(\)\) return null/)
+  assert.match(needs, /reportInstanceError\(instanceId,\s*reason,\s*expectedToken/)
+})
+
+test("applyInstanceProbe keeps the paired fingerprint when probe metadata differs", async () => {
+  const { applyInstanceProbe, identityMatches } = await import("../../../apps/openboard/src/instances/probe-helpers.ts")
+  const { addRemoteInstance, createRegistry } = await import("../../../apps/openboard/src/instances/registry.ts")
+  const paired = "a".repeat(64)
+  const spoofed = "b".repeat(64)
+  const reg = addRemoteInstance(createRegistry(""), {
+    id: "hz",
+    name: "Hetzner",
+    tag: "HZ",
+    kind: "remote",
+    baseUrl: "https://hz.ts.net",
+    host: "hz.ts.net",
+    https: true,
+    scope: "decide",
+    allowHttpDecisions: false,
+    version: "0.13.0",
+    fingerprint: paired,
+    misses: 0,
+  }, "obd_tok")
+  const info = {
+    id: "hz",
+    name: "Hetzner",
+    version: "0.13.1",
+    fingerprint: spoofed,
+    capabilities: { write: false, decide: true, http_decisions: true, remote_hosts: true, pairing: true, device_tokens: true, notifications: false },
+  }
+  const before = reg.items.find((row) => row.id === "hz")!.fingerprint
+  assert.equal(identityMatches(info, "hz", paired), false)
+  const next = applyInstanceProbe(reg, "hz", "remote", info, "0.13.0")
+  const item = next.items.find((row) => row.id === "hz")!
+  assert.equal(item.fingerprint, before)
+  assert.notEqual(item.fingerprint.toLowerCase(), spoofed)
+  assert.equal(item.allowHttpDecisions, true)
+  assert.equal(item.version, "0.13.1")
+  const access = readFileSync(new URL("../../../apps/openboard/src/instances/use-instance-access.ts", import.meta.url), "utf8")
+  assert.match(access, /identityMatches\(info,\s*id,\s*normalizeFingerprint\(item\.fingerprint\)\)/)
+})
+
+test("bulk approve rechecks decide eligibility before each submission", () => {
+  const view = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
+  const approve = view.slice(view.indexOf("approveSelected"), view.indexOf("const subtitle"))
+  assert.match(approve, /for \(const entry of batch\)/)
+  assert.match(approve, /scopedEntriesRef\.current\.find/)
+  assert.match(approve, /!latest\?\.decideMode \|\| !isBulkApprovable\(latest\.item\)/)
+})
+
+test("capability changes do not abort peer board fetches via a shared effect teardown", () => {
+  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
+  assert.doesNotMatch(needs, /allowHttpDecisions \? 1 : 0/)
+  assert.match(needs, /const boardKey =/)
+  assert.match(needs, /boardKeys\.current/)
+  assert.match(needs, /prev\.get\(inst\.id\) === key/)
+})
+
+test("failed active-board refresh does not clear the restart banner", () => {
+  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
+  const start = needs.indexOf("const loadOne = ")
+  const end = needs.indexOf("const loadAll = ", start)
+  const loadOne = needs.slice(start, end)
+  assert.match(loadOne, /slice\?\.error/)
+  assert.match(loadOne, /id === activeIdRef\.current && asRecovery/)
+  assert.match(loadOne, /!asRecovery && id === activeIdRef\.current\) notifyRecovered/)
+  assert.ok(loadOne.indexOf("slice?.error") < loadOne.indexOf("notifyRecovered"))
+})
+
+test("Raise limit switches to the source board before opening settings", () => {
+  const view = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
+  const model = readFileSync(new URL("../../../apps/openboard/src/needs/model.ts", import.meta.url), "utf8")
+  assert.match(view, /openSourceRoute/)
+  assert.match(view, /onNavigate=\{\(route\) => openSourceRoute\(entry\.instanceId, route\)\}/)
+  assert.match(model, /runner:daily_limit[\s\S]*\/settings\?focus=daily-limit/)
+})
