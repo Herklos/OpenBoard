@@ -1,27 +1,32 @@
 import { acquireShellLease } from "./pair-runtime.ts"
 
-type LeaseStart = { sessionID?: unknown; callID?: unknown; id?: unknown; command?: unknown }
-type LeaseEnd = { sessionID?: unknown; id?: unknown; input?: { command?: unknown } }
+type LeaseEvt = { sessionID?: unknown; callID?: unknown; id?: unknown; command?: unknown; input?: { command?: unknown } }
 
 function text(value: unknown): string {
   return typeof value === "string" ? value : ""
 }
 
-function acquireKey(e: LeaseStart): string {
-  const raw = text(e.callID) || text(e.id)
-  if (raw) return `id:${raw}`
-  const command = text(e.command)
-  return command ? `cmd:${text(e.sessionID)}\0${command}` : ""
+function commandOf(e: LeaseEvt): string {
+  return text(e.command) || text(e.input?.command)
 }
 
-function releaseKeys(e: LeaseEnd): string[] {
-  const command = text(e.input?.command)
+function idKey(e: LeaseEvt): string {
+  const raw = text(e.callID) || text(e.id)
+  return raw ? `id:${raw}` : ""
+}
+
+function cmdKey(sessionID: string, command: string): string {
+  return command ? `cmd:${sessionID}\0${command}` : ""
+}
+
+function acquireKey(e: LeaseEvt): string {
+  return idKey(e) || cmdKey(text(e.sessionID), commandOf(e))
+}
+
+function releaseKeys(e: LeaseEvt): string[] {
+  const command = commandOf(e)
   const sessionID = text(e.sessionID)
-  return [
-    text(e.id) ? `id:${text(e.id)}` : "",
-    command && sessionID ? `cmd:${sessionID}\0${command}` : "",
-    command ? `cmd:\0${command}` : "",
-  ]
+  return [idKey(e), cmdKey(sessionID, command), sessionID && command ? cmdKey("", command) : ""]
 }
 
 type LeaseBucket = { active: number; releases: Array<() => void> }
@@ -48,12 +53,12 @@ export function createShellLeaseTracker(parent?: string) {
     return true
   }
   return {
-    acquire<T>(e: LeaseStart, build: () => { protectedDirs: readonly string[]; readDeniedDirs: readonly string[]; value: T }): T {
+    acquire<T>(e: LeaseEvt, build: () => { protectedDirs: readonly string[]; readDeniedDirs: readonly string[]; value: T }): T {
       const held = acquireShellLease(build, parent)
       enqueue(acquireKey(e), held.release)
       return held.value
     },
-    release(e: LeaseEnd): void {
+    release(e: LeaseEvt): void {
       for (const key of releaseKeys(e)) if (key && drop(key)) return
     },
     releaseAll(): void {
