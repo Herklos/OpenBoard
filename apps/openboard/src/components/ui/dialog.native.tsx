@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { KeyboardAvoidingView, Modal, Platform, Pressable, Text, View } from "react-native"
+import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { computeSheetInsets } from "../../native/safe-area"
 import { MIN_TOUCH_TARGET } from "../../native/touch-target"
@@ -16,10 +16,11 @@ export type DialogProps = {
   placement?: "center" | "top"
   className?: string
   focusSelector?: string
+  scrollable?: boolean
   children?: ReactNode
 }
 
-export function Dialog({ open, onClose, title, testID, asSheet, placement = "center", className, children }: DialogProps) {
+export function Dialog({ open, onClose, title, testID, asSheet, placement = "center", className, scrollable, children }: DialogProps) {
   const { theme } = useTheme()
   const { isPhone } = useViewport()
   const insets = useSafeAreaInsets()
@@ -28,6 +29,7 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
   const sheetLayout = asSheet ?? isPhone
   const top = placement === "top"
   const isDrawer = (className || "").split(/\s+/).includes("drawer")
+  const useScroll = scrollable ?? !isDrawer
   const sheet = dialogStyle(theme, { isPhone: sheetLayout })
   const name = title?.trim() || "Dialog"
   const pad = computeSheetInsets(insets, { sheetLayout, placement, basePadding: 16 })
@@ -103,9 +105,15 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
               Close
             </Button>
           </View>
-          <View style={{ flexShrink: 1 }}>
-            {children}
-          </View>
+          {useScroll ? (
+            <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1 }}>
+              {children}
+            </ScrollView>
+          ) : (
+            <View style={{ flexShrink: 1 }}>
+              {children}
+            </View>
+          )}
         </View>
       </KeyboardAvoidingView>
     </Modal>
