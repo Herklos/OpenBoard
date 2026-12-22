@@ -132,6 +132,7 @@ export default {
     let inboxWatch!: { close(): void }
     let runner: Runner | undefined
     let transcript: ReturnType<typeof attachTranscript> | undefined
+    let shellLeases: ReturnType<typeof createShellLeaseTracker> | undefined
     try {
     const forms = new Map<string, { sessionID: string; formID: string }>()
     const locationRunner = () => isPrincipal ? runner : writerFor(principal)?.runner
@@ -571,7 +572,7 @@ export default {
 
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     const toolStarts = new Map<string, { at: number; target?: string }>()
-    const shellLeases = createShellLeaseTracker()
+    const leases = (shellLeases = createShellLeaseTracker())
     const guardsFor = (sid: string, strict = false) => {
       const base = fileRoot(sid)
       const paths = strict ? protectedPaths(root, process.env, { strict: true }) : guarded()
@@ -591,7 +592,7 @@ export default {
       }
       if (runner && typeof e.tool === "string" && !e.tool.startsWith("board_"))
         toolStarts.set(typeof e.id === "string" && e.id ? e.id : `${sid}\0${e.tool}`, { at: Date.now(), target: toolTarget(e.input, [base, root]) })
-      if (writesProtected(base, guardsFor(sid), e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
+      if (writesProtected(base, guardsFor(sid, true), e.tool, e.input)) throw refusal("protected_path", "The board and opencode's project files change only through board_* tools and by people.", "Work only through board_* tools.")
       if (sandbox === "on" && READ_ROLES.has(String(e.agent ?? "")) && FILE_READ_TOOLS.has(String(e.tool ?? ""))) {
         try { enforceReadTools({ sandbox, role: String(e.agent), tool: String(e.tool), root: base, input: e.input, allow: readToolAllow(root) }) }
         catch (err) {
@@ -601,7 +602,7 @@ export default {
     })
     await ctx.tool.hook("execute.after", (e: any) => {
       const sid = String(e.sessionID ?? "")
-      if (e.tool === "bash" || e.tool === "shell") shellLeases.release(e)
+      if (e.tool === "bash" || e.tool === "shell") leases.release(e)
       const runner = locationRunner()
       if (!runner || typeof e.tool !== "string" || e.tool.startsWith("board_")) return
       const key = typeof e.id === "string" && e.id ? e.id : `${sid}\0${e.tool}`
@@ -613,13 +614,13 @@ export default {
     await ctx.shell.hook("create.before", (e: any) => {
       const sb = config().sandbox
       if (sandbox === "unavailable" || (sandbox === "on" && sandboxStatus(sb) === "unavailable")) throw noSandbox()
-      if (sandbox === "off") return
       e.env.OPENBOARD_PROXY_TOKEN = undefined
+      if (sandbox === "off") return
       for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
       const sid = String(e.sessionID ?? "")
       const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
-      const held = shellLeases.acquire(e, () => {
+      const held = leases.acquire(e, () => {
         const reads = readDenies(process.env, config().sandbox.deny_read, config().sandbox.allow_read, process.platform, { strict: true })
         const dirs = effectiveSandboxDirs(protectedPaths(root, process.env, { strict: true }))
         const denied = effectiveSandboxDirs(reads.active)
@@ -747,12 +748,14 @@ export default {
       },
     })
     return async () => {
+      shellLeases?.releaseAll()
       configWatch.close(); stop.abort(); writerStop.abort(); inboxWatch.close()
       transcript?.close(); transcript = undefined
       const stopping = runner?.halt(presence.mode === "writer" && presence.board.writable, stopReason())
       await presence.close(); await stopping
     }
     } catch (e) {
+      shellLeases?.releaseAll()
       configWatch?.close(); stop.abort(); writerStop.abort(); inboxWatch?.close()
       transcript?.close(); transcript = undefined
       const stopping = runner?.halt(!!presence && presence.mode === "writer" && presence.board.writable, stopReason())
