@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, type MutableRefObject } from "react"
 import { ApiError, type ApiClient, type InstanceInfo } from "@openboard/api"
 import { normalizeFingerprint } from "./pairing"
 import { applyInstanceProbe, applyRemoteFailure, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
-import type { InstanceRegistry, saveRegistry } from "./registry"
+import { saveRegistry, type InstanceRegistry } from "./registry"
 import { createLocalClient, createRemoteClient, mapStatusFromError, stateOf, type BoardInstance } from "./store"
 
 export type InstanceAccess = {
@@ -87,10 +87,16 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
       if (!unchanged(item, next)) commitRegistry((prev) => ({ ...prev, items: prev.items.map((i) => i.id === id ? next : i) }), { upsertId: id, onlyIfPresent: true })
       return
     }
-    const result = applyRemoteFailure(cur, id, error, versionRef.current)
-    const after = result.next.items.find((i) => i.id === id)
-    if (!after || unchanged(item, after)) return
-    commitRegistry(() => result.next, result.changedEnded ? { skipShared: true } : undefined)
+    let ended = false
+    const next = commitRegistry((prev) => {
+      const before = prev.items.find((i) => i.id === id)
+      const result = applyRemoteFailure(prev, id, error, versionRef.current)
+      const after = result.next.items.find((i) => i.id === id)
+      if (!before || !after || unchanged(before, after)) return prev
+      ended = result.changedEnded
+      return result.next
+    })
+    if (ended) saveRegistry(next, undefined, undefined, { skipShared: true })
   }, [registryRef, versionRef, commitRegistry, updateInstance])
 
   return useMemo(() => ({ clientFor, reportInstanceOk, reportInstanceError }), [clientFor, reportInstanceOk, reportInstanceError])
