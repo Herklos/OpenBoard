@@ -33,7 +33,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const [cancelKind, setCancelKind] = useState<"manual" | "timeout" | null>(null)
   const cancelPending = cancelKind !== null
   const [cancelFailed, setCancelFailed] = useState(false)
-  const loadRef = useRef<() => void>(() => {})
+  const loadRef = useRef<() => Promise<ChatPayload | null>>(() => Promise.resolve(null))
   const logRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
   const postInFlight = useRef(false)
@@ -43,22 +43,24 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   useEffect(() => {
     if (!open || !token) return
     let stop = false
-    const load = () => {
+    const load = (): Promise<ChatPayload | null> => {
       const seq = ++reqSeq.current
-      void fetch("/api/chat", { headers: { Authorization: `Bearer ${token}` } })
+      return fetch("/api/chat", { headers: { Authorization: `Bearer ${token}` } })
         .then((res) => res.ok ? res.json() : null)
         .then((body) => {
-          if (stop || !body || seq !== reqSeq.current) return
-          if (postInFlight.current && seq < sendGen.current) return
-          setChat(body as ChatPayload)
+          if (stop || !body || seq !== reqSeq.current) return null
+          if (postInFlight.current && seq < sendGen.current) return null
+          const next = body as ChatPayload
+          setChat(next)
           if (!postInFlight.current) setSending(false)
+          return next
         })
-        .catch(() => {})
+        .catch(() => null)
     }
     loadRef.current = load
-    load()
-    const off = subscribeBoardLive(() => { if (!stop) load() })
-    return () => { stop = true; off(); loadRef.current = () => {} }
+    void load()
+    const off = subscribeBoardLive(() => { if (!stop) void load() })
+    return () => { stop = true; off(); loadRef.current = () => Promise.resolve(null) }
   }, [open, token])
 
   const messages = chat.messages ?? []
@@ -171,9 +173,23 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
         setCancelKind("manual")
         try {
           const res = await cancelInbox(pendingId)
-          if (!res.ok) { setError(`Could not cancel (${res.status})`); setCancelKind(null); setCancelFailed(true); loadRef.current() }
-          else { setCancelKind(null); loadRef.current() }
-        } catch { setError("Could not cancel"); setCancelKind(null); setCancelFailed(true); loadRef.current() }
+          if (!res.ok) {
+            setError(`Could not cancel (${res.status})`)
+            setCancelKind(null)
+            setCancelFailed(true)
+            const fresh = await loadRef.current()
+            if (!fresh || replying(fresh.messages ?? [])) return
+          } else {
+            setCancelKind(null)
+            void loadRef.current()
+          }
+        } catch {
+          setError("Could not cancel")
+          setCancelKind(null)
+          setCancelFailed(true)
+          const fresh = await loadRef.current()
+          if (!fresh || replying(fresh.messages ?? [])) return
+        }
       }
       sendText(lastUserText, false, true)
     })()

@@ -92,3 +92,9 @@ test("manual Cancel uses its own cancelling reason and does not trigger timeout 
   const cancelFn = orch.slice(orch.indexOf("const cancelWait"), orch.indexOf("const act"))
   assert.match(cancelFn, /setCancelKind\("manual"\)/)
 })
+
+test("Expo Retry does not force-send when cancel fails and chat is still replying", () => {
+  const retryFn = orch.slice(orch.indexOf("const retry"), orch.indexOf("const cancelWait"))
+  assert.match(retryFn, /const fresh = await loadRef\.current\(\)/)
+  assert.match(retryFn, /if \(!fresh \|\| replying\(fresh\.messages \?\? \[\]\)\) return/)
+})

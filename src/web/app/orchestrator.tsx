@@ -96,10 +96,10 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
         ) : (
           <p key={`${message.at}${idx}`} class={`bubble bubble-${message.role}`}>{message.text}</p>
         ))}
-        {waiting && !timedOut ? (
+        {waiting && (!timedOut || hold === "cancel") ? (
           <p class="bubble bubble-assistant typing">
-            <span class="typing-dots" aria-hidden><i /><i /><i /></span>Writing…
-            <Button label="Cancel" onClick={cancelWait} />
+            <span class="typing-dots" aria-hidden><i /><i /><i /></span>{hold === "cancel" ? "Cancelling…" : "Writing…"}
+            {hold === "cancel" ? null : <Button label="Cancel" onClick={cancelWait} />}
           </p>
         ) : null}
         {limited ? <div class="callout callout-warn" role="status">{LIMIT_TEXT}</div> : null}
