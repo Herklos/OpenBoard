@@ -74,8 +74,8 @@ export function useNeedsData(): NeedsData {
         for (const slice of nextSlices) cache.set(slice.instance.id, slice)
         slicesRef.current = cache
         setSlices(nextSlices)
-        const onlyLocalFailed = nextSlices.length === 1 && nextSlices[0]!.error
-        setError(onlyLocalFailed ? nextSlices[0]!.error : null)
+        const included = nextSlices.filter((slice) => showsData(slice.instance.status))
+        setError(included.length === 1 ? included[0]!.error : null)
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
