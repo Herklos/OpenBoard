@@ -66,11 +66,18 @@ export function loadRegistry(localBaseUrl = "", storage?: MinimalStorage | null)
   }
 }
 
-export function saveRegistry(reg: InstanceRegistry, storage?: MinimalStorage | null): void {
+export function saveRegistry(
+  reg: InstanceRegistry,
+  storage?: MinimalStorage | null,
+  opts?: { persistTokens?: boolean },
+): void {
   const store = resolveStorage(storage)
   if (!store) return
   try {
     const remotes = reg.items.filter((i) => i.kind === "remote").map(({ status: _s, error: _e, ...meta }) => meta)
-    store.setItem(REGISTRY_STORAGE_KEY, JSON.stringify({ activeId: reg.activeId, remotes, tokens: reg.tokens }))
+    const payload = opts?.persistTokens === false
+      ? { activeId: reg.activeId, remotes }
+      : { activeId: reg.activeId, remotes, tokens: reg.tokens }
+    store.setItem(REGISTRY_STORAGE_KEY, JSON.stringify(payload))
   } catch { /* ignore private mode */ }
 }

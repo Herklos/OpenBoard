@@ -44,13 +44,25 @@ const safeDecode = (s: string) => {
   try { return decodeURIComponent(s) } catch { return "" }
 }
 
+const FORBIDDEN_PAIR_PARAMS = new Set(["t", "token", "access_token", "auth", "bearer"])
+
+export function hasForbiddenPairParam(keys: Iterable<string>): boolean {
+  for (const key of keys) {
+    if (FORBIDDEN_PAIR_PARAMS.has(key.trim().toLowerCase())) return true
+  }
+  return false
+}
+
 export function parsePairLink(input: string): PairLink | null {
-  const q = /^openboard:\/\/pair\/?\?(.+)$/i.exec(input.trim())?.[1]
+  const raw = input.trim()
+  if (raw.includes("#")) return null
+  const q = /^openboard:\/\/pair\/?\?(.+)$/i.exec(raw)?.[1]
   if (!q) return null
   const p = new Map(q.split("&").map((kv) => {
     const at = kv.indexOf("=")
     return at < 0 ? [kv, ""] as const : [kv.slice(0, at), safeDecode(kv.slice(at + 1))] as const
   }))
+  if (hasForbiddenPairParam(p.keys())) return null
   const host = (p.get("h") ?? "").trim()
   const code = formatCode(p.get("c") ?? "").replace("-", "")
   const fingerprint = normalizeFingerprint(p.get("fp"))

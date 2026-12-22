@@ -16,6 +16,7 @@ import {
   type PairLink,
   type PairStep,
 } from "./pairing"
+import { QrScanner, canScanQr } from "../pair/QrScanner"
 import { tagForName } from "./store"
 
 function currentPlatform(): "web" | "ios" | "android" {
@@ -32,6 +33,7 @@ export function AddInstanceDialog() {
   const [hostInput, setHostInput] = useState("")
   const [codeInput, setCodeInput] = useState("")
   const [step, setStep] = useState<PairStep>({ at: "enter" })
+  const [scanning, setScanning] = useState(false)
   const runIdRef = useRef(0)
   const pendingRef = useRef<{ host: string; token: string } | null>(null)
   useEffect(() => {
@@ -62,6 +64,7 @@ export function AddInstanceDialog() {
   const reset = () => {
     runIdRef.current += 1
     revokePending()
+    setScanning(false)
     setStep({ at: "enter" })
     setLinkInput("")
     setHostInput("")
@@ -165,8 +168,21 @@ export function AddInstanceDialog() {
 
   return (
     <Dialog open={addOpen} onClose={close} title="Add instance" testID="add-instance-dialog">
-      {step.at === "enter" ? (
+      {step.at === "enter" && scanning ? (
+        <QrScanner
+          onScanned={(link) => {
+            setScanning(false)
+            const { https } = baseUrlForHost(link.host)
+            setStep({ at: "fingerprint", link, board: link.host, https, scope: "decide" })
+          }}
+          onCancel={() => setScanning(false)}
+        />
+      ) : null}
+      {step.at === "enter" && !scanning ? (
         <View style={{ gap: space[3] }}>
+          {canScanQr ? (
+            <Button testID="pair-scan-qr" variant="ghost" onPress={() => setScanning(true)}>Scan QR code</Button>
+          ) : null}
           <View style={{ gap: 4 }}>
             <Text style={{ fontSize: 13, color: colors.ink2 }}>Paste pairing link</Text>
             <TextInput

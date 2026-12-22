@@ -1,0 +1,27 @@
+import { hasForbiddenPairParam, parsePairLink, type PairLink } from "../instances/pairing.ts"
+
+export { parsePairLink, type PairLink }
+
+export function parseQrPairPayload(raw: string): PairLink | null {
+  return parsePairLink(raw)
+}
+
+const firstParam = (value: string | string[] | undefined): string =>
+  Array.isArray(value) ? (value[0] ?? "") : (value ?? "")
+
+export function parsePairRouteParams(
+  params: Record<string, string | string[] | undefined>,
+): PairLink | null {
+  if (hasForbiddenPairParam(Object.keys(params))) return null
+  const h = firstParam(params.h).trim()
+  const c = firstParam(params.c).trim()
+  const fp = firstParam(params.fp).trim()
+  if (!h || !c || !fp) return null
+  return parsePairLink(
+    `openboard://pair?h=${encodeURIComponent(h)}&c=${encodeURIComponent(c)}&fp=${encodeURIComponent(fp)}`,
+  )
+}
+
+export function buildPairRoute(link: PairLink): string {
+  return `/pair?h=${encodeURIComponent(link.host)}&c=${encodeURIComponent(link.code)}&fp=${encodeURIComponent(link.fingerprint)}`
+}

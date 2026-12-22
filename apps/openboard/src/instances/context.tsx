@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { ApiError, subscribeLive, type ApiClient } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
+import { nativeSecureTokens, tokenStore } from "../auth/token-store"
 import { setRailStorage } from "../team/rail-pref"
 import { platformStorage } from "./kv-storage"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
@@ -66,6 +67,15 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       loaded.items = loaded.items.map((item) => item.id === "local" ? { ...item, status: "expired", error: undefined } : item)
     }
     setRegistry(loaded)
+    if (!nativeSecureTokens) return
+    const remoteIds = loaded.items.filter((item) => item.kind === "remote").map((item) => item.id)
+    if (remoteIds.length === 0) return
+    let cancelled = false
+    void tokenStore.loadAll(remoteIds).then((tokens) => {
+      if (cancelled || Object.keys(tokens).length === 0) return
+      setRegistry((prev) => ({ ...prev, tokens: { ...tokens, ...prev.tokens } }))
+    })
+    return () => { cancelled = true }
   }, [])
 
   const active = useMemo(
@@ -84,7 +94,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         ...prev,
         items: prev.items.map((item) => item.id === targetId ? { ...item, ...patch } : item),
       }
-      if (persist) saveRegistry(next)
+      if (persist) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
       return next
     })
   }, [])
@@ -92,15 +102,16 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const switchInstance = useCallback((id: string) => {
     setRegistry((prev) => {
       const next = switchActiveInstance(prev, id)
-      saveRegistry(next)
+      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
       return next
     })
   }, [])
 
   const addInstance = useCallback((meta: InstanceMeta, token: string) => {
+    if (nativeSecureTokens) void tokenStore.set(meta.id, token)
     setRegistry((prev) => {
       const next = addRemoteInstance(prev, meta, token)
-      saveRegistry(next)
+      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
       return next
     })
   }, [])
@@ -119,9 +130,10 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         }
       }
     }
+    if (nativeSecureTokens) void tokenStore.remove(id)
     setRegistry((prev) => {
       const next = removeRemoteInstance(prev, id)
-      saveRegistry(next)
+      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
       return next
     })
     return { ok: true }
@@ -200,7 +212,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           return { ...failed, status: nextStatus, ...(errMsg ? { error: errMsg } : { error: undefined }) }
         })
         const next: InstanceRegistry = { ...prev, items }
-        if (changedEnded) saveRegistry(next)
+        if (changedEnded) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
         return next
       })
       if (!stopAuth(error) && nextDelay !== null) scheduleRetry(nextDelay)
@@ -234,7 +246,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           return { ...updated, status: nextStatus, error: undefined }
         })
         const next: InstanceRegistry = { ...prev, items }
-        if (targetKind === "remote") saveRegistry(next)
+        if (targetKind === "remote") saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
         return next
       })
     }
