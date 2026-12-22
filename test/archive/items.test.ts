@@ -131,6 +131,8 @@ test("archived cards are excluded from views.needs, views.board, list(needsYou),
   assert.equal(codeOf(() => t.board.decide(s.id, "approve")), "card_archived")
   assert.equal(codeOf(() => t.board.requeue(s.id)), "card_archived")
   assert.equal(codeOf(() => t.board.cancel(task.id, "no")), "card_archived")
+  assert.equal(codeOf(() => t.board.tag(task.id, { add: ["x"] }, "owner")), "card_archived")
+  assert.equal(codeOf(() => t.board.link(task.id, { type: "related_to", target: s.id }, "owner")), "card_archived")
   assert.equal(t.board.list({ needsYou: true }).some((r) => r.id === s.id), false)
 
   const needs = viewsFromBoard(t.board, { view: "needs", now: new Date() }).needs as { items: { id: string }[] }

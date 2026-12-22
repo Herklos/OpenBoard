@@ -111,7 +111,12 @@ export function restoreFile(root: string, id: string): { path: string; id: strin
   if (!existsSync(src)) throw new FileArchiveError("not_found", `Archived blob missing for ${id}.`, 404)
   moveFile(src, abs)
   entries.splice(index, 1)
-  writeManifest(root, entries)
+  try {
+    writeManifest(root, entries)
+  } catch (error) {
+    try { moveFile(abs, src) } catch { /* best-effort rollback */ }
+    throw error
+  }
   return { path: rel, id }
 }
 
@@ -128,8 +133,8 @@ export function deleteArchivedFile(root: string, id: string): { id: string } {
   const index = entries.findIndex((row) => row.id === id)
   if (index < 0) throw new FileArchiveError("not_found", `Archived file not found: ${id}.`, 404)
   const blob = join(archiveFilesDir(root), id)
-  if (existsSync(blob)) unlinkSync(blob)
   entries.splice(index, 1)
   writeManifest(root, entries)
+  if (existsSync(blob)) unlinkSync(blob)
   return { id }
 }

@@ -149,6 +149,7 @@ export function register(op: Ops) {
 }
   op.changeLink = function fn_changeLink(self: Open, id: string, input: { type: string; target: string }, actorRole: string | undefined, remove: boolean, replace = false): BoardRecord{
   const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before changing links.")
   if (!isObject(input) || !Object.hasOwn(input, "type") || input.target == null || Object.hasOwn(input, "new")) throw invalidLink()
   const link = { type: linkType(input.type), target: String(input.target).trim() }
   if (!remove) op.checkLinkTarget(self, id, link)
@@ -237,6 +238,7 @@ export function register(op: Ops) {
   op.tag = function fn_tag(self: Open, id: string, change: { add?: string[]; remove?: string[] }, by?: string): BoardRecord{
   if (by !== "owner") throw new BoardError("owner_only", "Only the owner can change tags.", "Use board_request_approval or ask the owner.")
   const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before changing tags.")
   const tags = new Set(r.tags)
   for (const label of change.remove ?? []) tags.delete(normalizeTag(label))
   for (const label of change.add ?? []) tags.add(normalizeTag(label))
