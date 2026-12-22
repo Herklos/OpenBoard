@@ -374,11 +374,11 @@ test("cancelling a queued chat does not settle-interrupt a different active turn
   } finally { release(); t.board.close() }
 })
 
-test("after board_say the poll does not interrupt while wait is still finishing", async () => {
+test("after board_say the poll interrupts the hung wait and ignores a late rejection", async () => {
   const t = tmpBoard()
   const chat = new ChatStore(t.dir)
-  let release!: () => void
-  const hung = new Promise<void>((resolve) => { release = resolve })
+  let rejectWait!: (error: Error) => void
+  const hung = new Promise<void>((_resolve, reject) => { rejectWait = reject })
   const interrupted: string[] = []
   let waiting = false
   const primary = new Primary({
@@ -402,13 +402,12 @@ test("after board_say the poll does not interrupt while wait is still finishing"
     const end = Date.now() + 2000
     while (!waiting && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
     assert.equal(waiting, true)
-    await new Promise((r) => setTimeout(r, 600))
-    assert.deepEqual(interrupted, [])
-    release()
     await turning
-    assert.equal(interrupted.length, 0)
+    assert.deepEqual(interrupted, ["said"])
     assert.equal(chat.read().messages.some((m) => m.role === "assistant"), true)
-  } finally { release(); t.board.close() }
+    rejectWait(new Error("wait aborted after settle"))
+    await new Promise((r) => setTimeout(r, 20))
+  } finally { t.board.close() }
 })
 
 test("cancelInboxItem settles an orphan chat turn when the inbox file is already gone", () => {
@@ -421,6 +420,25 @@ test("cancelInboxItem settles an orphan chat turn when the inbox file is already
     assert.equal(cancelInboxItem(t.dir, id), "cancelled")
     assert.equal(replying(chat.read().messages), false)
     assert.match(chat.read().messages.at(-1)?.text ?? "", /Cancelled/)
+  } finally { t.board.close() }
+})
+
+test("cancelInboxItem is idempotent when the turn already has an assistant or system row", () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  try {
+    const assistantId = "00000000000000c2"
+    chat.message("user", "Already answered", new Date("2026-01-01T00:00:00.000Z"), undefined, assistantId)
+    chat.message("assistant", "Done", new Date("2026-01-01T00:00:01.000Z"))
+    assert.equal(cancelInboxItem(t.dir, assistantId), "cancelled")
+    assert.equal(chat.read().messages.filter((m) => m.role === "system").length, 0)
+    const systemId = "00000000000000c3"
+    chat.message("user", "Already timed out", new Date("2026-01-01T00:00:02.000Z"), undefined, systemId)
+    chat.message("system", "No reply after 10 minutes", new Date("2026-01-01T00:10:02.000Z"))
+    const before = chat.read().messages.length
+    assert.equal(cancelInboxItem(t.dir, systemId), "cancelled")
+    assert.equal(chat.read().messages.length, before)
+    assert.equal(cancelInboxItem(t.dir, "00000000000000c9"), "not_found")
   } finally { t.board.close() }
 })
 
@@ -518,7 +536,7 @@ test("after board_say a hung wait that outlives the timeout still succeeds", asy
       get: async () => true,
       prompt: async () => { chat.message("assistant", "Visible reply", new Date("2026-01-01T00:00:01.000Z")) },
       wait: async () => { waiting = true; return hung },
-      interrupt: async (id) => { interrupted.push(id) },
+      interrupt: async (id) => { interrupted.push(id); release() },
     },
   })
   try {
@@ -528,12 +546,11 @@ test("after board_say a hung wait that outlives the timeout still succeeds", asy
     while (!waiting && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
     assert.equal(waiting, true)
     await turning
-    assert.deepEqual(interrupted, [])
+    assert.deepEqual(interrupted, ["said-timeout"])
     assert.equal(chat.read().messages.some((m) => m.role === "assistant" && m.text === "Visible reply"), true)
     assert.equal(chat.read().messages.some((m) => m.role === "system"), false)
   } finally { release(); t.board.close() }
 })
-
 test("a silent turn and a rejected wait are refused so Activity Problems can see them", async () => {
   const t = tmpBoard()
   const chat = new ChatStore(t.dir)

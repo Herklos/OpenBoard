@@ -56,7 +56,8 @@ export function settleExistingChat(boardDir: string, id: string, failure: string
   const chat = new ChatStore(boardDir)
   const messages = chat.read().messages
   const index = messages.findIndex((m) => m.id === id && m.role === "user")
-  if (index < 0 || messages.slice(index + 1).some((m) => m.role === "assistant" || m.role === "system")) return false
+  if (index < 0) return false
+  if (messages.slice(index + 1).some((m) => m.role === "assistant" || m.role === "system")) return true
   chat.message("system", failure, now)
   return true
 }
@@ -159,15 +160,23 @@ export class Primary {
   private async awaitTurn(sessionOf: () => string | undefined, id: string, text: string, abort: AbortController, timeoutMs: number, work: Promise<void>): Promise<void> {
     const { client, chat, now, boardDir } = this.deps
     const signal = abort.signal
+    const workP = work.then(() => "done" as const)
     const stop = (code: "cancelled" | "primary_failed", message: string): never => {
       if (!signal.aborted) abort.abort()
+      void workP.catch(() => {})
       if (boardDir) ensureChatSettled(boardDir, id, text, message, now())
       const session = sessionOf()
       if (session) void Promise.resolve(client.interrupt?.(session)).catch(() => {})
       throw new BoardError(code, message)
     }
-    const succeed = () => { if (!signal.aborted) abort.abort() }
-    const workP = work.then(() => "done" as const)
+    const finish = (kind: "done" | "assistant") => {
+      if (!signal.aborted) abort.abort()
+      void workP.catch(() => {})
+      if (kind === "assistant") {
+        const session = sessionOf()
+        if (session) void Promise.resolve(client.interrupt?.(session)).catch(() => {})
+      }
+    }
     const abortP = new Promise<"cancel">((resolve) => {
       if (signal.aborted) resolve("cancel")
       else signal.addEventListener("abort", () => resolve("cancel"), { once: true })
@@ -191,14 +200,14 @@ export class Primary {
       result = await Promise.race([workP, abortP, timeoutP, poll()])
     } catch (error) {
       const settled = turnSettled(chat.read().messages, id)
-      if (settled === "assistant") { succeed(); return }
+      if (settled === "assistant") { finish("assistant"); return }
       const cancelled = signal.aborted || settled === "system"
       if (!signal.aborted) abort.abort()
       if (cancelled) stop("cancelled", "Cancelled by you.")
       throw error
     }
-    if (result === "done" || result === "assistant") { succeed(); return }
-    if (turnSettled(chat.read().messages, id) === "assistant") { succeed(); return }
+    if (result === "done" || result === "assistant") { finish(result); return }
+    if (turnSettled(chat.read().messages, id) === "assistant") { finish("assistant"); return }
     if (result === "timeout") stop("primary_failed", "No reply after 10 minutes")
     stop("cancelled", "Cancelled by you.")
   }

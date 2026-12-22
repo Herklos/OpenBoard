@@ -61,16 +61,14 @@ export function expiresLabel(expiresAt: string, now: number): string {
 
 export function proposalCopy(proposal: ChatCard, now: number): { pill: string; detail: string; confirm: boolean; reject: boolean; askAgain: boolean; expiry: string } {
   const expiry = expiresLabel(proposal.expiresAt, now)
-  if (proposal.state === "Applied") {
-    const open = proposal.appliedId ? ` Open ${proposal.appliedId}` : ""
-    return { pill: "Confirmed", detail: `Confirmed by you.${open}`, confirm: false, reject: false, askAgain: false, expiry }
-  }
-  if (proposal.state === "Rejected") return { pill: "Rejected", detail: "Rejected by you. Nothing was written.", confirm: false, reject: false, askAgain: false, expiry }
-  if (proposal.state === "expired") return { pill: "Expired", detail: "Not applied: it expired after 24 h. Ask again", confirm: false, reject: false, askAgain: true, expiry }
-  if (proposal.state === "Stale") return { pill: "Out of date", detail: "Out of date: the card changed", confirm: false, reject: false, askAgain: false, expiry }
-  if (proposal.state === "Refused") return { pill: "Refused", detail: proposal.reason ?? "", confirm: false, reject: false, askAgain: false, expiry }
-  if (proposal.state === "Queued" || proposal.state === "Stalled") return { pill: "Queued", detail: "", confirm: false, reject: false, askAgain: false, expiry }
-  return { pill: "Pending", detail: "", confirm: true, reject: true, askAgain: false, expiry }
+  const face = (pill: string, detail: string, confirm = false, reject = false, askAgain = false) => ({ pill, detail, confirm, reject, askAgain, expiry })
+  if (proposal.state === "Applied") return face("Confirmed", `Confirmed by you.${proposal.appliedId ? ` Open ${proposal.appliedId}` : ""}`)
+  if (proposal.state === "Rejected") return face("Rejected", "Rejected by you. Nothing was written.")
+  if (proposal.state === "expired") return face("Expired", "Not applied: it expired after 24 h. Ask again", false, false, true)
+  if (proposal.state === "Stale") return face("Out of date", "Out of date: the card changed")
+  if (proposal.state === "Refused") return face("Refused", proposal.reason ?? "")
+  if (proposal.state === "Queued" || proposal.state === "Stalled") return face("Queued", "")
+  return face("Pending", "", true, true)
 }
 
 export function confirmBody(proposal: ChatCard): Record<string, unknown> {

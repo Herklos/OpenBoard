@@ -31,6 +31,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const [waitSince, setWaitSince] = useState<number | null>(null)
   const [notSentText, setNotSentText] = useState("")
   const [cancelPending, setCancelPending] = useState(false)
+  const [cancelFailed, setCancelFailed] = useState(false)
   const loadRef = useRef<() => void>(() => {})
   const logRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
@@ -71,7 +72,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   else if (cancelPending && isReplying) turn = { is: "cancelling", since: Number.isFinite(since) ? since : now, reason: "No reply after 10 minutes" }
   else if (isReplying) {
     const ticked = tickTurn({ is: "waiting", since: Number.isFinite(since) ? since : now }, now)
-    turn = ticked.is === "failed" && /10 minutes/.test(ticked.reason)
+    turn = ticked.is === "failed" && /10 minutes/.test(ticked.reason) && !cancelFailed
       ? { is: "cancelling", since: Number.isFinite(since) ? since : now, reason: ticked.reason }
       : ticked
   }
@@ -81,6 +82,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     if (isReplying) setWaitSince((prev) => prev ?? serverTurn.since ?? Date.now())
     else {
       setWaitSince(null)
+      setCancelFailed(false)
       if (!postInFlight.current) { setSending(false); setCancelledAfter(null) }
     }
   }, [isReplying, serverTurn.since])
@@ -104,16 +106,27 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   })
   useEffect(() => {
     if (!isReplying) { timedOutCancel.current = false; setCancelPending(false) }
-    if (!open || !token || !pendingId || !isReplying || timedOutCancel.current) return
+    if (!open || !token || !pendingId || !isReplying || timedOutCancel.current || cancelFailed) return
     if (turn.is !== "cancelling" || !/10 minutes/.test(turn.reason)) return
     timedOutCancel.current = true
     setCancelPending(true)
     void cancelInbox(pendingId).then((res) => {
-      if (!res.ok) { setError(`Could not cancel (${res.status})`); setCancelPending(false); timedOutCancel.current = false; return }
+      if (!res.ok) {
+        setError(`Could not cancel (${res.status})`)
+        setCancelPending(false)
+        setCancelFailed(true)
+        loadRef.current()
+        return
+      }
       setCancelPending(false)
       loadRef.current()
-    }).catch(() => { setError("Could not cancel"); setCancelPending(false); timedOutCancel.current = false })
-  }, [open, token, pendingId, turn.is, isReplying, turn.is === "cancelling" ? turn.reason : ""])
+    }).catch(() => {
+      setError("Could not cancel")
+      setCancelPending(false)
+      setCancelFailed(true)
+      loadRef.current()
+    })
+  }, [open, token, pendingId, turn.is, isReplying, cancelFailed, turn.is === "cancelling" ? turn.reason : ""])
 
   if (!open || Platform.OS !== "web") return null
   const proposals = chat.proposals ?? []
@@ -130,7 +143,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const sendText = (raw: string, clearDraft: boolean, force = false) => {
     const text = raw.trim()
     if (!text || !canWrite || !force && composer.locked) return
-    setSending(true); setError(""); setSent(""); setNotSentText(""); setCancelledAfter(null); setCancelPending(false)
+    setSending(true); setError(""); setSent(""); setNotSentText(""); setCancelledAfter(null); setCancelPending(false); setCancelFailed(false)
     postInFlight.current = true
     sendGen.current = reqSeq.current + 1
     void fetch("/api/chat", {
@@ -156,10 +169,9 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
         setCancelPending(true)
         try {
           const res = await cancelInbox(pendingId)
-          if (!res.ok) { setError(`Could not cancel (${res.status})`); setCancelPending(false); return }
-        } catch { setError("Could not cancel"); setCancelPending(false); return }
-        setCancelPending(false)
-        loadRef.current()
+          if (!res.ok) { setError(`Could not cancel (${res.status})`); setCancelPending(false); setCancelFailed(true); loadRef.current() }
+          else { setCancelPending(false); loadRef.current() }
+        } catch { setError("Could not cancel"); setCancelPending(false); setCancelFailed(true); loadRef.current() }
       }
       sendText(lastUserText, false, true)
     })()
@@ -169,13 +181,13 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     if (!pendingId || !token || cancelPending) return
     setCancelPending(true)
     void cancelInbox(pendingId).then((res) => {
-      if (!res.ok) { setError(`Could not cancel (${res.status})`); setCancelPending(false); return }
+      if (!res.ok) { setError(`Could not cancel (${res.status})`); setCancelPending(false); setCancelFailed(true); loadRef.current(); return }
       setCancelledAfter(Math.max(0, elapsedMs))
       setSending(false)
       setCancelPending(false)
       setError("")
       loadRef.current()
-    }).catch(() => { setError("Could not cancel"); setCancelPending(false) })
+    }).catch(() => { setError("Could not cancel"); setCancelPending(false); setCancelFailed(true); loadRef.current() })
   }
 
   const act = (proposal: ChatCard, reject: boolean) => {

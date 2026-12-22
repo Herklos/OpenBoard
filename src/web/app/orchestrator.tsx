@@ -26,12 +26,12 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
   const load = () => getJson("/api/chat").then((body) => {
     setChat(body as ChatPayload); setOffline(false); setHold("")
   }).catch(() => setOffline(true))
-  const cancel = (id: string) => (setHold("cancel"), cancelQueued(id).then(load, () => (setSent("Failed"), setHold(""), Promise.reject())))
+  const cancel = (id: string) => (setHold("cancel"), cancelQueued(id).then(load, () => (setSent("Failed"), setHold(""), load())))
   useEffect(() => { load() }, [revision.value])
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(id) }, [])
   const raw = chat.messages ?? [], proposals = chat.proposals ?? []
   const canWrite = chat.write !== false && writeMode.value
-  const user = [...raw].reverse().find((m) => m.role === "user")
+  const user = raw.findLast((m) => m.role === "user")
   const timedOut = !!user && replying(raw) && now - Date.parse(user.at) >= 600_000
   useEffect(() => { if (timedOut && user?.id && hold !== "cancel") void cancel(user.id) }, [timedOut, user?.id])
   const messages = timedOut ? [...raw, { role: "system" as const, text: "No reply after 10 minutes", at: user!.at }] : raw
@@ -51,7 +51,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
   const retry = () => {
     const text = user?.text?.trim() ?? ""
     if (!text || !canWrite) return
-    void (async () => { if (user?.id && replying(raw)) try { await cancel(user.id) } catch { return }; post(text, false, true) })()
+    void (async () => { if (user?.id && replying(raw)) await cancel(user.id); post(text, false, true) })()
   }
   const cancelWait = () => { if (user?.id && hold !== "cancel") void cancel(user.id) }
   const act = (proposal: ChatCard, reject: boolean) => {
@@ -89,7 +89,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
             {idx === messages.length - 1 && canWrite && user?.text ? <div class="actions"><Button label="Retry" onClick={retry} /></div> : null}
           </div>
         ) : (
-          <p key={`${message.at}${idx}`} class={message.role === "user" ? "bubble bubble-user" : "bubble bubble-assistant"}>{message.text}</p>
+          <p key={`${message.at}${idx}`} class={`bubble bubble-${message.role}`}>{message.text}</p>
         ))}
         {waiting && !timedOut ? (
           <p class="bubble bubble-assistant typing">

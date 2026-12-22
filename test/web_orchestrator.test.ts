@@ -415,6 +415,68 @@ test("cancelQueued refuses non-2xx so Cancel surfaces failure", async () => {
   deleteStatus = 200
 })
 
+test("timeout Retry resends after cancel 404 when the turn is already settled", async () => {
+  ui.writeMode.value = true
+  chatStatus = 200
+  deleteStatus = 404
+  const old = new Date(Date.now() - FAIL_AFTER_MS - 5_000).toISOString()
+  chat = {
+    session: "primary", write: true,
+    messages: [
+      { role: "user", text: "Stale after server settle", at: old, id: "00000000000000f1", pending: false },
+      { role: "system", text: "No reply after 10 minutes", at: old },
+    ],
+    suggestions: [], proposals: [],
+  }
+  posts.length = 0
+  deletes.length = 0
+  const root = mount()
+  try {
+    await until(() => /Retry/.test(root.textContent) && /⌘Enter to send/.test(root.textContent))
+    root.querySelectorAll("button").find((node) => node.textContent === "Retry")?.click()
+    await until(() => posts.some((row) => row.path === "/api/chat" && row.body.text === "Stale after server settle"))
+    assert.equal(posts.some((row) => row.path === "/api/chat" && row.body.text === "Stale after server settle"), true)
+    assert.equal(deletes.some((row) => row.path.includes("/api/inbox/00000000000000f1")), false)
+  } finally {
+    deleteStatus = 200
+    ui.render(null, root)
+  }
+})
+
+test("timeout Retry loads then resends when cancel rejects while still replying", async () => {
+  ui.writeMode.value = true
+  chatStatus = 200
+  deleteStatus = 404
+  const old = new Date(Date.now() - FAIL_AFTER_MS - 5_000).toISOString()
+  chat = {
+    session: "primary", write: true,
+    messages: [{ role: "user", text: "Still pending locally", at: old, id: "00000000000000f2", pending: true }],
+    suggestions: [], proposals: [],
+  }
+  posts.length = 0
+  deletes.length = 0
+  const root = mount()
+  try {
+    await until(() => deletes.length >= 1)
+    deletes.length = 0
+    posts.length = 0
+    await until(() => /Retry/.test(root.textContent))
+    chat = {
+      ...chat,
+      messages: [
+        { role: "user", text: "Still pending locally", at: old, id: "00000000000000f2", pending: false },
+        { role: "system", text: "No reply after 10 minutes", at: old },
+      ],
+    }
+    root.querySelectorAll("button").find((node) => node.textContent === "Retry")?.click()
+    await until(() => posts.some((row) => row.path === "/api/chat" && row.body.text === "Still pending locally"))
+    assert.equal(posts.some((row) => row.path === "/api/chat" && row.body.text === "Still pending locally"), true)
+  } finally {
+    deleteStatus = 200
+    ui.render(null, root)
+  }
+})
+
 test("offline Retry resends a retained draft once connectivity returns", async () => {
   ui.writeMode.value = true
   chatStatus = 200

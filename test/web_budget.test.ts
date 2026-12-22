@@ -67,7 +67,7 @@ test("built browser assets fit the byte budget", async () => {
   assert.ok(startup <= 270_877, `startup js is ${startup} B (limit 270877 B)`)
   // Locked combined lazy chunk budget for entry + log-view.
   assert.ok(logBytes <= 19_099, `log chunk is ${logBytes} B (limit 19099 B)`)
-  assert.ok(sum <= 417_291, `js chunks sum to ${sum} B (limit 417291 B)`)
+  assert.ok(sum <= 417_128, `js chunks sum to ${sum} B (limit 417128 B)`)
 })
 
 function call(port: number, path: string): Promise<{ status: number; type: string }> {

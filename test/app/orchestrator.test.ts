@@ -70,3 +70,15 @@ test("local timeout keeps the composer locked until cancel confirms, and Retry a
   assert.match(timeoutFx, /!res\.ok/)
   assert.match(timeoutFx, /cancelPending/)
 })
+
+test("timeout cancel failure loads chat and falls back to failed with Retry", () => {
+  assert.match(orch, /cancelFailed/)
+  const timeoutFx = orch.slice(orch.indexOf("timedOutCancel"), orch.indexOf("if (!open || Platform.OS !== \"web\")"))
+  assert.match(timeoutFx, /loadRef\.current\(\)/)
+  assert.match(timeoutFx, /setCancelFailed\(true\)/)
+  const cancelFn = orch.slice(orch.indexOf("const cancelWait"), orch.indexOf("const act"))
+  assert.match(cancelFn, /loadRef\.current\(\)/)
+  const retryFn = orch.slice(orch.indexOf("const retry"), orch.indexOf("const cancelWait"))
+  assert.match(retryFn, /loadRef\.current\(\)/)
+  assert.doesNotMatch(retryFn, /setCancelPending\(false\); return/)
+})
