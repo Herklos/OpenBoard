@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { commitFlags, gitignoreText, readInstall, writeAtomic } from "../install.ts"
+import { commitFlags, gitignoreText, readInstall, withConfigLock, writeAtomic } from "../install.ts"
 import { writeSettings } from "../settings.ts"
 
 const CONFIG = ".board/config.yaml"
@@ -19,6 +19,7 @@ function backupTag(root: string): string {
 }
 
 export function setAttachmentsCommit(root: string, commit: boolean, version: string): { commit: boolean; backup?: string } {
+  return withConfigLock(root, () => {
   const configPath = join(root, CONFIG)
   const previous = existsSync(configPath) ? readFileSync(configPath, "utf8") : ""
   writeSettings(root, { files: { [CONFIG]: version }, changes: [{ key: "attachments.commit", value: commit }] })
@@ -42,4 +43,5 @@ export function setAttachmentsCommit(root: string, commit: boolean, version: str
     if (error instanceof GitignoreError) throw error
     throw new GitignoreError()
   }
+  })
 }

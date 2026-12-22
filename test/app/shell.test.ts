@@ -1,4 +1,5 @@
 import { buildExpoCsp } from "../../src/web/expo/csp.ts"
+import { baseUrlForHost } from "../../apps/openboard/src/instances/pairing.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
@@ -421,9 +422,10 @@ test("stats reloads on board live events after a recovery failure", async () => 
   job.stop()
 })
 
-test("Expo CSP permits IPv6 loopback pairing alongside IPv4 and localhost", () => {
+test("IPv6 loopback pairing normalizes to CSP-valid localhost origin", () => {
   const csp = buildExpoCsp({ scriptHashes: [], styleHashes: [] })
-  assert.match(csp, /http:\/\/\[::1\]:\*/)
-  assert.match(csp, /http:\/\/127\.0\.0\.1:\*/)
+  assert.doesNotMatch(csp, /\[::1\]/)
   assert.match(csp, /http:\/\/localhost:\*/)
+  assert.match(csp, /http:\/\/127\.0\.0\.1:\*/)
+  assert.deepEqual(baseUrlForHost("[::1]:4173"), { baseUrl: "http://localhost:4173", https: false })
 })

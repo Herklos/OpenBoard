@@ -30,7 +30,7 @@ function safeBoardConfig(root: string): boolean {
   const realRoot = realpathSync(root), realBoard = realpathSync(boardDir)
   const rel = relative(realRoot, realBoard)
   if (isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) return false
-  return !lstatSync(join(realBoard, "config.yaml")).isSymbolicLink()
+  const st = lstatSync(join(realBoard, "config.yaml")); return !st.isSymbolicLink() && st.isFile()
 }
 
 export function ensureAvatarSeed(root: string): string {

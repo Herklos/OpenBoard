@@ -337,3 +337,42 @@ test("revoked origin is denied board preflight but can read terminal status via 
     await s.done()
   }
 })
+
+test("pair/exchange rejects mismatched expected_fingerprint without consuming code and identity preview has separate rate budget", async () => {
+  const s = await setup()
+  try {
+    const started = await call(s.port, "/api/pair/start", {
+      method: "POST",
+      headers: { Host: `127.0.0.1:${s.port}`, Authorization: `Bearer ${s.pairToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ access: "decide" }),
+    })
+    assert.equal(started.status, 200, started.body)
+    const { code, fingerprint } = JSON.parse(started.body) as { code: string; fingerprint: string }
+
+    // Exhaust identity preview rate limit (15+)
+    let hit429 = false
+    for (let i = 0; i < 20; i++) {
+      const r = await call(s.port, "/api/pair/identity", { method: "GET", headers: httpsHeaders(ORIGIN_A) })
+      if (r.status === 429) { hit429 = true; break }
+    }
+    assert.equal(hit429, true)
+
+    // Mismatched expected_fingerprint returns 409 without consuming the code
+    const badFp = await call(s.port, "/api/pair/exchange", {
+      method: "POST",
+      headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A, expected_fingerprint: "0".repeat(64) }),
+    })
+    assert.equal(badFp.status, 409)
+
+    // Real fingerprint still succeeds on the same code even after identity preview hit 429
+    const goodFp = await call(s.port, "/api/pair/exchange", {
+      method: "POST",
+      headers: httpsHeaders(ORIGIN_A, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ code, device_name: "Web A", platform: "web", origin: ORIGIN_A, expected_fingerprint: fingerprint }),
+    })
+    assert.equal(goodFp.status, 200, goodFp.body)
+  } finally {
+    await s.done()
+  }
+})

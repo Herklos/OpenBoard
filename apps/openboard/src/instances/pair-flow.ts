@@ -18,6 +18,7 @@ export function mapPairError(error: unknown): PairError {
   if (error instanceof ApiError || (error instanceof Error && error.name === "ApiError")) {
     const status = "status" in error && typeof error.status === "number" ? error.status : undefined
     const msg = error.message.toLowerCase()
+    if (status === 409 || msg.includes("fingerprint_mismatch")) return "fingerprint_mismatch"
     if (status === 429 || msg.includes("rate_limited")) return "locked"
     if (msg.includes("expired")) return "expired"
     if (msg.includes("used")) return "used"
@@ -60,6 +61,8 @@ export async function executePairFlow(
     transport?: PairTransport
   },
 ): Promise<PairFlowResult> {
+  const expectedFp = normalizeFingerprint(link.fingerprint)
+  if (expectedFp.length !== 64) return { ok: false, error: "fingerprint_mismatch" }
   const { baseUrl, https } = baseUrlForHost(link.host)
   const transport = opts.transport ?? defaultTransport
   let result: PairExchangeResult
@@ -68,19 +71,19 @@ export async function executePairFlow(
       code: link.code,
       device_name: opts.deviceName,
       platform: opts.platform,
+      expected_fingerprint: expectedFp,
       ...(opts.browserOrigin ? { origin: opts.browserOrigin } : {}),
     })
   } catch (error) {
     return { ok: false, error: mapPairError(error) }
   }
-  const expectedFp = normalizeFingerprint(link.fingerprint)
   const remoteFp = normalizeFingerprint(result?.instance?.fingerprint)
   const token = typeof result?.token === "string" ? result.token.trim() : ""
   const id = typeof result?.instance?.id === "string" ? result.instance.id.trim() : ""
   const access = result?.device?.access
-  if (!token || !id || id === "local" || (access !== "read" && access !== "decide") || remoteFp.length !== 64 || (expectedFp && remoteFp !== expectedFp)) {
+  if (!token || !id || id === "local" || (access !== "read" && access !== "decide") || remoteFp.length !== 64 || remoteFp !== expectedFp) {
     if (token) { try { await transport.revokeSelf(baseUrl, token) } catch { /* best-effort revoke */ } }
-    return { ok: false, error: remoteFp.length !== 64 || (expectedFp && remoteFp !== expectedFp) ? "fingerprint_mismatch" : "invalid" }
+    return { ok: false, error: remoteFp.length !== 64 || remoteFp !== expectedFp ? "fingerprint_mismatch" : "invalid" }
   }
   const name = typeof result.instance?.name === "string" && result.instance.name.trim() ? result.instance.name.trim() : link.host
   const meta: InstanceMeta = {

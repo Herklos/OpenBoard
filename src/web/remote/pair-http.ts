@@ -47,11 +47,13 @@ export type PairSocketHandle = {
   close: () => Promise<void>
 }
 
-const admissionState = new Map<string, { epoch?: number; inflight: number; sourceInflight: Map<string, number>; total: number[]; bySource: Map<string, number[]> }>()
+type AdmissionBucket = { epoch?: number; inflight: number; sourceInflight: Map<string, number>; total: number[]; bySource: Map<string, number[]> }
+const admissionState = new Map<string, AdmissionBucket>()
+const identityAdmissionState = new Map<string, AdmissionBucket>()
 
-function reserveAdmission(boardKey: string, source: string, getRateEpoch: () => number, now = Date.now()): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
-  let state = admissionState.get(boardKey)
-  if (!state) { state = { inflight: 0, sourceInflight: new Map(), total: [], bySource: new Map() }; admissionState.set(boardKey, state) }
+function reserveAdmission(boardKey: string, source: string, getRateEpoch: () => number, now = Date.now(), store = admissionState): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
+  let state = store.get(boardKey)
+  if (!state) { state = { inflight: 0, sourceInflight: new Map(), total: [], bySource: new Map() }; store.set(boardKey, state) }
   const curSrc = state.sourceInflight.get(source) ?? 0
   if (state.inflight >= MAX_INFLIGHT || curSrc >= MAX_SOURCE_INFLIGHT) return { ok: false, retryAfterSec: 1 }
   const prune = (list: number[]) => { while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift() }
@@ -346,19 +348,11 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
   }
   try {
     const admitted = await ctx.pairing.admitExchangeAsync()
-    if (!admitted.ok) {
-      req.pause()
-      ctx.json(res, 429, { error: "rate_limited" }, { ...hdrs, "Retry-After": String(admitted.retryAfterSec), Connection: "close" })
-      res.once("finish", () => { req.socket?.destroy() })
-      return
-    }
+    if (!admitted.ok) { req.pause(); ctx.json(res, 429, { error: "rate_limited" }, { ...hdrs, "Retry-After": String(admitted.retryAfterSec), Connection: "close" }); res.once("finish", () => { req.socket?.destroy() }); return }
     if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, hdrs)
     const body = await readJsonBody(req, res, ctx)
     if (!body) return
-    for (const key of Object.keys(body)) {
-      if (key !== "code" && key !== "device_name" && key !== "platform" && key !== "origin")
-        return ctx.json(res, 400, { error: "invalid" }, hdrs)
-    }
+    for (const key of Object.keys(body)) { if (key !== "code" && key !== "device_name" && key !== "platform" && key !== "origin" && key !== "expected_fingerprint") return ctx.json(res, 400, { error: "invalid" }, hdrs) }
     if (typeof body.code !== "string") return ctx.json(res, 400, { error: "invalid" }, hdrs)
     const name = validateDeviceName(body.device_name)
     const platform = validatePlatform(body.platform)
@@ -367,6 +361,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     if (!origin.ok || (reqOrigin && origin.value && origin.value !== reqOrigin)) return ctx.json(res, 400, { error: "invalid_origin" }, hdrs)
 
     const identity = ctx.getIdentity()
+    if (body.expected_fingerprint !== undefined) { const want = typeof body.expected_fingerprint === "string" ? body.expected_fingerprint.replace(/[^0-9a-f]/gi, "").toLowerCase() : ""; if (want.length !== 64 || want !== identity.fingerprint.toLowerCase()) return ctx.json(res, 409, { error: "fingerprint_mismatch" }, hdrs) }
     const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value ?? reqOrigin }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch, beforeCommit: () => !transportOk() ? "tls_required" : pairSocketErr(ctx) ? "pair_socket_unavailable" : true })
     if (!exchanged.ok) {
       const extra = exchanged.retryAfterSec ? { ...hdrs, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : hdrs
@@ -387,7 +382,7 @@ async function handleIdentity(req: IncomingMessage, res: ServerResponse, ctx: Pa
   const peer = req.socket?.remoteAddress, live = ctx.getTransportState ? ctx.getTransportState() : { remoteHosts: ctx.remoteHosts, remoteInvalid: Boolean(ctx.remoteInvalid) }
   if (live.remoteInvalid || !exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket, ctx.proxyToken)) return ctx.json(res, 403, { error: "tls_required" }, hdrs)
   if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, hdrs)
-  const slot = reserveAdmission(ctx.root, peer ?? "unknown", () => ctx.pairing.currentRateEpoch())
+  const slot = reserveAdmission(ctx.root, peer ?? "unknown", () => ctx.pairing.currentRateEpoch(), Date.now(), identityAdmissionState)
   if (!slot.ok) return ctx.json(res, 429, { error: "rate_limited" }, { ...hdrs, "Retry-After": String(slot.retryAfterSec) })
   try { const id = ctx.getIdentity(); ctx.json(res, 200, { id: id.id, name: basename(ctx.root), fingerprint: id.fingerprint }, hdrs) } finally { slot.release() }
 }

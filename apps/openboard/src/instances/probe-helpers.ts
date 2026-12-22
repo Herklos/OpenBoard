@@ -1,0 +1,59 @@
+import { ApiError, type ApiClient } from "@openboard/api"
+import { normalizeFingerprint } from "./pairing"
+import { onFailure, stateOf, type BoardInstance, type InstanceMeta } from "./store"
+import type { InstanceRegistry } from "./registry"
+
+export function isAuthStop(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false
+  return error.status === 401 || error.status === 403 || error.kind === "unauthorized" || error.kind === "forbidden" || error.kind === "expired" || error.kind === "revoked"
+}
+
+export function isEndedError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.kind === "revoked" || error.kind === "expired")
+}
+
+export function applyRemoteFailure(prev: InstanceRegistry, targetId: string, error: unknown, localVersion: string): { next: InstanceRegistry; changedEnded: boolean } {
+  const errStatus = error instanceof ApiError ? (error.status ?? 0) : 0
+  const errKind = error instanceof ApiError ? error.kind : undefined
+  const errMsg = error instanceof Error ? error.message : undefined
+  let changedEnded = false
+  const items = prev.items.map((item) => {
+    if (item.id !== targetId) return item
+    const failed = onFailure(item, errStatus, errKind)
+    const nextStatus = stateOf(failed, localVersion)
+    if (failed.ended && failed.ended !== item.ended) changedEnded = true
+    return { ...failed, status: nextStatus, ...(errMsg ? { error: errMsg } : { error: undefined }) }
+  })
+  return { next: { ...prev, items }, changedEnded }
+}
+
+export function applyInstanceProbe(
+  prev: InstanceRegistry,
+  targetId: string,
+  targetKind: BoardInstance["kind"],
+  info: Awaited<ReturnType<ApiClient["getInstance"]>> | null,
+  localVersion: string,
+): InstanceRegistry {
+  const items = prev.items.map((item) => {
+    if (item.id !== targetId) return item
+    const httpDecisions = info?.capabilities?.http_decisions ?? item.allowHttpDecisions
+    const updated: InstanceMeta = {
+      ...item,
+      name: targetKind === "local" ? item.name : (info?.name || item.name),
+      version: info?.version || item.version,
+      fingerprint: info?.fingerprint || item.fingerprint,
+      allowHttpDecisions: httpDecisions,
+      scope: info?.capabilities?.decide === true ? "decide" : info?.capabilities?.decide === false && (item.https || httpDecisions) ? "read" : item.scope,
+      misses: 0,
+      ended: undefined,
+    }
+    const nextStatus = targetKind === "local" ? "connected" : stateOf(updated, localVersion)
+    return { ...updated, status: nextStatus, error: undefined }
+  })
+  return { ...prev, items }
+}
+
+export function identityMatches(info: Awaited<ReturnType<ApiClient["getInstance"]>> | null, targetId: string, expectedFp: string): boolean {
+  const gotFp = normalizeFingerprint(info?.fingerprint)
+  return Boolean(info && info.id === targetId && (!expectedFp || gotFp === expectedFp))
+}

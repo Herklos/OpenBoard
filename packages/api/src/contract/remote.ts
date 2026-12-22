@@ -74,6 +74,7 @@ export type PairExchangeBody = {
   device_name: string
   platform: "web" | "ios" | "android"
   origin?: string
+  expected_fingerprint?: string
 }
 
 export type PairExchangeResult = {

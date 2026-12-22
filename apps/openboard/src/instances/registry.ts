@@ -2,6 +2,7 @@ import { createLocalInstance, type BoardInstance, type InstanceMeta } from "./st
 
 export const REGISTRY_STORAGE_KEY = "ob.instances.v1"
 export const TOKEN_STORAGE_KEY = "ob.instance.tokens.v1"
+export const ACTIVE_STORAGE_KEY = "ob.active.instance.v1"
 
 export type InstanceRegistry = {
   activeId: string
@@ -46,7 +47,7 @@ export function switchActiveInstance(reg: InstanceRegistry, id: string): Instanc
 
 export function removeRemoteInstance(reg: InstanceRegistry, id: string, expectedToken?: string): InstanceRegistry {
   if (id === "local") return reg
-  if (expectedToken !== undefined && reg.tokens[id] !== expectedToken) return reg
+  if (expectedToken !== undefined && (reg.tokens[id] ?? "") !== expectedToken) return reg
   const items = reg.items.filter((i) => i.id !== id)
   const tokens = { ...reg.tokens }
   delete tokens[id]
@@ -54,21 +55,32 @@ export function removeRemoteInstance(reg: InstanceRegistry, id: string, expected
   return { activeId, items, tokens }
 }
 
+function readSharedRemotes(store: MinimalStorage | null): InstanceMeta[] {
+  if (!store) return []
+  try {
+    const raw = store.getItem(REGISTRY_STORAGE_KEY)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as { remotes?: InstanceMeta[] }
+    return Array.isArray(parsed?.remotes)
+      ? parsed.remotes.filter((r) => r && typeof r.id === "string" && r.id !== "local")
+      : []
+  } catch { return [] }
+}
+
 export function loadRegistry(localBaseUrl = "", storage?: MinimalStorage | null, tokStorage?: MinimalStorage | null): InstanceRegistry {
   const fallback = createRegistry(localBaseUrl)
   const store = resolveStorage(storage)
+  const tStore = resolveTokenStorage(tokStorage)
   if (!store) return fallback
   try {
-    const raw = store.getItem(REGISTRY_STORAGE_KEY)
-    if (!raw) return fallback
-    const parsed = JSON.parse(raw) as { activeId?: string; remotes?: InstanceMeta[] }
-    if (!parsed || typeof parsed !== "object") return fallback
-    const remotes: BoardInstance[] = Array.isArray(parsed.remotes)
-      ? parsed.remotes.filter((r) => r && typeof r.id === "string" && r.id !== "local").map((r) => ({ ...r, kind: "remote" as const, status: (r.ended ?? "connecting") as BoardInstance["status"] }))
-      : []
+    const remotes: BoardInstance[] = readSharedRemotes(store).map((r) => ({
+      ...r,
+      kind: "remote" as const,
+      status: (r.ended ?? "connecting") as BoardInstance["status"],
+    }))
     const items = [createLocalInstance(localBaseUrl), ...remotes]
-    let tokens: Record<string, string> = {}
-    const tStore = resolveTokenStorage(tokStorage)
+    const tokens: Record<string, string> = {}
+    let savedActive: string | null = null
     if (tStore) {
       try {
         const rawTok = tStore.getItem(TOKEN_STORAGE_KEY)
@@ -80,27 +92,64 @@ export function loadRegistry(localBaseUrl = "", storage?: MinimalStorage | null,
             }
           }
         }
+        savedActive = tStore.getItem(ACTIVE_STORAGE_KEY)
       } catch { /* ignore corrupt tokens */ }
     }
-    const activeId = typeof parsed.activeId === "string" && items.some((i) => i.id === parsed.activeId) ? parsed.activeId : "local"
+    const activeId = savedActive && items.some((i) => i.id === savedActive) ? savedActive : "local"
     return { activeId, items, tokens }
   } catch {
     return fallback
   }
 }
 
-export function saveRegistry(reg: InstanceRegistry, storage?: MinimalStorage | null, tokStorage?: MinimalStorage | null): void {
+export function reconcileSharedRemotes(reg: InstanceRegistry, storage?: MinimalStorage | null): InstanceRegistry {
+  const store = resolveStorage(storage)
+  if (!store) return reg
+  const shared = readSharedRemotes(store)
+  const byId = new Map(reg.items.filter((i) => i.kind === "remote").map((i) => [i.id, i]))
+  const local = reg.items.find((i) => i.id === "local") ?? createLocalInstance("")
+  const merged: BoardInstance[] = [local]
+  for (const meta of shared) {
+    const cur = byId.get(meta.id)
+    merged.push(cur ? { ...cur, ...meta, kind: "remote" } : { ...meta, kind: "remote", status: (meta.ended ?? "connecting") as BoardInstance["status"] })
+  }
+  const activeId = merged.some((i) => i.id === reg.activeId) ? reg.activeId : "local"
+  return { ...reg, activeId, items: merged }
+}
+
+export function saveRegistry(
+  reg: InstanceRegistry,
+  storage?: MinimalStorage | null,
+  tokStorage?: MinimalStorage | null,
+  opts?: { upsertId?: string; removeId?: string; strictTokens?: boolean },
+): void {
   const store = resolveStorage(storage)
   if (store) {
     try {
-      const remotes = reg.items.filter((i) => i.kind === "remote").map(({ status: _s, error: _e, ...meta }) => meta)
-      store.setItem(REGISTRY_STORAGE_KEY, JSON.stringify({ activeId: reg.activeId, remotes }))
+      const existing = readSharedRemotes(store)
+      const map = new Map(existing.map((r) => [r.id, r]))
+      if (opts?.removeId) {
+        map.delete(opts.removeId)
+      } else if (opts?.upsertId) {
+        const hit = reg.items.find((i) => i.kind === "remote" && i.id === opts.upsertId)
+        if (hit) { const { status: _s, error: _e, ...meta } = hit; map.set(hit.id, meta) }
+      } else {
+        for (const item of reg.items) {
+          if (item.kind !== "remote") continue
+          const { status: _s, error: _e, ...meta } = item
+          map.set(item.id, meta)
+        }
+      }
+      store.setItem(REGISTRY_STORAGE_KEY, JSON.stringify({ remotes: [...map.values()] }))
     } catch { /* ignore private mode */ }
   }
   const tStore = resolveTokenStorage(tokStorage)
   if (tStore) {
     try {
       tStore.setItem(TOKEN_STORAGE_KEY, JSON.stringify(reg.tokens))
-    } catch { /* ignore private mode */ }
+      tStore.setItem(ACTIVE_STORAGE_KEY, reg.activeId)
+    } catch (err) {
+      if (opts?.strictTokens) throw err
+    }
   }
 }

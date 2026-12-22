@@ -154,9 +154,9 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
   assert.deepEqual(missingFp, { ok: false, error: "fingerprint_mismatch" })
   assert.deepEqual(revoked, ["obd_tok2"])
 
-  // Manual host+code without link fp still fails closed when remote fingerprint is missing
-  const manualMissingFp = await executePairFlow(
-    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "" },
+  // Confirmed expected fp fails closed and revokes when remote fingerprint is missing
+  const missingRemoteFp = await executePairFlow(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233" },
     {
       platform: "ios",
       deviceName: "Phone",
@@ -170,7 +170,7 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
       },
     },
   )
-  assert.deepEqual(manualMissingFp, { ok: false, error: "fingerprint_mismatch" })
+  assert.deepEqual(missingRemoteFp, { ok: false, error: "fingerprint_mismatch" })
   assert.deepEqual(revoked, ["obd_tok2", "obd_tok3"])
 
   // Full fingerprint mismatch after the first 16 chars fails closed and revokes
@@ -218,7 +218,7 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
 
   // Rate-limited error maps to locked
   const locked = await executePairFlow(
-    { host: "127.0.0.1:4173", code: "7KQM4F2X", fingerprint: "" },
+    { host: "127.0.0.1:4173", code: "7KQM4F2X", fingerprint: "a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233" },
     {
       platform: "web",
       deviceName: "OpenBoard Web",
@@ -319,4 +319,42 @@ test("registry separates tokens from metadata storage, reserves local id, and gu
   assert.equal(afterStale.tokens["b1"], "obd_new")
   const afterMatch = removeRemoteInstance(afterStale, "b1", "obd_new")
   assert.equal(afterMatch.tokens["b1"], undefined)
+})
+
+test("executePairFlow requires a confirmed 64-hex fingerprint before sending code", async () => {
+  let called = false
+  const res = await executePairFlow(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "" },
+    {
+      platform: "web",
+      deviceName: "Web",
+      transport: {
+        exchange: async () => { called = true; throw new Error("should not call") },
+        revokeSelf: async () => {},
+      },
+    },
+  )
+  assert.deepEqual(res, { ok: false, error: "fingerprint_mismatch" })
+  assert.equal(called, false)
+})
+
+test("multi-tab saveRegistry merges shared metadata without erasing another tab's board", () => {
+  const shared = new Map<string, string>()
+  const tab1Tok = new Map<string, string>()
+  const tab2Tok = new Map<string, string>()
+  const sharedStore = { getItem: (k: string) => shared.get(k) ?? null, setItem: (k: string, v: string) => { shared.set(k, v) } }
+  const t1 = { getItem: (k: string) => tab1Tok.get(k) ?? null, setItem: (k: string, v: string) => { tab1Tok.set(k, v) } }
+  const t2 = { getItem: (k: string) => tab2Tok.get(k) ?? null, setItem: (k: string, v: string) => { tab2Tok.set(k, v) } }
+
+  let reg1 = addRemoteInstance(createRegistry(""), { ...baseMeta(), id: "b1", name: "One" }, "obd_1")
+  saveRegistry(reg1, sharedStore, t1, { upsertId: "b1" })
+  let reg2 = addRemoteInstance(createRegistry(""), { ...baseMeta(), id: "b2", name: "Two" }, "obd_2")
+  saveRegistry(reg2, sharedStore, t2, { upsertId: "b2" })
+
+  // Tab 1 switches active board; must not erase b2 from shared metadata
+  reg1 = switchActiveInstance(reg1, "local")
+  saveRegistry(reg1, sharedStore, t1)
+  const loadedByTab2 = loadRegistry("", sharedStore, t2)
+  assert.deepEqual(loadedByTab2.items.map((i) => i.id).sort(), ["b1", "b2", "local"])
+  assert.equal(loadedByTab2.activeId, "b2")
 })

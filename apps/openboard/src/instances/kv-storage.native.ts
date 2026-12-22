@@ -1,4 +1,5 @@
 import { File, Paths } from "expo-file-system"
+import * as SecureStore from "expo-secure-store"
 import type { MinimalStorage } from "./registry"
 
 const STORE_FILE = "openboard-kv.json"
@@ -40,26 +41,11 @@ export const platformStorage: MinimalStorage = {
   },
 }
 
-const memTokens = new Map<string, string>()
-type SecureStoreLike = { getItem?: (k: string) => string | null; setItem?: (k: string, v: string) => void }
-function secureStore(): SecureStoreLike | null {
-  try {
-    const req = (globalThis as unknown as { require?: (id: string) => unknown }).require
-    if (!req) return null
-    const mod = req("expo-secure-store") as SecureStoreLike | undefined
-    return mod && typeof mod.getItem === "function" && typeof mod.setItem === "function" ? mod : null
-  } catch { return null }
-}
-
 export const tokenStorage: MinimalStorage = {
   getItem(key: string): string | null {
-    const sec = secureStore()
-    if (sec?.getItem) { try { return sec.getItem(key) } catch { /* fallback */ } }
-    return memTokens.get(key) ?? null
+    try { return SecureStore.getItem(key) } catch { return null }
   },
   setItem(key: string, value: string): void {
-    memTokens.set(key, value)
-    const sec = secureStore()
-    if (sec?.setItem) { try { sec.setItem(key, value) } catch { /* fallback */ } }
+    SecureStore.setItem(key, value)
   },
 }

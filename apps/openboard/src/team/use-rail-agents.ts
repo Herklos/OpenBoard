@@ -20,7 +20,9 @@ function agentSummaryLine(a: LiveAgent, p: Presence): string {
 }
 
 export function useRailAgents() {
-  const { client, booted, token } = useInstances()
+  const { client, booted, token, generation, status } = useInstances()
+  const genRef = useRef(generation)
+  genRef.current = generation
   const [seed, setSeed] = useState(FALLBACK_SEED)
   const [team, setTeam] = useState<RailTeammate[]>([])
   const [runner, setRunner] = useState<RailRunner>({ on: false, paused: false, busy: 0, max: 1 })
@@ -31,7 +33,7 @@ export function useRailAgents() {
     setSeed(FALLBACK_SEED)
     setTeam([])
     setRunner({ on: false, paused: false, busy: 0, max: 1 })
-    if (!booted || !token) return
+    if (!booted || !token || status === "revoked" || status === "expired") return
     let live = true
     let ctrl: AbortController | null = null
     const load = () => {
@@ -70,18 +72,20 @@ export function useRailAgents() {
       if (ev.type === "changed" || ev.type === "activity" || ev.type === "poll" || ev.type === "reset") load()
     })
     return () => { live = false; off(); ctrl?.abort() }
-  }, [client, booted, token])
+  }, [client, booted, token, generation, status])
 
   const togglePause = useCallback(async () => {
     if (toggling) return
+    const g = genRef.current
     setToggling(true)
     try {
       const next = !runner.paused
       const res = await client.postSettingsPause({ paused: next })
+      if (genRef.current !== g) return
       setRunner((prev) => ({ ...prev, paused: res.paused }))
       loadRef.current?.()
     } catch { /* ignore */ } finally {
-      setToggling(false)
+      if (genRef.current === g) setToggling(false)
     }
   }, [client, runner.paused, toggling])
 

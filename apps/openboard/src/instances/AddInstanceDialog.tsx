@@ -54,8 +54,13 @@ export function AddInstanceDialog() {
     if (linkInput.trim()) {
       const link = parsePairLink(linkInput)
       if (!link) { setStep({ at: "enter", error: "not_a_link" }); return }
-      const { https } = baseUrlForHost(link.host)
-      setStep({ at: "fingerprint", link, board: link.host, https, scope: "decide" })
+      const runId = ++runIdRef.current
+      setStep({ at: "pairing", link: { ...link, fingerprint: "" }, board: link.host })
+      const preview = await fetchPairIdentity(link.host)
+      if (runIdRef.current !== runId) return
+      if (!preview.ok) { setStep({ at: "enter", error: preview.error }); return }
+      if (preview.fingerprint !== link.fingerprint) { setStep({ at: "enter", error: "fingerprint_mismatch" }); return }
+      setStep({ at: "fingerprint", link, board: preview.name, https: preview.https, scope: "decide" })
       return
     }
     const host = hostInput.trim()

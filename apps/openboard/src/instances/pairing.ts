@@ -30,7 +30,9 @@ export function isValidPairHost(raw: string): boolean {
 
 export function baseUrlForHost(host: string): { baseUrl: string; https: boolean } {
   const clean = host.trim()
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(clean)
+  const v6 = /^\[::1\](:\d+)?$/i.exec(clean)
+  if (v6) return { baseUrl: `http://localhost${v6[1] ?? ""}`, https: false }
+  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(clean)
   return { baseUrl: `${local ? "http" : "https"}://${clean}`, https: !local }
 }
 

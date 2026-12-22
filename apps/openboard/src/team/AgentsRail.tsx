@@ -75,11 +75,11 @@ export function GlobalAgentsRail({
   const c = theme.colors
   const viewport = useViewport()
   const rail = useAgentsRail(viewport.width, askOpen)
-  if (rail.mode === "hidden") return null
-
   const mini = rail.mode === "rail"
   const drawer = rail.mode === "drawer"
   const drawerRef = useRef<ComponentRef<typeof View>>(null)
+  const closeRef = useRef(rail.closeDrawer)
+  closeRef.current = rail.closeDrawer
   useEffect(() => {
     if (!drawer || Platform.OS !== "web" || typeof document === "undefined") return
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -88,7 +88,7 @@ export function GlobalAgentsRail({
       .filter((el) => !el.hasAttribute("disabled") && el.getAttribute("aria-disabled") !== "true") : []
     focusables()[0]?.focus()
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { e.preventDefault(); rail.closeDrawer(); return }
+      if (e.key === "Escape") { e.preventDefault(); closeRef.current(); return }
       if (e.key !== "Tab") return
       const list = focusables()
       if (!list.length) return
@@ -98,7 +98,8 @@ export function GlobalAgentsRail({
     }
     document.addEventListener("keydown", onKey)
     return () => { document.removeEventListener("keydown", onKey); opener?.focus() }
-  }, [drawer, rail])
+  }, [drawer])
+  if (rail.mode === "hidden") return null
   const width = drawer ? Math.min(320, Math.max(240, viewport.width - 48)) : mini ? 64 : 256
   const sorted = [...team].sort((a, b) => byNeed(a.presence, b.presence))
 

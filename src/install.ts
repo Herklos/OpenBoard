@@ -1,7 +1,7 @@
 // `openboard init`: copies the plugin bundle and the templates into a project. Nothing here imports opencode.
 import { createHash, randomBytes } from "node:crypto"
 import { closeSync, existsSync, fchmodSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
-import { dirname, isAbsolute, join, resolve, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { parse } from "yaml"
 import { planDomain } from "./domain.ts"
 import { boardRoot, isLinkedWorktree } from "./root.ts"
@@ -133,25 +133,26 @@ export const sha = (b: string | Buffer) => createHash("sha256").update(b).digest
 
 /** Temp file in the same directory, fsync, rename, fsync of the directory: the target is whole or absent. */
 export function writeAtomic(path: string, data: string | Buffer) {
-  const existing = lstatSync(path, { throwIfNoEntry: false })
-  if (existing?.isSymbolicLink()) throw new Error(`refusing to replace symlink: ${path}`)
-  const tmp = `${path}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
+  const dir = dirname(path), dirStat = lstatSync(dir)
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) throw new Error(`refusing unsafe parent dir: ${dir}`)
+  const realDir = realpathSync(dir), anchored = join(realDir, basename(path))
+  const existing = lstatSync(anchored, { throwIfNoEntry: false })
+  if (existing && (existing.isSymbolicLink() || !existing.isFile())) throw new Error(`refusing to replace non-regular file: ${anchored}`)
+  const tmp = `${anchored}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
   const fd = openSync(tmp, "wx", existing ? (existing.mode & 0o7777) : 0o666)
   try {
     if (existing) fchmodSync(fd, existing.mode & 0o7777)
-    if (typeof data === "string") writeSync(fd, data)
-    else writeSync(fd, data)
+    if (typeof data === "string") writeSync(fd, data); else writeSync(fd, data)
     fsyncSync(fd)
-  } catch (e) {
-    closeSync(fd)
-    rmSync(tmp, { force: true })
-    throw e
-  }
+  } catch (e) { closeSync(fd); rmSync(tmp, { force: true }); throw e }
   closeSync(fd)
-  const check = lstatSync(path, { throwIfNoEntry: false })
-  if (check?.isSymbolicLink()) { rmSync(tmp, { force: true }); throw new Error(`refusing to replace symlink: ${path}`) }
-  try { renameSync(tmp, path) } catch (e) { rmSync(tmp, { force: true }); throw e }
-  const d = openSync(dirname(path), "r")
+  const curDir = lstatSync(dir), check = lstatSync(anchored, { throwIfNoEntry: false })
+  if (curDir.isSymbolicLink() || realpathSync(dir) !== realDir || (check && (check.isSymbolicLink() || !check.isFile()))) {
+    rmSync(tmp, { force: true })
+    throw new Error(`target changed during write: ${path}`)
+  }
+  try { renameSync(tmp, anchored) } catch (e) { rmSync(tmp, { force: true }); throw e }
+  const d = openSync(realDir, "r")
   try { fsyncSync(d) } finally { closeSync(d) }
 }
 
@@ -343,24 +344,37 @@ export function pluginDrift(root: string, current: { version: string; plugin: Bu
 const CONFIG_LOCK_STALE_MS = 15_000
 const CONFIG_SLEEP = new Int32Array(new SharedArrayBuffer(4))
 const heldConfigLocks = new Set<string>()
+function pidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false
+  try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException)?.code !== "ESRCH" }
+}
 export function withConfigLock<T>(root: string, fn: () => T): T {
   const boardDir = join(root, ".board")
   if (!existsSync(boardDir)) mkdirSync(boardDir, { recursive: true })
   if (lstatSync(boardDir).isSymbolicLink()) throw new Error("refusing to lock symlinked .board")
   const lockPath = join(realpathSync(boardDir), ".config.lock")
   if (heldConfigLocks.has(lockPath)) return fn()
+  const owner = `${process.pid}:${randomBytes(8).toString("hex")}`
   const deadline = Date.now() + 5_000
   let fd: number | undefined
   while (fd === undefined) {
-    try { fd = openSync(lockPath, "wx", 0o600) }
+    try { fd = openSync(lockPath, "wx", 0o600); writeSync(fd, owner) }
     catch (err) {
       if ((err as NodeJS.ErrnoException)?.code !== "EEXIST") throw err
-      try { if (Date.now() - statSync(lockPath).mtimeMs > CONFIG_LOCK_STALE_MS) rmSync(lockPath, { force: true }) } catch { /* gone */ }
+      try {
+        const raw = readFileSync(lockPath, "utf8").trim(), pid = Number(raw.split(":")[0])
+        const stale = raw ? !pidAlive(pid) : Date.now() - statSync(lockPath).mtimeMs > CONFIG_LOCK_STALE_MS
+        if (stale && readFileSync(lockPath, "utf8").trim() === raw) rmSync(lockPath, { force: true })
+      } catch { /* gone */ }
       if (Date.now() >= deadline) throw new Error("config lock timed out")
       Atomics.wait(CONFIG_SLEEP, 0, 0, 15)
     }
   }
   heldConfigLocks.add(lockPath)
   try { return fn() }
-  finally { heldConfigLocks.delete(lockPath); try { closeSync(fd) } catch { /* closed */ }; try { rmSync(lockPath, { force: true }) } catch { /* gone */ } }
+  finally {
+    heldConfigLocks.delete(lockPath)
+    try { closeSync(fd) } catch { /* closed */ }
+    try { if (readFileSync(lockPath, "utf8").trim() === owner) rmSync(lockPath, { force: true }) } catch { /* gone */ }
+  }
 }
