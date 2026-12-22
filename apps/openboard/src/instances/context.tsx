@@ -48,7 +48,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const [registry, setRegistry] = useState<InstanceRegistry>(() => createRegistry(""))
   const [addOpen, setAddOpen] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
-  const localVersionRef = useRef("")
+  const localVersionRef = useRef("0.13.0")
 
   useLayoutEffect(() => {
     const next = bootWebSession()

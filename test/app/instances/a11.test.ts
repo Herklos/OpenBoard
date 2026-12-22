@@ -153,6 +153,25 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
   assert.deepEqual(missingFp, { ok: false, error: "fingerprint_mismatch" })
   assert.deepEqual(revoked, ["obd_tok2"])
 
+  // Manual host+code without link fp still fails closed when remote fingerprint is missing
+  const manualMissingFp = await executePairFlow(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "" },
+    {
+      platform: "ios",
+      deviceName: "Phone",
+      transport: {
+        exchange: async () => ({
+          token: "obd_tok3",
+          device: { id: "d3", name: "Phone", platform: "ios", access: "decide" },
+          instance: { id: "b1", name: "Fiance", fingerprint: "" },
+        }),
+        revokeSelf: async (_u, tok) => { revoked.push(tok) },
+      },
+    },
+  )
+  assert.deepEqual(manualMissingFp, { ok: false, error: "fingerprint_mismatch" })
+  assert.deepEqual(revoked, ["obd_tok2", "obd_tok3"])
+
   // Cross-origin browser pairing returns explicit cross_origin error without calling exchange
   const crossOrigin = await executePairFlow(
     { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" },

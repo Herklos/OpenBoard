@@ -102,9 +102,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         {phone ? <View style={endRow}>{tools}<InstanceSwitcher compact iconOnly /></View> : (
           <>
             <InstanceSwitcher />
+            {tabRow(false)}
             <View style={endRow}>
               {tools}
-              {tabRow(false)}
               <GhostBtn label="Home" role="link" color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
               <GhostBtn label="Product" role="link" color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
               <GhostBtn label="Activity" role="link" color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => router.replace("/activity")} />

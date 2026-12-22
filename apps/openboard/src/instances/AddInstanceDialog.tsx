@@ -186,7 +186,7 @@ export function AddInstanceDialog() {
           {!step.https ? <Text style={{ fontSize: 12, color: colors.warn }}>Plain HTTP connection: decisions will be read-only unless enabled on the board.</Text> : null}
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space[2] }}>
             <Button variant="ghost" onPress={() => { revokePending(); setStep({ at: "enter" }) }}>Back</Button>
-            <Button testID="pair-confirm" onPress={() => { void onConfirm() }}>Confirm & pair</Button>
+            <Button testID="pair-confirm" disabled={!showFingerprint(step.link.fingerprint)} onPress={() => { void onConfirm() }}>Confirm & pair</Button>
           </View>
         </View>
       ) : null}
