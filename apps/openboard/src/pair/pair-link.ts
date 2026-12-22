@@ -12,7 +12,8 @@ const firstParam = (value: string | string[] | undefined): string =>
 export function parsePairRouteParams(
   params: Record<string, string | string[] | undefined>,
 ): PairLink | null {
-  if (hasForbiddenPairParam(Object.keys(params))) return null
+  if ("#" in params || hasForbiddenPairParam(Object.keys(params))) return null
+  if ([params.h, params.c, params.fp].some((v) => Array.isArray(v) && v.length !== 1)) return null
   const h = firstParam(params.h).trim()
   const c = firstParam(params.c).trim()
   const fp = firstParam(params.fp).trim()
@@ -28,4 +29,12 @@ export function pairLinkKey(link: PairLink | null): string {
 
 export function buildPairRoute(link: PairLink): string {
   return `/pair?h=${encodeURIComponent(link.host)}&c=${encodeURIComponent(link.code)}&fp=${encodeURIComponent(link.fingerprint)}`
+}
+
+export function resolvePairParams(params: Record<string, string | string[] | undefined>, incomingUrl: string | null, native = false): PairLink | null {
+  const routed = parsePairRouteParams(params)
+  if (!native) return routed
+  if (!incomingUrl) return null
+  const direct = parsePairLink(incomingUrl)
+  return direct && pairLinkKey(direct) === pairLinkKey(routed) ? direct : null
 }

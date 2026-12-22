@@ -105,3 +105,101 @@ test("pairLinkKey is stable across distinct object instances with identical para
   assert.equal(pairLinkKey(a), pairLinkKey(b))
   assert.equal(pairLinkKey(null), "")
 })
+
+test("shell keeps /pair visible for expired or revoked instances", async () => {
+  const { hidesContent } = await import("../../../apps/openboard/src/components/shell/content-gate.ts")
+  assert.equal(hidesContent("expired", "/board"), true)
+  assert.equal(hidesContent("revoked", "/board"), true)
+  assert.equal(hidesContent("expired", "/pair"), false)
+  assert.equal(hidesContent("revoked", "/pair"), false)
+  assert.equal(hidesContent("connected", "/board"), false)
+})
+
+test("native registry has no usable local board and pair routes refuse fragments", async () => {
+  const { forNative, createRegistry } = await import("../../../apps/openboard/src/instances/registry.ts")
+  const empty = createRegistry("")
+  assert.deepEqual(forNative(empty, false), empty)
+  assert.equal(forNative(empty, true).items[0]?.error, "Pair a board to get started")
+  const withRemote = { ...empty, items: [...empty.items, { ...empty.items[0]!, id: "r1", kind: "remote" as const }] }
+  assert.equal(forNative(withRemote, true).activeId, "r1")
+  assert.equal(forNative(withRemote, false).activeId, "local")
+  assert.equal(parsePairRouteParams({ h: "mac.tail.ts.net", c: "7KQM-4F2X", fp: FP, "#": "x" }), null)
+  const appJson = JSON.parse(readFileSync(join(ROOT, "apps/openboard/app.json"), "utf8")) as { expo: { plugins: unknown[] } }
+  const cam = appJson.expo.plugins.find((p) => Array.isArray(p) && p[0] === "expo-camera") as [string, Record<string, unknown>]
+  assert.equal(cam[1].microphonePermission, false)
+  assert.equal(cam[1].recordAudioAndroid, false)
+})
+
+test("web /pair never consumes a token fragment", async () => {
+  const { bootWebSession } = await import("../../../apps/openboard/src/auth/hash-boot.ts")
+  const saved: string[] = []
+  const boot = bootWebSession({
+    location: { pathname: "/pair", search: "?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP, hash: "#t=secret" },
+    history: { replaceState: () => {} },
+    storage: { getItem: () => null, setItem: (_k, v) => { saved.push(v) } },
+  })
+  assert.equal(boot.token, "")
+  assert.ok(!saved.includes("secret"))
+})
+
+test("native removal of the active remote selects a remaining remote", async () => {
+  const { forNative, createRegistry, removeRemoteInstance } = await import("../../../apps/openboard/src/instances/registry.ts")
+  const base = createRegistry("")
+  const r = (id: string) => ({ ...base.items[0]!, id, kind: "remote" as const })
+  const reg = { ...base, activeId: "a", items: [...base.items, r("a"), r("b")] }
+  assert.equal(forNative(removeRemoteInstance(reg, "a"), true).activeId, "b")
+})
+
+test("pairing routes never import hash tokens and encoded token keys are refused", async () => {
+  const { bootWebSession, scrubLocationHash } = await import("../../../apps/openboard/src/auth/hash-boot.ts")
+  const saved: string[] = []
+  const boot = bootWebSession({
+    location: { pathname: "/pair/", search: "", hash: "#t=secret" },
+    history: { replaceState: () => {} },
+    storage: { getItem: () => null, setItem: (_k, v) => { saved.push(v) } },
+  })
+  assert.equal(boot.token, "")
+  const g = globalThis as { window?: unknown }
+  const prev = g.window
+  g.window = { location: { pathname: "/pair", search: "", hash: "#t=secret2" }, history: { state: null, replaceState: () => {} }, sessionStorage: { getItem: () => null, setItem: (_k: string, v: string) => { saved.push(v) }, removeItem: () => {} } }
+  try { scrubLocationHash() } finally { g.window = prev }
+  assert.ok(!saved.includes("secret") && !saved.includes("secret2"))
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP + "&%74oken=x"), null)
+})
+
+test("pair links reject malformed fields and code_used maps to used", async () => {
+  const { mapPairError } = await import("../../../apps/openboard/src/instances/pair-flow.ts")
+  const { ApiError } = await import("@openboard/api")
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2XZZ&fp=" + FP), null)
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP.slice(0, 62) + "zz"), null)
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP + ":"), null)
+  const err = Object.assign(new Error("code_used"), { name: "ApiError", status: 409 })
+  assert.equal(mapPairError(err), "used")
+  void ApiError
+})
+
+test("pair links require exactly one of each field and a well-placed hyphen", () => {
+  const ok = "openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP
+  assert.ok(parsePairLink(ok))
+  assert.equal(parsePairLink(ok + "&h=evil.example"), null)
+  assert.equal(parsePairLink(ok + "&c=7KQM-4F2X"), null)
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7-KQM4F2X&fp=" + FP), null)
+  assert.equal(parsePairRouteParams({ h: ["a.example", "b.example"], c: "7KQM-4F2X", fp: FP }), null)
+})
+
+test("native deep links are validated from the original URL and codes are ASCII-checked first", async () => {
+  const { resolvePairParams } = await import("../../../apps/openboard/src/pair/pair-link.ts")
+  const params = { h: "mac.tail.ts.net", c: "7KQM-4F2X", fp: FP }
+  const url = "openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP
+  assert.ok(resolvePairParams(params, url, true))
+  assert.ok(resolvePairParams(params, null))
+  assert.equal(resolvePairParams(params, null, true), null)
+  assert.equal(resolvePairParams(params, url + "#", true), null)
+  assert.equal(resolvePairParams(params, "dev.openboard.app://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP, true), null)
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2%C3%9F&fp=" + FP), null)
+})
+
+test("native pair screen reads the cached incoming URL so warm-app links validate", () => {
+  const src = readFileSync(join(ROOT, "apps/openboard/src/pair/PairScreen.tsx"), "utf8")
+  assert.ok(src.includes("useLinkingURL()") && !/\buseURL\(/.test(src))
+})

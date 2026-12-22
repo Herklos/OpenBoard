@@ -20,6 +20,7 @@ import { useTheme, useViewport } from "../../theme"
 import { Dialog, Pill } from "../ui"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
 import { routeModules } from "./route-modules"
+import { hidesContent } from "./content-gate"
 
 type ShellPanel = "" | "search" | "new" | "help" | "orchestrator"
 type ShellKeys = { setPanel: (panel: ShellPanel | ((value: ShellPanel) => ShellPanel)) => void; panel: () => ShellPanel; write: () => boolean; live: boolean }
@@ -224,7 +225,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           onHub={() => go("/agents")}
           onTogglePause={() => { void railData.togglePause() }}
         />
-        <main className="screen" data-dim="false" style={fill} {...(rail.mode === "drawer" ? { inert: true } : {})}>{status === "revoked" || status === "expired" ? null : <><RestartStrip /><StallBanner /><div style={fill}>{children}</div></>}</main>
+        <main className="screen" data-dim="false" style={fill} {...(rail.mode === "drawer" ? { inert: true } : {})}>{hidesContent(status, pathname) ? null : <><RestartStrip /><StallBanner /><div style={fill}>{children}</div></>}</main>
       </div>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help" className="dialog" asSheet={false}>
         <div {...webAttrs({ className: "shortcuts" })}>

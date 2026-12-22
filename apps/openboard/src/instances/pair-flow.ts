@@ -18,10 +18,10 @@ export function mapPairError(error: unknown): PairError {
   if (error instanceof ApiError || (error instanceof Error && error.name === "ApiError")) {
     const status = "status" in error && typeof error.status === "number" ? error.status : undefined
     const msg = error.message.toLowerCase()
-    if (status === 409 || msg.includes("fingerprint_mismatch")) return "fingerprint_mismatch"
-    if (status === 429 || msg.includes("rate_limited")) return "locked"
     if (msg.includes("expired")) return "expired"
     if (msg.includes("used")) return "used"
+    if (status === 409 || msg.includes("fingerprint_mismatch")) return "fingerprint_mismatch"
+    if (status === 429 || msg.includes("rate_limited")) return "locked"
     if (msg.includes("tls_required") || msg.includes("host")) return "host_not_allowed"
     if (status === 400 || status === 401 || status === 404) return "invalid"
   }

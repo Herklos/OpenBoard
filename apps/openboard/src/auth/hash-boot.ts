@@ -11,6 +11,7 @@ export type BootEnv = {
   storage: { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void; removeItem?: (key: string) => void }
 }
 
+const isPairPath = (p: string) => /^\/pair\/?$/.test(p)
 const gwin = () => (globalThis as { window?: Window }).window
 const hashBody = (h: string) => (h.startsWith("#") || h === "" ? h : `#${h}`)
 const qTail = (p: string | null | undefined) => (p?.includes("?") ? p.slice(p.indexOf("?") + 1) : "")
@@ -180,8 +181,9 @@ export function bootWebSession(env?: BootEnv): WebBoot {
   if (!env && browserBoot) return browserBoot
   const live = env ?? browserEnv()
   if (!live) return { token: "", redirectPath: null }
-  rememberScreen(live.location.hash)
-  const taken = takeHashToken(live.location.hash)
+  const hash = isPairPath(live.location.pathname) ? "" : live.location.hash
+  rememberScreen(hash)
+  const taken = takeHashToken(hash)
   const redirectPath = hashToAppPath(taken.hash, live.location.pathname)
   let token = taken.token
   if (token) {
@@ -235,7 +237,7 @@ export function scrubBootHash(): boolean {
 
 export function scrubLocationHash(): string | null {
   const win = gwin()
-  if (!win?.location) return null
+  if (!win?.location || isPairPath(win.location.pathname)) return null
   const raw = win.location.hash
   rememberScreen(win.location.hash)
   const taken = takeHashToken(win.location.hash)

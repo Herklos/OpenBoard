@@ -11,3 +11,4 @@ function safeStorage(kind: "localStorage" | "sessionStorage"): MinimalStorage | 
 
 export const platformStorage: MinimalStorage | null = safeStorage("localStorage")
 export const tokenStorage: MinimalStorage | null = safeStorage("sessionStorage")
+export const isNative = false

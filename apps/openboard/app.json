@@ -13,7 +13,9 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Scan a pairing QR code from your OpenBoard instance."
+          "cameraPermission": "Scan a pairing QR code from your OpenBoard instance.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ]
     ],

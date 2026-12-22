@@ -15,7 +15,8 @@ import {
 import { triggerHaptic } from "../native/haptics"
 import { useTheme } from "../theme"
 import { QrScanner, canScanQr } from "./QrScanner"
-import { pairLinkKey, parsePairRouteParams } from "./pair-link"
+import { useLinkingURL } from "expo-linking"
+import { pairLinkKey, resolvePairParams } from "./pair-link"
 
 type ScreenState =
   | { at: "confirm"; link: PairLink }
@@ -36,7 +37,8 @@ export function PairScreen() {
   const router = useRouter()
   const { addInstance, setAddOpen } = useInstances()
   const rawParams = useLocalSearchParams<Record<string, string | string[]>>()
-  const parsed = parsePairRouteParams(rawParams)
+  const incomingUrl = useLinkingURL()
+  const parsed = resolvePairParams(rawParams, incomingUrl, Platform.OS !== "web")
   const parsedKey = pairLinkKey(parsed)
   const [state, setState] = useState<ScreenState>(() =>
     parsed ? { at: "confirm", link: parsed } : { at: "error", error: "not_a_link" },

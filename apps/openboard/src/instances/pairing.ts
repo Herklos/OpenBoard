@@ -60,14 +60,19 @@ export function parsePairLink(input: string): PairLink | null {
   if (raw.includes("#")) return null
   const q = /^openboard:\/\/pair\/?\?(.+)$/i.exec(raw)?.[1]
   if (!q) return null
-  const p = new Map(q.split("&").map((kv) => {
+  const pairs = q.split("&").map((kv) => {
     const at = kv.indexOf("=")
-    return at < 0 ? [kv, ""] as const : [kv.slice(0, at), safeDecode(kv.slice(at + 1))] as const
-  }))
-  if (hasForbiddenPairParam(p.keys())) return null
+    return at < 0 ? [safeDecode(kv), ""] as const : [safeDecode(kv.slice(0, at)), safeDecode(kv.slice(at + 1))] as const
+  })
+  const p = new Map(pairs)
+  if (p.size !== pairs.length || hasForbiddenPairParam(p.keys())) return null
   const host = (p.get("h") ?? "").trim()
-  const code = formatCode(p.get("c") ?? "").replace("-", "")
-  const fingerprint = normalizeFingerprint(p.get("fp"))
+  const dashed = /^([0-9a-z]{4})-?([0-9a-z]{4})$/i.exec((p.get("c") ?? "").trim())
+  const rawCode = dashed ? (dashed[1]! + dashed[2]!).toUpperCase() : ""
+  const rawFp = (p.get("fp") ?? "").trim()
+  if (rawCode.length !== CODE_LENGTH || ![...rawCode].every((ch) => ALPHABET.includes(ch)) || !/^[0-9a-f]{64}$/i.test(rawFp)) return null
+  const code = formatCode(rawCode).replace("-", "")
+  const fingerprint = normalizeFingerprint(rawFp)
   if (!isValidPairHost(host) || code.length !== CODE_LENGTH || fingerprint.length !== 64) return null
   return { host, code, fingerprint }
 }
