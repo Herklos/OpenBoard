@@ -6,7 +6,7 @@ import { recordUsage, usageStopReport } from "./stats.ts"
 import { stepLabel, type Board, type BoardRecord, type HistoryEntry } from "./store.ts"
 import { stepTitle } from "./text.ts"
 import { openWorkBlocksFor, workStreakSince } from "./routing/questions.ts"
-import { unrecordedLease, waitingEntry } from "./views.ts"
+import { archivedCardSummary } from "./archive/items.ts"; import { unrecordedLease, waitingEntry } from "./views.ts"
 
 export type BoardStage = "draft" | "ready" | "running" | "review" | "needs_you" | "done" | "failed" | "cancelled"
 export type StageExtra = { ownerBlock?: boolean; budgetStop?: boolean; doneAt?: string; doneWithinMs?: number }
@@ -485,13 +485,8 @@ export type BoardOptions = {
   noEpic: number
 }
 
-export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: string; epic?: string; agent?: string; type?: string; blocked?: boolean; done?: string }): {
-  columns: { stage: string; cards: TabCard[] }[]
-  offscreen: { failed: number; cancelled: number; columns: { stage: string; cards: TabCard[] }[] }
-  counts: { all: number; features: number; bugs: number; ops: number }
-  total: number
-  options: BoardOptions
-  done: { period: DonePeriod; hidden: number; total: number; counts: Record<DonePeriod, number> }
+export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: string; epic?: string; agent?: string; type?: string; blocked?: boolean; done?: string; archived?: boolean }): {
+  columns: { stage: string; cards: TabCard[] }[]; offscreen: { failed: number; cancelled: number; columns: { stage: string; cards: TabCard[] }[] }; counts: { all: number; features: number; bugs: number; ops: number }; total: number; options: BoardOptions; done: { period: DonePeriod; hidden: number; total: number; counts: Record<DonePeriod, number> }; archivedCount: number; archived?: ReturnType<typeof archivedCardSummary>[]
 } {
   const scope = opts.scope === "features" || opts.scope === "bugs" || opts.scope === "ops" ? opts.scope : "all"
   const needle = (opts.q ?? "").trim().toLowerCase().replace(/^#/, "")
@@ -524,9 +519,10 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
   let columnTotal = 0
   const buckets = new Map<BoardStage, TabCard[]>()
   for (const stage of [...VISIBLE, "failed", "cancelled"] as BoardStage[]) buckets.set(stage, [])
-  const staged: { record: BoardRecord; stage: BoardStage; type: string; role: string; epics: Set<string>; blocked: boolean }[] = []
+  const staged: { record: BoardRecord; stage: BoardStage; type: string; role: string; epics: Set<string>; blocked: boolean }[] = []; const archivedRows: ReturnType<typeof archivedCardSummary>[] = []
   for (const record of records) {
     if (!BOARD_KINDS.has(record.kind)) continue
+    if (record.archivedAt) { archivedRows.push(archivedCardSummary(record, cardType(record))); continue }
     const type = cardType(record)
     const depends: string[] = []
     const seen = new Set<string>()
@@ -656,6 +652,6 @@ export function boardTab(board: Board, opts: { now: Date; scope?: string; q?: st
     counts,
     total: columnTotal,
     options: { epics, agents, types, noEpic: staged.filter((item) => item.epics.size === 0).length },
-    done: { period, hidden: doneCounts.all - doneCounts[period], total: doneCounts.all, counts: doneCounts },
+    done: { period, hidden: doneCounts.all - doneCounts[period], total: doneCounts.all, counts: doneCounts }, archivedCount: archivedRows.length, ...(opts.archived ? { archived: archivedRows } : {}),
   }
 }

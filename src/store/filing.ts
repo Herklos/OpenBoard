@@ -254,7 +254,7 @@ export function register(op: Ops) {
   for (const r of [...self.state.records.values()].sort((a, b) => a.seq - b.seq)) {
     const e = op.entry(self, r)
     if (r.run.phase !== "queued" || !e || roleOfEntry(e) !== roleName) continue
-    if (r.repeat) continue
+    if (r.archivedAt || r.repeat) continue
     if (r.links.some((link) => link.type === "duplicates")) continue
     if (hasOpenQuestion(self.log.events, r.id)) continue
     if ((r.kind === "task" && op.blockedBy(self, r.id).length) || op.guardRefusal(self, r, e, "claim")) continue

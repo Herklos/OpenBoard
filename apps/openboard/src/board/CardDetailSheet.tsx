@@ -4,6 +4,7 @@ import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
 import { useShellMeta } from "../components/shell/shell-meta"
 import { useTheme, useViewport } from "../theme"
+import { CardLifecycleActions } from "./archive/CardLifecycleActions"
 import { AttachmentList } from "./attachments"
 import { DecisionCalloutView, DecisionHoldView } from "./decision/chrome"
 import { decisionBadge } from "./decision/badge"
@@ -128,6 +129,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
               )}
             </View>
             <Text style={{ ...bold, fontSize: ty.drawer.fontSize, lineHeight: ty.drawer.lineHeight }}>{title}</Text>
+            <CardLifecycleActions cardId={id} title={title} archived={Boolean(record.archivedAt)} running={stage === "running" || record.phase === "leased"} write={write} busy={detail.busy !== null} onAction={async (act, body) => { const res = await detail.runAction({ action: act, id, ...body }); return res.ok }} onDeleted={onClose} />
             {summary ? <Text style={{ ...ink, fontSize: ty.body.fontSize }}>{summary}</Text> : null}
             {gate.callout ? (Platform.OS === "web" ? <DecisionCalloutView callout={gate.callout} /> : (
               <Card tone="warn" padding="compact">

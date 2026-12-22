@@ -90,6 +90,9 @@ export interface Ops {
   resumeRepeat(self: Open, id: string): BoardRecord
   runRepeat(self: Open, id: string): BoardRecord
   cancel(self: Open, id: string, note?: string): BoardRecord
+  archive(self: Open, id: string, note?: string): BoardRecord
+  unarchive(self: Open, id: string, note?: string): BoardRecord
+  deleteRecord(self: Open, id: string, note?: string): void
   get(self: Open, id: string): BoardRecord
   records(self: Open): BoardRecord[]
   list(self: Open, filter: { needsYou?: boolean; status?: string; tag?: string }): BoardRecord[]

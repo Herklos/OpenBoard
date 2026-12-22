@@ -267,7 +267,7 @@ export function register(op: Ops) {
 }
   op.maybePause = function fn_maybePause(self: Open, series: BoardRecord): void{
   const repeat = series.repeat
-  if (!repeat || repeat.paused || series.status === "cancelled" || series.run.phase === "cancelled") return
+  if (!repeat || repeat.paused || series.archivedAt || series.status === "cancelled" || series.run.phase === "cancelled") return
   const limit = repeat.pause_after_failures ?? 3
   if (!failureStreak(op.seriesRuns(self, series.id), limit, op.resumedAt(self, series.id))) return
   op.commit(self, "repeat_set", { id: series.id, repeat: { ...repeat, paused: { reason: `paused after ${limit} failed runs`, ts: self.now().toISOString(), auto: true } } })
@@ -344,6 +344,31 @@ export function register(op: Ops) {
 }
 
 /** Owner only. A record that is not done becomes cancelled and is never claimed. */
+  op.archive = function fn_archive(self: Open, id: string, note?: string): BoardRecord{
+  op.sweep(self)
+  const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("already_archived", `${id} is already archived.`)
+  if (r.run.phase === "leased" && r.run.lease && Date.parse(r.run.lease.expiresAt) > self.now().getTime())
+    throw new BoardError("card_leased", `${id} is currently leased by ${r.run.lease.role}.`, "Wait for the lease to end before archiving.")
+  const kept = decisionNote(note)
+  op.commit(self, "archived", { id, ...(kept ? { note: kept } : {}) })
+  return op.rec(self, id)
+}
+  op.unarchive = function fn_unarchive(self: Open, id: string, note?: string): BoardRecord{
+  const r = op.rec(self, id)
+  if (!r.archivedAt) throw new BoardError("not_archived", `${id} is not archived.`)
+  const kept = decisionNote(note)
+  op.commit(self, "unarchived", { id, ...(kept ? { note: kept } : {}) })
+  return op.rec(self, id)
+}
+  op.deleteRecord = function fn_deleteRecord(self: Open, id: string, note?: string): void{
+  op.sweep(self)
+  const r = op.rec(self, id)
+  if (r.run.phase === "leased" && r.run.lease && Date.parse(r.run.lease.expiresAt) > self.now().getTime())
+    throw new BoardError("card_leased", `${id} is currently leased by ${r.run.lease.role}.`, "Wait for the lease to end before deleting.")
+  const kept = decisionNote(note)
+  op.commit(self, "deleted", { id, ...(kept ? { note: kept } : {}) })
+}
   op.cancel = function fn_cancel(self: Open, id: string, note?: string): BoardRecord{
   op.sweep(self)
   const r = op.rec(self, id)

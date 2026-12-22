@@ -226,6 +226,9 @@ export class Board {
   resumeRepeat(id: string): BoardRecord{ return op.resumeRepeat(this as unknown as Open, id) }
   runRepeat(id: string): BoardRecord{ return op.runRepeat(this as unknown as Open, id) }
   cancel(id: string, note?: string): BoardRecord{ return op.cancel(this as unknown as Open, id, note) }
+  archive(id: string, note?: string): BoardRecord{ return op.archive(this as unknown as Open, id, note) }
+  unarchive(id: string, note?: string): BoardRecord{ return op.unarchive(this as unknown as Open, id, note) }
+  deleteRecord(id: string, note?: string): void{ return op.deleteRecord(this as unknown as Open, id, note) }
   get(id: string): BoardRecord{ return op.get(this as unknown as Open, id) }
   records(): BoardRecord[]{ return op.records(this as unknown as Open) }
   list(filter: { needsYou?: boolean; status?: string; tag?: string } = {}): BoardRecord[]{ return op.list(this as unknown as Open, filter) }
