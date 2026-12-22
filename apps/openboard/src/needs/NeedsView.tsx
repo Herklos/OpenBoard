@@ -38,7 +38,7 @@ export function NeedsView() {
   const boardEpochRef = useRef(0)
   const [picked, setPicked] = useState<string[]>([])
   useEffect(() => { boardEpochRef.current += 1; setPicked([]); return () => { boardEpochRef.current += 1 } }, [activeInstance.id, instanceFilter])
-  const { cardId, openCard } = useRouteCard("/needs")
+  const { cardId, openCard, openCardAfterSwitch } = useRouteCard("/needs")
 
   const chips = useMemo(() => buildInstanceChips(instances, data.merged.items), [instances, data.merged.items])
   const activeInstFilter = chips.some((c) => c.id === instanceFilter) ? instanceFilter : "all"
@@ -86,13 +86,15 @@ export function NeedsView() {
   const toggle = (key: string) => setPicked((prev) => prev.includes(key) ? prev.filter((row) => row !== key) : [...prev, key])
 
   const openEntryCard = (entry: MergedNeedEntry) => {
-    if (entry.instanceId !== activeInstance.id) switchInstance(entry.instanceId)
-    openCard(entry.item.id)
+    if (entry.instanceId === activeInstance.id) return openCard(entry.item.id)
+    openCardAfterSwitch(entry.item.id)
+    switchInstance(entry.instanceId)
   }
 
   const openInstanceCard = (instanceId: string, id: string) => {
-    if (instanceId !== activeInstance.id) switchInstance(instanceId)
-    openCard(id)
+    if (instanceId === activeInstance.id) return openCard(id)
+    openCardAfterSwitch(id)
+    switchInstance(instanceId)
   }
 
   const approveSelected = async () => {

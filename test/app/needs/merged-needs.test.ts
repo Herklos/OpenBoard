@@ -219,3 +219,9 @@ test("remote decide shows only approve and reject; choose and local verbs need w
   assert.deepEqual(visibleNeedWrites(verbs, false, false), [])
   assert.deepEqual(visibleNeedWrites(verbs, true, false).map((a: { verb: string }) => a.verb), ["approve", "reject", "choose", "answer", "requeue"])
 })
+
+test("board switch keeps the pending card in the route query", async () => {
+  const { cardQueryAfterSwitch } = await import("../../../apps/openboard/src/components/route-card-query.ts")
+  assert.equal(cardQueryAfterSwitch("?card=T-1&x=1", "T-9"), "card=T-9&x=1")
+  assert.equal(cardQueryAfterSwitch("?card=T-1&x=1", null), "x=1")
+})

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { useInstances } from "../instances/context"
+import { cardQueryAfterSwitch } from "./route-card-query"
 
 const one = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] ?? "" : value ?? ""
 
@@ -10,20 +11,19 @@ export function useRouteCard(pathname: string, extraParams: Record<string, strin
   const routeCard = one(useLocalSearchParams().card) || null
   const [cardId, setCardId] = useState<string | null>(routeCard)
   const prevGenRef = useRef(generation)
+  const pendingRef = useRef<string | null>(null)
   useEffect(() => { setCardId(routeCard) }, [routeCard])
   useEffect(() => {
     if (prevGenRef.current === generation) return
     prevGenRef.current = generation
-    setCardId(null)
+    const pending = pendingRef.current
+    pendingRef.current = null
+    setCardId(pending)
     if (typeof window !== "undefined" && typeof location !== "undefined") {
-      const sp = new URLSearchParams(location.search)
-      if (sp.has("card")) {
-        sp.delete("card")
-        const query = sp.toString()
-        router.replace((query ? `${pathname}?${query}` : pathname) as never)
-      }
-    } else if (routeCard) {
-      router.setParams({ card: "" })
+      const query = cardQueryAfterSwitch(location.search, pending)
+      if (query !== location.search.replace(/^\?/, "")) router.replace((query ? `${pathname}?${query}` : pathname) as never)
+    } else if (pending || routeCard) {
+      router.setParams({ card: pending ?? "" })
     }
   }, [generation, pathname, routeCard, router])
   const openCard = (id: string | null) => {
@@ -54,5 +54,6 @@ export function useRouteCard(pathname: string, extraParams: Record<string, strin
     }
     router.push({ pathname, params: { ...extraParams, card: id } })
   }
-  return { cardId, openCard }
+  const openCardAfterSwitch = (id: string) => { pendingRef.current = id }
+  return { cardId, openCard, openCardAfterSwitch }
 }
