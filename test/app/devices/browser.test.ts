@@ -89,6 +89,74 @@ test("Settings > Devices localhost flow: pair dialog, QR, scope switch, exchange
   }
 })
 
+test("Settings > Devices failed regenerate cancels old session and keeps retry", { skip: findChrome() ? false : "no Chrome" }, async (t) => {
+  const browser = findChrome()!
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const stateDir = mkdtempSync(join(tmpdir(), "ob-a13-regen-"))
+  chmodSync(stateDir, 0o700)
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, stateDir })
+  t.after(() => web.close())
+
+  const page = await openChrome(browser, "a13-devices-regen")
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/settings&t=${web.token}` })
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='pair-device-btn']"))`), true)
+    await page.read(`document.querySelector("[data-testid='pair-device-btn']").click(); true`)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='pair-code-value']") || document.querySelector("[data-testid='pair-device-dialog'] [role='alert']"))`), true)
+    assert.equal(String(await page.read(`document.querySelector("[data-testid='pair-device-dialog'] [role='alert']")?.textContent || ""`)), "")
+    const firstCode = String(await page.read(`document.querySelector("[data-testid='pair-code-value']").textContent.trim()`))
+
+    const cancelBodies: string[] = []
+    let failNextStart = false
+    page.ws.addEventListener("message", (event) => {
+      const message = JSON.parse(String(event.data)) as {
+        method?: string
+        params?: { requestId?: string; request?: { url?: string; method?: string; postData?: string } }
+      }
+      if (message.method !== "Fetch.requestPaused" || !message.params?.requestId) return
+      const url = message.params.request?.url ?? ""
+      const method = message.params.request?.method ?? "GET"
+      const requestId = message.params.requestId
+      if (url.includes("/api/pair/cancel") && method === "POST") {
+        cancelBodies.push(message.params.request?.postData ?? "")
+        void page.send("Fetch.continueRequest", { requestId }).catch(() => undefined)
+        return
+      }
+      if (failNextStart && url.includes("/api/pair/start") && method === "POST") {
+        failNextStart = false
+        void page.send("Fetch.failRequest", { requestId, errorReason: "Failed" }).catch(() => undefined)
+        return
+      }
+      void page.send("Fetch.continueRequest", { requestId }).catch(() => undefined)
+    })
+    await page.send("Fetch.enable", { patterns: [{ urlPattern: "*api/pair/*", requestStage: "Request" }] })
+
+    failNextStart = true
+    await page.read(`document.querySelector("[data-testid='pair-regenerate']").click(); true`)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='pair-device-dialog'] [role='alert']"))`), true)
+    assert.equal(await page.until(`!document.querySelector("[data-testid='pair-session-active']") && Boolean(document.querySelector("[data-testid='pair-regenerate']"))`), true)
+
+    assert.ok(cancelBodies.some((body) => {
+      try { return Boolean(JSON.parse(body).session_id) }
+      catch { return false }
+    }), `expected cancel for old session, got ${JSON.stringify(cancelBodies)}`)
+
+    const exchanged = await fetch(`http://127.0.0.1:${web.port}/api/pair/exchange`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: firstCode, device_name: "Should Fail", platform: "ios" }),
+    })
+    assert.notEqual(exchanged.status, 200)
+
+    await page.send("Fetch.disable").catch(() => undefined)
+  } finally {
+    await page.close()
+  }
+})
+
 test("Settings > Devices hides management for paired device tokens and supports self-revoke", { skip: findChrome() ? false : "no Chrome" }, async (t) => {
   const browser = findChrome()!
   const project = tmpProject()

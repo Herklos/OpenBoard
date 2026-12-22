@@ -49,6 +49,11 @@ export function PairDeviceDialog({ open, onClose, onChanged }: PairDeviceDialogP
 
   const startSession = useCallback(async (nextScope: DeviceAccess, nextAddress: string) => {
     const reqId = ++reqIdRef.current
+    const prevId = liveSessionIdRef.current
+    if (prevId) {
+      liveSessionIdRef.current = null
+      void client.postPairCancel({ session_id: prevId }).catch(() => {})
+    }
     setLoading(true)
     setError("")
     setCopied("")
@@ -197,6 +202,11 @@ export function PairDeviceDialog({ open, onClose, onChanged }: PairDeviceDialogP
 
         {error ? <p role="alert" style={{ margin: 0 }}>{error}</p> : null}
         {loading ? <p className="meta" role="status">Generating pairing code…</p> : null}
+        {!session && error && !needAddress && !loading ? (
+          <button type="button" className="btn btn-ghost" onClick={() => { void startSession(scope, address) }} data-testid="pair-regenerate">
+            New code
+          </button>
+        ) : null}
 
         {session ? (
           <div style={{ display: "grid", gap: "10px", justifyItems: "center" }} data-testid="pair-session-active">
