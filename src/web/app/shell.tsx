@@ -17,7 +17,6 @@ import { Screen } from "./screen.tsx"
 import { Composer } from "./composer/composer.tsx"
 import { readOnlyReason } from "../text.ts"
 import { CardDrawer, openFromHash } from "./card-drawer.tsx"
-import { isOrchestratorShortcut } from "./orchestrator-model.ts"
 import { noteDrawerOpener } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import { Dialog } from "./ui/dialog.tsx"
@@ -240,7 +239,7 @@ export function Shell() {
         panel.value = panel.value === "help" ? "" : "help"
         return
       }
-      if (isOrchestratorShortcut(event)) { event.preventDefault(); noteDrawerOpener(document.activeElement); panel.value = "orchestrator"; return }
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "j") { event.preventDefault(); noteDrawerOpener(document.activeElement); panel.value = "orchestrator"; return }
       if (typing || panel.value || logOpen) { armed = false; return }
       const goKey = event.key.toLowerCase()
       if (armed) {

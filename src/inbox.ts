@@ -4,7 +4,7 @@ import { userInfo } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { applyBranchAction, isChatText } from "./actions.ts"
 import { cardVersion, conflictSentence } from "./card-version.ts"
-import type { Primary } from "./primary.ts"
+import { ensureChatSettled, primaryErrorDetail, settleExistingChat, type Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
 import { processAlive, processStart, readLock, writerOwns } from "./lock.ts"
 import type { Runner } from "./runner.ts"
@@ -14,7 +14,7 @@ import { deleteAgentNote } from "./context.ts"
 import { approveSuggestion, dismissSuggestion } from "./context-suggestions.ts"
 import { applyContextAction, guardContextDeposit } from "./context/inbox.ts"
 import { applyRuleChange } from "./rules.ts"
-import { applySuggestionItem } from "./suggestions/actions.ts"
+import { applyArchiveAction } from "./archive/items.ts"; import { applySuggestionItem } from "./suggestions/actions.ts"
 import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
 import { refusedItems } from "./inbox/refused.ts"
@@ -26,7 +26,7 @@ import { assertResumeModel, resumeRole } from "./fallback/resume.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel", "answer", "overrule", "settled_ack"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "archive_card", "unarchive_card", "delete_card", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel", "answer", "overrule", "settled_ack"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -365,10 +365,11 @@ function applyDecision(board: Board, item: InboxItem, decision: "approve" | "rej
 export type DrainHooks = {
   runner?: Runner
   deferChat?: boolean
-  primary?: Pick<Primary, "turn">
+  primary?: Pick<Primary, "turn" | "cancel">
   resolveProposal?: (id: string, state: "Applied" | "Refused", reason?: string) => void
   afterEffect?: () => void
 }
+let primaryCancel: ((id: string) => boolean) | undefined
 
 function applyRepeat(board: Board, args: Record<string, unknown>) {
   const id = args.id
@@ -433,6 +434,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
       case "repeat":
         result = applyRepeat(board, item.args)
         break
+      case "archive_card": case "unarchive_card": case "delete_card": result = applyArchiveAction(board, item.action, item.args); break
       case "cancel": {
         const id = item.args.id
         if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
@@ -447,10 +449,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         resumeRole(board, role, item.args.model, item.via ?? "cli", item.args.until)
         result = { resumed: role }; break
       }
-      case "setup_dismiss":
-        dismissSetup(board)
-        result = { dismissed: true }
-        break
+      case "setup_dismiss": dismissSetup(board); result = { dismissed: true }; break
       case "context_generate":
       case "context_save":
       case "context_draft_discard":
@@ -641,9 +640,9 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       if (item.proposalId) hooks.resolveProposal?.(item.proposalId, "Applied")
     } catch (error) {
       if (item && appliedItemIds(board).has(item.id)) continue
-      const err = item?.action === "chat" && !(error instanceof BoardError)
-        ? { code: "primary_failed", message: "The primary turn failed." }
-        : refusal(error)
+      const chatCause = item?.action === "chat" && !(error instanceof BoardError) ? primaryErrorDetail(error) : ""
+      const err = item?.action === "chat" && !(error instanceof BoardError) ? { code: "primary_failed", message: chatCause ? `The primary turn failed: ${chatCause}` : "The primary turn failed." } : refusal(error)
+      if (item?.action === "chat") try { ensureChatSettled(boardDir, item.id, typeof item.args.text === "string" ? item.args.text : "", err.message) } catch {}
       const body = item ? { ...item, error: err } : { name, error: err }
       try {
         place(dir, name, body, "rejected")
@@ -683,6 +682,7 @@ export function watchInbox(opts: {
   let timer: NodeJS.Timeout | undefined
   let running = false
   let closed = false
+  if (opts.primary) primaryCancel = (id) => opts.primary!.cancel(id)
   const tick = () => {
     if (closed || running) return
     running = true
@@ -702,13 +702,7 @@ export function watchInbox(opts: {
   timer = setInterval(tick, opts.intervalMs ?? 2000)
   timer.unref?.()
   tick()
-  return {
-    close() {
-      closed = true
-      watcher?.close()
-      if (timer) clearInterval(timer)
-    },
-  }
+  return { close() { closed = true; watcher?.close(); if (timer) clearInterval(timer); if (opts.primary) primaryCancel = undefined } }
 }
 
 export const NO_SERVER = "queued in .board/inbox/ but not applied yet: no opencode server is running here, and OpenBoard runs inside opencode as a plugin, not as a standalone daemon.\nStart opencode here (opencode --standalone or opencode serve) to apply it."
@@ -949,7 +943,8 @@ export function cancelInboxItem(boardDir: string, requestId: string): "cancelled
   if (!REQUEST_ID.test(requestId)) return "bad_id"
   const dir = inboxDir(boardDir)
   let names: string[]
-  try { names = readdirSync(dir) } catch { return "not_found" }
+  try { names = readdirSync(dir) } catch { names = [] }
+  const abort = () => { try { primaryCancel?.(requestId) } catch {} }
   for (const name of names.filter((n) => NAME.test(n))) {
     const file = readNamed(dir, name)
     if (!file) continue
@@ -958,12 +953,13 @@ export function cancelInboxItem(boardDir: string, requestId: string): "cancelled
     if (item.id !== requestId) continue
     if (item.via !== "web") return "not_cancellable"
     try {
-      if (item.proposalId) place(dir, name, { ...item, error: { code: "cancelled", message: "Cancelled by the owner." } }, "rejected")
-      else rmSync(join(dir, name))
+      if (item.action === "chat") try { settleExistingChat(boardDir, item.id, "Cancelled by you.") } catch {}
+      if (item.action === "chat" || item.proposalId) place(dir, name, { ...item, error: { code: "cancelled", message: item.action === "chat" ? "Cancelled by you." : "Cancelled by the owner." } }, "rejected"); else rmSync(join(dir, name))
     } catch { return "not_found" }
+    abort()
     return "cancelled"
   }
-  return "not_found"
+  try { if (!settleExistingChat(boardDir, requestId, "Cancelled by you.")) return "not_found"; abort(); return "cancelled" } catch { return "not_found" }
 }
 
 /** Cheap signature of inbox + done + rejected for change detection. */

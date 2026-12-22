@@ -63,6 +63,10 @@ export type ModelsPayload = {
   roles?: Record<string, ModelRole>
 }
 
+export type WorkspaceFile = { path: string; area: "board" | "workspace"; bytes: number; updatedAt: string }
+export type ArchivedFile = { id: string; originalPath: string; area: "board" | "workspace"; bytes: number; archivedAt: string }
+export type FilesPayload = { write: boolean; files: WorkspaceFile[]; archived: ArchivedFile[] }
+
 export type StoragePayload = {
   commit?: boolean
   bytes?: number

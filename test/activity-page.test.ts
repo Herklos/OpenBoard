@@ -84,6 +84,20 @@ test("activity ranges fill 24 hour buckets, 7 day buckets and 30 day buckets", (
   assert.equal(page([]).rows.some((row) => row.summary === "left a handoff"), false)
 })
 
+test("activity shows orchestrator inbox_refused failures with feed labels", () => {
+  const ts = "2026-12-10T11:30:00.000Z"
+  const events = [
+    { ts, type: "inbox_refused", data: { action: "chat", via: "web", reason: "The primary turn failed: provider rate limit 429", error: { code: "primary_failed", message: "The primary turn failed: provider rate limit 429" } } },
+    { ts, type: "inbox_refused", data: { action: "chat", via: "web", reason: "The General domain is unavailable.", error: { code: "primary_unavailable", message: "The General domain is unavailable." } } },
+  ]
+  const all = page(events)
+  assert.ok(all.rows.some((row) => /Orchestrator reply failed/.test(row.summary)), JSON.stringify(all.rows))
+  assert.ok(all.rows.some((row) => /Orchestrator unavailable/.test(row.summary)), JSON.stringify(all.rows))
+  assert.equal(all.problems, 2)
+  const problems = page(events, { filter: "problems" })
+  assert.equal(problems.rows.length, 2)
+})
+
 test("activity filters select you, agents and problems and include the problem count", () => {
   const ts = "2026-12-10T11:00:00.000Z"
   const events = [
@@ -444,4 +458,20 @@ test("GET /api/activity serves the page when range is set and stays authenticate
   } finally {
     await web.close()
   }
+})
+
+test("owner-cancelled inbox_refused does not count as an Activity problem while primary_failed does", () => {
+  const ts1 = "2026-12-10T11:50:00.000Z"
+  const ts2 = "2026-12-10T11:55:00.000Z"
+  const cancelledOnly = page([{ ts: ts1, type: "inbox_refused", data: { error: { code: "cancelled", message: "Cancelled by you." } } }], { range: "24h", filter: "problems" })
+  assert.equal(cancelledOnly.problems, 0)
+  assert.equal(cancelledOnly.rows.length, 0)
+
+  const mixed = page([
+    { ts: ts1, type: "inbox_refused", data: { error: { code: "cancelled", message: "Cancelled by you." } } },
+    { ts: ts2, type: "inbox_refused", data: { error: { code: "primary_failed", message: "No reply after 10 minutes" } } },
+  ], { range: "24h", filter: "problems" })
+  assert.equal(mixed.problems, 1)
+  assert.equal(mixed.rows.length, 1)
+  assert.match(mixed.rows[0].summary, /Orchestrator reply failed/)
 })
