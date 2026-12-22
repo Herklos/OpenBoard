@@ -52,7 +52,7 @@ const expandHome = (path: string, env: NodeJS.ProcessEnv) =>
 export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: string[] = [], platform = process.platform, registry?: { strict?: boolean; parent?: string }): { active: string[]; removed: string[] } {
   const allowAbs = allow.map((p) => resolve(expandHome(p, env)))
   const mandatory = openboardProtectedDirs(env, false, undefined, registry)
-  const listed = [...new Set([...credentialReadPaths(env, platform), ...mandatory, ...extra.map((p) => resolve(expandHome(p, env)))])]
+  const listed = [...new Set([...credentialReadPaths(env, platform, registry), ...mandatory, ...extra.map((p) => resolve(expandHome(p, env)))])]
   const removed: string[] = []
   const active = listed.filter((path) => {
     if (mandatory.includes(path)) return true
@@ -145,11 +145,11 @@ function packBwrapArgs(args: string[]): Record<string, string> {
   const out: Record<string, string> = {}
   let cur: string[] = [], bytes = 0, idx = 0
   for (const a of args) {
-    const len = Buffer.byteLength(a)
+    const len = Buffer.byteLength(a); if (!len || len > SB_ARGS_CHUNK_BYTES) throw new Error("invalid bubblewrap argument size")
     if (cur.length && bytes + len + 1 > SB_ARGS_CHUNK_BYTES) { out[idx ? `${SB_ARGS}_${idx}` : SB_ARGS] = cur.join("\n"); idx++; cur = [a]; bytes = len }
     else { cur.push(a); bytes += len + (cur.length > 1 ? 1 : 0) }
   }
-  out[idx ? `${SB_ARGS}_${idx}` : SB_ARGS] = cur.join("\n"); out[`${SB_ARGS}_${idx + 1}`] = ""; return out
+  out[idx ? `${SB_ARGS}_${idx}` : SB_ARGS] = cur.join("\n"); out[`${SB_ARGS}_N`] = String(idx + 1); return out
 }
 
 export function bwrapArgs(protectedDirs: string[], denyRead: string[], opts: SandboxOptions = {}): string[] {
@@ -234,7 +234,7 @@ export function wrapShell(command: string, shell: string, protectedDirs: string[
   const strip = stripOpencode + stripUnlisted(opts.env_allow)
   if (platform === "darwin")
     return `exec /bin/sh -c '${strip}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
-  return `exec /bin/sh -c '${strip}shell=$1; cmd=$2; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; unset ${SB_ARGS}; i=1; while eval "[ -n \\"\\\${${SB_ARGS}_$i:-}\\" ]"; do eval "set -- \\"\\$@\\" \\$${SB_ARGS}_$i; unset ${SB_ARGS}_$i"; i=$((i+1)); done; unset ${SB_ARGS}_$i; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
+  return `exec /bin/sh -c '${strip}shell=$1; cmd=$2; n=\${${SB_ARGS}_N:-}; case "$n" in ""|*[!0-9]*|0) exit 126;; esac; [ -n "\${${SB_ARGS}:-}" ] || exit 126; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; i=1; while [ "$i" -lt "$n" ]; do eval "[ -n \\"\\\${${SB_ARGS}_$i:-}\\" ] || exit 126; set -- \\"\\$@\\" \\$${SB_ARGS}_$i"; i=$((i+1)); done; eval $(env | sed -nE "s/^(${SB_ARGS}(_[A-Za-z0-9_]*)?)=.*/unset \\1;/p"); exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {
