@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { tmpProject } from "../helpers.ts"
+import { rateEpochReads, resetRateEpochReads } from "../../src/web/remote/rate-epoch.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const TMP = realpathSync(tmpdir())
@@ -58,6 +59,34 @@ await web.close()
     await a.close()
     child.kill("SIGTERM")
     await new Promise((resolve) => child.once("exit", resolve))
+    rmSync(xdg, { recursive: true, force: true })
+  }
+})
+
+test("repeated 429s reuse the cached device-store epoch until another listener starts pairing", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const xdg = mkdtempSync(join(TMP, "openboard-epoch-cache-"))
+  const stateDir = join(xdg, "instances")
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const b = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const body = JSON.stringify({ code: "1111-1111", device_name: "A", platform: "web" })
+  const hit = () => post(b.port, "/api/pair/exchange", { host: `127.0.0.1:${b.port}` }, body)
+  resetRateEpochReads()
+  try {
+    for (let i = 0; i < 40 && rateEpochReads === 0; i++) await hit()
+    assert.ok(rateEpochReads >= 1)
+    const cached = rateEpochReads
+    for (let i = 0; i < 4; i++) assert.equal((await hit()).status, 429)
+    assert.equal(rateEpochReads, cached)
+    const started = await post(a.port, "/api/pair/start", { host: `127.0.0.1:${a.port}`, authorization: `Bearer ${a.pairToken}` }, JSON.stringify({ access: "read" }))
+    assert.equal(started.status, 200, started.body)
+    assert.notEqual((await hit()).status, 429)
+    assert.equal(rateEpochReads, cached + 1)
+  } finally {
+    await a.close()
+    await b.close()
     rmSync(xdg, { recursive: true, force: true })
   }
 })

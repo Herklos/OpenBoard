@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, test } from "node:test"
@@ -115,6 +115,37 @@ describe("pairing registry and shell leases", { concurrency: 1 }, () => {
       }
     }
   })
+})
+
+test("an unreadable, corrupt, or linked shell lease blocks pairing", () => {
+  const p = project()
+  const parent = join(fresh(), "registry")
+  const custom = join(fresh(), "custom-state")
+  const shells = join(parent, "shells")
+  mkdirSync(shells, { recursive: true, mode: 0o700 })
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  const enable = () => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: parent })
+  const hidden = join(shells, "hidden.json")
+  const corrupt = join(shells, "corrupt.json")
+  const linked = join(shells, "linked.json")
+  const target = join(parent, "target.json")
+  try {
+    writeFileSync(hidden, "{}\n", { mode: 0o600 })
+    chmodSync(hidden, 0o000)
+    assert.throws(enable, /shell lease registry is unavailable/)
+    chmodSync(hidden, 0o600)
+    rmSync(hidden)
+    writeFileSync(corrupt, "{", { mode: 0o600 })
+    assert.throws(enable, /shell lease registry is unavailable/)
+    rmSync(corrupt)
+    writeFileSync(target, "{}\n", { mode: 0o600 })
+    symlinkSync(target, linked)
+    assert.throws(enable, /shell lease registry is unavailable/)
+  } finally {
+    try { chmodSync(hidden, 0o600) } catch { /* already removed */ }
+    rmSync(parent, { recursive: true, force: true })
+    rmSync(custom, { recursive: true, force: true })
+  }
 })
 
 test("an exchange admitted before a new session does not spend the replacement code", async () => {

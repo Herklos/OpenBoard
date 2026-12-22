@@ -1,0 +1,138 @@
+import assert from "node:assert/strict"
+import http from "node:http"
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { acquireLock, processStart } from "../../src/lock.ts"
+import { writePluginSandbox } from "../../src/web/remote/plugin-sandbox.ts"
+import { runPairCli } from "../../src/web/remote/pair-cli.ts"
+import { tmpProject } from "../helpers.ts"
+
+const { startWeb } = await import("../../src/web/server.ts")
+const TMP = realpathSync(tmpdir())
+
+function stateDir(): string {
+  const dir = mkdtempSync(join(TMP, "openboard-sandbox-"))
+  const state = join(dir, "instances")
+  mkdirSync(state, { recursive: true, mode: 0o700 })
+  return state
+}
+
+function request(port: number, method: string, path: string, headers: Record<string, string>, body?: string): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port, path, method, headers: { host: `127.0.0.1:${port}`, ...headers, ...(body ? { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) } : {}) } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
+}
+
+function filesContaining(dir: string, needle: string): string[] {
+  const hits: string[] = []
+  const walk = (current: string) => {
+    for (const name of readdirSync(current, { withFileTypes: true })) {
+      const child = join(current, name.name)
+      if (name.isDirectory()) walk(child)
+      else if (name.isFile() && readFileSync(child, "utf8").includes(needle)) hits.push(child)
+    }
+  }
+  try { walk(dir) } catch { /* missing */ }
+  return hits
+}
+
+function projectPlugin() {
+  const p = tmpProject()
+  const init = p.cli(["init"])
+  assert.equal(init.code, 0, init.out)
+  const installed = JSON.parse(readFileSync(join(p.dir, ".board", "install.json"), "utf8")) as { version: string }
+  const plugin = readFileSync(join(p.dir, ".opencode", "plugins", "openboard.js"))
+  return { p, version: installed.version, plugin }
+}
+
+test("pairing stays unpublished when the installed plugin does not match the running CLI", async () => {
+  const { p, version } = projectPlugin()
+  const state = stateDir()
+  const warnings: string[] = []
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin: Buffer.from("replacement-plugin"), stateDir: state, warn: (line) => warnings.push(line) })
+  try {
+    const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
+    assert.equal(inst.capabilities.pairing, false)
+    const start = await request(web.port, "POST", "/api/pair/start", { authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))
+    assert.equal(start.status, 503)
+    assert.equal(filesContaining(state, web.pairToken).length, 0)
+    assert.match(warnings.join("\n"), /Sandbox plugin is outdated/)
+  } finally {
+    await web.close()
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test("pairing stays unpublished while a live opencode has no matching sandbox marker", async () => {
+  const { p, version, plugin } = projectPlugin()
+  const state = stateDir()
+  mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
+  const lock = acquireLock(join(p.dir, ".board", "log"))
+  const warnings: string[] = []
+  try {
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, warn: (line) => warnings.push(line) })
+    try {
+      const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
+      assert.equal(inst.capabilities.pairing, false)
+      assert.equal((await request(web.port, "POST", "/api/pair/start", { authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))).status, 503)
+      assert.equal(filesContaining(state, web.pairToken).length, 0)
+      assert.match(warnings.join("\n"), /older sandbox plugin/)
+    } finally { await web.close() }
+  } finally {
+    lock.release()
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test("pairing works when the plugin matches and the live opencode recorded the sandbox marker", async () => {
+  const { p, version, plugin } = projectPlugin()
+  const state = stateDir()
+  const idle = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state })
+  try {
+    const inst = JSON.parse((await request(idle.port, "GET", "/api/instance", { authorization: `Bearer ${idle.token}` })).body) as { capabilities: { pairing: boolean } }
+    assert.equal(inst.capabilities.pairing, true)
+    assert.equal((await request(idle.port, "POST", "/api/pair/start", { authorization: `Bearer ${idle.pairToken}` }, JSON.stringify({ access: "read" }))).status, 200)
+    assert.equal(filesContaining(state, idle.pairToken).length, 1)
+  } finally { await idle.close() }
+  mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
+  const lock = acquireLock(join(p.dir, ".board", "log"))
+  writePluginSandbox(p.dir)
+  const marked = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state })
+  try {
+    assert.equal(processStart(process.pid), lock.owner.start)
+    const inst = JSON.parse((await request(marked.port, "GET", "/api/instance", { authorization: `Bearer ${marked.token}` })).body) as { capabilities: { pairing: boolean } }
+    assert.equal(inst.capabilities.pairing, true)
+    assert.equal((await request(marked.port, "POST", "/api/pair/start", { authorization: `Bearer ${marked.pairToken}` }, JSON.stringify({ access: "read" }))).status, 200)
+  } finally {
+    await marked.close()
+    lock.release()
+    rmSync(state, { recursive: true, force: true })
+  }
+})
+
+test("openboard pair finds a listener started with another state directory", async () => {
+  const { p } = projectPlugin()
+  const state = stateDir()
+  const other = stateDir()
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, stateDir: state })
+  const out: string[] = []
+  const err: string[] = []
+  try {
+    const code = await runPairCli(["--json", "--access", "read"], { root: p.dir, out: (line) => out.push(line), err: (line) => err.push(line), env: { ...process.env, XDG_STATE_HOME: other } })
+    assert.equal(code, 0, err.join("\n"))
+    const started = JSON.parse(out.join("\n")) as { code?: string }
+    assert.equal(typeof started.code, "string")
+  } finally {
+    await web.close()
+    rmSync(state, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
+  }
+})

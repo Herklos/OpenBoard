@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto"
-import { chmodSync, closeSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { homedir, userInfo } from "node:os"
 import { dirname, isAbsolute, join, sep } from "node:path"
 import { acquireLock, LockHeld } from "../../lock.ts"
 import { assertHeld, canonical, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
 import { readRegisteredStateDirs, type RegistryReadOpts } from "./registry-dirs.ts"
+import { scanShellLeases } from "./lease-scan.ts"
 import { instanceStateKey, processAlive, processStart, readPrivateFile, sameProcessStart, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
 export type { RegistryReadOpts }
 export { readRegisteredStateDirs }
@@ -200,29 +201,7 @@ function liveShellLeases(parent?: string): ShellLease[] {
   const placed = shellDir(false, parent)
   if (!placed.ok) throw new Error("Refusing to enable pairing: shell lease registry is unavailable.")
   if (!placed.dir) return []
-  const dir = placed.dir
-  const out: ShellLease[] = []
-  let names: string[]
-  try { names = readdirSync(dir) } catch (e) {
-    if ((e as NodeJS.ErrnoException).code === "ENOENT") return []
-    throw new Error("Refusing to enable pairing: shell lease registry is unavailable.")
-  }
-  for (const name of names) {
-    if (!name.endsWith(".json")) continue
-    const file = join(dir, name)
-    try {
-      const st = lstatSync(file)
-      if (st.isSymbolicLink() || !st.isFile() || !owned(st.uid)) continue
-      const row = JSON.parse(readFileSync(file, "utf8")) as Partial<ShellLease>
-      const pid = row?.pid
-      const shaped = typeof pid === "number" && typeof row?.start === "string" && Array.isArray(row.protected) && Array.isArray(row.readDenied)
-        && row.protected.every((item) => typeof item === "string") && row.readDenied.every((item) => typeof item === "string")
-      const start = shaped ? processStart(pid) : undefined
-      if (!shaped || !start || !processAlive(pid) || !sameProcessStart(start, row.start as string)) { unlinkSync(file); continue }
-      out.push({ pid, start: row.start as string, protected: row.protected as string[], readDenied: row.readDenied as string[] })
-    } catch { /* gone */ }
-  }
-  return out
+  return scanShellLeases(placed.dir)
 }
 
 export function recordActiveShell(protectedDirs: readonly string[], readDeniedDirs: readonly string[], parent?: string): () => void {
@@ -340,7 +319,7 @@ export function removeWebRuntime(root: string, runtimeId: string, opts?: { state
   } catch { /* best effort cleanup */ }
 }
 
-export function readWebRuntime(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): { record: WebRuntimeRecord; stateDir: string } | undefined {
+function readWebRuntimeAt(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): { record: WebRuntimeRecord; stateDir: string } | undefined {
   return withPrivateStateDir(root, opts, (ctx) => {
     const records = parseRuntimeList(readPrivateFile(join(ctx.dir, `${ctx.key}.web.json`)))
     let fallback: WebRuntimeRecord | undefined
@@ -352,6 +331,22 @@ export function readWebRuntime(root: string, opts?: { stateDir?: string; env?: N
     }
     return fallback ? { record: fallback, stateDir: ctx.dir } : undefined
   })
+}
+
+export function liveBoundStateDirs(root: string): string[] {
+  const base = stableRegistryDir(false)
+  if (!base) return []
+  return readBoardRows(join(base, "boards", `${instanceStateKey(root)}.json`)).filter(bindingLive).map((row) => row.stateDir)
+}
+
+export function readWebRuntime(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): { record: WebRuntimeRecord; stateDir: string } | undefined {
+  if (opts?.stateDir !== undefined) return readWebRuntimeAt(root, opts)
+  try { const local = readWebRuntimeAt(root, { env: opts?.env }); if (local) return local } catch { /* the default directory can miss a listener started elsewhere */ }
+  for (const stateDir of liveBoundStateDirs(root)) {
+    let resolved: string
+    try { resolved = resolveInstanceStateDir(root, { stateDir, env: opts?.env }) } catch { continue }
+    try { const found = readWebRuntimeAt(root, { stateDir: resolved, env: opts?.env }); if (found) return found } catch { /* try the next live binding */ }
+  }
 }
 
 export function resolvePairSocketPath(opts: { root: string; stateDir?: string; runtimeId: string; maxBytes: number }): { path?: string; error?: string } {

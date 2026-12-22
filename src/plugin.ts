@@ -26,6 +26,7 @@ import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
 import { gitWriteRoots } from "./worktree.ts"
 import { processCommand, processStart, readLock } from "./lock.ts"
+import { writePluginSandbox } from "./web/remote/plugin-sandbox.ts"
 import { reconcileForms } from "./forms.ts"
 import { Presence } from "./presence.ts"
 import { drainInbox, summaryOf, watchInbox } from "./inbox.ts"
@@ -121,6 +122,7 @@ export default {
     try { principal = realpathSync(root) } catch { /* the checkout is not on disk yet */ }
     const isPrincipal = here === principal
     const boardDir = join(root, ".board")
+    try { writePluginSandbox(root) } catch { /* pairing stays closed until a marker exists */ }
     const logPath = join(boardDir, "log", "events.ndjson")
     const initialConfig = loadConfig(boardDir, { onRemoteError: () => {} })
     const config = () => presence?.board.config ?? initialConfig
@@ -613,6 +615,7 @@ export default {
       const sb = config().sandbox
       if (sandbox === "unavailable" || (sandbox === "on" && sandboxStatus(sb) === "unavailable")) throw noSandbox()
       if (sandbox === "off") return
+      e.env.OPENBOARD_PROXY_TOKEN = undefined
       for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
       const command = e.command
       const sid = String(e.sessionID ?? "")

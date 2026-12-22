@@ -47,29 +47,31 @@ export type PairSocketHandle = {
 
 const admissionState = new Map<string, { epoch: number; inflight: number; sourceInflight: Map<string, number>; total: number[]; bySource: Map<string, number[]> }>()
 
-function reserveAdmission(boardKey: string, source: string, rateEpoch = 0, now = Date.now()): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
+function reserveAdmission(boardKey: string, source: string, getRateEpoch: () => number, now = Date.now()): { ok: true; release: () => void } | { ok: false; retryAfterSec: number } {
   let state = admissionState.get(boardKey)
-  if (!state) { state = { epoch: rateEpoch, inflight: 0, sourceInflight: new Map(), total: [], bySource: new Map() }; admissionState.set(boardKey, state) }
-  if (state.epoch !== rateEpoch) { state.epoch = rateEpoch; state.total.length = 0; state.bySource.clear() }
+  if (!state) { state = { epoch: -1, inflight: 0, sourceInflight: new Map(), total: [], bySource: new Map() }; admissionState.set(boardKey, state) }
   const curSrc = state.sourceInflight.get(source) ?? 0
   if (state.inflight >= MAX_INFLIGHT || curSrc >= MAX_SOURCE_INFLIGHT) return { ok: false, retryAfterSec: 1 }
-  while (state.total.length && now - state.total[0]! >= PAIR_RATE_WINDOW_MS) state.total.shift()
-  if (state.total.length >= AGGREGATE_RATE_LIMIT) {
-    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - state.total[0]!)) / 1000)) }
-  }
+  const prune = (list: number[]) => { while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift() }
+  prune(state.total)
   const map = state.bySource
+  let list = map.get(source) ?? []
+  prune(list)
+  if (list.length) map.set(source, list)
+  else map.delete(source)
+  const retry = (oldest: number) => ({ ok: false as const, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - oldest)) / 1000)) })
+  if (state.total.length >= AGGREGATE_RATE_LIMIT || list.length >= SOURCE_RATE_LIMIT) {
+    const epoch = getRateEpoch()
+    if (state.epoch >= 0 && state.epoch !== epoch) { state.epoch = epoch; state.total.length = 0; state.bySource.clear(); list = [] }
+    else state.epoch = epoch
+  }
+  if (state.total.length >= AGGREGATE_RATE_LIMIT) return retry(state.total[0]!)
+  if (list.length >= SOURCE_RATE_LIMIT) return retry(list[0]!)
   if (map.size >= SOURCE_MAP_MAX && !map.has(source)) {
-    for (const [k, list] of map) {
-      while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift()
-      if (!list.length) map.delete(k)
-    }
+    for (const [k, rows] of map) { prune(rows); if (!rows.length) map.delete(k) }
     if (map.size >= SOURCE_MAP_MAX) return { ok: false, retryAfterSec: 1 }
   }
-  const list = map.get(source) ?? []
-  while (list.length && now - list[0]! >= PAIR_RATE_WINDOW_MS) list.shift()
-  if (list.length >= SOURCE_RATE_LIMIT) {
-    return { ok: false, retryAfterSec: Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (now - list[0]!)) / 1000)) }
-  }
+  list = map.get(source) ?? []
   list.push(now)
   map.set(source, list)
   state.total.push(now)
@@ -324,7 +326,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
   }
   if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
   const source = peer ?? "unknown"
-  const slot = reserveAdmission(admissionKey(ctx), source, ctx.pairing.currentRateEpoch())
+  const slot = reserveAdmission(admissionKey(ctx), source, () => ctx.pairing.currentRateEpoch())
   if (!slot.ok) {
     req.pause()
     ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(slot.retryAfterSec), Connection: "close" })

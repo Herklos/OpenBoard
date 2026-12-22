@@ -1,7 +1,8 @@
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto"
 import { join } from "node:path"
 import { buildDeviceRecord, type DeviceAccess, type DeviceRecord, parseDeviceStore, type PublicDevice } from "./devices.ts"
-import { processAlive, processStart, readPrivateFile, sameProcessStart, withPrivateStateDir, withStateLock, withStateLockAsync, writePrivateFileAtomic } from "./state.ts"
+import { cachedRateEpoch } from "./rate-epoch.ts"
+import { processAlive, processStart, readPrivateFile, sameProcessStart, withStateLock, withStateLockAsync, writePrivateFileAtomic } from "./state.ts"
 
 export const PAIR_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 export const PAIR_CODE_LEN = 8
@@ -156,9 +157,7 @@ export class PairingManager {
   }
 
   currentRateEpoch(): number {
-    if (!this.root) return this.mem.pairing.rate_epoch
-    try { return withPrivateStateDir(this.root, { stateDir: this.stateDir }, (ctx) => parsePair(parseDeviceStore(readPrivateFile(join(ctx.dir, `${ctx.key}.devices.json`))).pairing).rate_epoch) }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0; throw error }
+    return cachedRateEpoch(this.root, this.stateDir, this.mem.pairing.rate_epoch)
   }
 
   setOwnerSocket(socketPath: string | undefined): void {

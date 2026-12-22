@@ -10,7 +10,7 @@ import { appendActivity, readActivity } from "../src/activity.ts"
 import { mergeFeed } from "../src/web/feed.ts"
 import { renderWorking, workingNow } from "../src/web/live.ts"
 import { Board } from "../src/store.ts"
-import { runOpencodeReload } from "../src/up.ts"
+import { opencodeServeEnv, runOpencodeReload } from "../src/up.ts"
 import { fixturePids, killFixtureChildren, ROOT, tmp, tmpProject } from "./helpers.ts"
 
 const main = join(ROOT, "src/main.ts")
@@ -68,6 +68,13 @@ async function waitFor(pred: () => boolean, ms = 15_000): Promise<void> {
     await new Promise((r) => setTimeout(r, 50))
   }
 }
+
+test("opencode serve does not inherit OPENBOARD_PROXY_TOKEN", () => {
+  const env = opencodeServeEnv({ ...process.env, OPENBOARD_PROXY_TOKEN: "sekret", OPENCODE_SERVER_PASSWORD: "old" }, "next")
+  assert.equal(env.OPENBOARD_PROXY_TOKEN, undefined)
+  assert.equal(env.OPENCODE_SERVER_PASSWORD, "next")
+  assert.equal(env.PATH, process.env.PATH)
+})
 
 test("openboard up spawns fake opencode, prints the status block, and SIGTERM releases the lock", async (t) => {
   const p = tmpProject()
