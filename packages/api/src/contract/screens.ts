@@ -168,33 +168,3 @@ export type StatsPayload = {
   usage?: { byModel?: Record<string, StatsUsageRow>; total?: StatsUsageRow } | string
 }
 
-export type InstanceCapabilities = {
-  write: boolean
-  decide: boolean
-  http_decisions: boolean
-  remote_hosts: boolean
-  pairing: boolean
-  device_tokens: boolean
-  notifications: boolean
-}
-
-export type InstanceInfo = {
-  id: string
-  name: string
-  version: string
-  fingerprint: string
-  capabilities: InstanceCapabilities
-}
-
-export type PairExchangeBody = {
-  code: string
-  device_name: string
-  platform: "web" | "ios" | "android"
-  origin?: string
-}
-
-export type PairExchangeResult = {
-  token: string
-  device: { id: string; name: string; platform: string; access: "read" | "decide"; origin?: string }
-  instance: { id: string; name: string; fingerprint: string }
-}

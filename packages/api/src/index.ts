@@ -80,6 +80,20 @@ export type {
   BoardPayload,
   RoadmapRow,
   RoadmapPayload,
+  DeviceAccess,
+  DeviceStatus,
+  InstanceCapabilities,
+  InstanceInfo,
+  PairedDevice,
+  DevicesPayload,
+  PairStartBody,
+  PairStartResult,
+  PairCancelBody,
+  PairCancelResult,
+  PairExchangeBody,
+  PairExchangeResult,
+  DeviceRevokeResult,
+  SelfRevokeResult,
 } from "./contract/types.ts"
 export { ApiError } from "./client/errors.ts"
 export type { ApiErrorKind } from "./client/errors.ts"
@@ -91,4 +105,3 @@ export { subscribePoll } from "./live/poll.ts"
 export type { PollOptions } from "./live/poll.ts"
 export { subscribeLive, subscribeStream } from "./live/stream.ts"
 export type { LiveOptions, StreamOptions } from "./live/stream.ts"
-export type { InstanceCapabilities, InstanceInfo, PairExchangeBody, PairExchangeResult } from "./contract/screens.ts"

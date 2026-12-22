@@ -56,6 +56,7 @@ export function withJournalSentences<T extends { ts: string; verb: string; detai
     if (hit) hit.used = true
     const data = hit?.source.data ?? {}
     const cause = data.cause && typeof data.cause === "object" ? data.cause as { kind?: unknown; provider?: unknown } : undefined
+    const errObj = data.error && typeof data.error === "object" ? data.error as { code?: unknown } : undefined
     const role = typeof data.role === "string" ? data.role : undefined
     const named = typeof cause?.provider === "string" ? cause.provider : ""
     const provider = named || modelProvider(role ? models[role] : undefined)
@@ -66,12 +67,13 @@ export function withJournalSentences<T extends { ts: string; verb: string; detai
         role,
         provider,
         causeKind: typeof cause?.kind === "string" ? cause.kind : undefined,
+        code: typeof errObj?.code === "string" ? errObj.code : undefined,
       }),
     }
   })
 }
 
-export function journalSentence(row: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; action?: string; step?: string; role?: string; provider?: string; causeKind?: string }): string {
+export function journalSentence(row: { ts: string; verb: string; actor?: string; record?: string | null; detail?: string; title?: string; action?: string; step?: string; role?: string; provider?: string; causeKind?: string; code?: string }): string {
   if (row.verb === "runner_suspended" && row.causeKind === "quota" && !row.detail?.startsWith("Needs you:")) {
     return eventSentence({ verb: "runner_suspended", causeKind: "quota", role: row.role, provider: row.provider })
   }
@@ -79,6 +81,11 @@ export function journalSentence(row: { ts: string; verb: string; actor?: string;
   if (row.verb === "running") return "running"
   if (row.verb === "submitted" || row.action === "submitted") return `submitted${row.detail ? `: ${activityText(row.detail)}` : ""}`
   if (row.verb === "claimed") return row.step ? `claimed (${logText(row.step)})` : "claimed"
+  if (row.verb === "inbox_refused") {
+    const label = row.code === "primary_failed" ? "Orchestrator reply failed" : row.code === "primary_unavailable" ? "Orchestrator unavailable" : row.code ? `rejected${row.record ? ` ${row.record}` : ""}: ${row.code}` : `rejected${row.record ? ` ${row.record}` : ""}`
+    const detail = row.detail ? activityText(row.detail) : ""
+    return detail && !label.includes(detail) ? `${label} · ${detail}` : label
+  }
   const type = row.verb === "lease_released" || row.verb === "lease_expired" ? "released"
     : row.action === "rejected" ? "advanced" : row.verb
   const reason = row.action === "rejected" && row.verb === "held"

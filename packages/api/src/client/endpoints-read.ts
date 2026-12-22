@@ -1,5 +1,4 @@
-import type {
-  InstanceInfo, ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, FilesPayload, Health, Inbox, ModelsPayload, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
+import type { ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, DevicesPayload, FilesPayload, Health, Inbox, InstanceInfo, ModelsPayload, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
 import type { Transport } from "./request.ts"
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -13,9 +12,6 @@ function query(params: Record<string, string | number | undefined>): string {
 
 export function readEndpoints(transport: Transport) {
   return {
-    getInstance(init?: Query): Promise<InstanceInfo> {
-      return transport.request<InstanceInfo>("GET", "/api/instance", { signal: init?.signal })
-    },
     getHealth(init?: Query): Promise<Health> {
       return transport.request("GET", "/api/health", init)
     },
@@ -106,6 +102,12 @@ export function readEndpoints(transport: Transport) {
     },
     getRoadmap(init?: Query): Promise<RoadmapPayload> {
       return transport.request("GET", "/api/view/roadmap", init)
+    },
+    getInstance(init?: Query): Promise<InstanceInfo> {
+      return transport.request("GET", "/api/instance", init)
+    },
+    getDevices(init?: Query): Promise<DevicesPayload> {
+      return transport.request("GET", "/api/devices", init)
     },
   }
 }

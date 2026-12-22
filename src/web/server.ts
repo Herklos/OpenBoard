@@ -1,5 +1,6 @@
 import { ensureAvatarSeed, fallbackAvatarSeed } from "./avatar-seed.ts"
 import { randomBytes } from "node:crypto"
+import { chatTurnState } from "./app/orchestrator-model.ts"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { isDeepStrictEqual } from "node:util"
@@ -515,7 +516,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     try {
       const used = new Set(messages.map((message) => message.id))
       const pending = waiting.filter(({ item }) => item.action === "chat" && !used.has(item.id)).map(({ item }) => ({
-        type: "message", id: item.id, role: "user", text: item.args.text, at: item.created_at, pending: true,
+        type: "message" as const, id: item.id, role: "user" as const, text: String(item.args.text ?? ""), at: item.created_at, pending: true,
       }))
       const audited = new Map<string, { state: "Applied" | "Refused"; reason?: string; recordId?: string }>()
       for (const { type, data } of board.events) {
@@ -550,7 +551,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
           if (targetChanged(board, proposal)) return { ...proposal, state: "Stale", reason: "target_changed" }
           return { ...proposal, state: "Pending" }
         }),
-        write: writable,
+        turn: chatTurnState(visible), write: writable,
       }
     } finally { board.close() }
   }
@@ -861,7 +862,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (url.length > URL_MAX) return fail(414, nostore)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401, nostore)
       if (handleCorsPreflight(method, path, req, res, { root, stateDir: options.stateDir, empty })) return; const transportState = () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return { remoteHosts: config.remote.hosts, remoteInvalid } }
-      if (handlePairRoute(method, path, req, res, { root, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: transportState, stateDir: options.stateDir, pairing, pairSocketError: checkSandbox, proxyToken, unixSocket, getIdentity: () => (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), json, empty })) return
+      if (handlePairRoute(method, path, req, res, { root, webToken: token, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: transportState, stateDir: options.stateDir, pairing, pairSocketError: checkSandbox, proxyToken, unixSocket, getIdentity: () => (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), json, empty })) return
       if (handleDeviceRoute(method, path, req, res, { root, stateDir: options.stateDir, webToken: token, boundPort, listenHost: host, json, empty, onRevoke: deviceStreams.revoke })) return
       if (isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress, unixSocket)) return fail(403, { "Cache-Control": "no-store" })
       if (method === "PUT" && path === "/api/attachment") {
