@@ -5,11 +5,11 @@ import type { InstanceRegistry } from "./registry.ts"
 
 export function isAuthStop(error: unknown): boolean {
   if (!(error instanceof ApiError)) return false
-  return error.status === 401 || error.kind === "unauthorized" || error.kind === "expired" || error.kind === "revoked"
+  return error.kind === "expired" || error.kind === "revoked"
 }
 
 export function isEndedError(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 401 || error.kind === "revoked" || error.kind === "expired")
+  return error instanceof ApiError && (error.kind === "revoked" || error.kind === "expired")
 }
 
 export function applyRemoteFailure(prev: InstanceRegistry, targetId: string, error: unknown, localVersion: string): { next: InstanceRegistry; changedEnded: boolean } {

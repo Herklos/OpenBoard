@@ -1,3 +1,4 @@
+import { acquireLock, LockHeld } from "./lock.ts"
 // `openboard init`: copies the plugin bundle and the templates into a project. Nothing here imports opencode.
 import { createHash, randomBytes } from "node:crypto"
 import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
@@ -341,57 +342,23 @@ export function pluginDrift(root: string, current: { version: string; plugin: Bu
 
 const CONFIG_SLEEP = new Int32Array(new SharedArrayBuffer(4))
 const heldConfigLocks = new Set<string>()
-function pidAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false
-  try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException)?.code !== "ESRCH" }
-}
-function readSafeLock(path: string): { text: string; ino: number } | undefined {
-  let rfd: number
-  try { rfd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK) } catch { return }
-  try {
-    const st = fstatSync(rfd)
-    if (!st.isFile()) throw new Error(`refusing non-regular lock: ${path}`)
-    return { text: readFileSync(rfd, "utf8").trim(), ino: st.ino }
-  } finally { closeSync(rfd) }
-}
-const lockStale = (c: { text: string }) => !pidAlive(Number(c.text.split(":")[0]))
-const unlinkInode = (path: string, ino: number) => { try { const st = lstatSync(path); if (st.isFile() && st.ino === ino) rmSync(path, { force: true }) } catch { /* gone */ } }
 export function withConfigLock<T>(root: string, fn: () => T): T {
   const boardDir = join(root, ".board")
   if (!existsSync(boardDir)) mkdirSync(boardDir, { recursive: true })
   if (lstatSync(boardDir).isSymbolicLink()) throw new Error("refusing to lock symlinked .board")
-  const realBoard = realpathSync(boardDir), lockPath = join(realBoard, ".config.lock"), reapPath = join(realBoard, ".config.lock.reap")
+  const realBoard = realpathSync(boardDir), lockPath = join(realBoard, ".config.lock")
   if (heldConfigLocks.has(lockPath)) return fn()
-  const owner = `${process.pid}:${randomBytes(8).toString("hex")}`, candPath = join(realBoard, `.config.lock.${process.pid}.${randomBytes(6).toString("hex")}`)
-  const cfd = openSync(candPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600)
-  let myIno = 0
-  try { writeSync(cfd, owner); myIno = fstatSync(cfd).ino } finally { closeSync(cfd) }
   const deadline = Date.now() + 5_000
-  let acquired = false
-  try {
-    while (!acquired) {
-      try { linkSync(candPath, lockPath); acquired = true; break } catch (err) {
-        if ((err as NodeJS.ErrnoException)?.code !== "EEXIST") throw err
-        const cur = readSafeLock(lockPath)
-        if (cur && lockStale(cur)) {
-          let reaped = false
-          try {
-            linkSync(candPath, reapPath); reaped = true
-            const again = readSafeLock(lockPath)
-            if (again && again.ino === cur.ino) unlinkInode(lockPath, cur.ino)
-          } catch (rerr) {
-            if ((rerr as NodeJS.ErrnoException)?.code === "EEXIST") {
-              const curReap = readSafeLock(reapPath)
-              if (curReap && lockStale(curReap)) unlinkInode(reapPath, curReap.ino)
-            }
-          } finally { if (reaped) unlinkInode(reapPath, myIno) }
-        }
-        if (Date.now() >= deadline) throw new Error("config lock timed out")
-        Atomics.wait(CONFIG_SLEEP, 0, 0, 15)
-      }
+  let lock: ReturnType<typeof acquireLock> | undefined
+  while (!lock) {
+    try { lock = acquireLock(realBoard, undefined, ".config.lock") }
+    catch (err) {
+      if (!(err instanceof LockHeld)) throw err
+      if (Date.now() >= deadline) throw new Error("config lock timed out")
+      Atomics.wait(CONFIG_SLEEP, 0, 0, 15)
     }
-  } finally { try { rmSync(candPath, { force: true }) } catch {} }
+  }
   heldConfigLocks.add(lockPath)
   try { return fn() }
-  finally { heldConfigLocks.delete(lockPath); unlinkInode(lockPath, myIno) }
+  finally { heldConfigLocks.delete(lockPath); lock.release() }
 }

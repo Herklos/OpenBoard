@@ -382,7 +382,6 @@ async function handleIdentity(req: IncomingMessage, res: ServerResponse, ctx: Pa
   const reqOrigin = canonicalOrigin(req.headers.origin), hdrs: Record<string, string> = reqOrigin ? { ...NO_STORE, "Access-Control-Allow-Origin": reqOrigin, Vary: "Origin" } : NO_STORE
   const peer = req.socket?.remoteAddress, live = ctx.getTransportState ? ctx.getTransportState() : { remoteHosts: ctx.remoteHosts, remoteInvalid: Boolean(ctx.remoteInvalid) }
   if (live.remoteInvalid || !exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket, ctx.proxyToken)) return ctx.json(res, 403, { error: "tls_required" }, hdrs)
-  if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, hdrs)
   const slot = reserveAdmission(ctx.root, peer ?? "unknown", () => ctx.pairing.currentRateEpoch(), Date.now(), identityAdmissionState)
   if (!slot.ok) return ctx.json(res, 429, { error: "rate_limited" }, { ...hdrs, "Retry-After": String(slot.retryAfterSec) })
   try { const id = ctx.getIdentity(); ctx.json(res, 200, { id: id.id, name: basename(ctx.root), fingerprint: id.fingerprint }, hdrs) } finally { slot.release() }

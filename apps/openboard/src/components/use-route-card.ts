@@ -1,13 +1,21 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useLocalSearchParams, useRouter } from "expo-router"
+import { useInstances } from "../instances/context"
 
 const one = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] ?? "" : value ?? ""
 
 export function useRouteCard(pathname: string, extraParams: Record<string, string> = {}) {
   const router = useRouter()
+  const { generation } = useInstances()
   const routeCard = one(useLocalSearchParams().card) || null
   const [cardId, setCardId] = useState<string | null>(routeCard)
+  const prevGenRef = useRef(generation)
   useEffect(() => { setCardId(routeCard) }, [routeCard])
+  useEffect(() => {
+    if (prevGenRef.current === generation) return
+    prevGenRef.current = generation
+    setCardId(null)
+  }, [generation])
   const openCard = (id: string | null) => {
     setCardId(id)
     if (typeof window !== "undefined" && typeof location !== "undefined") {

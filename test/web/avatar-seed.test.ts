@@ -81,9 +81,8 @@ test("withConfigLock recovers from interrupted reaper and serializes competing p
   try {
     mkdirSync(join(root, ".board"), { recursive: true })
     writeFileSync(join(root, ".board/config.yaml"), "version: 1\n")
-    // Simulate crashed primary holder + crashed reaper left behind
-    writeFileSync(join(root, ".board/.config.lock"), "99999999:deadlock")
-    writeFileSync(join(root, ".board/.config.lock.reap"), "99999998:deadreap")
+    // Simulate crashed primary holder left behind
+    writeFileSync(join(root, ".board/.config.lock"), JSON.stringify({ pid: 99999999, start: "0", id: "deadlock" }))
 
     const { spawn } = await import("node:child_process")
     const worker = `
@@ -107,8 +106,7 @@ test("withConfigLock recovers from interrupted reaper and serializes competing p
     })
     await Promise.all([runChild("A"), runChild("B"), runChild("C")])
     assert.equal(readFileSync(join(root, ".board/counter.txt"), "utf8").trim(), "12")
-    assert.equal(existsSync(join(root, ".board/.config.lock")), false)
-    assert.equal(existsSync(join(root, ".board/.config.lock.reap")), false)
+    assert.equal(readFileSync(join(root, ".board/.config.lock"), "utf8"), "")
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -130,5 +128,18 @@ test("shallow clone uses temporary fallback without persisting a random seed", (
   } finally {
     rmSync(origin, { recursive: true, force: true })
     rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+test("ensureAvatarSeed persists even when config.yaml has unrelated settings errors", () => {
+  const root = repo()
+  try {
+    writeFileSync(join(root, ".board/config.yaml"), "# keep comment\nrunner:\n  unknown_invalid_key: true\n")
+    const seed = ensureAvatarSeed(root)
+    assert.match(seed, AVATAR_SEED)
+    assert.match(read(root), new RegExp(`avatar_seed: ${seed}`))
+    assert.match(read(root), /# keep comment/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
   }
 })

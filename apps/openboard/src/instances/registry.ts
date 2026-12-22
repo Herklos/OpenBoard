@@ -37,12 +37,21 @@ function resolveTokenStorage(storage?: MinimalStorage | null): MinimalStorage | 
   try { return storage === undefined ? (defaultTokenStore ?? (typeof window !== "undefined" ? window.sessionStorage : null)) : storage } catch { return null }
 }
 
-function credMatchesMeta(cred: StoredCredential | undefined, meta: Pick<InstanceMeta, "baseUrl" | "fingerprint">): boolean {
-  if (!cred || !cred.token) return false
-  if (cred.baseUrl !== meta.baseUrl) return false
-  const cfp = normalizeFingerprint(cred.fingerprint), mfp = normalizeFingerprint(meta.fingerprint)
+function credMatchesFp(cred: StoredCredential | undefined, fp?: string): boolean {
+  if (!cred || !cred.token || !cred.baseUrl) return false
+  const cfp = normalizeFingerprint(cred.fingerprint), mfp = normalizeFingerprint(fp)
   if (cfp && mfp && cfp !== mfp) return false
   return true
+}
+
+function bindTabMeta(cred: StoredCredential, shared?: InstanceMeta): InstanceMeta {
+  const own = cred.meta
+  const baseUrl = cred.baseUrl
+  const host = own?.host || baseUrl.replace(/^https?:\/\//, "")
+  const https = own ? own.https : baseUrl.startsWith("https://")
+  const fingerprint = cred.fingerprint || own?.fingerprint || shared?.fingerprint
+  const base = own ?? shared!
+  return { ...base, name: shared?.name || base.name, tag: shared?.tag || base.tag, baseUrl, host, https, fingerprint, kind: "remote", ended: undefined }
 }
 
 function sanitizeStoredMeta(id: string, raw: unknown): InstanceMeta | undefined {
@@ -140,15 +149,16 @@ export function loadRegistry(localBaseUrl = "", storage?: MinimalStorage | null,
     const remotes: BoardInstance[] = readSharedRemotes(store).map((r) => {
       seen.add(r.id)
       const cred = rawCreds[r.id]
-      if (credMatchesMeta(cred, r)) {
-        credentials[r.id] = { ...cred!, meta: cred!.meta ?? r }
+      if (credMatchesFp(cred, r.fingerprint)) {
+        const bound = bindTabMeta(cred!, r)
+        credentials[r.id] = { ...cred!, meta: bound }
         tokens[r.id] = cred!.token
-        return { ...r, ended: cred!.ended, kind: "remote" as const, status: (cred!.ended ?? "connecting") as BoardInstance["status"] }
+        return { ...bound, ended: cred!.ended, kind: "remote" as const, status: (cred!.ended ?? "connecting") as BoardInstance["status"] }
       }
       return { ...r, ended: undefined, kind: "remote" as const, status: "expired" as const }
     })
     for (const [id, cred] of Object.entries(rawCreds)) {
-      if (seen.has(id) || !cred.meta || !credMatchesMeta(cred, cred.meta)) continue
+      if (seen.has(id) || !cred.meta || !credMatchesFp(cred, cred.meta.fingerprint)) continue
       seen.add(id)
       credentials[id] = cred
       tokens[id] = cred.token
@@ -178,10 +188,11 @@ export function reconcileSharedRemotes(reg: InstanceRegistry, storage?: MinimalS
     seen.add(meta.id)
     const cur = byId.get(meta.id)
     const cred = reg.credentials[meta.id]
-    if (credMatchesMeta(cred, meta)) {
-      credentials[meta.id] = { ...cred!, meta }
+    if (credMatchesFp(cred, meta.fingerprint)) {
+      const bound = bindTabMeta(cred!, meta)
+      credentials[meta.id] = { ...cred!, meta: bound }
       tokens[meta.id] = cred!.token
-      merged.push(cur ? { ...cur, ...meta, ended: cred!.ended, kind: "remote" } : { ...meta, ended: cred!.ended, kind: "remote", status: (cred!.ended ?? "connecting") as BoardInstance["status"] })
+      merged.push(cur ? { ...cur, ...bound, ended: cred!.ended, kind: "remote" } : { ...bound, ended: cred!.ended, kind: "remote", status: (cred!.ended ?? "connecting") as BoardInstance["status"] })
     } else {
       merged.push({ ...meta, ended: undefined, kind: "remote", status: "expired" })
     }
@@ -190,7 +201,7 @@ export function reconcileSharedRemotes(reg: InstanceRegistry, storage?: MinimalS
     if (seen.has(id)) continue
     const cur = byId.get(id)
     const ownMeta = cur ? (() => { const { status: _s, error: _e, ended: _end, ...m } = cur; return m })() : cred.meta
-    if (!ownMeta || !credMatchesMeta(cred, ownMeta)) continue
+    if (!ownMeta || !credMatchesFp(cred, ownMeta.fingerprint)) continue
     seen.add(id)
     credentials[id] = { ...cred, meta: ownMeta }
     tokens[id] = cred.token

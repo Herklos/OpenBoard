@@ -390,11 +390,21 @@ test("credential binds baseUrl/fingerprint and isolates terminal status per tab"
   assert.equal(load2.items.find((i) => i.id === "b1")?.status, "connecting")
   assert.equal(load2.tokens["b1"], "obd_tab2")
 
-  // Tampered shared baseUrl must not receive tab 2's bearer token
-  sharedStore.setItem("ob.instances.v1", JSON.stringify({ remotes: [{ ...meta, baseUrl: "https://evil.example" }] }))
-  const loadTampered = loadRegistry("", sharedStore, t2)
-  assert.equal(loadTampered.tokens["b1"], undefined)
-  assert.equal(loadTampered.items.find((i) => i.id === "b1")?.status, "expired")
+  // Pairing via a second hostname in another tab (or tampered shared URL) must keep tab 2 bound to its own credential URL without expiring it
+  sharedStore.setItem("ob.instances.v1", JSON.stringify({ remotes: [{ ...meta, baseUrl: "https://second-host.example", host: "second-host.example" }] }))
+  const reconciled2 = reconcileSharedRemotes(r2, sharedStore)
+  assert.equal(reconciled2.tokens["b1"], "obd_tab2")
+  assert.equal(reconciled2.items.find((i) => i.id === "b1")?.baseUrl, "https://mac.tail.ts.net")
+  assert.equal(reconciled2.items.find((i) => i.id === "b1")?.status, "connecting")
+  const loadSecond = loadRegistry("", sharedStore, t2)
+  assert.equal(loadSecond.tokens["b1"], "obd_tab2")
+  assert.equal(loadSecond.items.find((i) => i.id === "b1")?.baseUrl, "https://mac.tail.ts.net")
+  assert.equal(loadSecond.items.find((i) => i.id === "b1")?.status, "connecting")
+  // Mismatched fingerprint in shared metadata still expires tab 2
+  sharedStore.setItem("ob.instances.v1", JSON.stringify({ remotes: [{ ...meta, fingerprint: "f".repeat(64) }] }))
+  const loadWrongFp = loadRegistry("", sharedStore, t2)
+  assert.equal(loadWrongFp.tokens["b1"], undefined)
+  assert.equal(loadWrongFp.items.find((i) => i.id === "b1")?.status, "expired")
 })
 
 test("failed initial probe (404, 429, generic 403) never marks board connected or stops retries", () => {
@@ -403,6 +413,7 @@ test("failed initial probe (404, 429, generic 403) never marks board connected o
     new ApiError("not_found", false, "not found", 404),
     new ApiError("rate_limited", true, "slow down", 429),
     new ApiError("forbidden", false, "proxy denied", 403),
+    new ApiError("unauthorized", false, "generic 401", 401),
   ]) {
     assert.equal(isAuthStop(err), false)
     const { next } = applyRemoteFailure(reg, "b1", err, "0.13.0")

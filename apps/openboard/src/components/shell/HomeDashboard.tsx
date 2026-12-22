@@ -15,7 +15,7 @@ type Health = { tag: string; checks: { id: string; label: string; state: string;
 type NextItem = { id: string; title: string; reason: string; role?: string }
 
 export function HomeDashboard() {
-  const { theme: t } = useTheme(), r = useRouter(), { client, token, booted } = useInstances()
+  const { theme: t } = useTheme(), r = useRouter(), { client, token, booted, active, generation } = useInstances()
   const { write } = useShellMeta()
   const [facts, setFacts] = useState<Facts | null>(null)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
@@ -26,7 +26,8 @@ export function HomeDashboard() {
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const jobIdRef = useRef(0)
   useEffect(() => {
-    if (!booted || !token) return
+    setFacts(null); setHandoff(null); setHealth(null); setNextUp([]); setRunning([]); setError(null)
+    if (!booted || !token) { loadRef.current = null; return }
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -55,7 +56,7 @@ export function HomeDashboard() {
     loadRef.current = load
     void load()
     return () => { live = false; loadRef.current = null; inFlight?.abort() }
-  }, [client, token, booted])
+  }, [client, token, booted, active.id, generation])
   useEffect(() => {
     const off = subscribeBoardLive((ev) => { if (ev.type === "changed" || ev.type === "poll" || ev.type === "inbox") void loadRef.current?.() })
     const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())

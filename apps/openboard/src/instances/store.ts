@@ -62,9 +62,8 @@ export function nextTryMs(i: InstanceMeta): number | null {
 }
 
 export function onFailure(i: InstanceMeta, status: number, code?: string): InstanceMeta {
-  if (status === 401 && (code === "expired" || code === "device_expired")) return { ...i, ended: "expired" }
-  if (status === 401 || code === "revoked" || code === "device_revoked") return { ...i, ended: "revoked" }
   if (code === "expired" || code === "device_expired") return { ...i, ended: "expired" }
+  if (code === "revoked" || code === "device_revoked") return { ...i, ended: "revoked" }
   if (status === 403 && (code === "scope_read" || code === "scope")) return { ...i, scope: "read" }
   return { ...i, misses: i.misses + 1 }
 }
