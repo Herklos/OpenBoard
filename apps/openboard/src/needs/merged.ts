@@ -297,6 +297,7 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         const client = await clientFor(instance.id, boardSignal)
         if (!client) return emptySlice(instance, "Instance is not connected.")
         const needsProbe = instance.kind === "remote"
+        const probeIdentity = needsProbe && typeof client.getInstance === "function"
         let snapshot: Awaited<ReturnType<ApiClient["getSnapshot"]>>
         let inbox: Awaited<ReturnType<ApiClient["getInbox"]>>
         let info: InstanceInfo | null
@@ -304,7 +305,12 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
           ;[snapshot, inbox, info] = await Promise.all([
             client.getSnapshot({ signal: boardSignal }),
             client.getInbox({ signal: boardSignal }),
-            needsProbe && typeof client.getInstance === "function" ? client.getInstance({ signal: boardSignal }).catch(() => null) : Promise.resolve(null),
+            probeIdentity
+              ? client.getInstance({ signal: boardSignal }).catch((reason: unknown) => {
+                  if (isAuthStop(reason)) throw reason
+                  return null
+                })
+              : Promise.resolve(null),
           ])
         } catch (reason: unknown) {
           if (!aborted(reason) && !boardSignal.aborted && needsProbe && typeof client.getSelfStatus === "function" && !isAuthStop(reason)) {
@@ -315,9 +321,9 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         }
         if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
         if (staleCred()) return previousSlices?.get(instance.id) ?? emptySlice(instance)
-        if (needsProbe && info && !identityMatches(info, instance.id, normalizeFingerprint(instance.fingerprint))) {
-          onInstanceOk?.(instance.id, info, requestToken)
-          return emptySlice(instance, "Instance identity mismatch")
+        if (probeIdentity && !identityMatches(info, instance.id, normalizeFingerprint(instance.fingerprint))) {
+          if (info) onInstanceOk?.(instance.id, info, requestToken)
+          return emptySlice(instance, info ? "Instance identity mismatch" : "Instance is not connected.")
         }
         onInstanceOk?.(instance.id, info, requestToken)
         const view = extractNeedsView(snapshot)

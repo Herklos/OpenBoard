@@ -17,6 +17,7 @@ type Deps = {
   versionRef: MutableRefObject<string>
   commitRegistry: (updater: (cur: InstanceRegistry) => InstanceRegistry, persist?: Parameters<typeof saveRegistry>[3]) => InstanceRegistry
   updateInstance: (id: string, patch: Partial<BoardInstance>) => void
+  invalidateConnection?: (id: string) => void
 }
 
 const IDENTITY_TTL_MS = 60_000
@@ -25,7 +26,7 @@ const AUTH_OR_PERMISSION = new Set(["revoked", "expired", "unauthorized", "scope
 
 const unchanged = (a: BoardInstance, b: BoardInstance) => SHARED_KEYS.every((key) => a[key] === b[key])
 
-export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRegistry, updateInstance }: Deps): InstanceAccess {
+export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRegistry, updateInstance, invalidateConnection }: Deps): InstanceAccess {
   const identityRef = useRef(new Map<string, { key: string; until: number }>())
 
   const clientFor = useCallback(async (id: string, signal?: AbortSignal): Promise<ApiClient | null> => {
@@ -75,12 +76,13 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
     if (expectedToken !== undefined && item.kind === "remote" && (cur.tokens[id] ?? "") !== expectedToken) return
     if (item.kind === "remote" && info && !identityMatches(info, id, normalizeFingerprint(item.fingerprint))) {
       identityRef.current.delete(id)
+      invalidateConnection?.(id)
       return
     }
     const after = applyInstanceProbe(cur, id, item.kind, info ?? null, versionRef.current).items.find((i) => i.id === id)
     if (!after || unchanged(item, after)) return
     commitRegistry((prev) => applyInstanceProbe(prev, id, item.kind, info ?? null, versionRef.current), item.kind === "remote" ? { upsertId: id, onlyIfPresent: true } : undefined)
-  }, [registryRef, versionRef, commitRegistry])
+  }, [registryRef, versionRef, commitRegistry, invalidateConnection])
 
   const reportInstanceError = useCallback((id: string, error: unknown, expectedToken?: string) => {
     const cur = registryRef.current

@@ -116,7 +116,13 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     commitRegistry((prev) => ({ ...prev, items: prev.items.map((item) => item.id === targetId ? { ...item, ...patch } : item) }), persist ? { upsertId: targetId } : undefined)
   }, [commitRegistry])
 
-  const access = useInstanceAccess({ registryRef, bootToken: boot.token, versionRef: localVersionRef, commitRegistry, updateInstance })
+  const invalidateConnection = useCallback((id: string) => {
+    if (registryRef.current.activeId !== id) return
+    noteRecoveryToken("")
+    setVerifiedConnKey(null)
+    setGeneration((g) => g + 1)
+  }, [])
+  const access = useInstanceAccess({ registryRef, bootToken: boot.token, versionRef: localVersionRef, commitRegistry, updateInstance, invalidateConnection })
   const switchInstance = useCallback((id: string) => {
     setVerifiedConnKey(null)
     noteRecoveryToken("")

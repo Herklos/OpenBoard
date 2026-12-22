@@ -177,7 +177,6 @@ export function useNeedsData(): NeedsData {
     setActionError(null)
     try {
       const result = await work()
-      if (epochRef.current !== epoch) return false
       if (result && typeof result === "object" && "status" in result) {
         const action = result as { status: number; sentence?: string; outcome: string; code?: string }
         const failed = actionErrorMessage(action)
@@ -185,17 +184,21 @@ export function useNeedsData(): NeedsData {
           const kind = action.code === "expired" || action.outcome === "expired" ? "expired"
             : action.code === "revoked" || action.outcome === "revoked" ? "revoked" : null
           if (action.status === 401 && kind) reportInstanceError(instanceId, new ApiError(kind, false, failed, 401), expectedToken)
+          if (epochRef.current !== epoch) return false
           setActionError(failed)
           return false
         }
       }
+      if (epochRef.current !== epoch) return false
       await loadAllRef.current?.()
       refreshShellMeta()
       return true
     } catch (reason) {
-      if (epochRef.current === epoch && !aborted(reason)) {
+      if (aborted(reason)) return false
+      const authStop = reason instanceof ApiError && (reason.kind === "revoked" || reason.kind === "expired")
+      if (authStop || epochRef.current === epoch) {
         reportInstanceError(instanceId, reason, expectedToken)
-        setActionError(errMsg(reason))
+        if (epochRef.current === epoch) setActionError(errMsg(reason))
       }
       return false
     } finally {
