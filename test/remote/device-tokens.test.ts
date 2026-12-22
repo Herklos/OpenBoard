@@ -87,21 +87,27 @@ test("device bearer auth reads /api/instance and board routes, never via query s
         method: "POST",
         headers: { Authorization: `Bearer ${dev.token}`, Origin: `http://127.0.0.1:${web.port}` },
       })
-      assert.equal(revokeAdmin.status, 401)
+      assert.equal(revokeAdmin.status, 403)
+      assert.equal(revokeAdmin.headers["cache-control"], "no-store")
+      assert.deepEqual(JSON.parse(revokeAdmin.body), { error: "scope" })
 
       const pairStart = await call(web.port, "/api/pair/start", {
         method: "POST",
         headers: { Authorization: `Bearer ${dev.token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ access: "read" }),
       })
-      assert.equal(pairStart.status, 401)
+      assert.equal(pairStart.status, 403)
+      assert.equal(pairStart.headers["cache-control"], "no-store")
+      assert.deepEqual(JSON.parse(pairStart.body), { error: "scope" })
 
       const pairCancel = await call(web.port, "/api/pair/cancel", {
         method: "POST",
         headers: { Authorization: `Bearer ${dev.token}`, "Content-Type": "application/json" },
         body: "{}",
       })
-      assert.equal(pairCancel.status, 401)
+      assert.equal(pairCancel.status, 403)
+      assert.equal(pairCancel.headers["cache-control"], "no-store")
+      assert.deepEqual(JSON.parse(pairCancel.body), { error: "scope" })
 
       const settingsWrite = await call(web.port, "/api/settings", {
         method: "PUT",

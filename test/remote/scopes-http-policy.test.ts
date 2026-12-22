@@ -11,8 +11,9 @@ import { loadConfig } from "../../src/config.ts"
 import { pendingHash } from "../../src/inbox.ts"
 import { Board, stepLabel } from "../../src/store.ts"
 import { parseRemote } from "../../src/web/remote/config.ts"
-import { addDevice } from "../../src/web/remote/devices.ts"
+import { addDevice, parseDeviceStore } from "../../src/web/remote/devices.ts"
 import { isSecureDecisionTransport } from "../../src/web/remote/host.ts"
+import { readPrivateFile, withStateLockAsync, writePrivateFileAtomic } from "../../src/web/remote/state.ts"
 import { startWeb } from "../../src/web/server.ts"
 import { shellLeaseRegistry, tmpProject } from "../helpers.ts"
 
@@ -417,5 +418,41 @@ test("a malformed config.yaml cannot enable allow_http_decisions", async () => {
     writeFileSync(cfg, `${readFileSync(cfg, "utf8")}\nobservability: []\n`)
     assert.equal(caps(await send(web.port, "GET", "/api/instance", dev.token, undefined, headers)).http_decisions, false)
     assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, headers), "http_read_only")
+  } finally { await web.done() }
+})
+
+test("a late http_read_only denial does not retain a device write quota charge", async () => {
+  const web = await setup(remoteBlock(["allow_http_decisions: true"]))
+  try {
+    const card = web.cards.approve
+    const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    await withStateLockAsync(web.dir, { stateDir: web.stateDir }, (ctx) => {
+      const file = join(ctx.dir, `${ctx.key}.devices.json`)
+      const store = parseDeviceStore(readPrivateFile(file))
+      const record = store.devices.find((item) => item.id === dev.device.id)
+      assert.ok(record)
+      record!.last_seen_at = new Date().toISOString()
+      writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n")
+    })
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const locking = withStateLockAsync(web.dir, { stateDir: web.stateDir }, async () => { await held })
+    const pending = send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen })
+    const inboxLock = join(web.dir, ".board", "inbox", ".lock")
+    const deadline = Date.now() + 5000
+    while (!existsSync(inboxLock) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(existsSync(inboxLock), true)
+    const cfg = join(web.dir, ".board", "config.yaml")
+    writeFileSync(cfg, readFileSync(cfg, "utf8").replace("allow_http_decisions: true", "allow_http_decisions: false"))
+    release()
+    await locking
+    assertErr(await pending, "http_read_only")
+    writeFileSync(cfg, readFileSync(cfg, "utf8").replace("allow_http_decisions: false", "allow_http_decisions: true"))
+    const burn = { action: "approve" }
+    for (let i = 0; i < 30; i++) {
+      const status = (await send(web.port, "POST", "/api/action", dev.token, burn)).status
+      assert.notEqual(status, 429, `quota retained after late denial at attempt ${i + 1}`)
+    }
+    assert.equal((await send(web.port, "POST", "/api/action", dev.token, burn)).status, 429)
   } finally { await web.done() }
 })

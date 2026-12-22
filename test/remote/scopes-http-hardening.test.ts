@@ -75,7 +75,14 @@ function tlsProxy(socketPath: string): Promise<{ port: number; close: () => Prom
   const certFile = join(dir, "cert.pem")
   execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-keyout", keyFile, "-out", certFile, "-days", "1", "-nodes", "-subj", "/CN=mac.tail.ts.net"])
   const proxy = createHttps({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, (req, res) => {
-    const headers = { ...req.headers, host: TS_HOST, "x-forwarded-proto": "https", "x-forwarded-for": "100.64.0.2" }
+    // Stock Tailscale Serve: Host is loopback; public authority is X-Forwarded-Host.
+    const headers = {
+      ...req.headers,
+      host: "localhost",
+      "x-forwarded-host": TS_HOST,
+      "x-forwarded-proto": "https",
+      "x-forwarded-for": "100.64.0.2",
+    }
     delete headers["x-openboard-proxy-token"]
     const up = unixRequest({ socketPath, path: req.url, method: req.method, headers }, (got) => {
       res.writeHead(got.statusCode ?? 502, got.headers)
@@ -98,10 +105,15 @@ function tlsProxy(socketPath: string): Promise<{ port: number; close: () => Prom
 
 function viaTls(port: number, method: string, path: string, token: string, body?: unknown): Promise<Res> {
   const raw = body === undefined ? undefined : JSON.stringify(body)
+  const browser = method !== "GET" && method !== "HEAD"
   return new Promise((resolve, reject) => {
     const req = httpsRequest({
       host: "127.0.0.1", port, path, method, rejectUnauthorized: false, servername: TS_HOST,
-      headers: { Authorization: `Bearer ${token}`, ...(raw ? { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(raw)) } : {}) },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(browser ? { Origin: `https://${TS_HOST}` } : {}),
+        ...(raw ? { "Content-Type": "application/json", "Content-Length": String(Buffer.byteLength(raw)) } : {}),
+      },
     }, (res) => {
       const chunks: Buffer[] = []
       res.on("data", (chunk: Buffer) => chunks.push(chunk))
@@ -151,20 +163,46 @@ test("bindWebListener rejects a non-private parent and leaves a non-socket file 
   rmSync(priv, { recursive: true, force: true })
 })
 
-test("bindWebListener cleanup does not unlink a replaced socket inode", async () => {
+test("bindWebListener rejects a writable non-sticky ancestor", async () => {
+  const base = mkdtempSync(join(tmpdir(), "ob-anc-")); chmodSync(base, 0o700)
+  const wide = join(base, "wide"); mkdirSync(wide); chmodSync(wide, 0o777)
+  const priv = join(wide, "priv"); mkdirSync(priv); chmodSync(priv, 0o700)
+  const open = join(priv, "web.sock")
+  const server = createServer()
+  await assert.rejects(() => bindWebListener(server, { port: 0, host: "127.0.0.1", socketPath: open }), /writable|ancestor/)
+  server.close()
+  rmSync(base, { recursive: true, force: true })
+})
+
+test("bindWebListener refuses to replace an active same-owner socket", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-live-")); chmodSync(dir, 0o700)
+  const path = join(dir, "web.sock")
+  const live = createServer()
+  const bound = await bindWebListener(live, { port: 0, host: "127.0.0.1", socketPath: path })
+  const before = lstatSync(path)
+  const again = createServer()
+  await assert.rejects(() => bindWebListener(again, { port: 0, host: "127.0.0.1", socketPath: path }), /active/)
+  assert.equal(existsSync(path), true)
+  assert.equal(lstatSync(path).ino, before.ino)
+  again.close()
+  await bound.close(live)
+  bound.cleanup()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test("closing a listener whose socket path was replaced does not unlink the replacement", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ob-clean-")); chmodSync(dir, 0o700)
   const path = join(dir, "web.sock")
   const server = createServer()
   const bound = await bindWebListener(server, { port: 0, host: "127.0.0.1", socketPath: path })
   assert.equal(bound.unixSocket, true)
-  // Hold the bound inode. On Linux, close() unlinks `path` and the next listen can reuse that inode number.
   renameSync(path, join(dir, "old.sock"))
-  await new Promise<void>((resolve) => server.close(() => resolve()))
   const replacement = createNetServer()
   try {
     await new Promise<void>((resolve, reject) => { replacement.once("error", reject); replacement.listen(path, () => resolve()) })
     chmodSync(path, 0o600)
     const before = lstatSync(path)
+    await bound.close(server)
     bound.cleanup()
     assert.equal(existsSync(path), true)
     const after = lstatSync(path)
@@ -301,6 +339,14 @@ test("device-state lock serializes revocation ahead of deposit", async () => {
   try {
     const card = gate(web.dir)
     const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    await withStateLockAsync(web.dir, { stateDir: web.stateDir }, (ctx) => {
+      const file = join(ctx.dir, `${ctx.key}.devices.json`)
+      const store = parseDeviceStore(readPrivateFile(file))
+      const record = store.devices.find((item) => item.id === dev.device.id)
+      assert.ok(record)
+      record!.last_seen_at = new Date().toISOString()
+      writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n")
+    })
     let release!: () => void
     const held = new Promise<void>((resolve) => { release = resolve })
     const locking = withStateLockAsync(web.dir, { stateDir: web.stateDir }, async (ctx) => {
@@ -312,9 +358,11 @@ test("device-state lock serializes revocation ahead of deposit", async () => {
       record!.revoked_at = new Date().toISOString()
       writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n")
     })
-    await new Promise((resolve) => setTimeout(resolve, 30))
     const pending = send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen })
-    await new Promise((resolve) => setTimeout(resolve, 60))
+    const inboxLock = join(web.dir, ".board", "inbox", ".lock")
+    const deadline = Date.now() + 5000
+    while (!existsSync(inboxLock) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(existsSync(inboxLock), true, "request should hold the inbox lock while waiting on device-state")
     release()
     await locking
     const res = await pending
@@ -322,6 +370,35 @@ test("device-state lock serializes revocation ahead of deposit", async () => {
     assert.equal(res.headers["cache-control"], "no-store")
     assert.deepEqual(JSON.parse(res.body), { error: "revoked" })
     assert.deepEqual(readdirSync(join(web.dir, ".board", "inbox")).filter((name) => name.endsWith(".json")), [])
+  } finally { await web.done() }
+})
+
+test("active device bearers get 403 scope JSON for pair start/cancel and admin revoke", async () => {
+  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n  allow_http_decisions: true\n` })
+  try {
+    const decide = addDevice(web.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir: web.stateDir })
+    const other = addDevice(web.dir, { name: "Other", platform: "web", access: "read" }, { stateDir: web.stateDir })
+    const assertScope = (res: Res) => {
+      assert.equal(res.status, 403)
+      assert.equal(res.headers["cache-control"], "no-store")
+      assert.deepEqual(JSON.parse(res.body), { error: "scope" })
+    }
+    for (const host of [`127.0.0.1:${web.port}`, TS_HOST]) {
+      assertScope(await call(web.port, "/api/pair/start", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${decide.token}`, Host: host, "Content-Type": "application/json" },
+        body: JSON.stringify({ access: "read" }),
+      }))
+      assertScope(await call(web.port, "/api/pair/cancel", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${decide.token}`, Host: host, "Content-Type": "application/json" },
+        body: "{}",
+      }))
+      assertScope(await call(web.port, `/api/devices/${other.device.id}/revoke`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${decide.token}`, Host: host, Origin: `http://127.0.0.1:${web.port}` },
+      }))
+    }
   } finally { await web.done() }
 })
 

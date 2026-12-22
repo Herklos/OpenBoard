@@ -498,14 +498,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     req.on("error", (error) => { if (!done) reject(error) })
   })
 
-  let boundPort = port; let remoteInvalid = opened.remoteInvalid; let unixSocket = false; let socketCleanup = () => {}; let socketUrl: string | undefined
+  let boundPort = port; let remoteInvalid = opened.remoteInvalid; let unixSocket = false; let socketCleanup = () => {}; let closeBound = async (listening: typeof server) => { await new Promise<void>((r) => { listening.close(() => r()); listening.closeAllConnections?.() }) }; let socketUrl: string | undefined
   const refreshConfig = () => refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
   const getRemote = () => { refreshConfig(); return { remoteInvalid, remoteHosts: config.remote.hosts, allowHttpDecisions: config.remote.allow_http_decisions } }
   const writeCtx = (allowDeviceDecision: boolean) => ({ webToken: token, root, stateDir: options.stateDir, json, empty, getRemote, boundPort, listenHost: host, allowDeviceDecision, write, proxyToken, unixSocket })
   const decisionCtx = () => ({ json, empty, getRemote, write, boundPort, listenHost: host, proxyToken, unixSocket })
   const writeChecks = (req: IncomingMessage, res: ServerResponse, allowDeviceDecision = false) => authorizeWrite(req, res, writeCtx(allowDeviceDecision))
-  const limiter = createWriteLimiter(ACTION_LIMIT, ACTION_WINDOW_MS)
-  const acceptWrite = (res: ServerResponse, auth: AuthContext = { kind: "web" }): boolean => limiter.accept(auth) ? true : (empty(res, 429), false)
+  const writeLimiter = createWriteLimiter(ACTION_LIMIT, ACTION_WINDOW_MS)
+  const acceptWrite = (res: ServerResponse, auth: AuthContext = { kind: "web" }): boolean => writeLimiter.accept(auth) ? true : (empty(res, 429), false)
   const chatView = (now: Date, writable = write) => {
     const waiting = waitingItems(boardDir)
     const overlay = inboxOverlay(boardDir, now)
@@ -607,8 +607,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       } finally { guard.close() }
     }
     const auth2 = writeChecks(req, res, !isChat)
-    if (!auth2) return
-    if (!isChat && !checkDeviceActionPolicy(req, res, auth2, payload, decisionCtx())) return
+    if (!auth2) { writeLimiter.refund(auth); return }
+    if (!isChat && !checkDeviceActionPolicy(req, res, auth2, payload, decisionCtx())) { writeLimiter.refund(auth); return }
     if (isChat) {
       if (Object.keys(payload).length !== 1 || !isChatText(payload.text)) return json(res, 400, { error: "invalid" })
       const queued = deposit(boardDir, "chat", { text: payload.text }, undefined, new Date(), "web")
@@ -620,7 +620,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (error instanceof LockHeld) return json(res, 409, { error: "already_queued" })
       throw error
     }
-    const recheck = () => { const live = writeChecks(req, res, !isChat); return Boolean(live && (isChat || checkDeviceActionPolicy(req, res, live, payload, decisionCtx()))) }
+    const recheck = () => { const live = writeChecks(req, res, !isChat); if (!live || (!isChat && !checkDeviceActionPolicy(req, res, live, payload, decisionCtx()))) { writeLimiter.refund(auth); return false } return true }
     try { return await queueAction(req, res, auth, payload, meta, recheck) }
     finally {
       lock.release()
@@ -631,7 +631,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const publishDeposit = async (req: IncomingMessage, res: ServerResponse, auth: AuthContext, payload: Record<string, unknown>, recheck: () => boolean, run: () => void) => {
     const raw = typeof req.headers.authorization === "string" && req.headers.authorization.startsWith("Bearer obd_") ? req.headers.authorization.slice(7) : undefined
     if (auth.kind !== "device" || !raw) { if (!recheck()) return; run(); return }
-    await commitDeviceDeposit(root, options.stateDir, raw, res, json, empty, () => checkDeviceActionPolicy(req, res, auth, payload, decisionCtx()), run)
+    let deposited = false
+    await commitDeviceDeposit(root, options.stateDir, raw, res, json, empty, () => checkDeviceActionPolicy(req, res, auth, payload, decisionCtx()), () => { deposited = true; run() })
+    if (!deposited) writeLimiter.refund(auth)
   }
   const queueChoice = async (req: IncomingMessage, res: ServerResponse, auth: AuthContext, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }, recheck: () => boolean) => {
     const { id, option, hash, note } = payload
@@ -854,13 +856,13 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const method = req.method ?? "GET"; const url = req.url ?? ""; const q = url.indexOf("?"); const path = q === -1 ? url : url.slice(0, q)
       const isPairPath = path === "/api/pair/start" || path === "/api/pair/cancel" || path === "/api/pair/exchange"; const isDevicePath = path === "/api/devices" || path.startsWith("/api/devices/"); const nostore = isPairPath || isDevicePath ? { "Cache-Control": "no-store" } : undefined
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1)); const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && !remoteInvalid && config.remote.hosts.length === 0 && localReq
-      if (!isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress)) return fail(403)
+      if (!isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress, unixSocket)) return fail(403)
       if (url.length > URL_MAX) return fail(414, nostore)
       if (search.has("token") || search.has("t") || /(?:^|[?&])(?:token|t)=/.test(url)) return fail(401, nostore)
       const transportState = () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return { remoteHosts: config.remote.hosts, remoteInvalid } }
       if (handlePairRoute(method, path, req, res, { root, boundPort, boundAddress: typeof bound === "object" && bound ? bound.address : host, listenHost: host, remoteHosts: config.remote.hosts, remoteInvalid, getTransportState: transportState, stateDir: options.stateDir, pairing, pairSocketError: checkSandbox, proxyToken, unixSocket, getIdentity: () => (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), json, empty })) return
       if (handleDeviceRoute(method, path, req, res, { root, stateDir: options.stateDir, webToken: token, boundPort, listenHost: host, json, empty, onRevoke: deviceStreams.revoke })) return
-      if (isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress)) return fail(403, { "Cache-Control": "no-store" })
+      if (isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress, unixSocket)) return fail(403, { "Cache-Control": "no-store" })
       if (method === "PUT" && path === "/api/attachment") {
         void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => !!writeChecks(req, res) }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
@@ -1117,7 +1119,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   server.requestTimeout = IDLE_MS
   server.timeout = IDLE_MS
   try {
-  const boundSock = await bindWebListener(server, { port, host, socketPath: options.socketPath }); unixSocket = boundSock.unixSocket; socketCleanup = boundSock.cleanup; if (boundSock.path) socketUrl = `unix://${boundSock.path}`
+  const boundSock = await bindWebListener(server, { port, host, socketPath: options.socketPath }); unixSocket = boundSock.unixSocket; socketCleanup = boundSock.cleanup; closeBound = boundSock.close; if (boundSock.path) socketUrl = `unix://${boundSock.path}`
   const boot = snapshot()
   if (!("broken" in boot) && !("missing" in boot)) {
     lastSeq = boot.seq
@@ -1226,7 +1228,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const boundAddress = typeof bound === "object" && bound ? bound.address : host
   const booted = await openPairSocket({ root, boardDir, host, boundAddress, actual, shownHost, token, options, pairing, proxyToken, json, empty, pairSockError, yamlStamp, reloadConfig: () => configWatch?.reload(), remoteState: () => ({ hosts: config.remote.hosts, invalid: remoteInvalid }), identityOf: () => identity, rememberIdentity: (value) => { identity = value }, checkSandbox })
   pairSock = booted.pairSock; pairSockError = booted.pairSockError; const url = socketUrl ?? booted.url; pairingWatch = true; sandboxBeat = publishWebRuntime({ root, boundAddress, actual, pingMs, options, pairing, pairSock, checkSandbox })
-  configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error })
+  configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error, unixSocket })
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {
     port: actual,
@@ -1235,7 +1237,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     write: write && !remoteInvalid && config.remote.hosts.length === 0,
     url,
     async close() {
-      socketCleanup()
       await pairSock!.close(); await pairing.closeAsync(); releaseBoardStateDir(root, pairing.ownerId); removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }); configWatch!.close()
       if (poll) clearInterval(poll)
       if (inboxPoll) clearInterval(inboxPoll)
@@ -1247,9 +1248,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       logWatch.close()
       inboxWatcher?.close()
       for (const res of clients) res.end()
-      const closed = new Promise<void>((resolveClose) => server.close(() => resolveClose())); server.closeAllConnections?.()
-      await closed
+      await closeBound(server)
+      socketCleanup()
     },
   }
-  } catch (err) { try { pairing.close() } catch { /* closed */ } try { server.close() } catch { /* not listening */ } socketCleanup(); if (pairSock) { try { await pairSock.close() } catch { /* closed */ } } releaseBoardStateDir(root, pairing.ownerId); throw err }
+  } catch (err) { try { pairing.close() } catch { /* closed */ } try { await closeBound(server) } catch { /* not listening */ } socketCleanup(); if (pairSock) { try { await pairSock.close() } catch { /* closed */ } } releaseBoardStateDir(root, pairing.ownerId); throw err }
 }

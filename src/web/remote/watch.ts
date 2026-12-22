@@ -31,6 +31,7 @@ export function attachRemoteWatch(opts: {
   publish: (full: boolean) => void
   warn?: (line: string) => void
   setInvalid: (invalid: boolean) => void
+  unixSocket?: boolean
 }) {
   let wasWritable = !opts.initialFailure && opts.getConfig().remote.hosts.length === 0
   const apply = (remote: RemoteConfig) => {
@@ -38,7 +39,7 @@ export function attachRemoteWatch(opts: {
     opts.setConfig({ ...opts.getConfig(), remote })
     for (const res of [...opts.clients]) {
       const saved = opts.clientHeaders.get(res)
-      if (saved && !isAllowedRequest(saved.headers, opts.port, opts.listenHost, remote.hosts, saved.remoteAddress)) {
+      if (saved && !isAllowedRequest(saved.headers, opts.port, opts.listenHost, remote.hosts, saved.remoteAddress, opts.unixSocket)) {
         opts.clients.delete(res)
         opts.clientHeaders.delete(res)
         res.end()

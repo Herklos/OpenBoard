@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { isLocalRequest } from "../host.ts"
+import { blockDeviceExchange } from "../policy/http.ts"
 import { LockHeld, PostRenameSyncError } from "../state.ts"
 import { listDevices, revokeDeviceById, revokeDeviceByToken } from "./store.ts"
 
@@ -136,6 +137,7 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
   const revoke = /^\/api\/devices\/([^/]+)\/revoke$/.exec(path)
   if (revoke) {
     if (method !== "POST") { ctx.empty(res, 405, { ...NO_STORE, Allow: "POST" }); return true }
+    if (blockDeviceExchange(req, res, ctx)) return true
     if (!localAdmin(req, res, ctx)) return true
     void (async () => {
       try {

@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { authenticateRequest, type AuthContext } from "../devices/auth.ts"
 import { parseDeviceStore, readDevices } from "../devices.ts"
 import { deviceState, matchToken } from "../devices/store.ts"
-import { isAllowedRequest, isLocalRequest, isSecureDecisionTransport } from "../host.ts"
+import { isAllowedRequest, isLocalRequest, isSecureDecisionTransport, requestAuthority } from "../host.ts"
 import { readPrivateFile, withStateLockAsync } from "../state.ts"
 export { bindWebListener, type BoundWebListener } from "./listener.ts"
 
@@ -56,8 +56,8 @@ function secure(req: IncomingMessage, ctx: { boundPort: number; listenHost: stri
   return isSecureDecisionTransport(req, remote.remoteHosts, ctx.boundPort, ctx.listenHost, ctx.proxyToken, ctx.unixSocket)
 }
 
-function hostStillAllowed(req: IncomingMessage, res: ServerResponse, ctx: { boundPort: number; listenHost: string; empty: Empty }, remote: RemoteSnap): boolean {
-  if (isAllowedRequest(req.headers, ctx.boundPort, ctx.listenHost, remote.remoteHosts, req.socket?.remoteAddress)) return true
+function hostStillAllowed(req: IncomingMessage, res: ServerResponse, ctx: { boundPort: number; listenHost: string; empty: Empty; unixSocket?: boolean }, remote: RemoteSnap): boolean {
+  if (isAllowedRequest(req.headers, ctx.boundPort, ctx.listenHost, remote.remoteHosts, req.socket?.remoteAddress, ctx.unixSocket)) return true
   ctx.empty(res, 403, NO_STORE)
   return false
 }
@@ -88,7 +88,9 @@ export function authorizeWrite(req: IncomingMessage, res: ServerResponse, ctx: W
   if (auth.device.access !== "decide") { ctx.json(res, 403, { error: "scope" }, NO_STORE); return }
   if (req.headers.origin !== undefined) {
     const scheme = secure(req, ctx, remote) ? "https" : "http"
-    if (typeof req.headers.origin !== "string" || req.headers.origin !== `${scheme}://${req.headers.host}`) { ctx.empty(res, 403, NO_STORE); return }
+    const authority = requestAuthority(req.headers, remote.remoteHosts, ctx.boundPort, ctx.listenHost, ctx.unixSocket)
+      ?? (typeof req.headers.host === "string" ? req.headers.host : undefined)
+    if (typeof req.headers.origin !== "string" || !authority || req.headers.origin !== `${scheme}://${authority}`) { ctx.empty(res, 403, NO_STORE); return }
   }
   const site = req.headers["sec-fetch-site"]
   if (site !== undefined && site !== "same-origin" && site !== "none") { ctx.empty(res, 403, NO_STORE); return }
@@ -113,6 +115,7 @@ export function createWriteLimiter(limit: number, windowMs: number, maxDevices =
   const prune = (stamps: number[], now: number) => {
     while (stamps.length && now - stamps[0]! >= windowMs) stamps.shift()
   }
+  const bucket = (auth: AuthContext): number[] | undefined => auth.kind === "web" ? owner : devices.get(auth.device.id)
   return {
     accept(auth: AuthContext, now = Date.now()): boolean {
       let stamps: number[]
@@ -121,9 +124,9 @@ export function createWriteLimiter(limit: number, windowMs: number, maxDevices =
         const found = devices.get(auth.device.id)
         if (found) stamps = found
         else {
-          for (const [id, bucket] of devices) {
-            prune(bucket, now)
-            if (!bucket.length) devices.delete(id)
+          for (const [id, entry] of devices) {
+            prune(entry, now)
+            if (!entry.length) devices.delete(id)
           }
           if (devices.size >= maxDevices) return false
           stamps = []
@@ -134,6 +137,10 @@ export function createWriteLimiter(limit: number, windowMs: number, maxDevices =
       if (stamps.length >= limit) return false
       stamps.push(now)
       return true
+    },
+    refund(auth: AuthContext): void {
+      const stamps = bucket(auth)
+      if (stamps?.length) stamps.pop()
     },
   }
 }

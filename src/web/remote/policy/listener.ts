@@ -1,4 +1,5 @@
-import { chmodSync, lstatSync, realpathSync, unlinkSync } from "node:fs"
+import { chmodSync, lstatSync, realpathSync, renameSync, unlinkSync } from "node:fs"
+import { createConnection } from "node:net"
 import { dirname, resolve } from "node:path"
 import type { Server } from "node:http"
 
@@ -6,11 +7,25 @@ export type BoundWebListener = {
   unixSocket: boolean
   path?: string
   cleanup: () => void
+  close: (server: Server) => Promise<void>
 }
+
+type SocketIdentity = { path: string; dev: number; ino: number }
 
 function owned(uid: number): boolean {
   const self = process.getuid?.()
   return self === undefined || uid === self
+}
+
+function assertAncestor(path: string): void {
+  let st
+  try { st = lstatSync(path) }
+  catch { throw new Error(`Unix socket ancestor is missing: ${path}`) }
+  if (st.isSymbolicLink()) throw new Error(`Unix socket ancestor must not be a symlink: ${path}`)
+  if (!st.isDirectory()) throw new Error(`Unix socket ancestor is not a directory: ${path}`)
+  if (!(owned(st.uid) || st.uid === 0)) throw new Error(`Unix socket ancestor must be owned by the current user or root: ${path}`)
+  const stickyRoot = st.uid === 0 && (st.mode & 0o1000) !== 0
+  if ((st.mode & 0o022) !== 0 && !stickyRoot) throw new Error(`Unix socket ancestor must not be group/world-writable: ${path}`)
 }
 
 function assertPrivateParent(parent: string): void {
@@ -25,6 +40,13 @@ function assertPrivateParent(parent: string): void {
   try { real = realpathSync(parent) }
   catch { throw new Error(`Unix socket parent is not resolvable: ${parent}`) }
   if (real !== parent) throw new Error(`Unix socket parent resolves through a symlink: ${parent}`)
+  let cur = dirname(parent)
+  for (;;) {
+    assertAncestor(cur)
+    const next = dirname(cur)
+    if (next === cur) break
+    cur = next
+  }
 }
 
 function resolveSocketPath(socketPath: string): string {
@@ -33,7 +55,19 @@ function resolveSocketPath(socketPath: string): string {
   return resolve(socketPath)
 }
 
-function unlinkOwnedSocket(path: string): void {
+function probeActiveSocket(path: string): Promise<boolean> {
+  return new Promise((resolveProbe) => {
+    const socket = createConnection(path)
+    const timer = setTimeout(() => { socket.destroy(); resolveProbe(true) }, 200)
+    socket.once("connect", () => { clearTimeout(timer); socket.destroy(); resolveProbe(true) })
+    socket.once("error", (error: NodeJS.ErrnoException) => {
+      clearTimeout(timer)
+      resolveProbe(!(error.code === "ECONNREFUSED" || error.code === "ENOENT"))
+    })
+  })
+}
+
+async function unlinkOwnedSocket(path: string): Promise<void> {
   let st
   try { st = lstatSync(path) }
   catch (error) {
@@ -43,7 +77,37 @@ function unlinkOwnedSocket(path: string): void {
   if (st.isSymbolicLink()) throw new Error(`Refusing to replace a symlinked Unix socket path: ${path}`)
   if (!st.isSocket()) throw new Error(`Refusing to unlink a non-socket path for the web listener: ${path}`)
   if (!owned(st.uid)) throw new Error(`Refusing to unlink a Unix socket owned by another user: ${path}`)
+  if (await probeActiveSocket(path)) throw new Error(`Refusing to replace an active Unix socket: ${path}`)
   unlinkSync(path)
+}
+
+function sameIdentity(path: string, identity: SocketIdentity): boolean {
+  let cur
+  try { cur = lstatSync(path) }
+  catch { return false }
+  return !cur.isSymbolicLink() && cur.isSocket() && cur.dev === identity.dev && cur.ino === identity.ino
+}
+
+async function closeUnixServer(server: Server, identity: SocketIdentity): Promise<void> {
+  let parked: string | undefined
+  if (!sameIdentity(identity.path, identity)) {
+    let cur
+    try { cur = lstatSync(identity.path) } catch { cur = undefined }
+    if (cur) {
+      parked = `${identity.path}.ob-close-${process.pid}`
+      renameSync(identity.path, parked)
+    }
+  }
+  try {
+    await new Promise<void>((resolveClose) => {
+      server.close(() => resolveClose())
+      server.closeAllConnections?.()
+    })
+  } finally {
+    if (parked) {
+      try { renameSync(parked, identity.path) } catch { /* gone */ }
+    }
+  }
 }
 
 export async function bindWebListener(server: Server, opts: { port: number; host: string; socketPath?: string }): Promise<BoundWebListener> {
@@ -53,11 +117,18 @@ export async function bindWebListener(server: Server, opts: { port: number; host
       server.once("error", reject)
       server.listen(opts.port, opts.host, () => resolveListen())
     })
-    return { unixSocket: false, cleanup: () => {} }
+    return {
+      unixSocket: false,
+      cleanup: () => {},
+      close: (listening) => new Promise<void>((resolveClose) => {
+        listening.close(() => resolveClose())
+        listening.closeAllConnections?.()
+      }),
+    }
   }
   const resolved = resolveSocketPath(raw)
   assertPrivateParent(dirname(resolved))
-  unlinkOwnedSocket(resolved)
+  await unlinkOwnedSocket(resolved)
   const prev = process.umask(0o177)
   try {
     await new Promise<void>((resolveListen, reject) => {
@@ -83,5 +154,6 @@ export async function bindWebListener(server: Server, opts: { port: number; host
       if (cur.dev !== identity.dev || cur.ino !== identity.ino) return
       try { unlinkSync(identity.path) } catch { /* gone */ }
     },
+    close: (listening) => closeUnixServer(listening, identity),
   }
 }

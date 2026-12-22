@@ -277,6 +277,7 @@ async function readJsonBody(req: IncomingMessage, res: ServerResponse, ctx: Pair
 }
 
 async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
+  if (blockDeviceExchange(req, res, ctx)) return
   if (!checkLocalAdmin(req, res, ctx)) return
   if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const body = await readJsonBody(req, res, ctx)
@@ -305,6 +306,7 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
 }
 
 async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
+  if (blockDeviceExchange(req, res, ctx)) return
   if (!checkLocalAdmin(req, res, ctx)) return
   if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const body = await readJsonBody(req, res, ctx, true)
