@@ -12,6 +12,7 @@ export type DevicesData = {
   loading: boolean
   error: string | null
   revokingId: string | null
+  canDisconnect: boolean
   disconnecting: boolean
   disconnected: boolean
   refresh: () => void
@@ -135,6 +136,7 @@ export function useDevicesData(settingsVersion?: string): DevicesData {
     loading,
     error,
     revokingId,
+    canDisconnect: isDeviceToken,
     disconnecting,
     disconnected,
     refresh,

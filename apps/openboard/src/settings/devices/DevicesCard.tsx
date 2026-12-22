@@ -62,7 +62,7 @@ export function DevicesCard({ writeMode, saving, settingsVersion, onSave }: Devi
       {!data.loading && data.access.mode === "remote" ? (
         <div style={{ display: "grid", gap: "8px" }} data-testid="devices-remote-note">
           <p className="meta">{data.access.reason}</p>
-          {data.disconnected ? (
+          {!data.canDisconnect ? null : data.disconnected ? (
             <p className="meta" role="status">Disconnected. Pair again to reconnect this device.</p>
           ) : confirmDisconnect ? (
             <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
