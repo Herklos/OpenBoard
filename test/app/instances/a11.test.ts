@@ -95,7 +95,7 @@ test("pairing helpers validate hostnames/IPv6, format codes, parse links, and fo
   assert.equal(CODE_LENGTH, 8)
   assert.equal(formatCode("7kqm4f2x"), "7KQM-4F2X")
   assert.equal(formatCode("01ilo7kqm4f2x99"), "7KQM-4F2X")
-  assert.equal(showFingerprint("a1b2c3d4e5f6071899aabbcc"), "A1B2 C3D4 E5F6 0718")
+  assert.equal(showFingerprint("a1b2c3d4e5f6071899aabbcc"), "A1B2 C3D4 E5F6 0718 99AA BBCC")
 
   assert.equal(isValidPairHost("mac.tail.ts.net:3000"), true)
   assert.equal(isValidPairHost("[::1]:4173"), true)
@@ -106,11 +106,12 @@ test("pairing helpers validate hostnames/IPv6, format codes, parse links, and fo
   assert.equal(isSameOrigin("http://127.0.0.1", "http://127.0.0.1:80"), true)
   assert.equal(isSameOrigin("https://a.ts.net", "https://b.ts.net"), false)
 
-  const parsed = parsePairLink("openboard://pair?h=mac.tail.ts.net:3000&c=7kqm-4f2x&fp=a1b2c3d4e5f60718")
+  const parsed = parsePairLink("openboard://pair?h=mac.tail.ts.net:3000&c=7kqm-4f2x&fp=a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233")
   assert.deepEqual(parsed, { host: "mac.tail.ts.net:3000", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233" })
-  const ipv6 = parsePairLink("openboard://pair?h=%5B%3A%3A1%5D%3A4173&c=7kqm-4f2x&fp=a1b2c3d4e5f60718")
+  const ipv6 = parsePairLink("openboard://pair?h=%5B%3A%3A1%5D%3A4173&c=7kqm-4f2x&fp=a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233")
   assert.deepEqual(ipv6, { host: "[::1]:4173", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233" })
   assert.equal(parsePairLink("https://example.com"), null)
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net:3000&c=7kqm-4f2x&fp=a1b2c3d4e5f60718"), null)
   assert.equal(parsePairLink("openboard://pair?h=user@bad.host&c=7KQM4F2X&fp=a1b2c3d4e5f60718"), null)
   assert.ok(PAIR_ERROR.expired.copy.length > 0)
   assert.ok(PAIR_ERROR.cross_origin.copy.length > 0)
