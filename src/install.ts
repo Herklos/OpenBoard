@@ -363,7 +363,11 @@ export function withConfigLock<T>(root: string, fn: () => T): T {
   try { return fn() }
   catch (err) { failed = true; throw err }
   finally {
-    heldConfigLocks.delete(lockPath); lock.release()
-    if (failed && !hadBoard) { try { if (readdirSync(realBoard).every((e) => e === ".config.lock")) { rmSync(lockPath, { force: true }); rmdirSync(realBoard) } } catch {} }
+    heldConfigLocks.delete(lockPath)
+    let cleaned = false
+    if (failed && !hadBoard) {
+      try { if (readdirSync(realBoard).every((e) => e === ".config.lock")) { rmSync(lockPath, { force: true }); rmdirSync(realBoard); cleaned = true } } catch {}
+    }
+    if (!cleaned) lock.release()
   }
 }
