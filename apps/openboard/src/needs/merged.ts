@@ -250,7 +250,7 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
     const client = clientFor(instance.id)
     if (!client) return emptySlice(instance)
     try {
-      const needsProbe = instance.kind === "remote" && (instance.status === "connecting" || instance.status === "reconnecting" || instance.status === "unreachable")
+      const needsProbe = instance.kind === "remote"
       const [snapshot, inbox, info] = await Promise.all([
         client.getSnapshot({ signal }),
         client.getInbox({ signal }),

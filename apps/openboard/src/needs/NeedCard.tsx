@@ -9,12 +9,13 @@ import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoos
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
-export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, instanceTag, instanceName, isActiveInstance = true, picked, busy, onPick, onOpen, onAction, onCancel, onNavigate }: {
+export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, instanceId, instanceTag, instanceName, isActiveInstance = true, picked, busy, onPick, onOpen, onAction, onCancel, onNavigate }: {
   item: NeedItem
   queued: InboxItem | null
   writeMode: boolean
   decideMode?: boolean
   readOnlyReason?: ReadOnlyReason | null
+  instanceId?: string
   instanceTag?: string
   instanceName?: string
   isActiveInstance?: boolean
@@ -63,7 +64,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
   }
 
   return (
-    <Card testID={`need-${item.id}`}>
+    <Card testID={instanceId ? `need-${instanceId}-${item.id}` : `need-${item.id}`}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", ...gap2 }}>
         {canDecideAction && isBulkApprovable(item) ? (
           <Pressable accessibilityRole="checkbox" accessibilityLabel={`Select ${item.id}`} accessibilityState={{ checked: picked }} onPress={() => onPick(item.id)}
@@ -151,7 +152,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
       ) : null}
       {!canDecideAction || readOnlyReason ? (
         <Text
-          testID={`need-readonly-${item.id}`}
+          testID={instanceId ? `need-readonly-${instanceId}-${item.id}` : `need-readonly-${item.id}`}
           style={{
             color: readOnlyReason === "reconnecting" || readOnlyReason === "unreachable" || readOnlyReason === "version_mismatch" ? c.warn : c.ink2,
             fontSize: ty.meta.fontSize,

@@ -151,7 +151,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       const items = prev.items.map((item) => {
         if (item.id !== id) return item
         const next = applyInstanceProbe(item, info, localVersionRef.current)
-        if (next.status === item.status && next.misses === item.misses && next.error === item.error && next.scope === item.scope && next.allowHttpDecisions === item.allowHttpDecisions) return item
+        if (next.status === item.status && next.misses === item.misses && next.error === item.error && next.scope === item.scope && next.allowHttpDecisions === item.allowHttpDecisions && next.name === item.name && next.version === item.version && next.fingerprint === item.fingerprint) return item
         changed = true
         return next
       })
@@ -163,7 +163,11 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const reportInstanceError = useCallback((id: string, error: unknown) => {
+    const errStatus = error instanceof ApiError ? (error.status ?? 0) : 0
+    const errKind = error instanceof ApiError ? error.kind : ""
+    const isAuthOrPerm = errStatus === 401 || errStatus === 403 || errKind === "revoked" || errKind === "expired" || errKind === "unauthorized" || errKind === "http_read_only" || errKind === "http_decisions_disabled" || errKind === "scope" || errKind === "forbidden"
     setRegistry((prev) => {
+      if (id === prev.activeId && !isAuthOrPerm) return prev
       let changed = false
       let persist = false
       const items = prev.items.map((item) => {

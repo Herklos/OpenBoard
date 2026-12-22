@@ -143,9 +143,12 @@ test("merged Needs me shows multi-instance items, instance filter chips, read-on
     hasAllChip: Boolean(document.querySelector('[data-testid="instance-chip-all"]')),
     hasLpChip: Boolean(document.querySelector('[data-testid="instance-chip-lp"]')),
     hasRevokedBanner: Boolean(document.querySelector('[data-testid="excluded-instance-nuc"]')),
-    localActions: [...document.querySelectorAll('[data-testid="need-${specA}"]')].filter((c) => (c.textContent || "").includes("Local approval alpha")).reduce((n, c) => n + c.querySelectorAll('[data-need-action]').length, 0),
-    remoteActions: [...document.querySelectorAll('[data-testid="need-${specB}"]')].filter((c) => (c.textContent || "").includes("Remote approval beta")).reduce((n, c) => n + c.querySelectorAll('[data-need-action]').length, 0),
-    remoteReadonly: [...document.querySelectorAll('[data-testid="need-readonly-${specB}"]')].map((n) => n.textContent || ""),
+    localActions: document.querySelectorAll('[data-testid="need-local-${specA}"] [data-need-action]').length,
+    remoteActions: document.querySelectorAll('[data-testid="need-lp-${specB}"] [data-need-action], [data-testid="need-ro-${specB}"] [data-need-action]').length,
+    remoteReadonly: [
+      document.querySelector('[data-testid="need-readonly-lp-${specB}"]')?.textContent || "",
+      document.querySelector('[data-testid="need-readonly-ro-${specB}"]')?.textContent || "",
+    ],
   })`)) as {
     text: string
     hasChips: boolean

@@ -261,6 +261,7 @@ function NeedRow({ entry, data, showInstance, isActiveInstance, picked, onPick, 
       writeMode={entry.writeMode}
       decideMode={entry.decideMode}
       readOnlyReason={entry.readOnlyReason}
+      instanceId={showInstance ? entry.instanceId : undefined}
       instanceTag={showInstance ? entry.instanceTag : undefined}
       instanceName={showInstance ? entry.instanceName : undefined}
       isActiveInstance={isActiveInstance}
