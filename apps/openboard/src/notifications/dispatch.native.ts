@@ -28,7 +28,7 @@ export const platformNotificationDispatcher: LocalNotificationDispatcher = {
     signal,
     haptic: () => triggerHaptic(event.tier === 1 ? "warning" : "impact_light"),
     tier: () => getInstanceNotificationTier(event.instanceId),
-    enqueue: (title, body) => { alerts.push(title, body) },
+    enqueue: (title, body, accept) => alerts.push(title, body, accept),
     notify: (item) => { for (const listener of listeners) listener(item) },
   }),
   setBadgeCount: (count) => {

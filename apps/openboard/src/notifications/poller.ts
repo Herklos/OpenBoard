@@ -51,69 +51,84 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
   const resolveBoardName = () =>
     typeof options.boardName === "function" ? options.boardName() : (options.boardName || "OpenBoard")
 
+  const remember = (next: number) => {
+    if (next > cursor) {
+      cursor = next
+      options.onCursorChange?.(cursor)
+    }
+  }
+
   const pollOnce = async (): Promise<NotificationsPayload | null> => {
     if (stopped || inFlight) return null
     inFlight = true
     const controller = new AbortController()
     activeController = controller
     try {
-      const requestedTier = options.getTier()
-      if (!seeded || requestedTier === 0) {
-        const payload = await options.client.getNotifications({ since: cursor, tier: 0, signal: controller.signal })
-        if (stopped || controller.signal.aborted || payload.error) return null
-        seeded = true
-        if (typeof payload.cursor === "number" && payload.cursor > cursor) {
-          cursor = payload.cursor
-          options.onCursorChange?.(cursor)
-        } else if (cursor === 0) {
-          options.onCursorChange?.(0)
-        }
-        await options.dispatcher.setBadgeCount?.(0)
-        return payload
-      }
-
       let lastPayload: NotificationsPayload | null = null
       let dispatchedInPoll = 0
-      for (let page = 0; page < MAX_PAGES_PER_POLL; page++) {
-        if (stopped || controller.signal.aborted) return lastPayload
-        const prevCursor = cursor
-        const payload = await options.client.getNotifications({
-          since: prevCursor,
-          tier: requestedTier,
-          signal: controller.signal,
-        })
-        if (stopped || controller.signal.aborted || payload.error) return lastPayload
-        lastPayload = payload
-        const board = payload.board || resolveBoardName()
-        const items = Array.isArray(payload.items) ? payload.items : []
-        const batchSeen = new Set<number>()
-        let delivered = prevCursor
-        let scanned = prevCursor
-        let halted = false
-        for (const raw of items) {
-          if (stopped || controller.signal.aborted) { halted = true; break }
-          const clean = sanitizeNotificationItem(raw)
-          if (!clean || clean.seq <= prevCursor || batchSeen.has(clean.seq)) continue
-          batchSeen.add(clean.seq)
-          if (clean.seq > scanned) scanned = clean.seq
-          const liveTier = options.getTier()
-          if (liveTier === 0) continue
-          if (stopped || controller.signal.aborted) { halted = true; break }
-          const event = buildLocalNotification(options.instanceId, board, clean, liveTier)
-          if (!event) continue
-          dispatchedInPoll += 1
-          const shown = await options.dispatcher.dispatch(event, controller.signal)
-          if (shown !== false && clean.seq > delivered) delivered = clean.seq
-          if (stopped || controller.signal.aborted || options.getTier() === 0) { halted = true; break }
+      let skipSeed = false
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const requestedTier = options.getTier()
+        if ((!seeded && !skipSeed) || requestedTier === 0) {
+          const payload = await options.client.getNotifications({ since: cursor, tier: 0, signal: controller.signal })
+          if (stopped || controller.signal.aborted || payload.error) return null
+          if (options.getTier() > requestedTier) { skipSeed = true; continue }
+          seeded = true
+          if (typeof payload.cursor === "number" && payload.cursor > cursor) remember(payload.cursor)
+          else if (cursor === 0) options.onCursorChange?.(0)
+          await options.dispatcher.setBadgeCount?.(0)
+          return payload
         }
-        const nextCursor = halted
-          ? delivered
-          : Math.max(scanned, typeof payload.cursor === "number" ? payload.cursor : scanned)
-        if (nextCursor > cursor) {
-          cursor = nextCursor
-          options.onCursorChange?.(cursor)
+
+        let raised = false
+        for (let page = 0; page < MAX_PAGES_PER_POLL; page++) {
+          if (stopped || controller.signal.aborted) return lastPayload
+          const prevCursor = cursor
+          const payload = await options.client.getNotifications({
+            since: prevCursor,
+            tier: requestedTier,
+            signal: controller.signal,
+          })
+          if (stopped || controller.signal.aborted || payload.error) return lastPayload
+          if (options.getTier() > requestedTier) { raised = true; break }
+          lastPayload = payload
+          const board = payload.board || resolveBoardName()
+          const items = Array.isArray(payload.items) ? payload.items : []
+          const batchSeen = new Set<number>()
+          let delivered = prevCursor
+          let scanned = prevCursor
+          let halted = false
+          for (const raw of items) {
+            if (stopped || controller.signal.aborted || options.getTier() > requestedTier) { halted = true; break }
+            const clean = sanitizeNotificationItem(raw)
+            if (!clean || clean.seq <= prevCursor || batchSeen.has(clean.seq)) continue
+            batchSeen.add(clean.seq)
+            if (clean.seq > scanned) scanned = clean.seq
+            const liveTier = options.getTier()
+            if (liveTier === 0 || liveTier > requestedTier) { halted = true; break }
+            if (stopped || controller.signal.aborted) { halted = true; break }
+            const event = buildLocalNotification(options.instanceId, board, clean, liveTier)
+            if (!event) continue
+            const shown = await options.dispatcher.dispatch(event, controller.signal)
+            if (shown === false) { halted = true; break }
+            dispatchedInPoll += 1
+            if (clean.seq > delivered) {
+              delivered = clean.seq
+              remember(delivered)
+            }
+            if (stopped || controller.signal.aborted || options.getTier() === 0 || options.getTier() > requestedTier) {
+              halted = true
+              break
+            }
+          }
+          if (options.getTier() > requestedTier) { raised = true; break }
+          const nextCursor = halted
+            ? delivered
+            : Math.max(scanned, typeof payload.cursor === "number" ? payload.cursor : scanned)
+          remember(nextCursor)
+          if (halted || !payload.has_more || nextCursor <= prevCursor) break
         }
-        if (halted || !payload.has_more || nextCursor <= prevCursor) break
+        if (!raised) break
       }
       if (lastPayload && !stopped && !controller.signal.aborted) {
         await options.dispatcher.setBadgeCount?.(dispatchedInPoll)

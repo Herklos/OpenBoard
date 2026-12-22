@@ -13,7 +13,7 @@ import {
   setTokenStorage,
   type InstanceMeta,
 } from "../../../apps/openboard/src/instances/registry.ts"
-import { collectVerifiedBoards } from "../../../apps/openboard/src/notifications/boards.ts"
+import { collectVerifiedBoards, watchVerifiedBoards } from "../../../apps/openboard/src/notifications/boards.ts"
 import {
   createNotificationPoller,
   openNotificationPollers,
@@ -122,8 +122,39 @@ test("credentials saved by the registry poll every verified board, not only the 
   stop()
   assert.deepEqual(calls, ["beta Bearer obd_beta"])
   const hook = readFileSync(join(ROOT, "apps/openboard/src/notifications/use-notifications.ts"), "utf8")
-  assert.match(hook, /collectVerifiedBoards/)
+  assert.match(hook, /watchVerifiedBoards/)
+  assert.equal(hook.includes("if (!booted) return"), false)
   assert.equal(hook.includes("board.id === active.id ? client"), false)
+})
+
+test("a failed identity check is retried, and polling does not wait for the selected board", async () => {
+  const tokens = memoryStorage()
+  const shared = memoryStorage()
+  setTokenStorage(tokens)
+  setRegistryStorage(shared)
+  const reg = addRemoteInstance(addRemoteInstance(createRegistry(""), remoteMeta("alpha", "Alpha"), "obd_alpha"), remoteMeta("beta", "Beta"), "obd_beta")
+  saveRegistry(reg, shared, tokens)
+  const loaded = loadRegistry("", shared, tokens)
+  let betaTries = 0
+  const seen: string[] = []
+  const ac = new AbortController()
+  watchVerifiedBoards(loaded.items, ac.signal, (rows) => {
+    seen.push(rows.map((row) => row.board.id).sort().join(","))
+  }, {
+    intervalMs: 20,
+    verify: async (_baseUrl, id) => {
+      if (id !== "beta") return true
+      betaTries += 1
+      return betaTries > 1
+    },
+  })
+  for (let i = 0; i < 40 && !seen.includes("alpha,beta"); i++) await new Promise((resolve) => setTimeout(resolve, 15))
+  ac.abort()
+  assert.ok(betaTries >= 2)
+  assert.ok(seen.includes("alpha,beta"))
+  const hook = readFileSync(join(ROOT, "apps/openboard/src/notifications/use-notifications.ts"), "utf8")
+  assert.match(hook, /watchVerifiedBoards/)
+  assert.equal(hook.includes("if (!booted) return"), false)
 })
 
 test("a cancelled page keeps only the delivered cursor so the rest can alert later", async () => {
@@ -239,6 +270,117 @@ test("native presentation waits out haptics, then drops alerts after Off or clea
   assert.equal(kept, true)
   assert.match(shown[0] ?? "", /North Board/)
   assert.match(shown[0] ?? "", /Approval/)
+})
+
+test("cursor advances when an alert is presented, and a queued one is dropped if it is no longer eligible", async () => {
+  const kv = memoryStorage()
+  setNotificationStorage(kv)
+  setInstanceNotificationTier("inst-q", 2)
+  const items = [
+    { seq: 1, ts: "2026-12-22T12:00:00Z", tier: 1 as const, kind: "approval_needed" as const, category: "needs_you" as const },
+    { seq: 2, ts: "2026-12-22T12:00:01Z", tier: 1 as const, kind: "question_open" as const, category: "needs_you" as const },
+  ]
+  const client = createApiClient({
+    baseUrl: "https://mac.tail.ts.net",
+    token: "obd_test",
+    fetch: async () => new Response(JSON.stringify(makePayload({
+      cursor: 2,
+      counts: { needs_you: 2, problems: 0, total: 2 },
+      items,
+    })), { status: 200, headers: { "content-type": "application/json" } }),
+  })
+  let tier = 2
+  const persisted: number[] = []
+  const shown: string[] = []
+  let dismiss = () => {}
+  const queue = createAlertQueue((title, _body, done) => {
+    shown.push(title)
+    dismiss = done
+  })
+  const poller = createNotificationPoller({
+    instanceId: "inst-q",
+    client,
+    getTier: () => tier as 0 | 1 | 2,
+    dispatcher: {
+      relayEnabled: false,
+      dispatch: (event, signal) => deliverNativeNotification({
+        event,
+        signal,
+        haptic: async () => {},
+        tier: () => tier as 0 | 1 | 2,
+        enqueue: (title, body, accept) => queue.push(title, body, accept),
+      }),
+    },
+    initialCursor: 0,
+    onCursorChange: (cursor) => { persisted.push(cursor) },
+  })
+  const pending = poller.pollOnce()
+  for (let i = 0; i < 40 && shown.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.deepEqual(shown, ["demo-board: Decision needed"])
+  assert.deepEqual(persisted, [1])
+  assert.equal(poller.getCursor(), 1)
+  tier = 0
+  setInstanceNotificationTier("inst-q", 0)
+  poller.stop()
+  dismiss()
+  await pending
+  assert.deepEqual(shown, ["demo-board: Decision needed"])
+  assert.deepEqual(persisted, [1])
+  assert.equal(poller.getCursor(), 1)
+})
+
+test("raising the tier during a poll discards that response cursor so a problem is still fetched", async () => {
+  let tier: 1 | 2 = 1
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const requests: string[] = []
+  const client = createApiClient({
+    baseUrl: "https://mac.tail.ts.net",
+    token: "obd_test",
+    fetch: async (input) => {
+      const url = new URL(String(input))
+      const since = url.searchParams.get("since")
+      const reqTier = url.searchParams.get("tier")
+      requests.push(`${since}:${reqTier}`)
+      if (requests.length === 1) {
+        tier = 2
+        await gate
+        return new Response(JSON.stringify(makePayload({
+          tier: 1,
+          cursor: 5,
+          counts: { needs_you: 1, problems: 0, total: 1 },
+          items: [{ seq: 1, ts: "2026-12-22T12:00:00Z", tier: 1, kind: "approval_needed", category: "needs_you" }],
+        })), { status: 200, headers: { "content-type": "application/json" } })
+      }
+      return new Response(JSON.stringify(makePayload({
+        tier: 2,
+        cursor: 5,
+        counts: { needs_you: 1, problems: 1, total: 2 },
+        items: [
+          { seq: 1, ts: "2026-12-22T12:00:00Z", tier: 1, kind: "approval_needed", category: "needs_you" },
+          { seq: 2, ts: "2026-12-22T12:00:01Z", tier: 2, kind: "card_failed", category: "problem" },
+        ],
+      })), { status: 200, headers: { "content-type": "application/json" } })
+    },
+  })
+  const sent: number[] = []
+  const persisted: number[] = []
+  const poller = createNotificationPoller({
+    instanceId: "inst-tier",
+    client,
+    getTier: () => tier,
+    dispatcher: { relayEnabled: false, dispatch: (event) => { sent.push(event.seq) } },
+    initialCursor: 0,
+    onCursorChange: (cursor) => { persisted.push(cursor) },
+  })
+  const pending = poller.pollOnce()
+  for (let i = 0; i < 40 && requests.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+  release()
+  await pending
+  assert.deepEqual(requests.map((line) => line.split(":")[1]), ["1", "2"])
+  assert.deepEqual(sent, [1, 2])
+  assert.equal(poller.getCursor(), 5)
+  assert.equal(persisted.includes(5) && persisted[0] !== 5, true)
 })
 
 test("native alerts queue across boards until the current one is dismissed", () => {

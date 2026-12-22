@@ -2,7 +2,7 @@ import { useEffect, useState } from "react"
 import { useInstances } from "../instances/context"
 import { platformStorage } from "../instances/kv-storage"
 import { createRemoteClient, showsData } from "../instances/store"
-import { collectVerifiedBoards } from "./boards"
+import { watchVerifiedBoards, type VerifiedNotificationBoard } from "./boards"
 import { platformNotificationDispatcher } from "./dispatch"
 import { openNotificationPollers } from "./poller"
 import {
@@ -16,34 +16,38 @@ import {
 setNotificationStorage(platformStorage)
 
 export function useNotificationPolling() {
-  const { instances, active, token, booted } = useInstances()
+  const { instances, active, token } = useInstances()
   const watchKey = instances.map((item) => `${item.id}:${item.status}:${item.baseUrl}:${item.name}:${item.fingerprint ?? ""}`).join("|")
 
   useEffect(() => {
-    if (!booted) return
     const ac = new AbortController()
-    let stop = () => {}
-    void collectVerifiedBoards(instances, ac.signal).then((ready) => {
+    const stops = new Map<string, () => void>()
+    const consider = (rows: VerifiedNotificationBoard[]) => {
       if (ac.signal.aborted) return
-      const tokens = new Map(ready.map((row) => [row.board.id, row.token]))
-      const boards = ready.map((row) => row.board)
-      if (active.kind === "local" && showsData(active.status) && token) {
+      const tokens = new Map(rows.map((row) => [row.board.id, row.token]))
+      const boards = rows.map((row) => row.board)
+      if (active.kind === "local" && showsData(active.status) && token && !tokens.has(active.id)) {
         tokens.set(active.id, token)
         boards.unshift({ id: active.id, name: active.name, status: active.status, baseUrl: active.baseUrl })
       }
-      stop = openNotificationPollers({
-        boards,
-        activeId: active.id,
-        tokenFor: (board) => tokens.get(board.id) ?? "",
-        clientFor: (board) => createRemoteClient(board.baseUrl, tokens.get(board.id) ?? ""),
-        dispatcher: platformNotificationDispatcher,
-      })
-    })
+      for (const board of boards) {
+        if (stops.has(board.id)) continue
+        stops.set(board.id, openNotificationPollers({
+          boards: [board],
+          activeId: active.id,
+          tokenFor: (item) => tokens.get(item.id) ?? "",
+          clientFor: (item) => createRemoteClient(item.baseUrl, tokens.get(item.id) ?? ""),
+          dispatcher: platformNotificationDispatcher,
+        }))
+      }
+    }
+    consider([])
+    watchVerifiedBoards(instances, ac.signal, consider)
     return () => {
       ac.abort()
-      stop()
+      for (const stop of stops.values()) stop()
     }
-  }, [booted, watchKey, active.id, active.kind, active.name, active.status, active.baseUrl, token, instances])
+  }, [watchKey, active.id, active.kind, active.name, active.status, active.baseUrl, token, instances])
 }
 
 export function useInstanceNotificationTier(instanceId: string) {
