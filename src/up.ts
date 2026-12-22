@@ -22,10 +22,11 @@ import { waitingLine } from "./status.ts"
 import { logText } from "./tail.ts"
 import { startUpLog, upLine, type UpLogLevel } from "./up-log.ts"
 import { startWeb, type WebHandle } from "./web/server.ts"
+import { listenStable, upEndpoint } from "./up-state/endpoint.ts"
 
 export type UpWebOptions = {
   host: string
-  port: number
+  port?: number
   allowLan: boolean
   tokenFile?: string
   write: boolean
@@ -349,12 +350,13 @@ export async function runUp(opts: UpOptions): Promise<number> {
   }
 
   try {
-    web = await startWeb({
+    const stable = opts.port === undefined && !opts.tokenFile && !opts.socketPath ? upEndpoint(root) : undefined
+    const start = (port: number | undefined, tokenFile: string | undefined) => startWeb({
       root,
       host: opts.host,
-      port: opts.port,
+      port,
       allowLan: opts.allowLan,
-      tokenFile: opts.tokenFile,
+      tokenFile,
       write: opts.write,
       socketPath: opts.socketPath,
       warn: (line) => (warn ?? opts.err)(clean(line)),
@@ -362,6 +364,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
       plugin: opts.plugin,
       spawnedPid: spawned ? child?.pid : undefined,
     })
+    web = stable ? await listenStable(stable, (port) => start(port, stable.tokenFile), (line) => (warn ?? opts.err)(clean(line))) : await start(opts.port, opts.tokenFile)
   } catch (e) {
     if (opencodeLine) out(opencodeLine())
     err(e instanceof Error ? e.message : String(e))
