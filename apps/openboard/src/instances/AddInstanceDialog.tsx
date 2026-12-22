@@ -33,7 +33,7 @@ export function AddInstanceDialog() {
   const [step, setStep] = useState<PairStep>({ at: "enter" })
   const [replaceError, setReplaceError] = useState<string | null>(null)
   const runIdRef = useRef(0)
-  const confirmingRef = useRef(false)
+  const confirmingRunRef = useRef<number | null>(null)
   useEffect(() => () => { runIdRef.current += 1 }, [])
 
   const platform = currentPlatform()
@@ -42,6 +42,7 @@ export function AddInstanceDialog() {
 
   const reset = () => {
     runIdRef.current += 1
+    confirmingRunRef.current = null
     setStep({ at: "enter" })
     setReplaceError(null)
     setLinkInput("")
@@ -86,10 +87,10 @@ export function AddInstanceDialog() {
   }
 
   const onConfirm = async () => {
-    if (step.at !== "fingerprint" || confirmingRef.current) return
-    confirmingRef.current = true
+    if (step.at !== "fingerprint" || confirmingRunRef.current !== null) return
     const { link, board } = step
     const runId = ++runIdRef.current
+    confirmingRunRef.current = runId
     setReplaceError(null)
     setStep({ at: "pairing", link, board })
     try {
@@ -114,7 +115,7 @@ export function AddInstanceDialog() {
       }
       setStep({ at: "paired", board: res.meta.name })
     } finally {
-      if (runIdRef.current === runId) confirmingRef.current = false
+      if (confirmingRunRef.current === runId) confirmingRunRef.current = null
     }
   }
 
