@@ -42,7 +42,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
           paddingHorizontal: compact ? 6 : 8,
           minHeight: side,
           borderRadius: 8,
-          minWidth: 0,
+          minWidth: side,
           maxWidth: iconOnly ? 120 : compact ? 150 : 220,
         }}
       >

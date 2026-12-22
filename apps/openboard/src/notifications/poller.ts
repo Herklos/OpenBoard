@@ -15,7 +15,7 @@ export type { LocalNotificationEvent }
 
 export type LocalNotificationDispatcher = {
   readonly relayEnabled: false
-  dispatch: (event: LocalNotificationEvent) => void | Promise<void>
+  dispatch: (event: LocalNotificationEvent, signal?: AbortSignal) => void | Promise<void | boolean>
   setBadgeCount?: (count: number) => void | Promise<void>
 }
 
@@ -87,28 +87,33 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
         const board = payload.board || resolveBoardName()
         const items = Array.isArray(payload.items) ? payload.items : []
         const batchSeen = new Set<number>()
-        let nextCursor = prevCursor
+        let delivered = prevCursor
+        let scanned = prevCursor
+        let halted = false
         for (const raw of items) {
-          if (stopped || controller.signal.aborted) break
+          if (stopped || controller.signal.aborted) { halted = true; break }
           const clean = sanitizeNotificationItem(raw)
           if (!clean || clean.seq <= prevCursor || batchSeen.has(clean.seq)) continue
           batchSeen.add(clean.seq)
-          if (clean.seq > nextCursor) nextCursor = clean.seq
+          if (clean.seq > scanned) scanned = clean.seq
           const liveTier = options.getTier()
-          if (stopped || controller.signal.aborted || liveTier === 0) continue
+          if (liveTier === 0) continue
+          if (stopped || controller.signal.aborted) { halted = true; break }
           const event = buildLocalNotification(options.instanceId, board, clean, liveTier)
           if (!event) continue
           dispatchedInPoll += 1
-          await options.dispatcher.dispatch(event)
+          const shown = await options.dispatcher.dispatch(event, controller.signal)
+          if (shown !== false && clean.seq > delivered) delivered = clean.seq
+          if (stopped || controller.signal.aborted || options.getTier() === 0) { halted = true; break }
         }
-        if (typeof payload.cursor === "number" && payload.cursor > nextCursor) {
-          nextCursor = payload.cursor
-        }
+        const nextCursor = halted
+          ? delivered
+          : Math.max(scanned, typeof payload.cursor === "number" ? payload.cursor : scanned)
         if (nextCursor > cursor) {
           cursor = nextCursor
           options.onCursorChange?.(cursor)
         }
-        if (!payload.has_more || nextCursor <= prevCursor) break
+        if (halted || !payload.has_more || nextCursor <= prevCursor) break
       }
       if (lastPayload && !stopped && !controller.signal.aborted) {
         await options.dispatcher.setBadgeCount?.(dispatchedInPoll)

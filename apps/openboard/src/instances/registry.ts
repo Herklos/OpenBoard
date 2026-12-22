@@ -39,10 +39,16 @@ export function readInstanceToken(id: string): string {
     const parsed = JSON.parse(raw) as unknown
     if (!parsed || typeof parsed !== "object") return ""
     const token = (parsed as Record<string, unknown>)[id]
-    return typeof token === "string" ? token : ""
+    if (typeof token === "string") return token
+    return readCredentials(store)[id]?.token ?? ""
   } catch {
     return ""
   }
+}
+
+export function readInstanceCredential(id: string): StoredCredential | null {
+  if (!id) return null
+  return readCredentials(resolveTokenStorage())[id] ?? null
 }
 
 function resolveStorage(storage?: MinimalStorage | null): MinimalStorage | null {

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react"
 import { useInstances } from "../instances/context"
 import { platformStorage } from "../instances/kv-storage"
-import { readInstanceToken } from "../instances/registry"
-import { createRemoteClient } from "../instances/store"
+import { createRemoteClient, showsData } from "../instances/store"
+import { collectVerifiedBoards } from "./boards"
 import { platformNotificationDispatcher } from "./dispatch"
 import { openNotificationPollers } from "./poller"
 import {
@@ -16,19 +16,34 @@ import {
 setNotificationStorage(platformStorage)
 
 export function useNotificationPolling() {
-  const { instances, active, client, booted } = useInstances()
-  const watchKey = instances.map((item) => `${item.id}:${item.status}:${item.baseUrl}:${item.name}`).join("|")
+  const { instances, active, token, booted } = useInstances()
+  const watchKey = instances.map((item) => `${item.id}:${item.status}:${item.baseUrl}:${item.name}:${item.fingerprint ?? ""}`).join("|")
 
   useEffect(() => {
     if (!booted) return
-    return openNotificationPollers({
-      boards: instances.map((item) => ({ id: item.id, name: item.name, status: item.status, baseUrl: item.baseUrl })),
-      activeId: active.id,
-      tokenFor: (board) => readInstanceToken(board.id),
-      clientFor: (board) => board.id === active.id ? client : createRemoteClient(board.baseUrl, readInstanceToken(board.id)),
-      dispatcher: platformNotificationDispatcher,
+    const ac = new AbortController()
+    let stop = () => {}
+    void collectVerifiedBoards(instances, ac.signal).then((ready) => {
+      if (ac.signal.aborted) return
+      const tokens = new Map(ready.map((row) => [row.board.id, row.token]))
+      const boards = ready.map((row) => row.board)
+      if (active.kind === "local" && showsData(active.status) && token) {
+        tokens.set(active.id, token)
+        boards.unshift({ id: active.id, name: active.name, status: active.status, baseUrl: active.baseUrl })
+      }
+      stop = openNotificationPollers({
+        boards,
+        activeId: active.id,
+        tokenFor: (board) => tokens.get(board.id) ?? "",
+        clientFor: (board) => createRemoteClient(board.baseUrl, tokens.get(board.id) ?? ""),
+        dispatcher: platformNotificationDispatcher,
+      })
     })
-  }, [booted, watchKey, active.id, client, instances, active])
+    return () => {
+      ac.abort()
+      stop()
+    }
+  }, [booted, watchKey, active.id, active.kind, active.name, active.status, active.baseUrl, token, instances])
 }
 
 export function useInstanceNotificationTier(instanceId: string) {

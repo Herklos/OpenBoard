@@ -106,6 +106,9 @@ test("native board switcher, remove, and new-card controls meet 44 px with hit s
   const switcher = readFileSync(join(ROOT, "apps/openboard/src/instances/InstanceSwitcher.tsx"), "utf8")
   assert.match(switcher, /ensureTouchTargetSize\(34/)
   assert.match(switcher, /hitSlop=\{/)
+  const trigger = switcher.slice(switcher.indexOf("testID=\"instance-switcher\""), switcher.indexOf("instance-menu"))
+  assert.match(trigger, /minWidth: side/)
+  assert.equal(trigger.includes("minWidth: 0"), false)
   assert.equal(switcher.includes("minHeight: 34"), false)
   assert.equal(switcher.includes("minWidth: 34"), false)
 
@@ -122,4 +125,8 @@ test("native board switcher, remove, and new-card controls meet 44 px with hit s
 test("native shell insets the route content and agents rail on the left and right", () => {
   const shell = readFileSync(join(ROOT, "apps/openboard/src/components/shell/AppShell.native.tsx"), "utf8")
   assert.match(shell, /flex: 1, flexDirection: "row", paddingLeft: insets\.left, paddingRight: insets\.right/)
+  const rail = readFileSync(join(ROOT, "apps/openboard/src/team/AgentsRail.tsx"), "utf8")
+  assert.match(rail, /ensureTouchTargetSize\(28/)
+  assert.match(rail, /mergeSafeAreaPadding\(insets\)/)
+  assert.equal(rail.includes("minWidth: 28, minHeight: 28"), false)
 })

@@ -290,8 +290,10 @@ test("tier 1 and tier 2 alerts name the board and what happened, and native disp
   assert.match(shownStandard.body, /attention/)
 
   const nativeDispatch = readFileSync(join(ROOT, "apps/openboard/src/notifications/dispatch.native.ts"), "utf8")
-  assert.match(nativeDispatch, /visibleNotificationText/)
-  assert.match(nativeDispatch, /Alert\.alert\(\s*visible\.title\s*,\s*visible\.body\s*\)/)
+  const present = readFileSync(join(ROOT, "apps/openboard/src/notifications/present.ts"), "utf8")
+  assert.match(nativeDispatch, /deliverNativeNotification/)
+  assert.match(present, /visibleNotificationText/)
+  assert.match(nativeDispatch, /createAlertQueue/)
   const hook = readFileSync(join(ROOT, "apps/openboard/src/notifications/use-notifications.ts"), "utf8")
   assert.match(hook, /openNotificationPollers/)
   assert.equal(hook.includes("instanceId: active.id"), false)

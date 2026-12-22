@@ -1,5 +1,8 @@
 import { useEffect, useRef, type ComponentRef } from "react"
 import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { mergeSafeAreaPadding } from "../native/safe-area"
+import { ensureTouchTargetSize } from "../native/touch-target"
 import { useTheme, useViewport } from "../theme"
 import { PresenceAvatar } from "./PresenceAvatar"
 import { byNeed, presenceTone } from "./presence"
@@ -73,6 +76,8 @@ export function GlobalAgentsRail({
 }) {
   const { theme } = useTheme()
   const c = theme.colors
+  const insets = useSafeAreaInsets()
+  const closeSide = ensureTouchTargetSize(28, Platform.OS !== "web")
   const viewport = useViewport()
   const rail = useAgentsRail(viewport.width, askOpen)
   const mini = rail.mode === "rail"
@@ -121,6 +126,7 @@ export function GlobalAgentsRail({
         display: "flex",
         flexDirection: "column",
         ...(drawer ? { height: "100%", shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 16 } : {}),
+        ...(drawer && Platform.OS !== "web" ? mergeSafeAreaPadding(insets) : {}),
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: mini ? "center" : "space-between", paddingHorizontal: mini ? 6 : 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
@@ -136,7 +142,7 @@ export function GlobalAgentsRail({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text style={{ color: c.ink3, fontSize: 12 }}>{team.length}</Text>
             {drawer ? (
-              <Pressable onPress={rail.closeDrawer} role="button" aria-label="Close Agents" testID="agents-rail-close" style={{ minWidth: 28, minHeight: 28, alignItems: "center", justifyContent: "center", borderRadius: 6 }}>
+              <Pressable onPress={rail.closeDrawer} role="button" aria-label="Close Agents" testID="agents-rail-close" style={{ minWidth: closeSide, minHeight: closeSide, alignItems: "center", justifyContent: "center", borderRadius: 6 }}>
                 <Text style={{ color: c.ink2, fontSize: 16 }}>×</Text>
               </Pressable>
             ) : null}
