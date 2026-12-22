@@ -458,3 +458,28 @@ test("strictTokens requires both stores to succeed and rolls back shared metadat
   const unverified = createUnverifiedClient("https://evil.example")
   await assert.rejects(() => unverified.getHealth(), /not verified/)
 })
+
+test("strictTokens rolls back both credential keys when active-id write fails during re-pair", () => {
+  const shared = new Map<string, string>()
+  const tok = new Map<string, string>()
+  const sharedStore = { getItem: (k: string) => shared.get(k) ?? null, setItem: (k: string, v: string) => { shared.set(k, v) } }
+  let failActive = false
+  const tokStore = {
+    getItem: (k: string) => tok.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (failActive && k === "ob.active.instance.v1") throw new Error("quota")
+      tok.set(k, v)
+    },
+  }
+  const initial = addRemoteInstance(createRegistry(""), { ...baseMeta(), id: "b1", name: "Alpha" }, "obd_old")
+  saveRegistry(initial, sharedStore, tokStore, { upsertId: "b1", strictTokens: true })
+
+  failActive = true
+  const repaired = addRemoteInstance(initial, { ...baseMeta(), id: "b1", name: "Alpha" }, "obd_new")
+  assert.throws(() => saveRegistry(repaired, sharedStore, tokStore, { upsertId: "b1", strictTokens: true }))
+
+  failActive = false
+  const reloaded = loadRegistry("", sharedStore, tokStore)
+  assert.equal(reloaded.tokens["b1"], "obd_old")
+  assert.equal(reloaded.activeId, "b1")
+})

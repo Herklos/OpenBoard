@@ -1,6 +1,6 @@
 import { ApiError, type ApiClient } from "@openboard/api"
 import { normalizeFingerprint } from "./pairing.ts"
-import { onFailure, stateOf, type BoardInstance, type InstanceMeta } from "./store.ts"
+import { createProbeClient, onFailure, stateOf, type BoardInstance, type InstanceMeta } from "./store.ts"
 import type { InstanceRegistry } from "./registry.ts"
 
 export function isAuthStop(error: unknown): boolean {
@@ -72,4 +72,9 @@ export function applyInstanceProbe(
 export function identityMatches(info: { id?: string; fingerprint?: string } | null, targetId: string, expectedFp: string): boolean {
   const gotFp = normalizeFingerprint(info?.fingerprint)
   return Boolean(info && info.id === targetId && (!expectedFp || gotFp === expectedFp))
+}
+
+export async function verifyRemoteIdentity(baseUrl: string, targetId: string, expectedFp: string, signal?: AbortSignal): Promise<boolean> {
+  const idInfo = await createProbeClient(baseUrl).getPairIdentity({ signal })
+  return identityMatches(idInfo, targetId, expectedFp)
 }

@@ -4,7 +4,7 @@ import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/has
 import { setRailStorage } from "../team/rail-pref"
 import { platformStorage, tokenStorage } from "./kv-storage"
 import { normalizeFingerprint } from "./pairing"
-import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isEndedError } from "./probe-helpers"
+import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isEndedError, verifyRemoteIdentity } from "./probe-helpers"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
 import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, removeRemoteInstance, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
 import { APP_VERSION, createLocalClient, createProbeClient, createRemoteClient, createUnverifiedClient, mapStatusFromError, nextTryMs, onFailure, stateOf, type BoardInstance, type InstanceMeta, type InstanceStatus } from "./store"
@@ -161,14 +161,10 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         if (!tok) {
           return { ok: false, error: "No active session credential for this board. Confirm local-only removal to forget it here.", failedToken: "" }
         }
-        try {
-          await createRemoteClient(target.baseUrl, tok).postRevokeSelf()
-        } catch (error) {
-          const isEnded = isEndedError(error)
-          if (!isEnded) {
-            return { ok: false, error: "Could not revoke device on server. Retry or remove locally.", failedToken: tok }
-          }
-        }
+        const idOk = await verifyRemoteIdentity(target.baseUrl, target.id, normalizeFingerprint(target.fingerprint)).catch(() => false)
+        if (!idOk) return { ok: false, error: "Could not verify board identity before revoking device. Confirm local-only removal to forget it here.", failedToken: tok }
+        try { await createProbeClient(target.baseUrl, tok).postRevokeSelf() }
+        catch (error) { if (!isEndedError(error)) return { ok: false, error: "Could not revoke device on server. Retry or remove locally.", failedToken: tok } }
       }
       setRegistry((prev) => {
         const next = removeRemoteInstance(prev, id, expectedToken ?? tok)
@@ -200,7 +196,6 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     const targetKind = active.kind
     const expectedFp = normalizeFingerprint(active.fingerprint)
     const probeKey = connKey
-    const anonProbe = targetKind === "remote" ? createProbeClient(active.baseUrl) : null
     const authedProbe = createProbeClient(active.baseUrl, activeToken)
     noteRecoveryToken(targetKind === "local" ? activeToken : (verifiedConnKey === probeKey ? activeToken : ""))
     if (!activeToken) {
@@ -215,6 +210,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     let live = true
     let authFailed = false
     let verified = targetKind === "local"
+    let identityOk = targetKind === "local"
+    let nextIdentityAfter = 0
     let streamStarted = false
     let pollProbing = false
     let localMisses = active.misses
@@ -309,7 +306,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       if (!live || authFailed) return
       if (error instanceof ApiError && error.kind === "aborted") return
       let resolved: unknown = error
-      if (targetKind === "remote" && verified && !stopAuth(error)) {
+      if (targetKind === "remote" && identityOk && !stopAuth(error)) {
         try { await authedProbe.getSelfStatus({ signal: ctrl.signal }) }
         catch (statusErr) { if (stopAuth(statusErr)) resolved = statusErr }
       }
@@ -320,10 +317,18 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     const runProbe = async () => {
       try {
         if (targetKind === "remote") {
-          const idInfo = await anonProbe!.getPairIdentity({ signal: ctrl.signal })
-          if (!identityMatches(idInfo, targetId, expectedFp)) {
-            verified = false; authFailed = true; clearRetry(); ctrl.abort(); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
+          if (!identityOk || Date.now() >= nextIdentityAfter) {
+            try {
+              if (!(await verifyRemoteIdentity(active.baseUrl, targetId, expectedFp, ctrl.signal))) {
+                identityOk = false; verified = false; authFailed = true; clearRetry(); ctrl.abort(); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
+              }
+              identityOk = true; nextIdentityAfter = Date.now() + 60_000
+            } catch (idErr) {
+              if (identityOk && idErr instanceof ApiError && idErr.status === 429) nextIdentityAfter = Date.now() + 60_000
+              else throw idErr
+            }
           }
+          if (!verified) await authedProbe.getSelfStatus({ signal: ctrl.signal })
           await authedProbe.getHealth({ signal: ctrl.signal })
           const info = await authedProbe.getInstance({ signal: ctrl.signal })
           if (!identityMatches(info, targetId, expectedFp)) { applyProbeSuccess({}, info); return }

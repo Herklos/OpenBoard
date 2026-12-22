@@ -113,7 +113,7 @@ export function readEndpoints(transport: Transport) {
       return transport.request("GET", "/api/pair/identity", { signal: init?.signal, redirect: "error" })
     },
     getSelfStatus(init?: Query): Promise<SelfStatusResult> {
-      return transport.request("GET", "/api/devices/self/status", init)
+      return transport.request("GET", "/api/devices/self/status", { signal: init?.signal, redirect: "error" })
     },
   }
 }

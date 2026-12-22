@@ -27,7 +27,7 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { client, booted, active, status } = useInstances()
+  const { client, booted, active, status, generation } = useInstances()
   const [writeMode, setWriteMode] = useState(false)
   const [decideMode, setDecideMode] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -47,11 +47,9 @@ export function useNeedsData(): NeedsData {
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
-    if (!booted) return
     epochRef.current += 1
     clickIds.current.clear()
     setBusyKey(null)
-    setLoading(true)
     setWriteMode(false)
     setDecideMode(false)
     setItems([])
@@ -61,6 +59,8 @@ export function useNeedsData(): NeedsData {
     setRefused([])
     setError(null)
     setActionError(null)
+    if (!booted) { loadRef.current = null; setLoading(false); return }
+    setLoading(true)
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -100,7 +100,7 @@ export function useNeedsData(): NeedsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, booted, active.kind, status])
+  }, [client, booted, active.id, active.kind, status, generation])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {

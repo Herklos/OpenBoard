@@ -127,14 +127,14 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const truncatedRef = useRef(truncated)
   const errorRef = useRef(error)
   const actionGuard = useRef(createActionGuard(scopedCardKey))
-  const activeCardRef = useRef(cardId)
+  const activeCardRef = useRef(scopedCardKey)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const jobIdRef = useRef(0)
   const seenCardRef = useRef(scopedCardKey)
   eventsRef.current = events
   truncatedRef.current = truncated
   errorRef.current = error
-  activeCardRef.current = cardId
+  activeCardRef.current = scopedCardKey
   if (seenCardRef.current !== scopedCardKey) {
     seenCardRef.current = scopedCardKey
     actionGuard.current.align(scopedCardKey)
@@ -281,16 +281,17 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderCtrlRef.current?.abort()
     const ctrl = new AbortController()
     olderCtrlRef.current = ctrl
+    const wantKey = scopedCardKey
     void fetchOlderCardEvents((after) => client.getCardEvents(cardId, { after, signal: ctrl.signal }), minSeq, 20, olderAfterRef.current).then((result) => {
-      if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
+      if (ctrl.signal.aborted || activeCardRef.current !== wantKey) return
       setEvents((prev) => mergeCardEvents(prev, result.events))
       setTruncated(result.hasMore)
       olderAfterRef.current = result.nextAfter ?? 0
     }).catch((reason: unknown) => {
-      if (ctrl.signal.aborted || activeCardRef.current !== cardId || aborted(reason)) return
+      if (ctrl.signal.aborted || activeCardRef.current !== wantKey || aborted(reason)) return
       setActionError(errMsg(reason))
     })
-  }, [client, cardId, truncated])
+  }, [client, cardId, scopedCardKey, truncated])
 
   const runAction = useCallback(async (payload: Record<string, unknown>) => {
     const startedFor = actionGuard.current.start(activeCardRef.current)

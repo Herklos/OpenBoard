@@ -251,14 +251,25 @@ export function saveRegistry(
     }
   }
   if (tStore) {
+    let prevTokens: string | null = null
+    let prevActive: string | null = null
+    let wroteTokens = false
     try {
+      if (strict) { prevTokens = tStore.getItem(TOKEN_STORAGE_KEY); prevActive = tStore.getItem(ACTIVE_STORAGE_KEY) }
       tStore.setItem(TOKEN_STORAGE_KEY, JSON.stringify(reg.credentials))
+      wroteTokens = true
       tStore.setItem(ACTIVE_STORAGE_KEY, reg.activeId)
     } catch (err) {
-      if (strict && wroteShared && store) {
-        try { store.setItem(REGISTRY_STORAGE_KEY, prevShared ?? JSON.stringify({ remotes: [] })) } catch { /* best-effort rollback */ }
+      if (strict) {
+        if (wroteTokens) {
+          try { tStore.setItem(TOKEN_STORAGE_KEY, prevTokens ?? "{}") } catch { /* best-effort rollback */ }
+          try { tStore.setItem(ACTIVE_STORAGE_KEY, prevActive ?? "local") } catch { /* best-effort rollback */ }
+        }
+        if (wroteShared && store) {
+          try { store.setItem(REGISTRY_STORAGE_KEY, prevShared ?? JSON.stringify({ remotes: [] })) } catch { /* best-effort rollback */ }
+        }
+        throw err
       }
-      if (strict) throw err
     }
   }
 }

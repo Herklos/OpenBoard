@@ -113,3 +113,22 @@ test("withConfigLock recovers from interrupted reaper and serializes competing p
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("shallow clone uses temporary fallback without persisting a random seed", () => {
+  const origin = repo()
+  const parent = mkdtempSync(join(tmpdir(), "ob-avatar-shallow-"))
+  try {
+    git(origin, "commit", "--allow-empty", "-qm", "second")
+    git(parent, "clone", "-q", "--depth", "1", `file://${origin}`, "shallow")
+    const shallowRoot = join(parent, "shallow")
+    const before = read(shallowRoot)
+    const tempSeed = ensureAvatarSeed(shallowRoot)
+    assert.equal(tempSeed, fallbackAvatarSeed(shallowRoot))
+    assert.equal(read(shallowRoot), before)
+    git(shallowRoot, "fetch", "-q", "--unshallow")
+    assert.equal(ensureAvatarSeed(shallowRoot), ensureAvatarSeed(origin))
+  } finally {
+    rmSync(origin, { recursive: true, force: true })
+    rmSync(parent, { recursive: true, force: true })
+  }
+})

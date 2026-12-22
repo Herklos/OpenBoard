@@ -34,7 +34,7 @@ export function writeEndpoints(transport: Transport) {
       return transport.request("POST", `/api/devices/${encodeURIComponent(id)}/revoke`, { json: {}, signal: init?.signal })
     },
     postRevokeSelf(init?: Query): Promise<SelfRevokeResult> {
-      return transport.request("POST", "/api/devices/self/revoke", { json: {}, signal: init?.signal })
+      return transport.request("POST", "/api/devices/self/revoke", { json: {}, signal: init?.signal, redirect: "error" })
     },
     archiveFile(path: string, init?: Query): Promise<{ archived: unknown }> {
       return transport.request("POST", "/api/files/archive", { json: { path }, signal: init?.signal })
