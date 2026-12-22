@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto"
 import type { IncomingMessage } from "node:http"
 import { dnsName, parseHostToken, type HostToken } from "./config.ts"
 
@@ -219,6 +220,13 @@ function hasClientForward(headers: IncomingMessage["headers"]): boolean {
   return headerPresent(headers["x-forwarded-for"]) || headerPresent(headers["x-real-ip"]) || headerPresent(headers["tailscale-user-login"]) || forwardedHasFor(headers.forwarded)
 }
 
+function proxyAuthed(headers: IncomingMessage["headers"], proxyToken: string | undefined): boolean {
+  if (!proxyToken) return false
+  const raw = headers["x-openboard-proxy-token"]
+  if (typeof raw !== "string" || !raw) return false
+  return timingSafeEqual(createHash("sha256").update(proxyToken).digest(), createHash("sha256").update(raw).digest())
+}
+
 export function exchangeTransportOk(
   headers: IncomingMessage["headers"],
   bound: number,
@@ -226,9 +234,11 @@ export function exchangeTransportOk(
   remoteHosts: readonly string[],
   remoteAddress: string | undefined,
   unixSocket?: boolean,
+  proxyToken?: string,
 ): boolean {
   if (unixSocket) return true
   if (remoteHosts.length === 0) return isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)
+  if (!proxyAuthed(headers, proxyToken)) return false
   if (!remoteAddress || !isLoopbackAddr(remoteAddress)) return false
   if (!isAllowedRequest(headers, bound, bindHost, remoteHosts, remoteAddress)) return false
   const host = typeof headers.host === "string" ? headers.host : undefined

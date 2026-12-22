@@ -13,6 +13,7 @@ import { readDevices } from "../../src/web/remote/devices.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const TMP = realpathSync(tmpdir())
+const PROXY = "test-proxy-secret"
 
 type Res = { status: number; body: string; headers: http.IncomingHttpHeaders }
 
@@ -138,7 +139,7 @@ test("exchange accepts direct local and trusted HTTPS proxy paths, and rejects e
     res.end(JSON.stringify(body))
   }
   const ctx = () => ({
-    root: p.dir, boundPort: 0, boundAddress: "127.0.0.1", listenHost: "127.0.0.1", remoteHosts: [remote], stateDir, pairing: mgr,
+    root: p.dir, boundPort: 0, boundAddress: "127.0.0.1", listenHost: "127.0.0.1", remoteHosts: [remote], stateDir, pairing: mgr, proxyToken: PROXY,
     getIdentity: () => ({ id: "id", fingerprint: "a".repeat(64) }),
     json, empty: (res: ServerResponse, status: number, extra?: Record<string, string>) => { res.writeHead(status, extra); res.end() },
   })
@@ -166,11 +167,11 @@ test("exchange accepts direct local and trusted HTTPS proxy paths, and rejects e
     await new Promise<void>((resolve) => open.close(() => resolve()))
 
     const httpsCode = (await mgr.startAsync({ access: "read", host: remote, fingerprint: "a".repeat(64) })).code
-    const proxied = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, bodyFor(httpsCode))
+    const proxied = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY }, bodyFor(httpsCode))
     assert.equal(proxied.status, 200, proxied.body)
 
     const fwdCode = (await mgr.startAsync({ access: "read", host: remote, fingerprint: "a".repeat(64) })).code
-    const forwarded = await post(port, "/api/pair/exchange", { host: remote, forwarded: "proto=https;for=203.0.113.8" }, bodyFor(fwdCode))
+    const forwarded = await post(port, "/api/pair/exchange", { host: remote, forwarded: "proto=https;for=203.0.113.8", "x-openboard-proxy-token": PROXY }, bodyFor(fwdCode))
     assert.equal(forwarded.status, 200, forwarded.body)
 
     const plain = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "http" }, bodyFor("2222-2222"))
@@ -330,15 +331,16 @@ test("a real TLS-terminating proxy can exchange, direct loopback still works, an
     writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - mac.tail.ts.net\n")
     const stateDir = join(work, "instances")
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, proxyToken: PROXY })
     const proxy = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
       const headers: Record<string, string | string[] | undefined> = { ...req.headers }
       for (const name of Object.keys(headers)) {
-        if (name === "forwarded" || name.startsWith("x-forwarded-")) delete headers[name]
+        if (name === "forwarded" || name.startsWith("x-forwarded-") || name === "x-openboard-proxy-token") delete headers[name]
       }
       headers.host = "mac.tail.ts.net"
       headers["x-forwarded-proto"] = "https"
       headers["x-forwarded-for"] = req.socket.remoteAddress ?? "127.0.0.1"
+      headers["x-openboard-proxy-token"] = PROXY
       const up = http.request({ hostname: "127.0.0.1", port: web.port, path: req.url, method: req.method, headers }, (proxied) => {
         res.writeHead(proxied.statusCode ?? 502, proxied.headers)
         proxied.pipe(res)
@@ -425,14 +427,14 @@ test("dropping a remote host before an in-flight exchange commits does not mint 
   const body = Buffer.from(JSON.stringify({ code: started.code, device_name: "Phone", platform: "ios" }))
   const req = Object.assign(new EventEmitter(), {
     method: "POST", url: "/api/pair/exchange",
-    headers: { host: "mac.tail.ts.net", "content-type": "application/json", "content-length": String(body.length), "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" },
+    headers: { host: "mac.tail.ts.net", "content-type": "application/json", "content-length": String(body.length), "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY },
     rawHeaders: [], socket: { remoteAddress: "127.0.0.1", destroy() {} }, pause() {},
   })
   let status = 0
   let payload = ""
   try {
     handlePairRoute("POST", "/api/pair/exchange", req as unknown as IncomingMessage, { headersSent: false, once() {} } as unknown as ServerResponse, {
-      root: p.dir, boundPort: 3000, boundAddress: "127.0.0.1", listenHost: "127.0.0.1", remoteHosts: hosts, stateDir, pairing: mgr,
+      root: p.dir, boundPort: 3000, boundAddress: "127.0.0.1", listenHost: "127.0.0.1", remoteHosts: hosts, stateDir, pairing: mgr, proxyToken: PROXY,
       getIdentity: () => ({ id: "id", fingerprint: "a".repeat(64) }),
       getTransportState: () => { checks += 1; if (checks >= 3) hosts = []; return { remoteHosts: hosts, remoteInvalid: false } },
       json: (_res, code, value) => { status = code; payload = JSON.stringify(value) },
@@ -473,5 +475,72 @@ test("pairing paths reject a disallowed host with tls_required and no-store on e
   } finally {
     await web.close()
     rmSync(xdg, { recursive: true, force: true })
+  }
+})
+
+test("remote hosts without a proxy token reject loopback forwarding headers", async () => {
+  const p = project()
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - mac.tail.ts.net\n")
+  const xdg = freshState()
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: join(xdg, "instances") })
+  try {
+    const res = await post(web.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: "2222-2222", device_name: "Phone", platform: "ios" }))
+    assert.equal(res.status, 403)
+    assert.equal(JSON.parse(res.body).error, "tls_required")
+  } finally {
+    await web.close()
+    rmSync(xdg, { recursive: true, force: true })
+  }
+})
+
+test("only the TLS proxy that injects the proxy token can exchange", async () => {
+  const work = freshState()
+  const key = join(work, "key.pem")
+  const cert = join(work, "cert.pem")
+  try {
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-keyout", key, "-out", cert, "-days", "1", "-nodes", "-subj", "/CN=localhost"], { stdio: "ignore" })
+    const p = project()
+    const cfg = join(p.dir, ".board", "config.yaml")
+    writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - mac.tail.ts.net\n")
+    const stateDir = join(work, "instances")
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, proxyToken: PROXY })
+    const proxy = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+      const headers: Record<string, string | string[] | undefined> = { ...req.headers }
+      for (const name of Object.keys(headers)) {
+        if (name === "forwarded" || name.startsWith("x-forwarded-") || name === "x-openboard-proxy-token") delete headers[name]
+      }
+      headers.host = "mac.tail.ts.net"
+      headers["x-forwarded-proto"] = "https"
+      headers["x-forwarded-for"] = req.socket.remoteAddress ?? "127.0.0.1"
+      headers["x-openboard-proxy-token"] = PROXY
+      const up = http.request({ hostname: "127.0.0.1", port: web.port, path: req.url, method: req.method, headers }, (proxied) => {
+        res.writeHead(proxied.statusCode ?? 502, proxied.headers)
+        proxied.pipe(res)
+      })
+      up.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end() })
+      req.pipe(up)
+    })
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", () => resolve()))
+    const proxyPort = (proxy.address() as { port: number }).port
+    const body = JSON.stringify({ code: "2222-2222", device_name: "Phone", platform: "ios" })
+    const forwarded = { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }
+    try {
+      const missing = await post(web.port, "/api/pair/exchange", forwarded, body)
+      assert.equal(missing.status, 403)
+      assert.equal(JSON.parse(missing.body).error, "tls_required")
+      const wrong = await post(web.port, "/api/pair/exchange", { ...forwarded, "x-openboard-proxy-token": "nope" }, body)
+      assert.equal(wrong.status, 403)
+      assert.equal(JSON.parse(wrong.body).error, "tls_required")
+      const started = JSON.parse((await post(web.port, "/api/pair/start", { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+      const viaProxy = await tlsRequest(proxyPort, "/api/pair/exchange", { host: "evil.example", "x-forwarded-proto": "http", "x-forwarded-for": "198.51.100.9", forwarded: "proto=http", "x-openboard-proxy-token": "nope" }, JSON.stringify({ code: started.code, device_name: "Phone", platform: "ios" }), cert)
+      assert.equal(viaProxy.status, 200, viaProxy.body)
+    } finally {
+      await new Promise<void>((resolve) => proxy.close(() => resolve()))
+      await web.close()
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true })
   }
 })

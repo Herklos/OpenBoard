@@ -36,6 +36,7 @@ export type PairRouteCtx = {
   empty: (res: ServerResponse, status: number, extra?: Record<string, string>) => void
   unixSocket?: boolean
   pairSocketError?: string
+  proxyToken?: string
 }
 
 export type PairSocketHandle = {
@@ -326,7 +327,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     if (ctx.unixSocket) return true
     const live = ctx.getTransportState?.() ?? { remoteHosts: ctx.remoteHosts, remoteInvalid: Boolean(ctx.remoteInvalid) }
     if (live.remoteInvalid) return false
-    return exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket)
+    return exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket, ctx.proxyToken)
   }
   if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
   const source = peer ?? "unknown"

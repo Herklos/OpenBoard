@@ -7,17 +7,21 @@ function text(value: unknown): string {
   return typeof value === "string" ? value : ""
 }
 
-function commandOf(e: LeaseStart & LeaseEnd, done: boolean): string {
-  const command = done ? e.input?.command : e.command
-  return typeof command === "string" ? command : ""
+function acquireKey(e: LeaseStart): string {
+  const raw = text(e.callID) || text(e.id)
+  if (raw) return `id:${raw}`
+  const command = text(e.command)
+  return command ? `cmd:${text(e.sessionID)}\0${command}` : ""
 }
 
-/** Per-invocation key: call id, else a command fallback that cannot collide with an id. */
-function leaseKey(e: LeaseStart & LeaseEnd, done: boolean): string {
-  const raw = done ? e.id : (e.callID ?? e.id)
-  if (typeof raw === "string" && raw) return raw
-  const command = commandOf(e, done)
-  return command ? `cmd:${text(e.sessionID)}\0${command}` : ""
+function releaseKeys(e: LeaseEnd): string[] {
+  const command = text(e.input?.command)
+  const sessionID = text(e.sessionID)
+  return [
+    text(e.id) ? `id:${text(e.id)}` : "",
+    command && sessionID ? `cmd:${sessionID}\0${command}` : "",
+    command ? `cmd:\0${command}` : "",
+  ]
 }
 
 export function createShellLeaseTracker(parent?: string) {
@@ -31,14 +35,17 @@ export function createShellLeaseTracker(parent?: string) {
   return {
     acquire<T>(e: LeaseStart, build: () => { protectedDirs: readonly string[]; readDeniedDirs: readonly string[]; value: T }): T {
       const held = acquireShellLease(build, parent)
-      enqueue(leaseKey(e, false), held.release)
+      enqueue(acquireKey(e), held.release)
       return held.value
     },
     release(e: LeaseEnd): void {
-      const key = leaseKey(e, true)
-      const queue = key ? queues.get(key) : undefined
-      queue?.shift()?.()
-      if (queue && queue.length === 0) queues.delete(key)
+      for (const key of releaseKeys(e)) {
+        const queue = key ? queues.get(key) : undefined
+        if (!queue?.length) continue
+        queue.shift()?.()
+        if (queue.length === 0) queues.delete(key)
+        return
+      }
     },
     releaseAll(): void {
       for (const queue of queues.values()) for (const release of queue) release()

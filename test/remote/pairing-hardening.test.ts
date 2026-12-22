@@ -89,7 +89,7 @@ async function setup(hosts?: string[]) {
   const xdg = freshState()
   const stateDir = join(xdg, "openboard", "instances")
   try {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir, ...(hosts ? { proxyToken: "test-proxy-secret" } : {}) })
     return { p, dir: p.dir, xdg, stateDir, ...web }
   } catch (error) {
     dropState(xdg)
@@ -109,13 +109,13 @@ test("S2 review hardening: separate admin token, proxied quota isolation + fresh
 
     // 2. Forwarding headers cannot spoof per-source quota, and fresh pairing start clears stale rate windows
     for (let i = 0; i < 15; i++) {
-      await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "tailscale-user-login": "alice@example.com" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "A", platform: "web" }))
+      await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "tailscale-user-login": "alice@example.com", "x-openboard-proxy-token": "test-proxy-secret" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "A", platform: "web" }))
     }
-    const spoofedBlocked = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "tailscale-user-login": "bob@example.com", "x-forwarded-for": "10.0.0.99" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "B", platform: "web" }))
+    const spoofedBlocked = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "tailscale-user-login": "bob@example.com", "x-forwarded-for": "10.0.0.99", "x-openboard-proxy-token": "test-proxy-secret" }, JSON.stringify({ code: "ZZZZ-ZZZZ", device_name: "B", platform: "web" }))
     assert.equal(spoofedBlocked.status, 429)
 
     const fresh = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
-    const freshOk = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: fresh.code, device_name: "Alice Phone", platform: "ios" }))
+    const freshOk = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": "test-proxy-secret" }, JSON.stringify({ code: fresh.code, device_name: "Alice Phone", platform: "ios" }))
     assert.equal(freshOk.status, 200)
 
     // 3. SIGHUP in interactive CLI cancels the active pairing code
@@ -136,7 +136,7 @@ test("S2 review hardening: separate admin token, proxied quota isolation + fresh
     const codeLine = out.find((l) => l.startsWith("Pairing code:"))
     assert.ok(codeLine, out.join("\n"))
     const hupCode = codeLine.split(":")[1]!.trim()
-    const afterHup = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: hupCode, device_name: "Late", platform: "web" }))
+    const afterHup = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": "test-proxy-secret" }, JSON.stringify({ code: hupCode, device_name: "Late", platform: "web" }))
     assert.equal(afterHup.status, 401)
   } finally {
     await s.close()

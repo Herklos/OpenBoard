@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, test } from "node:test"
@@ -209,17 +209,43 @@ test("out-of-order shell completion keeps the still-running shell lease", async 
   const lease = (command: string) => ({ protectedDirs: [unrelated], readDeniedDirs: [unrelated], value: command })
   const open = () => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: isolatedRegDir })
   try {
-    tracker.acquire({ sessionID: "s", callID: "shell-a", command: "echo one" }, () => lease("one"))
-    tracker.acquire({ sessionID: "s", callID: "shell-b", command: "echo two" }, () => lease("two"))
-    tracker.release({ sessionID: "s", id: "other" })
-    tracker.release({ sessionID: "s", id: "shell-b" })
+    const hook = (command: string) => ({ env: {}, command, cwd: p.dir, timeout: 1000, shell: "/bin/sh" })
+    tracker.acquire(hook("echo one"), () => lease("one"))
+    tracker.acquire(hook("echo two"), () => lease("two"))
+    tracker.release({ id: "call-2", tool: "bash", sessionID: "s1", input: { command: "echo two" } })
     assert.throws(open, /active sandboxed shells must drain/)
-    tracker.release({ sessionID: "s", id: "shell-a" })
+    tracker.release({ id: "call-1", tool: "bash", sessionID: "s1", input: { command: "echo one" } })
     open()
   } finally {
     tracker.releaseAll()
     rmSync(custom, { recursive: true, force: true })
     rmSync(isolatedRegDir, { recursive: true, force: true })
     rmSync(unrelated, { recursive: true, force: true })
+  }
+})
+
+test("a symlinked or group-writable shells directory fails closed", async () => {
+  const { acquireShellLease, ensurePairingStateDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const parent = join(fresh(), "registry")
+  const custom = join(fresh(), "custom-state")
+  mkdirSync(parent, { recursive: true, mode: 0o700 })
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  const real = join(parent, "real-shells")
+  mkdirSync(real, { mode: 0o700 })
+  symlinkSync(real, join(parent, "shells"))
+  const lease = () => acquireShellLease(() => ({ protectedDirs: [custom], readDeniedDirs: [custom], value: 1 }), parent)
+  const enable = () => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: parent })
+  try {
+    assert.throws(lease, /shell lease registry is unavailable/)
+    assert.throws(enable, /shell lease registry is unavailable/)
+    rmSync(join(parent, "shells"))
+    mkdirSync(join(parent, "shells"), { mode: 0o700 })
+    chmodSync(join(parent, "shells"), 0o770)
+    assert.throws(lease, /shell lease registry is unavailable/)
+    assert.throws(enable, /shell lease registry is unavailable/)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+    rmSync(custom, { recursive: true, force: true })
   }
 })

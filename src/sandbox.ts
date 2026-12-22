@@ -35,10 +35,6 @@ export function opencodeDirs(env: NodeJS.ProcessEnv): string[] {
 }
 export const openboardStateDir = (env: NodeJS.ProcessEnv): string => join(env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : join(env.HOME ?? "/nonexistent", ".local/state"), "openboard")
 
-/**
- * Paths an agent shell must not read. One list: opencode's directories (absolute XDG or the HOME default),
- * ssh, gnupg, cloud and kube credentials, gh, docker, netrc, npm and pypi tokens, and macOS keychains.
- */
 export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.platform): string[] {
   const home = env.HOME ?? "/nonexistent"
   const paths = [
@@ -61,12 +57,13 @@ export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.p
 const expandHome = (path: string, env: NodeJS.ProcessEnv) =>
   path === "~" || path.startsWith("~/") ? join(env.HOME ?? "/nonexistent", path.slice(2)) : path
 
-/** Credential paths plus config extras, minus any list entry that an explicit allow_read sits on or under. */
 export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: string[] = [], platform = process.platform): { active: string[]; removed: string[] } {
   const allowAbs = allow.map((p) => resolve(expandHome(p, env)))
-  const listed = [...credentialReadPaths(env, platform), ...extra.map((p) => resolve(expandHome(p, env)))]
+  const mandatory = openboardProtectedDirs(env, false)
+  const listed = [...new Set([...credentialReadPaths(env, platform), ...mandatory, ...extra.map((p) => resolve(expandHome(p, env)))])]
   const removed: string[] = []
   const active = listed.filter((path) => {
+    if (mandatory.includes(path)) return true
     const hit = allowAbs.some((a) => a === path || a.startsWith(path + sep))
     if (hit) removed.push(path)
     return !hit

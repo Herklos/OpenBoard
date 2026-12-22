@@ -6,7 +6,6 @@ import { dirname, isAbsolute, join, sep } from "node:path"
 import { acquireLock, LockHeld } from "../../lock.ts"
 import { assertHeld, canonical, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
 import { instanceStateKey, processAlive, processStart, readPrivateFile, sameProcessStart, withPrivateStateDir, withStateLock, writePrivateFileAtomic } from "./state.ts"
-
 export type WebRuntimeRecord = {
   version: 1
   runtime_id: string
@@ -18,15 +17,12 @@ export type WebRuntimeRecord = {
   socket_error?: string
   started_at: string
 }
-
 function canonTmp(dir: string): string {
   try { return realpathSync(dir) } catch { return dir }
 }
-
 export function passwdHome(): string {
   try { return userInfo().homedir } catch { return homedir() }
 }
-
 function privateOwnedDir(dir: string, create: boolean): string | undefined {
   const check = () => {
     const st = lstatSync(dir)
@@ -48,7 +44,6 @@ function privateOwnedDir(dir: string, create: boolean): string | undefined {
     return check()
   } catch { return undefined }
 }
-
 export function safeFallbackSocketDir(create = false, fallbackBase?: string): string | undefined {
   const dir = shortSocketDir(fallbackBase)
   try {
@@ -61,7 +56,6 @@ export function safeFallbackSocketDir(create = false, fallbackBase?: string): st
     try { mkdirSync(dir, { mode: 0o700 }); return dir } catch { return undefined }
   }
 }
-
 export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false, fallbackBase?: string): string[] {
   const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir()
   const xdgState = env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? join(env.XDG_STATE_HOME, "openboard") : undefined
@@ -76,18 +70,15 @@ export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false, f
   for (const extra of readRegisteredStateDirs()) dirs.add(extra)
   return [...dirs]
 }
-
 function stableRegistryDir(create = false): string | undefined {
   const root = join(passwdHome(), ".local", "state", "openboard")
   if (!privateOwnedDir(root, create)) return undefined
   return privateOwnedDir(join(root, "registry"), create)
 }
-
 function coveredByDefault(dir: string): boolean {
   const root = canonical(join(passwdHome(), ".local", "state", "openboard"))
   return dir === root || dir.startsWith(root + sep)
 }
-
 export function registerStateDir(stateDir: string, parent?: string): boolean {
   if (!stateDir || !isAbsolute(stateDir) || /[\0\r\n]/.test(stateDir)) return false
   const base = parent ?? stableRegistryDir(true)
@@ -105,9 +96,7 @@ export function registerStateDir(stateDir: string, parent?: string): boolean {
     return true
   } catch { return false }
 }
-
 type BoardBinding = { runtime_id: string; pid: number; start: string; stateDir: string }
-
 function readBoardRows(file: string): BoardBinding[] {
   try {
     const st = lstatSync(file)
@@ -117,13 +106,11 @@ function readBoardRows(file: string): BoardBinding[] {
     return parsed.bindings.filter((item): item is BoardBinding => Boolean(item && typeof item === "object" && typeof item.runtime_id === "string" && typeof item.pid === "number" && typeof item.start === "string" && typeof item.stateDir === "string"))
   } catch { return [] }
 }
-
 function bindingLive(row: BoardBinding): boolean {
   if (!processAlive(row.pid)) return false
   const start = processStart(row.pid)
   return Boolean(start && sameProcessStart(start, row.start))
 }
-
 function holdDir(dir: string): ReturnType<typeof acquireLock> {
   const deadline = Date.now() + 2000
   for (;;) {
@@ -133,13 +120,12 @@ function holdDir(dir: string): ReturnType<typeof acquireLock> {
     }
   }
 }
-
 export function withRegistryLock<T>(parent: string | undefined, fn: (base: string) => T): T {
   const base = parent ? privateOwnedDir(parent, true) : stableRegistryDir(true)
-  if (!base) throw new Error("Refusing to enable pairing: registry is unavailable.")
-  const lockDir = join(base, ".registry.lock")
-  if (!privateOwnedDir(lockDir, true)) throw new Error("Refusing an unsafe registry directory.")
-  const lock = holdDir(lockDir)
+  const lockDir = base ? privateOwnedDir(join(base, ".registry.lock"), true) : undefined
+  if (!base || !lockDir) throw new Error("Refusing to proceed: shell lease registry is unavailable.")
+  let lock: ReturnType<typeof holdDir>
+  try { lock = holdDir(lockDir) } catch { throw new Error("Refusing to proceed: shell lease registry is unavailable.") }
   try { return fn(base) } finally { lock.release() }
 }
 
@@ -192,18 +178,32 @@ type ShellLease = { pid: number; start: string; protected: string[]; readDenied:
 const shellReleases = new Set<() => void>()
 let shellExitHooked = false
 
-function shellDir(create: boolean, parent?: string): string | undefined {
+function shellDir(create: boolean, parent?: string): { ok: boolean; dir?: string } {
   const base = parent ?? stableRegistryDir(create)
-  if (!base) return undefined
-  return privateOwnedDir(join(base, "shells"), create)
+  if (!base) return { ok: !create }
+  const dir = join(base, "shells")
+  try {
+    const st = lstatSync(dir)
+    const safe = !st.isSymbolicLink() && st.isDirectory() && owned(st.uid) && (st.mode & 0o077) === 0
+    return safe ? { ok: true, dir } : { ok: false }
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") return { ok: false }
+    if (!create) return { ok: true }
+    return privateOwnedDir(dir, true) ? { ok: true, dir } : { ok: false }
+  }
 }
 
 function liveShellLeases(parent?: string): ShellLease[] {
-  const dir = shellDir(false, parent)
-  if (!dir) return []
+  const placed = shellDir(false, parent)
+  if (!placed.ok) throw new Error("Refusing to enable pairing: shell lease registry is unavailable.")
+  if (!placed.dir) return []
+  const dir = placed.dir
   const out: ShellLease[] = []
   let names: string[]
-  try { names = readdirSync(dir) } catch { return [] }
+  try { names = readdirSync(dir) } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return []
+    throw new Error("Refusing to enable pairing: shell lease registry is unavailable.")
+  }
   for (const name of names) {
     if (!name.endsWith(".json")) continue
     const file = join(dir, name)
@@ -223,12 +223,13 @@ function liveShellLeases(parent?: string): ShellLease[] {
 }
 
 export function recordActiveShell(protectedDirs: readonly string[], readDeniedDirs: readonly string[], parent?: string): () => void {
-  const dir = shellDir(true, parent)
-  if (!dir) return () => {}
+  const placed = shellDir(true, parent)
+  if (!placed.ok || !placed.dir) throw new Error("Refusing to launch shell: shell lease registry is unavailable.")
+  const dir = placed.dir
   const canon = (list: readonly string[]) => list.map((item) => { try { return canonical(item) } catch { return item } })
   const lease: ShellLease = { pid: process.pid, start: processStart(process.pid) ?? "unknown", protected: canon(protectedDirs), readDenied: canon(readDeniedDirs) }
   const file = join(dir, `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`)
-  writeFileSync(file, JSON.stringify(lease) + "\n", { mode: 0o600 })
+  try { writeFileSync(file, JSON.stringify(lease) + "\n", { mode: 0o600 }) } catch { throw new Error("Refusing to launch shell: shell lease registry is unavailable.") }
   let released = false
   const release = () => {
     if (released) return

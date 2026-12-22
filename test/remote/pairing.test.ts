@@ -12,7 +12,8 @@ import { built, tmpProject } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
-const TUNNEL = { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }
+const PROXY = "test-proxy-secret"
+const TUNNEL = { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY }
 const TMP = realpathSync(tmpdir())
 
 type Res = { status: number; body: string; headers: http.IncomingHttpHeaders }
@@ -90,7 +91,7 @@ async function setup(hosts?: string[]) {
   const xdg = freshState()
   const stateDir = join(xdg, "openboard", "instances")
   try {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir, ...(hosts ? { proxyToken: PROXY } : {}) })
     return { p, dir: p.dir, xdg, stateDir, ...web }
   } catch (error) {
     dropState(xdg)
@@ -130,7 +131,7 @@ test("S2 pairing start, single-use exchange, hashed 0600 storage outside .board/
     const ex1 = await post(
       s.port,
       "/api/pair/exchange",
-      { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" },
+      { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY },
       JSON.stringify({ code: normalized, device_name: "Phone", platform: "ios", origin: "https://app.example.com" }),
     )
     assert.equal(ex1.status, 200, ex1.body)
@@ -146,7 +147,7 @@ test("S2 pairing start, single-use exchange, hashed 0600 storage outside .board/
     const ex2 = await post(
       s.port,
       "/api/pair/exchange",
-      { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" },
+      { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY },
       JSON.stringify({ code: started.code, device_name: "Phone 2", platform: "ios" }),
     )
     assert.equal(ex2.status, 409, ex2.body)
@@ -254,7 +255,7 @@ test("S2 openboard pair CLI discovers running board and prints pairing payload",
     assert.equal(parsed.access, "decide")
     assert.ok(parsed.link.startsWith("openboard://pair?h=my-mac.ts.net&c="))
 
-    const ex = await post(s.port, "/api/pair/exchange", { host: "my-mac.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: parsed.code, device_name: "CLI Test", platform: "android" }))
+    const ex = await post(s.port, "/api/pair/exchange", { host: "my-mac.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8", "x-openboard-proxy-token": PROXY }, JSON.stringify({ code: parsed.code, device_name: "CLI Test", platform: "android" }))
     assert.equal(ex.status, 200, ex.body)
   } finally {
     await s.close()
@@ -361,7 +362,7 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
 test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead-PID lock recovery, and listener auth", async () => {
   const { chmodSync } = await import("node:fs")
   const s1 = await setup(["mac.tail.ts.net"])
-  const s2 = await startWeb({ root: s1.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: s1.stateDir })
+  const s2 = await startWeb({ root: s1.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: s1.stateDir, proxyToken: PROXY })
   try {
     const r1 = JSON.parse((await post(s1.port, "/api/pair/start", { authorization: `Bearer ${s1.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     chmodSync(s1.stateDir, 0o500)

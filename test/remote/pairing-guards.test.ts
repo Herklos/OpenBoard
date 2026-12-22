@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
 import { EventEmitter } from "node:events"
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
@@ -135,7 +135,7 @@ test("exchange follows a stripping proxy and the unix socket, and rejects a rewr
   writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - mac.tail.ts.net\n")
   const xdg = fresh()
   const stateDir = join(xdg, "openboard", "instances")
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir, proxyToken: "test-proxy-secret" })
   const { readWebRuntime } = await import("../../src/web/remote/pair-runtime.ts")
   const relay = (mutate: (headers: Record<string, string | string[] | undefined>) => void) => http.createServer((req, res) => {
     const headers: Record<string, string | string[] | undefined> = { ...req.headers }
@@ -149,7 +149,7 @@ test("exchange follows a stripping proxy and the unix socket, and rejects a rewr
     up.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end() })
     req.pipe(up)
   })
-  const good = relay((headers) => { headers.host = "mac.tail.ts.net"; headers["x-forwarded-proto"] = "https"; headers["x-forwarded-for"] = "203.0.113.8" })
+  const good = relay((headers) => { headers.host = "mac.tail.ts.net"; headers["x-forwarded-proto"] = "https"; headers["x-forwarded-for"] = "203.0.113.8"; headers["x-openboard-proxy-token"] = "test-proxy-secret" })
   const bad = relay((headers) => { headers.host = `127.0.0.1:${web.port}`; headers["x-forwarded-host"] = "mac.tail.ts.net"; headers["x-forwarded-for"] = "203.0.113.9" })
   const listen = (server: http.Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)))
   try {
@@ -228,4 +228,22 @@ test("pair start is refused when the private socket failed to bind", async () =>
   assert.equal(JSON.parse(body).error, "pair_socket_unavailable")
   assert.equal(extra["Cache-Control"], "no-store")
   mgr.close()
+})
+
+test("allow_read cannot lift pairing state or the socket directory", async () => {
+  const { readDenies } = await import("../../src/sandbox.ts")
+  const { shortSocketDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const home = fresh()
+  const env = { HOME: home, XDG_STATE_HOME: join(home, "xdg") }
+  const stateDir = join(home, "xdg", "openboard")
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+  const sock = shortSocketDir()
+  try { mkdirSync(sock, { mode: 0o700 }) } catch { /* already present */ }
+  chmodSync(sock, 0o700)
+  const plan = readDenies(env, [], [join(stateDir, "runtime.json"), join(sock, "pair.sock")])
+  assert.equal(plan.active.includes(stateDir), true)
+  assert.equal(plan.removed.includes(stateDir), false)
+  assert.equal(plan.active.includes(sock), true)
+  assert.equal(plan.removed.includes(sock), false)
+  rmSync(home, { recursive: true, force: true })
 })
