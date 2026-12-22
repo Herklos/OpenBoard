@@ -61,10 +61,13 @@ function needsBreakdown(snapshot: Snapshot, inbox: Inbox): NeedsBreakdown {
 }
 
 export function useShellMeta(): NeedsBreakdown & { needs: number; write: boolean } {
-  const { client, booted, token } = useInstances()
+  const { client, booted, token, active, generation } = useInstances()
   const [meta, setMeta] = useState<NeedsBreakdown>(emptyNeeds)
   const [write, setWrite] = useState(() => readShellWrite() === true)
   useEffect(() => subscribeShellWrite(setWrite), [])
+  useEffect(() => {
+    skippedNeeds.clear()
+  }, [active.id, generation])
   useEffect(() => {
     if (!booted || !token) {
       setMeta(emptyNeeds)
@@ -109,6 +112,6 @@ export function useShellMeta(): NeedsBreakdown & { needs: number; write: boolean
       offLocal()
       skipEars.delete(onSkip)
     }
-  }, [booted, client, token])
+  }, [booted, client, token, generation])
   return { ...meta, needs: meta.badgeCount, write }
 }

@@ -21,6 +21,7 @@ function agentSummaryLine(a: LiveAgent, p: Presence): string {
 
 export function useRailAgents() {
   const { client, booted, token, generation, status } = useInstances()
+  const terminal = status === "revoked" || status === "expired"
   const genRef = useRef(generation)
   genRef.current = generation
   const [seed, setSeed] = useState(FALLBACK_SEED)
@@ -34,7 +35,7 @@ export function useRailAgents() {
     setTeam([])
     setRunner({ on: false, paused: false, busy: 0, max: 1 })
     setToggling(false)
-    if (!booted || !token || status === "revoked" || status === "expired") return
+    if (!booted || !token || terminal) return
     let live = true
     let ctrl: AbortController | null = null
     const load = () => {
@@ -73,7 +74,7 @@ export function useRailAgents() {
       if (ev.type === "changed" || ev.type === "activity" || ev.type === "poll" || ev.type === "reset") load()
     })
     return () => { live = false; off(); ctrl?.abort() }
-  }, [client, booted, token, generation, status])
+  }, [client, booted, token, generation, terminal])
 
   const togglePause = useCallback(async () => {
     if (toggling) return

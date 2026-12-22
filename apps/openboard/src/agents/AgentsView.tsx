@@ -1,5 +1,5 @@
 import { AgentAvatar } from "../team/AgentAvatar"
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Platform, Pressable, ScrollView, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import type { LiveAgent } from "@openboard/api"
@@ -9,6 +9,7 @@ import { useRouteCard } from "../components/use-route-card"
 import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { agentStateLabel, formatAgentElapsed, formatEventOffset, formatFallbackLink, formatLeaseView, isWaiting, partitionAgents, resolveOverrideUntil, untilClock } from "./model"
+import { useInstances } from "../instances/context"
 import { useAgentsData } from "./use-agents-data"
 
 const param = (v: string | string[] | undefined) => Array.isArray(v) ? v[0] ?? "" : v ?? ""
@@ -26,12 +27,20 @@ export function AgentsView() {
   const { theme } = useTheme()
   const router = useRouter()
   const params = useLocalSearchParams()
+  const { generation } = useInstances()
   const data = useAgentsData()
   const [now, setNow] = useState(Date.now())
   const paramSession = param(params.session)
   const focusAgent = param(params.agent)
   const [sessionId, setSessionId] = useState<string | null>(paramSession || null)
   useEffect(() => { setSessionId(paramSession || null) }, [paramSession])
+  const prevGenRef = useRef(generation)
+  useEffect(() => {
+    if (prevGenRef.current === generation) return
+    prevGenRef.current = generation
+    setSessionId(null)
+    if (paramSession || focusAgent) router.setParams({ session: undefined, agent: undefined })
+  }, [generation, paramSession, focusAgent, router])
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
