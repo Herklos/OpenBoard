@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { AccessibilityInfo, Animated, View } from "react-native"
-import { useTheme, useViewport } from "../theme"
+import { useTheme } from "../theme"
 import { AgentAvatar } from "./AgentAvatar"
 import { presenceTone, type Presence } from "./presence"
-import { teamStyles } from "./styles"
 import { avatar, motion } from "./tokens"
 
 export function useReduceMotion(): boolean {
@@ -23,7 +22,13 @@ export function useReduceMotion(): boolean {
  */
 export function PresenceAvatar({ seed, agent, presence, size = avatar.sizes.row, on }: { seed: string; agent: string; presence: Presence; size?: number; on?: string }) {
   const { theme } = useTheme()
-  const s = teamStyles(theme, useViewport()), c = theme.colors
+  const c = theme.colors
+  const s = {
+    badge: { position: "absolute" as const, borderRadius: 99, borderWidth: 2, alignItems: "center" as const, justifyContent: "center" as const },
+    fuse: { height: avatar.fuseHeight, marginTop: 3, borderRadius: 2, backgroundColor: c.surface3, overflow: "hidden" as const },
+    fuseDashes: { flexDirection: "row" as const, gap: 2, marginTop: 3 },
+    fuseDash: { flex: 1, height: avatar.fuseHeight, borderRadius: 2, backgroundColor: c.surface3 },
+  }
   const reduced = useReduceMotion(), pulse = useRef(new Animated.Value(1)).current
   const busy = presence.kind === "working"
   useEffect(() => {

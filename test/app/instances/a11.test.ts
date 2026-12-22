@@ -20,7 +20,9 @@ import {
 import {
   addRemoteInstance,
   createRegistry,
+  loadRegistry,
   removeRemoteInstance,
+  saveRegistry,
   switchActiveInstance,
 } from "../../../apps/openboard/src/instances/registry.ts"
 
@@ -71,8 +73,11 @@ test("canDecide, showsData, nextTryMs, onFailure and statusBadge cover all 8 sta
   assert.equal(nextTryMs(baseMeta({ misses: 4 })), 60_000)
   assert.equal(nextTryMs(baseMeta({ ended: "revoked" })), null)
 
+  assert.equal(onFailure(baseMeta(), 401, "revoked").ended, "revoked")
+  assert.equal(onFailure(baseMeta(), 401, "expired").ended, "expired")
   assert.equal(onFailure(baseMeta(), 401, "device_revoked").ended, "revoked")
   assert.equal(onFailure(baseMeta(), 401, "device_expired").ended, "expired")
+  assert.equal(onFailure(baseMeta(), 403, "scope").scope, "read")
   assert.equal(onFailure(baseMeta(), 403, "scope_read").scope, "read")
   assert.equal(onFailure(baseMeta(), 0).misses, 1)
 })
@@ -104,6 +109,13 @@ test("multi-instance registry adds, switches, and removes remote boards while ke
 
   reg = switchActiveInstance(reg, "local")
   assert.equal(reg.activeId, "local")
+
+  const mem = new Map<string, string>()
+  const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => { mem.set(k, v) } }
+  const endedReg = { ...reg, items: reg.items.map((i) => i.id === "board-mac" ? { ...i, ended: "revoked" as const, status: "revoked" as const } : i) }
+  saveRegistry(endedReg, storage)
+  const reloaded = loadRegistry("http://127.0.0.1:4173", storage)
+  assert.equal(reloaded.items.find((i) => i.id === "board-mac")?.status, "revoked")
 
   reg = switchActiveInstance(reg, "board-mac")
   reg = removeRemoteInstance(reg, "board-mac")

@@ -15,6 +15,8 @@ import {
   createLocalClient,
   createRemoteClient,
   mapStatusFromError,
+  nextTryMs,
+  onFailure,
   stateOf,
   type BoardInstance,
   type InstanceMeta,
@@ -69,11 +71,15 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     [active.kind, active.baseUrl, activeToken],
   )
 
-  const updateActive = useCallback((patch: Partial<BoardInstance>) => {
-    setRegistry((prev) => ({
-      ...prev,
-      items: prev.items.map((item) => item.id === prev.activeId ? { ...item, ...patch } : item),
-    }))
+  const updateActive = useCallback((patch: Partial<BoardInstance>, persist = false) => {
+    setRegistry((prev) => {
+      const next: InstanceRegistry = {
+        ...prev,
+        items: prev.items.map((item) => item.id === prev.activeId ? { ...item, ...patch } : item),
+      }
+      if (persist) saveRegistry(next)
+      return next
+    })
   }, [])
 
   const switchInstance = useCallback((id: string) => {
@@ -129,12 +135,48 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       updateActive({ status: "expired", error: undefined })
       return
     }
+    if (active.kind === "remote" && active.ended) {
+      updateActive({ status: active.ended })
+      return
+    }
     const ctrl = new AbortController()
     let live = true
     let authFailed = false
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
     const apply = (status: InstanceStatus, error?: string) => {
       if (!live) return
       updateActive({ status, ...(error ? { error } : { error: undefined }) })
+    }
+    const recordFailure = (error: unknown) => {
+      if (!live) return
+      const errStatus = error instanceof ApiError ? (error.status ?? 0) : 0
+      const errKind = error instanceof ApiError ? error.kind : undefined
+      const errMsg = error instanceof Error ? error.message : undefined
+      if (active.kind === "local") {
+        apply(mapStatusFromError(error), errMsg)
+        return
+      }
+      let nextDelay: number | null = null
+      setRegistry((prev) => {
+        let changedEnded = false
+        const items = prev.items.map((item) => {
+          if (item.id !== prev.activeId) return item
+          const failed = onFailure(item, errStatus, errKind)
+          const nextStatus = stateOf(failed, localVersionRef.current)
+          nextDelay = nextTryMs(failed)
+          if (failed.ended && failed.ended !== item.ended) changedEnded = true
+          return { ...failed, status: nextStatus, ...(errMsg ? { error: errMsg } : { error: undefined }) }
+        })
+        const next: InstanceRegistry = { ...prev, items }
+        if (changedEnded) saveRegistry(next)
+        return next
+      })
+      if (nextDelay !== null && !retryTimer) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null
+          if (live) setRetryTick((n) => n + 1)
+        }, nextDelay)
+      }
     }
     const stopAuth = (error: unknown) => {
       if (!(error instanceof ApiError)) return false
@@ -162,7 +204,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
             ended: undefined,
           }
           const nextStatus = active.kind === "local" ? "connected" : stateOf(updated, localVersionRef.current)
-          updateActive({ ...updated, status: nextStatus, error: undefined })
+          updateActive({ ...updated, status: nextStatus, error: undefined }, active.kind === "remote")
           return
         }
         apply("connected")
@@ -170,7 +212,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       .catch((error: unknown) => {
         if (!live || authFailed) return
         if (error instanceof ApiError && error.kind === "aborted") return
-        apply(mapStatusFromError(error), error instanceof Error ? error.message : undefined)
+        recordFailure(error)
       })
     void subscribeLive({
       baseUrl: active.baseUrl,
@@ -184,12 +226,13 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       onError: (error) => {
         if (!stopAuth(error)) return
         authFailed = true
-        apply(mapStatusFromError(error), error instanceof Error ? error.message : undefined)
+        recordFailure(error)
         ctrl.abort()
       },
     })
     return () => {
       live = false
+      if (retryTimer) clearTimeout(retryTimer)
       ctrl.abort()
     }
   }, [client, activeToken, active.id, active.baseUrl, active.kind, retryTick, updateActive])

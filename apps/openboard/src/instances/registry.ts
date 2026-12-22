@@ -49,7 +49,7 @@ export function loadRegistry(localBaseUrl = "", storage?: MinimalStorage | null)
     const parsed = JSON.parse(raw) as { activeId?: string; remotes?: InstanceMeta[]; tokens?: Record<string, string> }
     if (!parsed || typeof parsed !== "object") return fallback
     const remotes: BoardInstance[] = Array.isArray(parsed.remotes)
-      ? parsed.remotes.filter((r) => r && typeof r.id === "string" && r.id !== "local").map((r) => ({ ...r, kind: "remote" as const, status: "connecting" as const }))
+      ? parsed.remotes.filter((r) => r && typeof r.id === "string" && r.id !== "local").map((r) => ({ ...r, kind: "remote" as const, status: (r.ended ?? "connecting") as BoardInstance["status"] }))
       : []
     const items = [createLocalInstance(localBaseUrl), ...remotes]
     const tokens = parsed.tokens && typeof parsed.tokens === "object" ? { ...parsed.tokens } : {}

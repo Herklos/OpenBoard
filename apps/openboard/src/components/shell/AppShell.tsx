@@ -202,6 +202,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             {tabRow(false)}
             <div style={endRow}>
               {tools}
+              <GhostBtn label="Home" role="link" pad={compact ? 6 : undefined} color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
               <GhostBtn label="Product" role="link" pad={compact ? 6 : undefined} color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
               <GhostBtn label="Activity" role="link" testID="util-activity" aria-current={tab === "activity" ? "page" : undefined} pad={compact ? 6 : undefined} color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => go("/activity")} />
               <GhostBtn label="Settings" role="link" testID="util-settings" aria-current={tab === "settings" ? "page" : undefined} pad={compact ? 6 : undefined} color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => go("/settings")} />
