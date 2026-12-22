@@ -126,3 +126,39 @@ export function buildLocalNotification(
     body: copy.body,
   }
 }
+
+const CURSOR_STORAGE_KEY = "openboard.notifications.cursors.v1"
+
+function readCursorMap(): Record<string, number> {
+  if (!storageRef) return {}
+  try {
+    const raw = storageRef.getItem(CURSOR_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== "object") return {}
+    const out: Record<string, number> = {}
+    for (const [id, val] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof val === "number" && Number.isSafeInteger(val) && val >= 0) out[id] = val
+    }
+    return out
+  } catch {
+    return {}
+  }
+}
+
+export function getInstanceNotificationCursor(instanceId: string): number {
+  return readCursorMap()[instanceId] ?? 0
+}
+
+export function setInstanceNotificationCursor(instanceId: string, cursor: number): void {
+  if (!storageRef || !Number.isSafeInteger(cursor) || cursor < 0) return
+  const map = readCursorMap()
+  const prev = map[instanceId] ?? 0
+  if (cursor <= prev) return
+  map[instanceId] = cursor
+  try {
+    storageRef.setItem(CURSOR_STORAGE_KEY, JSON.stringify(map))
+  } catch {
+    // Storage quota or unavailable.
+  }
+}

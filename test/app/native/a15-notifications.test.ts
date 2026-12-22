@@ -155,3 +155,40 @@ test("poller queries GET /api/notifications?since=, advances cursor monotonicall
   assert.equal(sent.length, 2)
   assert.equal(badges.at(-1), 0)
 })
+
+test("poller aborts in-flight fetch on stop() and cursor persists monotonically per instance", async () => {
+  const kv = memoryStorage()
+  setNotificationStorage(kv)
+  const { getInstanceNotificationCursor, setInstanceNotificationCursor } = await import("../../../apps/openboard/src/notifications/policy.ts")
+
+  assert.equal(getInstanceNotificationCursor("inst-persist"), 0)
+  setInstanceNotificationCursor("inst-persist", 25)
+  assert.equal(getInstanceNotificationCursor("inst-persist"), 25)
+  setInstanceNotificationCursor("inst-persist", 10)
+  assert.equal(getInstanceNotificationCursor("inst-persist"), 25)
+
+  let aborted = false
+  const client = createApiClient({
+    baseUrl: "https://mac.tail.ts.net",
+    token: "obd_test",
+    fetch: (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          aborted = true
+          reject(new DOMException("Aborted", "AbortError"))
+        })
+      }),
+  })
+  const poller = createNotificationPoller({
+    instanceId: "inst-persist",
+    client,
+    getTier: () => 2,
+    dispatcher: { relayEnabled: false, dispatch: () => {} },
+    initialCursor: getInstanceNotificationCursor("inst-persist"),
+  })
+
+  const pending = poller.pollOnce()
+  poller.stop()
+  await pending
+  assert.equal(aborted, true)
+})

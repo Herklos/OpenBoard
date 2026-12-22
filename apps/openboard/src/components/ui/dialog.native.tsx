@@ -27,7 +27,7 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
 
   const sheetLayout = asSheet ?? isPhone
   const top = placement === "top"
-  const isDrawer = (className || "").split(/s+/).includes("drawer")
+  const isDrawer = (className || "").split(/\s+/).includes("drawer")
   const sheet = dialogStyle(theme, { isPhone: sheetLayout })
   const name = title?.trim() || "Dialog"
   const pad = computeSheetInsets(insets, { sheetLayout, placement, basePadding: 16 })

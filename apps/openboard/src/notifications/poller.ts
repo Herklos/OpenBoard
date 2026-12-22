@@ -17,12 +17,13 @@ export type LocalNotificationDispatcher = {
 
 export type NotificationPollerOptions = {
   instanceId: string
-  boardName?: string
+  boardName?: string | (() => string)
   client: Pick<ApiClient, "getNotifications">
   getTier: () => NotificationTier
   dispatcher: LocalNotificationDispatcher
   intervalMs?: number
   initialCursor?: number
+  onCursorChange?: (cursor: number) => void
 }
 
 export type NotificationPoller = {
@@ -35,10 +36,13 @@ export type NotificationPoller = {
 
 export function createNotificationPoller(options: NotificationPollerOptions): NotificationPoller {
   let cursor = options.initialCursor ?? 0
-  const seen = new Set<number>()
   let timer: ReturnType<typeof setInterval> | null = null
+  let activeController: AbortController | null = null
   let inFlight = false
   let stopped = false
+
+  const resolveBoardName = () =>
+    typeof options.boardName === "function" ? options.boardName() : (options.boardName || "OpenBoard")
 
   const pollOnce = async (): Promise<NotificationsPayload | null> => {
     if (stopped || inFlight) return null
@@ -48,21 +52,30 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
       return null
     }
     inFlight = true
+    const controller = new AbortController()
+    activeController = controller
     try {
-      const payload = await options.client.getNotifications({ since: cursor, tier })
-      if (stopped || payload.error) return null
-      if (typeof payload.cursor === "number" && payload.cursor > cursor) {
-        cursor = payload.cursor
-      }
-      const board = payload.board || options.boardName || "OpenBoard"
+      const prevCursor = cursor
+      const payload = await options.client.getNotifications({ since: prevCursor, tier, signal: controller.signal })
+      if (stopped || controller.signal.aborted || payload.error) return null
+      const board = payload.board || resolveBoardName()
       const items = Array.isArray(payload.items) ? payload.items : []
+      const batchSeen = new Set<number>()
+      let nextCursor = prevCursor
       for (const raw of items) {
         const clean = sanitizeNotificationItem(raw)
-        if (!clean || seen.has(clean.seq)) continue
-        seen.add(clean.seq)
-        if (clean.seq > cursor) cursor = clean.seq
+        if (!clean || clean.seq <= prevCursor || batchSeen.has(clean.seq)) continue
+        batchSeen.add(clean.seq)
+        if (clean.seq > nextCursor) nextCursor = clean.seq
         const event = buildLocalNotification(options.instanceId, board, clean, tier)
         if (event) await options.dispatcher.dispatch(event)
+      }
+      if (typeof payload.cursor === "number" && payload.cursor > nextCursor) {
+        nextCursor = payload.cursor
+      }
+      if (nextCursor > cursor) {
+        cursor = nextCursor
+        options.onCursorChange?.(cursor)
       }
       const badge = typeof payload.counts?.total === "number" ? payload.counts.total : 0
       await options.dispatcher.setBadgeCount?.(badge)
@@ -70,6 +83,7 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
     } catch {
       return null
     } finally {
+      if (activeController === controller) activeController = null
       inFlight = false
     }
   }
@@ -83,6 +97,8 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
     },
     stop: () => {
       stopped = true
+      activeController?.abort()
+      activeController = null
       if (timer) {
         clearInterval(timer)
         timer = null

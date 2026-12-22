@@ -1,8 +1,10 @@
 export {
   PUSH_RELAY_ENABLED,
   buildLocalNotification,
+  getInstanceNotificationCursor,
   getInstanceNotificationTier,
   sanitizeNotificationItem,
+  setInstanceNotificationCursor,
   setInstanceNotificationTier,
   setNotificationStorage,
 } from "./policy"

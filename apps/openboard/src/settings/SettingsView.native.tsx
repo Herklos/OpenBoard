@@ -6,7 +6,6 @@ import { Card, Pill } from "../components/ui"
 import { statusBadge } from "../instances/store"
 import { useInstances } from "../instances/context"
 import { triggerHaptic } from "../native/haptics"
-import { mergeSafeAreaPadding } from "../native/safe-area"
 import { MIN_TOUCH_TARGET } from "../native/touch-target"
 import { useInstanceNotificationTier, type NotificationTier } from "../notifications"
 import { useTheme, type SchemePreference } from "../theme"
@@ -59,7 +58,7 @@ export function SettingsView() {
   )
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
-      <ScrollView ref={scrollRef} contentContainerStyle={{ ...mergeSafeAreaPadding(insets, { top: theme.space[4], bottom: theme.space[4], horizontal: theme.space[4] }), gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
+      <ScrollView ref={scrollRef} contentContainerStyle={{ paddingTop: theme.space[4], paddingBottom: theme.space[4], paddingLeft: theme.space[4] + insets.left, paddingRight: theme.space[4] + insets.right, gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
         <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Settings</Text>
         {data.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
 
