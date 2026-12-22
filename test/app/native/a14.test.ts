@@ -166,3 +166,14 @@ test("pairing routes never import hash tokens and encoded token keys are refused
   assert.ok(!saved.includes("secret") && !saved.includes("secret2"))
   assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP + "&%74oken=x"), null)
 })
+
+test("pair links reject malformed fields and code_used maps to used", async () => {
+  const { mapPairError } = await import("../../../apps/openboard/src/instances/pair-flow.ts")
+  const { ApiError } = await import("@openboard/api")
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2XZZ&fp=" + FP), null)
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP.slice(0, 62) + "zz"), null)
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP + ":"), null)
+  const err = Object.assign(new Error("code_used"), { name: "ApiError", status: 409 })
+  assert.equal(mapPairError(err), "used")
+  void ApiError
+})

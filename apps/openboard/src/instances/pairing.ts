@@ -66,8 +66,11 @@ export function parsePairLink(input: string): PairLink | null {
   }))
   if (hasForbiddenPairParam(p.keys())) return null
   const host = (p.get("h") ?? "").trim()
-  const code = formatCode(p.get("c") ?? "").replace("-", "")
-  const fingerprint = normalizeFingerprint(p.get("fp"))
+  const rawCode = (p.get("c") ?? "").trim().replace("-", "").toUpperCase()
+  const rawFp = (p.get("fp") ?? "").trim()
+  if (rawCode.length !== CODE_LENGTH || ![...rawCode].every((ch) => ALPHABET.includes(ch)) || !/^[0-9a-f]{64}$/i.test(rawFp)) return null
+  const code = formatCode(rawCode).replace("-", "")
+  const fingerprint = normalizeFingerprint(rawFp)
   if (!isValidPairHost(host) || code.length !== CODE_LENGTH || fingerprint.length !== 64) return null
   return { host, code, fingerprint }
 }
