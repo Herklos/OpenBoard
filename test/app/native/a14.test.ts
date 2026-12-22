@@ -149,3 +149,20 @@ test("native removal of the active remote selects a remaining remote", async () 
   const reg = { ...base, activeId: "a", items: [...base.items, r("a"), r("b")] }
   assert.equal(forNative(removeRemoteInstance(reg, "a"), true).activeId, "b")
 })
+
+test("pairing routes never import hash tokens and encoded token keys are refused", async () => {
+  const { bootWebSession, scrubLocationHash } = await import("../../../apps/openboard/src/auth/hash-boot.ts")
+  const saved: string[] = []
+  const boot = bootWebSession({
+    location: { pathname: "/pair/", search: "", hash: "#t=secret" },
+    history: { replaceState: () => {} },
+    storage: { getItem: () => null, setItem: (_k, v) => { saved.push(v) } },
+  })
+  assert.equal(boot.token, "")
+  const g = globalThis as { window?: unknown }
+  const prev = g.window
+  g.window = { location: { pathname: "/pair", search: "", hash: "#t=secret2" }, history: { state: null, replaceState: () => {} }, sessionStorage: { getItem: () => null, setItem: (_k: string, v: string) => { saved.push(v) }, removeItem: () => {} } }
+  try { scrubLocationHash() } finally { g.window = prev }
+  assert.ok(!saved.includes("secret") && !saved.includes("secret2"))
+  assert.equal(parsePairLink("openboard://pair?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP + "&%74oken=x"), null)
+})

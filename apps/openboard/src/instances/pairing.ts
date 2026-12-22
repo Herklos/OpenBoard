@@ -62,7 +62,7 @@ export function parsePairLink(input: string): PairLink | null {
   if (!q) return null
   const p = new Map(q.split("&").map((kv) => {
     const at = kv.indexOf("=")
-    return at < 0 ? [kv, ""] as const : [kv.slice(0, at), safeDecode(kv.slice(at + 1))] as const
+    return at < 0 ? [safeDecode(kv), ""] as const : [safeDecode(kv.slice(0, at)), safeDecode(kv.slice(at + 1))] as const
   }))
   if (hasForbiddenPairParam(p.keys())) return null
   const host = (p.get("h") ?? "").trim()
