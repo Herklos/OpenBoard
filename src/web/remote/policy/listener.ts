@@ -1,4 +1,5 @@
-import { chmodSync, closeSync, lstatSync, openSync, realpathSync, renameSync, statSync, unlinkSync } from "node:fs"
+import { randomUUID } from "node:crypto"
+import { chmodSync, closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from "node:fs"
 import { createConnection } from "node:net"
 import { dirname, resolve } from "node:path"
 import type { Server } from "node:http"
@@ -11,6 +12,7 @@ export type BoundWebListener = {
 }
 
 type SocketIdentity = { path: string; dev: number; ino: number }
+type LockIdentity = { dev: number; ino: number }
 
 function owned(uid: number): boolean {
   const self = process.getuid?.()
@@ -83,21 +85,72 @@ async function unlinkOwnedSocket(path: string): Promise<void> {
   unlinkSync(path)
 }
 
-async function withSocketBindLock<T>(resolved: string, body: () => Promise<T>): Promise<T> {
-  const lock = `${resolved}.lock`
+function sameLockFile(path: string, id: LockIdentity): boolean {
+  let cur
+  try { cur = lstatSync(path) }
+  catch { return false }
+  return !cur.isSymbolicLink() && cur.isFile() && cur.dev === id.dev && cur.ino === id.ino
+}
+
+function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM" }
+}
+
+function lockIsStale(lockPath: string, st: { mtimeMs: number }): boolean {
+  if (Date.now() - st.mtimeMs > 5000) return true
+  try {
+    const pid = Number(readFileSync(lockPath, "utf8").split("\n")[0])
+    return Number.isSafeInteger(pid) && pid > 0 && !pidAlive(pid)
+  } catch { return false }
+}
+
+function tryRecoverStaleLock(lockPath: string): boolean {
+  let st
+  try { st = lstatSync(lockPath) }
+  catch { return false }
+  if (st.isSymbolicLink() || !st.isFile()) return false
+  const stale = { dev: st.dev, ino: st.ino }
+  if (!lockIsStale(lockPath, st)) return false
+  const recover = `${lockPath}.recover`
+  let fd: number
+  try { fd = openSync(recover, "wx", 0o600) }
+  catch { return false }
+  try {
+    if (!sameLockFile(lockPath, stale)) return false
+    unlinkSync(lockPath)
+    return true
+  } catch { return false }
+  finally {
+    try { closeSync(fd) } catch { /* closed */ }
+    try { unlinkSync(recover) } catch { /* gone */ }
+  }
+}
+
+/** Exclusive bind lock with ownership-aware release and race-free stale recovery. */
+export async function withSocketBindLock<T>(resolved: string, body: () => Promise<T>): Promise<T> {
+  const lockPath = `${resolved}.lock`
   const deadline = Date.now() + 2000
   for (;;) {
     let fd: number | undefined
+    let id: LockIdentity | undefined
     try {
-      fd = openSync(lock, "wx", 0o600)
+      fd = openSync(lockPath, "wx", 0o600)
+      const st = fstatSync(fd)
+      id = { dev: st.dev, ino: st.ino }
+      writeSync(fd, `${process.pid}\n${randomUUID()}\n`)
       try { return await body() }
       finally {
         try { closeSync(fd) } catch { /* closed */ }
-        try { unlinkSync(lock) } catch { /* gone */ }
+        fd = undefined
+        if (id && sameLockFile(lockPath, id)) {
+          try { unlinkSync(lockPath) } catch { /* gone */ }
+        }
       }
     } catch (error) {
+      if (fd !== undefined) try { closeSync(fd) } catch { /* closed */ }
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-      try { if (Date.now() - statSync(lock).mtimeMs > 5000) unlinkSync(lock) } catch { /* raced */ }
+      tryRecoverStaleLock(lockPath)
       if (Date.now() > deadline) throw error
       await new Promise((r) => setTimeout(r, 5))
     }

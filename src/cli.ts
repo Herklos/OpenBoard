@@ -790,6 +790,7 @@ function parseWebFlags(rest: string[], flag: (n: string) => boolean, value: (n: 
   const socketPath = value("--socket")
   if (socketPath !== undefined && (flag("--allow-lan") || rest.includes("--port") || rest.includes("--host")))
     throw new InitError("usage", "--socket cannot be combined with --port, --host, or --allow-lan.\n\n" + HELP)
+  if (socketPath && flag("--open")) throw new InitError("usage", "--socket and --open cannot be combined.\n\n" + HELP)
   const portText = value("--port")
   if (portText !== undefined && !/^\d+$/.test(portText)) throw new InitError("usage", `Port must be an integer.\n\n${HELP}`)
   const port = portText === undefined ? 0 : Number(portText)

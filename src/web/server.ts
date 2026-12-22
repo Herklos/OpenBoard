@@ -505,7 +505,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const decisionCtx = () => ({ json, empty, getRemote, write, boundPort, listenHost: host, proxyToken, unixSocket })
   const writeChecks = (req: IncomingMessage, res: ServerResponse, allowDeviceDecision = false) => authorizeWrite(req, res, writeCtx(allowDeviceDecision))
   const writeLimiter = createWriteLimiter(ACTION_LIMIT, ACTION_WINDOW_MS)
-  const acceptWrite = (res: ServerResponse, auth: AuthContext = { kind: "web" }): boolean => writeLimiter.accept(auth) ? true : (empty(res, 429), false)
+  const acceptWrite = (res: ServerResponse, auth: AuthContext = { kind: "web" }): boolean => !!writeLimiter.accept(auth) || (empty(res, 429), false)
   const chatView = (now: Date, writable = write) => {
     const waiting = waitingItems(boardDir)
     const overlay = inboxOverlay(boardDir, now)
@@ -582,23 +582,22 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const keepBase = payload.action === "context_edit" || payload.action === "context_save"
     const cardBase = keepBase ? undefined : baseVersion
     if (!keepBase) delete payload.baseVersion
-    if (!acceptWrite(res, auth)) return
+    const refund = writeLimiter.accept(auth)
+    if (!refund) return empty(res, 429)
     const meta = { ...(typeof clickId === "string" ? { click: clickId } : {}), ...(typeof cardBase === "number" ? { baseVersion: cardBase } : {}) }
     const clickKey = typeof clickId === "string" && auth.kind === "device" ? `d:${auth.device.id}:${clickId}` : clickId
     if (typeof clickKey === "string") {
-      const prior = clicks.take(clickKey)
-      if (prior) {
+      let prior = clicks.take(clickKey)
+      while (prior) {
         const done = await prior
-        if (done.status === 401 || done.status === 403) writeLimiter.refund(auth)
+        const live = writeChecks(req, res, !isChat)
+        if (!live || (!isChat && !checkDeviceActionPolicy(req, res, live, payload, decisionCtx()))) { refund(); return }
+        if (done.status === 401 || done.status === 403) { prior = clicks.take(clickKey); continue }
         if (done.empty) return empty(res, done.status)
         return json(res, done.status, done.body)
       }
       let settled = false
-      clickReplies.set(res, (done) => {
-        if (settled) return
-        settled = true
-        clicks.finish(clickKey, done)
-      })
+      clickReplies.set(res, (done) => { if (!settled) { settled = true; clicks.finish(clickKey, done) } })
     }
     {
       const guard = Board.openReadOnly(logPath, config)
@@ -608,8 +607,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       } finally { guard.close() }
     }
     const auth2 = writeChecks(req, res, !isChat)
-    if (!auth2) { writeLimiter.refund(auth); return }
-    if (!isChat && !checkDeviceActionPolicy(req, res, auth2, payload, decisionCtx())) { writeLimiter.refund(auth); return }
+    if (!auth2) { refund(); return }
+    if (!isChat && !checkDeviceActionPolicy(req, res, auth2, payload, decisionCtx())) { refund(); return }
     if (isChat) {
       if (Object.keys(payload).length !== 1 || !isChatText(payload.text)) return json(res, 400, { error: "invalid" })
       const queued = deposit(boardDir, "chat", { text: payload.text }, undefined, new Date(), "web")
@@ -621,22 +620,22 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (error instanceof LockHeld) return json(res, 409, { error: "already_queued" })
       throw error
     }
-    const recheck = () => { const live = writeChecks(req, res, !isChat); if (!live || (!isChat && !checkDeviceActionPolicy(req, res, live, payload, decisionCtx()))) { writeLimiter.refund(auth); return false } return true }
-    try { return await queueAction(req, res, auth, payload, meta, recheck) }
+    const recheck = () => { const live = writeChecks(req, res, !isChat); if (!live || (!isChat && !checkDeviceActionPolicy(req, res, live, payload, decisionCtx()))) { refund(); return false } return true }
+    try { return await queueAction(req, res, auth, payload, meta, recheck, refund) }
     finally {
       lock.release()
       if (!res.headersSent) clickReplies.get(res)?.({ status: 500, empty: true })
       clickReplies.delete(res)
     }
   }
-  const publishDeposit = async (req: IncomingMessage, res: ServerResponse, auth: AuthContext, payload: Record<string, unknown>, recheck: () => boolean, run: () => void) => {
+  const publishDeposit = async (req: IncomingMessage, res: ServerResponse, auth: AuthContext, payload: Record<string, unknown>, recheck: () => boolean, run: () => void, refund: () => void) => {
     const raw = typeof req.headers.authorization === "string" && req.headers.authorization.startsWith("Bearer obd_") ? req.headers.authorization.slice(7) : undefined
     if (auth.kind !== "device" || !raw) { if (!recheck()) return; run(); return }
     let deposited = false
     await commitDeviceDeposit(root, options.stateDir, raw, res, json, empty, () => checkDeviceActionPolicy(req, res, auth, payload, decisionCtx()), () => { deposited = true; run() })
-    if (!deposited) writeLimiter.refund(auth)
+    if (!deposited) refund()
   }
-  const queueChoice = async (req: IncomingMessage, res: ServerResponse, auth: AuthContext, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }, recheck: () => boolean) => {
+  const queueChoice = async (req: IncomingMessage, res: ServerResponse, auth: AuthContext, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }, recheck: () => boolean, refund: () => void) => {
     const { id, option, hash, note } = payload
     if (typeof id !== "string" || typeof option !== "string" || typeof hash !== "string" ||
       (note !== undefined && typeof note !== "string")) return json(res, 400, { error: "invalid" })
@@ -668,14 +667,14 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const [lead] = members.map((member) => deposit(boardDir, choice.action,
           { id: member.id, note: choice.note, choice: true }, decisionSeen(member), now, "web", undefined, meta.click || meta.baseVersion !== undefined ? meta : undefined))
         json(res, 202, { queued: lead!.name, requestId: lead!.item.id })
-      })
+      }, refund)
     } catch (error) {
       if (!(error instanceof BoardError)) throw error
       const status = error.code === "not_found" ? 404 : error.code === "stale_approval" || error.code === "not_requeueable" ? 409 : 400
       return json(res, status, { error: error.code, message: error.message })
     } finally { board.close() }
   }
-  const queueAction = async (req: IncomingMessage, res: ServerResponse, auth: AuthContext, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }, recheck: () => boolean) => {
+  const queueAction = async (req: IncomingMessage, res: ServerResponse, auth: AuthContext, payload: Record<string, unknown>, meta: { click?: string; baseVersion?: number }, recheck: () => boolean, refund: () => void) => {
     const { action: name, proposalId, via, ...fields } = payload
     if (name === "proposal_reject") {
       if (via !== "web" || typeof proposalId !== "string" || Object.keys(fields).length !== 0) return json(res, 400, { error: "invalid" })
@@ -696,7 +695,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (stored.action !== name || !isDeepStrictEqual(stored.fields, fields)) return json(res, 409, { error: "proposal_mismatch" })
       proposal = stored
     }
-    if (name === "choose" && !proposal) return queueChoice(req, res, auth, payload, meta, recheck)
+    if (name === "choose" && !proposal) return queueChoice(req, res, auth, payload, meta, recheck, refund)
     const action = actionFrom(payload)
     if ("error" in action) return json(res, 400, { error: action.error, ...(action.message ? { message: action.message } : {}), ...(action.field ? { field: action.field } : {}) })
     const target = actionCardId(logPath, config, action.action, action.args)
@@ -776,7 +775,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     return await publishDeposit(req, res, auth, payload, recheck, () => {
       const queued = deposit(boardDir, action.action, args, seen, new Date(), "web", proposal?.id, meta.click || meta.baseVersion !== undefined ? meta : undefined)
       json(res, 202, { queued: queued.name, requestId: queued.item.id, ...(warning ? { warning } : {}) })
-    })
+    }, refund)
   }
 
   const handleCancel = (req: IncomingMessage, res: ServerResponse, requestId: string) => {

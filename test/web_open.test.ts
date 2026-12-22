@@ -21,6 +21,9 @@ test("openboard web --open is documented and accepted", () => {
   const upOpen = p.cli(["up", "--open", "--no-opencode"])
   assert.equal(upOpen.code, 1)
   assert.match(upOpen.out, /Unknown flag --open/)
+  const sockOpen = p.cli(["web", "--socket", "/tmp/ob.sock", "--open"])
+  assert.equal(sockOpen.code, 1)
+  assert.match(sockOpen.out, /--socket and --open cannot be combined/)
 })
 
 test("startWeb --open calls the injectable opener with the fragment URL", async () => {

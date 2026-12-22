@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync, writeSync } from "node:fs"
 import { createServer, request as httpRequest, request as unixRequest } from "node:http"
 import { createServer as createHttps, request as httpsRequest } from "node:https"
 import { createConnection, createServer as createNetServer } from "node:net"
@@ -12,6 +12,7 @@ import { pendingHash } from "../../src/inbox.ts"
 import { Board, stepLabel } from "../../src/store.ts"
 import { addDevice, parseDeviceStore } from "../../src/web/remote/devices.ts"
 import { bindWebListener } from "../../src/web/remote/policy/http.ts"
+import { withSocketBindLock } from "../../src/web/remote/policy/listener.ts"
 import { readPrivateFile, withStateLockAsync, writePrivateFileAtomic } from "../../src/web/remote/state.ts"
 import { startWeb } from "../../src/web/server.ts"
 import { ROOT, shellLeaseRegistry, tmpProject } from "../helpers.ts"
@@ -220,6 +221,46 @@ test("concurrent bindWebListener recovery keeps exactly one live socket", async 
   await winner.close(winnerServer)
   winner.cleanup()
   a.close(); b.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test("stale unix bind lock recovery is ownership-aware across concurrent callers", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-lock-")); chmodSync(dir, 0o700)
+  const path = join(dir, "web.sock")
+  const lock = `${path}.lock`
+  writeFileSync(lock, "999999999\nstale-token\n", { mode: 0o600 })
+  const past = new Date(Date.now() - 60_000)
+  utimesSync(lock, past, past)
+  let releaseFirst!: () => void
+  const held = new Promise<void>((resolve) => { releaseFirst = resolve })
+  let signalReady!: () => void
+  const firstReady = new Promise<void>((resolve) => { signalReady = resolve })
+  const first = withSocketBindLock(path, async () => {
+    signalReady()
+    await held
+    return "a"
+  })
+  await firstReady
+  const original = lstatSync(lock)
+  unlinkSync(lock)
+  const fd = openSync(lock, "wx", 0o600)
+  writeSync(fd, `${process.pid}\nsuccessor\n`)
+  closeSync(fd)
+  const successor = lstatSync(lock)
+  assert.notEqual(successor.ino, original.ino)
+  releaseFirst()
+  assert.equal(await first, "a")
+  assert.equal(existsSync(lock), true)
+  assert.equal(lstatSync(lock).ino, successor.ino)
+  unlinkSync(lock)
+  writeFileSync(lock, "999999999\nstale-token\n", { mode: 0o600 })
+  utimesSync(lock, past, past)
+  const settled = await Promise.allSettled([
+    withSocketBindLock(path, async () => { await new Promise((r) => setTimeout(r, 30)); return "x" }),
+    withSocketBindLock(path, async () => { await new Promise((r) => setTimeout(r, 30)); return "y" }),
+  ])
+  assert.equal(settled.filter((item) => item.status === "fulfilled").length, 2)
+  assert.equal(existsSync(lock), false)
   rmSync(dir, { recursive: true, force: true })
 })
 

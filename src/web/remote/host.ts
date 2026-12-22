@@ -227,7 +227,8 @@ function proxyAuthed(headers: IncomingMessage["headers"], proxyToken: string | u
   return timingSafeEqual(createHash("sha256").update(proxyToken).digest(), createHash("sha256").update(raw).digest())
 }
 
-function isBareLoopbackHost(value: string): boolean {
+/** Port-independent loopback authority: localhost, 127.0.0.0/8, or ::1. */
+export function isLoopbackAuthority(value: string): boolean {
   const parsed = parseHostToken(value, false)
   if (!parsed || parsed.wildcard) return false
   if (parsed.host === "localhost") return true
@@ -242,8 +243,8 @@ function sameAuthority(a: string, b: string): boolean {
   return left.host === right.host && left.ipv6 === right.ipv6 && left.port === right.port
 }
 
-function remoteAuthority(value: string, remoteHosts: readonly string[], bound: number, bindHost: string): boolean {
-  return matchesRemoteHost(value, remoteHosts) && !isLoopbackHost(value, bound, bindHost) && !isBareLoopbackHost(value)
+function remoteAuthority(value: string, remoteHosts: readonly string[]): boolean {
+  return matchesRemoteHost(value, remoteHosts) && !isLoopbackAuthority(value)
 }
 
 /** Verified public authority for Tailscale Serve / proxy Origin and transport checks. */
@@ -259,19 +260,19 @@ export function requestAuthority(
   const forwarded = forwardedAuthorities(headers)
   if (!forwarded) return
   if (unixSocket && remoteHosts.length > 0) {
-    if (isBareLoopbackHost(host) || isLoopbackHost(host, bound, bindHost)) {
-      if (!forwarded.length || !forwarded.every((value) => remoteAuthority(value, remoteHosts, bound, bindHost))) return
+    if (isLoopbackAuthority(host) || isLoopbackHost(host, bound, bindHost)) {
+      if (!forwarded.length || !forwarded.every((value) => remoteAuthority(value, remoteHosts))) return
       const first = forwarded[0]!
       if (!forwarded.every((value) => sameAuthority(value, first))) return
       return first
     }
-    if (!remoteAuthority(host, remoteHosts, bound, bindHost)) return
-    if (forwarded.length && !forwarded.every((value) => remoteAuthority(value, remoteHosts, bound, bindHost))) return
+    if (!remoteAuthority(host, remoteHosts)) return
+    if (forwarded.length && !forwarded.every((value) => remoteAuthority(value, remoteHosts))) return
     return host
   }
   if (remoteHosts.length > 0) {
-    if (!remoteAuthority(host, remoteHosts, bound, bindHost)) return
-    if (!forwarded.every((value) => matchesRemoteHost(value, remoteHosts) && !isLoopbackHost(value, bound, bindHost))) return
+    if (!remoteAuthority(host, remoteHosts)) return
+    if (!forwarded.every((value) => remoteAuthority(value, remoteHosts))) return
     return host
   }
   return isLoopbackHost(host, bound, bindHost) ? host : undefined

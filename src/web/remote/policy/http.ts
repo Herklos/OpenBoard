@@ -114,16 +114,17 @@ export function checkDeviceActionPolicy(req: IncomingMessage, res: ServerRespons
   return true
 }
 
+type WriteCharge = { at: number }
+
 export function createWriteLimiter(limit: number, windowMs: number, maxDevices = 256) {
-  const owner: number[] = []
-  const devices = new Map<string, number[]>()
-  const prune = (stamps: number[], now: number) => {
-    while (stamps.length && now - stamps[0]! >= windowMs) stamps.shift()
+  const owner: WriteCharge[] = []
+  const devices = new Map<string, WriteCharge[]>()
+  const prune = (stamps: WriteCharge[], now: number) => {
+    while (stamps.length && now - stamps[0]!.at >= windowMs) stamps.shift()
   }
-  const bucket = (auth: AuthContext): number[] | undefined => auth.kind === "web" ? owner : devices.get(auth.device.id)
   return {
-    accept(auth: AuthContext, now = Date.now()): boolean {
-      let stamps: number[]
+    accept(auth: AuthContext, now = Date.now()): (() => void) | false {
+      let stamps: WriteCharge[]
       if (auth.kind === "web") stamps = owner
       else {
         const found = devices.get(auth.device.id)
@@ -140,12 +141,15 @@ export function createWriteLimiter(limit: number, windowMs: number, maxDevices =
       }
       prune(stamps, now)
       if (stamps.length >= limit) return false
-      stamps.push(now)
-      return true
-    },
-    refund(auth: AuthContext): void {
-      const stamps = bucket(auth)
-      if (stamps?.length) stamps.pop()
+      const entry: WriteCharge = { at: now }
+      stamps.push(entry)
+      let done = false
+      return () => {
+        if (done) return
+        done = true
+        const i = stamps.indexOf(entry)
+        if (i >= 0) stamps.splice(i, 1)
+      }
     },
   }
 }

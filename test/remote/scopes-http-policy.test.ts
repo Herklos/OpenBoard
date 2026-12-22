@@ -13,6 +13,7 @@ import { Board, stepLabel } from "../../src/store.ts"
 import { parseRemote } from "../../src/web/remote/config.ts"
 import { addDevice, parseDeviceStore } from "../../src/web/remote/devices.ts"
 import { isSecureDecisionTransport } from "../../src/web/remote/host.ts"
+import { createWriteLimiter } from "../../src/web/remote/policy/http.ts"
 import { readPrivateFile, withStateLockAsync, writePrivateFileAtomic } from "../../src/web/remote/state.ts"
 import { startWeb } from "../../src/web/server.ts"
 import { shellLeaseRegistry, tmpProject } from "../helpers.ts"
@@ -148,7 +149,7 @@ test("isSecureDecisionTransport trusts TLS and a proxied loopback Tailscale http
   assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "http, https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
   assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "https", forwarded: "proto=http", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
   for (const loop of ["127.0.0.1", "localhost"]) {
-    const headers = { host: TS_HOST, "x-forwarded-host": loop, forwarded: `host=${loop}`, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }
+    const headers = { host: TS_HOST, "x-forwarded-host": loop, forwarded: `host=${loop};proto=https;for=100.64.0.1`, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }
     assert.equal(isSecureDecisionTransport({ headers, socket: { remoteAddress: "127.0.0.1" } } as IncomingMessage, [TS_HOST, loop], 0, "127.0.0.1", PROXY), false)
   }
 })
@@ -461,6 +462,19 @@ test("a late http_read_only denial does not retain a device write quota charge",
   } finally { await web.done() }
 })
 
+test("createWriteLimiter refund removes only that reservation", () => {
+  const limiter = createWriteLimiter(10, 60_000)
+  const auth = { kind: "web" as const }
+  const r1 = limiter.accept(auth, 1000)
+  const r2 = limiter.accept(auth, 2000)
+  assert.ok(r1)
+  assert.ok(r2)
+  r1()
+  r1()
+  for (let i = 0; i < 9; i++) assert.ok(limiter.accept(auth, 3000 + i))
+  assert.equal(limiter.accept(auth, 4000), false)
+})
+
 test("concurrent same clickId late denials refund and do not poison replay", async () => {
   const web = await setup(remoteBlock(["allow_http_decisions: true"]))
   try {
@@ -484,6 +498,7 @@ test("concurrent same clickId late denials refund and do not poison replay", asy
     while (!existsSync(inboxLock) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10))
     assert.equal(existsSync(inboxLock), true)
     const second = send(web.port, "POST", "/api/action", dev.token, body)
+    await new Promise((r) => setTimeout(r, 40))
     const cfg = join(web.dir, ".board", "config.yaml")
     writeFileSync(cfg, readFileSync(cfg, "utf8").replace("allow_http_decisions: true", "allow_http_decisions: false"))
     release()
@@ -494,6 +509,19 @@ test("concurrent same clickId late denials refund and do not poison replay", asy
     assertQueued(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen, clickId: "click-deny-01" }))
     for (let i = 0; i < 29; i++) assert.notEqual((await send(web.port, "POST", "/api/action", dev.token, { action: "approve" })).status, 429)
     assert.equal((await send(web.port, "POST", "/api/action", dev.token, { action: "approve" })).status, 429)
+  } finally { await web.done() }
+})
+
+test("plain-HTTP click replay cannot inherit a prior success after policy tightens", async () => {
+  const web = await setup(remoteBlock(["allow_http_decisions: true"]))
+  try {
+    const card = web.cards.approve
+    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir: web.stateDir })
+    const body = { action: "approve", id: card.id, seen: card.seen, clickId: "click-ok-01" }
+    assertQueued(await send(web.port, "POST", "/api/action", dev.token, body))
+    const cfg = join(web.dir, ".board", "config.yaml")
+    writeFileSync(cfg, readFileSync(cfg, "utf8").replace("allow_http_decisions: true", "allow_http_decisions: false"))
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, body), "http_read_only")
   } finally { await web.done() }
 })
 
