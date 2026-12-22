@@ -196,7 +196,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <header className="shell bar" style={barStyle}>
         <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={compact || phone} />
         <button type="button" className="brand" aria-label="OpenBoard" onClick={() => go("/board")}>OpenBoard</button>
-        {phone ? <div style={endRow}>{tools}{statusPill}</div> : (
+        {phone ? <div style={endRow}>{tools}<InstanceSwitcher compact iconOnly /></div> : (
           <>
             <InstanceSwitcher compact={compact} />
             {tabRow(false)}
