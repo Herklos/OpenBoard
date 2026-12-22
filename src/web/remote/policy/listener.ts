@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, realpathSync, renameSync, unlinkSync } from "node:fs"
+import { chmodSync, closeSync, lstatSync, openSync, realpathSync, renameSync, statSync, unlinkSync } from "node:fs"
 import { createConnection } from "node:net"
 import { dirname, resolve } from "node:path"
 import type { Server } from "node:http"
@@ -77,8 +77,31 @@ async function unlinkOwnedSocket(path: string): Promise<void> {
   if (st.isSymbolicLink()) throw new Error(`Refusing to replace a symlinked Unix socket path: ${path}`)
   if (!st.isSocket()) throw new Error(`Refusing to unlink a non-socket path for the web listener: ${path}`)
   if (!owned(st.uid)) throw new Error(`Refusing to unlink a Unix socket owned by another user: ${path}`)
+  const probed = { path, dev: st.dev, ino: st.ino }
   if (await probeActiveSocket(path)) throw new Error(`Refusing to replace an active Unix socket: ${path}`)
+  if (!sameIdentity(path, probed)) throw new Error(`Refusing to unlink a Unix socket that changed during probe: ${path}`)
   unlinkSync(path)
+}
+
+async function withSocketBindLock<T>(resolved: string, body: () => Promise<T>): Promise<T> {
+  const lock = `${resolved}.lock`
+  const deadline = Date.now() + 2000
+  for (;;) {
+    let fd: number | undefined
+    try {
+      fd = openSync(lock, "wx", 0o600)
+      try { return await body() }
+      finally {
+        try { closeSync(fd) } catch { /* closed */ }
+        try { unlinkSync(lock) } catch { /* gone */ }
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
+      try { if (Date.now() - statSync(lock).mtimeMs > 5000) unlinkSync(lock) } catch { /* raced */ }
+      if (Date.now() > deadline) throw error
+      await new Promise((r) => setTimeout(r, 5))
+    }
+  }
 }
 
 function sameIdentity(path: string, identity: SocketIdentity): boolean {
@@ -128,32 +151,34 @@ export async function bindWebListener(server: Server, opts: { port: number; host
   }
   const resolved = resolveSocketPath(raw)
   assertPrivateParent(dirname(resolved))
-  await unlinkOwnedSocket(resolved)
-  const prev = process.umask(0o177)
-  try {
-    await new Promise<void>((resolveListen, reject) => {
-      server.once("error", reject)
-      server.listen(resolved, () => resolveListen())
-    })
-  } finally { process.umask(prev) }
-  chmodSync(resolved, 0o600)
-  const st = lstatSync(resolved)
-  if (st.isSymbolicLink()) throw new Error(`Bound Unix socket must not be a symlink: ${resolved}`)
-  if (!st.isSocket()) throw new Error(`Bound path is not a Unix socket: ${resolved}`)
-  if (!owned(st.uid)) throw new Error(`Bound Unix socket must be owned by the current user: ${resolved}`)
-  if ((st.mode & 0o077) !== 0) throw new Error(`Bound Unix socket must be private: ${resolved}`)
-  const identity = { path: resolved, dev: st.dev, ino: st.ino }
-  return {
-    unixSocket: true,
-    path: resolved,
-    cleanup() {
-      let cur
-      try { cur = lstatSync(identity.path) }
-      catch { return }
-      if (cur.isSymbolicLink() || !cur.isSocket() || !owned(cur.uid)) return
-      if (cur.dev !== identity.dev || cur.ino !== identity.ino) return
-      try { unlinkSync(identity.path) } catch { /* gone */ }
-    },
-    close: (listening) => closeUnixServer(listening, identity),
-  }
+  return withSocketBindLock(resolved, async () => {
+    await unlinkOwnedSocket(resolved)
+    const prev = process.umask(0o177)
+    try {
+      await new Promise<void>((resolveListen, reject) => {
+        server.once("error", reject)
+        server.listen(resolved, () => resolveListen())
+      })
+    } finally { process.umask(prev) }
+    chmodSync(resolved, 0o600)
+    const st = lstatSync(resolved)
+    if (st.isSymbolicLink()) throw new Error(`Bound Unix socket must not be a symlink: ${resolved}`)
+    if (!st.isSocket()) throw new Error(`Bound path is not a Unix socket: ${resolved}`)
+    if (!owned(st.uid)) throw new Error(`Bound Unix socket must be owned by the current user: ${resolved}`)
+    if ((st.mode & 0o077) !== 0) throw new Error(`Bound Unix socket must be private: ${resolved}`)
+    const identity = { path: resolved, dev: st.dev, ino: st.ino }
+    return {
+      unixSocket: true,
+      path: resolved,
+      cleanup() {
+        let cur
+        try { cur = lstatSync(identity.path) }
+        catch { return }
+        if (cur.isSymbolicLink() || !cur.isSocket() || !owned(cur.uid)) return
+        if (cur.dev !== identity.dev || cur.ino !== identity.ino) return
+        try { unlinkSync(identity.path) } catch { /* gone */ }
+      },
+      close: (listening) => closeUnixServer(listening, identity),
+    }
+  })
 }

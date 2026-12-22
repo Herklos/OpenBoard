@@ -573,6 +573,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     let parsed: unknown
     try { parsed = JSON.parse(raw.toString("utf8")) } catch { return json(res, 400, { error: "invalid" }) }
     const payload = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+    if (!isChat && !checkDeviceActionPolicy(req, res, auth, payload, decisionCtx())) return
     const clickId = readClick(payload.clickId)
     if (clickId === false) return json(res, 400, { error: "invalid" })
     const baseVersion = readBase(payload.baseVersion)
@@ -581,7 +582,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const keepBase = payload.action === "context_edit" || payload.action === "context_save"
     const cardBase = keepBase ? undefined : baseVersion
     if (!keepBase) delete payload.baseVersion
-    if (!isChat && !checkDeviceActionPolicy(req, res, auth, payload, decisionCtx())) return
     if (!acceptWrite(res, auth)) return
     const meta = { ...(typeof clickId === "string" ? { click: clickId } : {}), ...(typeof cardBase === "number" ? { baseVersion: cardBase } : {}) }
     const clickKey = typeof clickId === "string" && auth.kind === "device" ? `d:${auth.device.id}:${clickId}` : clickId
@@ -589,6 +589,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const prior = clicks.take(clickKey)
       if (prior) {
         const done = await prior
+        if (done.status === 401 || done.status === 403) writeLimiter.refund(auth)
         if (done.empty) return empty(res, done.status)
         return json(res, done.status, done.body)
       }
@@ -1186,7 +1187,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const pollState = { key: sessionDirStamp(logDir), chat: chatStamp(), day: localDayStart(new Date()) }
   poll = setInterval(() => {
     try {
-      refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); const key = sessionDirStamp(logDir)
+      for (const res of [...clients]) dropDevice(res); refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); const key = sessionDirStamp(logDir)
       if (key !== pollState.key) { pollState.key = key; schedule() }
       if (config.usage?.warn.tokens !== undefined || config.usage?.warn.cost !== undefined) {
         const day = localDayStart(new Date())

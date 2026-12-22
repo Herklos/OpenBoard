@@ -271,7 +271,7 @@ export function requestAuthority(
   }
   if (remoteHosts.length > 0) {
     if (!remoteAuthority(host, remoteHosts, bound, bindHost)) return
-    if (!forwarded.every((value) => matchesRemoteHost(value, remoteHosts))) return
+    if (!forwarded.every((value) => matchesRemoteHost(value, remoteHosts) && !isLoopbackHost(value, bound, bindHost))) return
     return host
   }
   return isLoopbackHost(host, bound, bindHost) ? host : undefined

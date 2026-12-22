@@ -87,10 +87,15 @@ export function authorizeWrite(req: IncomingMessage, res: ServerResponse, ctx: W
   if (!ctx.allowDeviceDecision) { ctx.json(res, 403, { error: "scope" }, NO_STORE); return }
   if (auth.device.access !== "decide") { ctx.json(res, 403, { error: "scope" }, NO_STORE); return }
   if (req.headers.origin !== undefined) {
-    const scheme = secure(req, ctx, remote) ? "https" : "http"
     const authority = requestAuthority(req.headers, remote.remoteHosts, ctx.boundPort, ctx.listenHost, ctx.unixSocket)
       ?? (typeof req.headers.host === "string" ? req.headers.host : undefined)
-    if (typeof req.headers.origin !== "string" || !authority || req.headers.origin !== `${scheme}://${authority}`) { ctx.empty(res, 403, NO_STORE); return }
+    if (typeof req.headers.origin !== "string" || !authority) { ctx.empty(res, 403, NO_STORE); return }
+    const httpsOrigin = `https://${authority}`
+    if (req.headers.origin === httpsOrigin) {
+      if (!secure(req, ctx, remote) && remote.allowHttpDecisions && !remote.remoteInvalid) { ctx.empty(res, 403, NO_STORE); return }
+    } else if (req.headers.origin !== `http://${authority}` || secure(req, ctx, remote)) {
+      ctx.empty(res, 403, NO_STORE); return
+    }
   }
   const site = req.headers["sec-fetch-site"]
   if (site !== undefined && site !== "same-origin" && site !== "none") { ctx.empty(res, 403, NO_STORE); return }

@@ -34,8 +34,12 @@ export function createClicks(now: () => number, max = CLICK_MAX) {
     },
     finish(id: string, done: ClickDone) {
       const hit = map.get(id)
-      const stored = { ...done, at: now() }
       hit?.resolve?.(done)
+      if (done.status === 401 || done.status === 403) {
+        map.delete(id)
+        return
+      }
+      const stored = { ...done, at: now() }
       map.set(id, { at: stored.at, done: stored })
       prune(now())
     },

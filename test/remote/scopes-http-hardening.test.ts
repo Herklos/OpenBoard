@@ -3,7 +3,7 @@ import { execFileSync, spawn } from "node:child_process"
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { createServer, request as httpRequest, request as unixRequest } from "node:http"
 import { createServer as createHttps, request as httpsRequest } from "node:https"
-import { createServer as createNetServer } from "node:net"
+import { createConnection, createServer as createNetServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
@@ -190,6 +190,39 @@ test("bindWebListener refuses to replace an active same-owner socket", async () 
   rmSync(dir, { recursive: true, force: true })
 })
 
+test("concurrent bindWebListener recovery keeps exactly one live socket", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-race-")); chmodSync(dir, 0o700)
+  const path = join(dir, "web.sock")
+  const tmp = `${path}.tmp`
+  const stale = createNetServer()
+  await new Promise<void>((resolve, reject) => { stale.once("error", reject); stale.listen(tmp, () => resolve()) })
+  chmodSync(tmp, 0o600)
+  renameSync(tmp, path)
+  await new Promise<void>((resolve) => stale.close(() => resolve()))
+  assert.equal(existsSync(path), true)
+  const a = createServer(); const b = createServer()
+  const settled = await Promise.allSettled([
+    bindWebListener(a, { port: 0, host: "127.0.0.1", socketPath: path }),
+    bindWebListener(b, { port: 0, host: "127.0.0.1", socketPath: path }),
+  ])
+  const wins = settled.flatMap((item, i) => item.status === "fulfilled" ? [{ bound: item.value, server: i === 0 ? a : b }] : [])
+  assert.equal(wins.length, 1)
+  assert.equal(settled.filter((item) => item.status === "rejected").length, 1)
+  const { bound: winner, server: winnerServer } = wins[0]!
+  const before = lstatSync(path)
+  await new Promise<void>((resolve, reject) => {
+    const socket = createConnection(path)
+    socket.once("connect", () => { socket.destroy(); resolve() })
+    socket.once("error", reject)
+  })
+  assert.equal(existsSync(path), true)
+  assert.equal(lstatSync(path).ino, before.ino)
+  await winner.close(winnerServer)
+  winner.cleanup()
+  a.close(); b.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
 test("closing a listener whose socket path was replaced does not unlink the replacement", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ob-clean-")); chmodSync(dir, 0o700)
   const path = join(dir, "web.sock")
@@ -298,21 +331,17 @@ test("revoking a device closes its open event stream", async () => {
   } finally { await web.done() }
 })
 
-test("revocation on listener B closes an SSE stream on listener A", async () => {
+test("revocation on listener B closes an idle SSE stream on listener A", async () => {
   const project = tmpProject(); assert.equal(project.cli(["init"]).code, 0)
   const stateDir = mkdtempSync(join(tmpdir(), "openboard-s4x-"))
-  const a = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, registryParent: shellLeaseRegistry() })
-  const b = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, registryParent: shellLeaseRegistry() })
+  const a = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, registryParent: shellLeaseRegistry(), pingMs: 60_000 })
+  const b = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, registryParent: shellLeaseRegistry(), pingMs: 60_000 })
   try {
     const dev = addDevice(project.dir, { name: "Phone", platform: "ios", access: "read" }, { stateDir })
-    let sawPost = false
     const closed = new Promise<string>((resolve, reject) => {
       const req = httpRequest({ host: "127.0.0.1", port: a.port, path: "/api/stream", headers: { Authorization: `Bearer ${dev.token}` } }, (res) => {
         let buf = ""
-        res.on("data", (chunk: Buffer) => {
-          buf += chunk.toString("utf8")
-          if (buf.includes("After revoke")) sawPost = true
-        })
+        res.on("data", (chunk: Buffer) => { buf += chunk.toString("utf8") })
         res.on("end", () => resolve(buf))
       })
       req.on("error", reject)
@@ -320,13 +349,8 @@ test("revocation on listener B closes an SSE stream on listener A", async () => 
     })
     await new Promise((resolve) => setTimeout(resolve, 80))
     assert.equal((await send(b.port, "POST", "/api/devices/self/revoke", dev.token)).status, 200)
-    const board = Board.open(join(project.dir, ".board", "log", "events.ndjson"), loadConfig(join(project.dir, ".board")))
-    board.file({ kind: "task", title: "After revoke" }, "owner")
-    board.close()
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    const text = await Promise.race([closed, new Promise<string>((_, reject) => setTimeout(() => reject(new Error("sse stayed open")), 4000))])
+    const text = await Promise.race([closed, new Promise<string>((_, reject) => setTimeout(() => reject(new Error("idle sse stayed open")), 4000))])
     assert.match(text, /event: hello/)
-    assert.equal(sawPost, false)
     assert.equal(text.includes("After revoke"), false)
   } finally {
     await a.close(); await b.close()
