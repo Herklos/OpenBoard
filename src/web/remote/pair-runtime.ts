@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { chmodSync, closeSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
-import { homedir } from "node:os"
+import { homedir, userInfo } from "node:os"
 import { dirname, isAbsolute, join, sep } from "node:path"
 import { acquireLock, LockHeld } from "../../lock.ts"
 import { assertHeld, canonical, openStateDir, owned, resolveInstanceStateDir } from "./instance.ts"
@@ -23,8 +23,34 @@ function canonTmp(dir: string): string {
   try { return realpathSync(dir) } catch { return dir }
 }
 
-export function safeFallbackSocketDir(create = false): string | undefined {
-  const dir = shortSocketDir()
+export function passwdHome(): string {
+  try { return userInfo().homedir } catch { return homedir() }
+}
+
+function privateOwnedDir(dir: string, create: boolean): string | undefined {
+  const check = () => {
+    const st = lstatSync(dir)
+    if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid)) return undefined
+    if ((st.mode & 0o077) !== 0) {
+      if (!create) return undefined
+      chmodSync(dir, 0o700)
+      const again = lstatSync(dir)
+      if (again.isSymbolicLink() || !again.isDirectory() || !owned(again.uid) || (again.mode & 0o077) !== 0) return undefined
+    }
+    return dir
+  }
+  try { return check() } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT" || !create) return undefined
+  }
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    chmodSync(dir, 0o700)
+    return check()
+  } catch { return undefined }
+}
+
+export function safeFallbackSocketDir(create = false, fallbackBase?: string): string | undefined {
+  const dir = shortSocketDir(fallbackBase)
   try {
     const st = lstatSync(dir)
     if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0) return undefined
@@ -36,38 +62,29 @@ export function safeFallbackSocketDir(create = false): string | undefined {
   }
 }
 
-export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false): string[] {
+export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false, fallbackBase?: string): string[] {
   const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir()
   const xdgState = env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? join(env.XDG_STATE_HOME, "openboard") : undefined
   const defaultState = join(home, ".local", "state", "openboard")
-  const dirs = new Set<string>([defaultState, ...(xdgState ? [xdgState] : [])])
+  const passwdState = join(passwdHome(), ".local", "state", "openboard")
+  const dirs = new Set<string>([defaultState, passwdState, ...(xdgState ? [xdgState] : [])])
   if (create) {
     for (const d of dirs) { try { mkdirSync(d, { recursive: true, mode: 0o700 }) } catch { /* ignore */ } }
   }
-  const sock = safeFallbackSocketDir(create)
+  const sock = safeFallbackSocketDir(create, fallbackBase)
   if (sock) dirs.add(sock)
   for (const extra of readRegisteredStateDirs()) dirs.add(extra)
   return [...dirs]
 }
 
 function stableRegistryDir(create = false): string | undefined {
-  const dir = join(homedir(), ".local", "state", "openboard", "registry")
-  const safe = () => {
-    const st = lstatSync(dir)
-    return !st.isSymbolicLink() && st.isDirectory() && owned(st.uid) && (st.mode & 0o077) === 0
-  }
-  try { if (safe()) return dir; return undefined } catch (e) {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT" || !create) return undefined
-  }
-  try {
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
-    chmodSync(dir, 0o700)
-    return safe() ? dir : undefined
-  } catch { return undefined }
+  const root = join(passwdHome(), ".local", "state", "openboard")
+  if (!privateOwnedDir(root, create)) return undefined
+  return privateOwnedDir(join(root, "registry"), create)
 }
 
 function coveredByDefault(dir: string): boolean {
-  const root = join(homedir(), ".local", "state", "openboard")
+  const root = canonical(join(passwdHome(), ".local", "state", "openboard"))
   return dir === root || dir.startsWith(root + sep)
 }
 
@@ -155,14 +172,77 @@ export function releaseBoardStateDir(root: string, runtimeId: string): void {
   } catch { return }
 }
 
-export function ensurePairingStateDir(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): void {
+function covers(list: readonly string[], dir: string): boolean {
+  return list.some((p) => dir === p || dir.startsWith(p + sep))
+}
+
+type ShellLease = { pid: number; start: string; protected: string[]; readDenied: string[] }
+
+const shellReleases = new Set<() => void>()
+let shellExitHooked = false
+
+function shellDir(create: boolean, parent?: string): string | undefined {
+  const base = parent ?? stableRegistryDir(create)
+  if (!base) return undefined
+  return privateOwnedDir(join(base, "shells"), create)
+}
+
+function liveShellLeases(parent?: string): ShellLease[] {
+  const dir = shellDir(false, parent)
+  if (!dir) return []
+  const out: ShellLease[] = []
+  let names: string[]
+  try { names = readdirSync(dir) } catch { return [] }
+  for (const name of names) {
+    if (!name.endsWith(".json")) continue
+    const file = join(dir, name)
+    try {
+      const st = lstatSync(file)
+      if (st.isSymbolicLink() || !st.isFile() || !owned(st.uid)) continue
+      const row = JSON.parse(readFileSync(file, "utf8")) as Partial<ShellLease>
+      const pid = row?.pid
+      const shaped = typeof pid === "number" && typeof row?.start === "string" && Array.isArray(row.protected) && Array.isArray(row.readDenied)
+        && row.protected.every((item) => typeof item === "string") && row.readDenied.every((item) => typeof item === "string")
+      const start = shaped ? processStart(pid) : undefined
+      if (!shaped || !start || !processAlive(pid) || !sameProcessStart(start, row.start as string)) { unlinkSync(file); continue }
+      out.push({ pid, start: row.start as string, protected: row.protected as string[], readDenied: row.readDenied as string[] })
+    } catch { /* gone */ }
+  }
+  return out
+}
+
+export function recordActiveShell(protectedDirs: readonly string[], readDeniedDirs: readonly string[], parent?: string): () => void {
+  const dir = shellDir(true, parent)
+  if (!dir) return () => {}
+  const canon = (list: readonly string[]) => list.map((item) => { try { return canonical(item) } catch { return item } })
+  const lease: ShellLease = { pid: process.pid, start: processStart(process.pid) ?? "unknown", protected: canon(protectedDirs), readDenied: canon(readDeniedDirs) }
+  const file = join(dir, `${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}.json`)
+  writeFileSync(file, JSON.stringify(lease) + "\n", { mode: 0o600 })
+  let released = false
+  const release = () => {
+    if (released) return
+    released = true
+    shellReleases.delete(release)
+    try { unlinkSync(file) } catch { /* gone */ }
+  }
+  shellReleases.add(release)
+  if (!shellExitHooked) {
+    shellExitHooked = true
+    process.on("exit", () => { for (const fn of [...shellReleases]) fn() })
+  }
+  return release
+}
+
+export function ensurePairingStateDir(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv; registryParent?: string }): void {
   let dir: string
-  try { dir = resolveInstanceStateDir(root, opts) } catch { return }
+  try { dir = canonical(resolveInstanceStateDir(root, opts)) } catch { return }
   if (coveredByDefault(dir)) {
-    registerStateDir(dir)
+    registerStateDir(dir, opts?.registryParent)
     return
   }
-  if (!registerStateDir(dir)) throw new Error("Refusing to enable pairing: custom state directory is not registered with the write guard.")
+  if (!registerStateDir(dir, opts?.registryParent)) throw new Error("Refusing to enable pairing: custom state directory is not registered with the write guard.")
+  if (liveShellLeases(opts?.registryParent).some((lease) => !covers(lease.protected, dir) || !covers(lease.readDenied, dir)))
+    throw new Error("Refusing to enable pairing: active sandboxed shells must drain before using a newly registered state directory.")
 }
 
 function readRegisteredStateDirs(): string[] {
@@ -195,9 +275,9 @@ function readRegisteredStateDirs(): string[] {
   } catch { return [] }
 }
 
-export function shortSocketDir(): string {
+export function shortSocketDir(fallbackBase?: string): string {
   const uid = process.getuid?.() ?? 0
-  return join(canonTmp("/tmp"), `ob-p-${uid}`)
+  return join(canonTmp(fallbackBase ?? "/tmp"), `ob-p-${uid}`)
 }
 
 export function isPrivateSocket(socketPath: string, stateDir: string): boolean {

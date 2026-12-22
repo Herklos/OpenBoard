@@ -1,0 +1,156 @@
+import assert from "node:assert/strict"
+import { spawn, type ChildProcess } from "node:child_process"
+import { mkdirSync, mkdtempSync, realpathSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, test } from "node:test"
+import { tmpProject } from "../helpers.ts"
+
+const { startWeb } = await import("../../src/web/server.ts")
+const { ensurePairingStateDir, passwdHome, recordActiveShell } = await import("../../src/web/remote/pair-runtime.ts")
+const { PairingManager, PAIR_MAX_FAILURES, PAIR_RATE_LIMIT } = await import("../../src/web/remote/pairing.ts")
+const TMP = realpathSync(tmpdir())
+const SERVER = join(process.cwd(), "src/web/server.ts")
+const RUNTIME = join(process.cwd(), "src/web/remote/pair-runtime.ts")
+
+function project() {
+  const p = tmpProject()
+  const init = p.cli(["init"])
+  assert.equal(init.code, 0, init.out)
+  return p
+}
+
+function fresh() {
+  return mkdtempSync(join(TMP, "openboard-lease-"))
+}
+
+function runChild(home: string, code: string, env: Record<string, string>): Promise<{ status: number | null; out: string; err: string }> {
+  const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", code], {
+    env: { ...process.env, HOME: home, ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  return collect(child)
+}
+
+function collect(child: ChildProcess): Promise<{ status: number | null; out: string; err: string }> {
+  return new Promise((resolve, reject) => {
+    const out: Buffer[] = []
+    const err: Buffer[] = []
+    child.stdout?.on("data", (chunk) => out.push(chunk))
+    child.stderr?.on("data", (chunk) => err.push(chunk))
+    child.once("error", reject)
+    child.once("exit", (status) => resolve({ status, out: Buffer.concat(out).toString(), err: Buffer.concat(err).toString() }))
+  })
+}
+
+describe("pairing registry and shell leases", { concurrency: 1 }, () => {
+  test("a live shell blocks a new custom state dir until it drains, and the default root stays allowed", () => {
+    const registry = fresh()
+    const root = fresh()
+    const custom = join(fresh(), "custom-state")
+    mkdirSync(custom, { recursive: true, mode: 0o700 })
+    const unrelated = join(fresh(), "unrelated")
+    mkdirSync(unrelated, { recursive: true, mode: 0o700 })
+    const release = recordActiveShell([unrelated], [unrelated], registry)
+    try {
+      assert.throws(
+        () => ensurePairingStateDir(root, { stateDir: custom, registryParent: registry }),
+        /active sandboxed shells must drain/,
+      )
+    } finally { release() }
+    ensurePairingStateDir(root, { stateDir: custom, registryParent: registry })
+    const homeState = join(passwdHome(), ".local", "state", "openboard")
+    const covered = join(homeState, `lease-${process.pid}-${Date.now()}`)
+    const hold = recordActiveShell([homeState], [homeState], registry)
+    try {
+      ensurePairingStateDir(root, { stateDir: covered, registryParent: registry })
+    } finally { hold() }
+  })
+
+  test("two homes share one registry for the same board", async () => {
+    const p = project()
+    const homeA = fresh()
+    const homeB = fresh()
+    const homeC = fresh()
+    const stateA = join(fresh(), "state-a")
+    const stateB = join(fresh(), "state-b")
+    mkdirSync(stateA, { recursive: true, mode: 0o700 })
+    mkdirSync(stateB, { recursive: true, mode: 0o700 })
+    const hold = `import { startWeb } from ${JSON.stringify(SERVER)}\nconst web = await startWeb({ root: process.env.OB_ROOT, host: "127.0.0.1", port: 0, stateDir: process.env.OB_STATE })\nconsole.log(JSON.stringify({ port: web.port }))\nawait new Promise((resolve) => { process.once("SIGTERM", () => { void web.close().then(() => resolve(0)) }) })\n`
+    const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", hold], {
+      env: { ...process.env, HOME: homeA, OB_ROOT: p.dir, OB_STATE: stateA },
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    const started = new Promise<void>((resolve, reject) => {
+      let buf = ""
+      const err: Buffer[] = []
+      child.stderr?.on("data", (chunk) => err.push(chunk))
+      child.stdout?.on("data", (chunk) => {
+        buf += chunk.toString()
+        if (buf.includes("{")) resolve()
+      })
+      child.once("exit", (status) => reject(new Error(`holder exited ${status}: ${Buffer.concat(err).toString()}`)))
+    })
+    try {
+      await started
+      const conflict = `import { startWeb } from ${JSON.stringify(SERVER)}\ntry { await startWeb({ root: process.env.OB_ROOT, host: "127.0.0.1", port: 0, stateDir: process.env.OB_STATE }); console.log(JSON.stringify({ ok: true })) } catch (err) { console.log(JSON.stringify({ error: err instanceof Error ? err.message : String(err) })) }\n`
+      const rejected = await runChild(homeB, conflict, { OB_ROOT: p.dir, OB_STATE: stateB })
+      assert.equal(rejected.status, 0, rejected.err)
+      const message = JSON.parse(rejected.out.trim().split("\n").pop()!) as { error?: string }
+      assert.match(message.error ?? "", /conflicting state directory/)
+      const look = `import { openboardProtectedDirs } from ${JSON.stringify(RUNTIME)}\nconst dirs = openboardProtectedDirs(process.env, false)\nconsole.log(JSON.stringify({ seen: dirs.includes(process.env.OB_DIR) }))\n`
+      const seen = await runChild(homeC, look, { OB_DIR: stateA })
+      assert.equal(seen.status, 0, seen.err)
+      assert.equal(JSON.parse(seen.out.trim().split("\n").pop()!).seen, true)
+    } finally {
+      if (child.exitCode === null && !child.signalCode) {
+        const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()))
+        child.kill("SIGTERM")
+        await exited
+      }
+    }
+  })
+})
+
+test("an exchange admitted before a new session does not spend the replacement code", async () => {
+  const mgr = new PairingManager()
+  const fp = "a".repeat(64)
+  const first = mgr.start({ access: "read", host: "127.0.0.1", fingerprint: fp })
+  const admitted = await mgr.admitExchangeAsync()
+  assert.equal(admitted.ok, true)
+  if (!admitted.ok) return
+  const second = mgr.start({ access: "write", host: "127.0.0.1", fingerprint: fp })
+  const stale = await mgr.exchangeDeviceAsync("0000-0000", { name: "Phone", platform: "ios" }, undefined, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId })
+  assert.equal(stale.ok, false)
+  if (stale.ok) return
+  assert.equal(stale.status, 401)
+  assert.equal(stale.error, "invalid_code")
+  for (let i = 0; i < PAIR_MAX_FAILURES - 1; i++) {
+    const miss = await mgr.exchangeDeviceAsync("1111-1111", { name: "Phone", platform: "ios" })
+    assert.equal(miss.ok, false)
+    if (!miss.ok) assert.equal(miss.status, 401)
+  }
+  const kept = await mgr.exchangeDeviceAsync(second.code, { name: "Phone", platform: "ios" })
+  assert.equal(kept.ok, true, JSON.stringify(kept))
+  const rate = new PairingManager()
+  const prior = rate.start({ access: "read", host: "127.0.0.1", fingerprint: fp })
+  const ticket = await rate.admitExchangeAsync()
+  assert.equal(ticket.ok, true)
+  if (!ticket.ok) return
+  rate.start({ access: "read", host: "127.0.0.1", fingerprint: fp })
+  const charged = await rate.exchangeDeviceAsync("0000-0000", { name: "Phone", platform: "ios" }, undefined, { alreadyAdmitted: true, admittedSessionId: ticket.sessionId })
+  assert.equal(charged.ok, false)
+  if (!charged.ok) assert.equal(charged.status, 401)
+  for (let i = 0; i < PAIR_RATE_LIMIT - 1; i++) {
+    const miss = await rate.exchangeDeviceAsync("2222-2222", { name: "Phone", platform: "ios" })
+    assert.equal(miss.ok, false)
+    if (!miss.ok) assert.notEqual(miss.status, 429)
+  }
+  const limited = await rate.exchangeDeviceAsync("3333-3333", { name: "Phone", platform: "ios" })
+  assert.equal(limited.ok, false)
+  if (!limited.ok) {
+    assert.equal(limited.status, 429)
+    assert.equal(limited.error, "rate_limited")
+  }
+  assert.notEqual(prior.code, second.code)
+})

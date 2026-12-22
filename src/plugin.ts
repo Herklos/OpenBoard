@@ -1,6 +1,3 @@
-// OpenBoard server plugin for opencode V2. Thin glue around the engine, which holds every rule and is tested with
-// Node alone. Facts this file relies on were checked against a live opencode 2.5.1, 2.5.0 and 2.4.6 (spikes/REPORT.md, VERIFIED_OPENCODE in src/versions.ts).
-// It exports a plain object: Plugin.define only validates, so no @opencode/plugin install is needed to load it.
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -23,7 +20,7 @@ import { attachRunner, Runner, runnerAvailability, type ModelOverride } from "./
 import { BoardRpc } from "./rpc.ts"
 import { sessionParts } from "./session_view.ts"
 import { createPush } from "./push.ts"
-import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
+import { confineReadEffect, enforceReadTools, FILE_READ_TOOLS, isolatedSessionConfig, outsideProject, readConfinementLine, readDenies, readTargetsOutside, readToolAllow, READ_ROLES, recordActiveShell, sandboxEnv, sandboxStatus, protectedPaths, shellEffect, worktreeResource, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "./sandbox.ts"
 import { guardReadFailure } from "./stall/read-hook.ts"
 import { boardRoot } from "./root.ts"
 import { forgetWriter, publishPrincipal, publishWriter, worktreeWriteBlock, writerFor } from "./process-board.ts"
@@ -573,6 +570,7 @@ export default {
 
     const original = new Map<string, string>() // wrapped command -> the command the agent wrote
     const toolStarts = new Map<string, { at: number; target?: string }>()
+    const shellLeases = new Map<string, Array<() => void>>()
     const guardsFor = (sid: string) => {
       const base = fileRoot(sid)
       if (base === root || base === principal) return guarded()
@@ -601,6 +599,7 @@ export default {
     })
     await ctx.tool.hook("execute.after", (e: any) => {
       const sid = String(e.sessionID ?? "")
+      if (e.tool === "bash" || e.tool === "shell") shellLeases.get(sid)?.pop()?.()
       const runner = locationRunner()
       if (!runner || typeof e.tool !== "string" || e.tool.startsWith("board_")) return
       const key = typeof e.id === "string" && e.id ? e.id : `${sid}\0${e.tool}`
@@ -617,12 +616,13 @@ export default {
       const command = e.command
       const sid = String(e.sessionID ?? "")
       const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
-      const reads = readRules()
+      const reads = readRules(), dirs = guarded()
       const boxed = tree
         ? worktreeSandboxEnv(principal, gitWriteRoots(tree), guardsFor(sid), process.platform, reads.active, dirname(tree), sb)
-        : sandboxEnv(guarded(), process.platform, reads.active, sb)
+        : sandboxEnv(dirs, process.platform, reads.active, sb)
       for (const [k, v] of Object.entries(boxed)) e.env[k] = v
-      e.command = wrapShell(command, e.shell || "/bin/bash", guarded(), process.platform, reads.active, sb)
+      e.command = wrapShell(command, e.shell || "/bin/bash", dirs, process.platform, reads.active, sb)
+      shellLeases.set(sid, [...(shellLeases.get(sid) ?? []), recordActiveShell(dirs, reads.active)])
       original.set(e.command, command)
       if (original.size > 200) original.delete(original.keys().next().value!)
     })

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { execFileSync, spawn } from "node:child_process"
 import { EventEmitter } from "node:events"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import https from "node:https"
@@ -15,9 +15,9 @@ const TMP = realpathSync(tmpdir())
 
 type Res = { status: number; body: string; headers: http.IncomingHttpHeaders }
 
-function post(port: number, path: string, headers: Record<string, string>, body: string): Promise<Res> {
+function post(port: number, path: string, headers: Record<string, string>, body: string, socketPath?: string): Promise<Res> {
   return new Promise((resolve, reject) => {
-    const req = http.request({ hostname: "127.0.0.1", port, path, method: "POST", headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers } }, (res) => {
+    const req = http.request({ hostname: socketPath ? undefined : "127.0.0.1", port: socketPath ? undefined : port, socketPath, path, method: "POST", headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers } }, (res) => {
       const chunks: Buffer[] = []
       res.on("data", (chunk) => chunks.push(chunk))
       res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8"), headers: res.headers }))
@@ -136,7 +136,21 @@ test("exchange accepts direct local and trusted HTTPS proxy paths, and rejects e
   try {
     const directCode = (await mgr.startAsync({ access: "read", host: "127.0.0.1", fingerprint: "a".repeat(64) })).code
     const direct = await post(port, "/api/pair/exchange", { host: `127.0.0.1:${port}` }, bodyFor(directCode))
-    assert.equal(direct.status, 200, direct.body)
+    assert.equal(direct.status, 403)
+    assert.equal(JSON.parse(direct.body).error, "tls_required")
+    const { startPairSocket } = await import("../../src/web/remote/pair-http.ts")
+    const pairSock = await startPairSocket(() => ({ ...ctx(), boundPort: port }), { root: p.dir, stateDir, runtimeId: mgr.ownerId })
+    const unixCode = (await mgr.startAsync({ access: "read", host: "127.0.0.1", fingerprint: "a".repeat(64) })).code
+    const viaUnix = await post(0, "/api/pair/exchange", { host: `127.0.0.1:${port}` }, bodyFor(unixCode), pairSock.socketPath)
+    assert.equal(viaUnix.status, 200, viaUnix.body)
+    await pairSock.close()
+    const open = http.createServer((req, res) => { handlePairRoute(req.method ?? "GET", (req.url ?? "/").split("?")[0]!, req, res, { ...ctx(), remoteHosts: [], boundPort: (open.address() as { port: number }).port }) })
+    await new Promise<void>((resolve) => open.listen(0, "127.0.0.1", () => resolve()))
+    const openPort = (open.address() as { port: number }).port
+    const localCode = (await mgr.startAsync({ access: "read", host: "127.0.0.1", fingerprint: "a".repeat(64) })).code
+    const local = await post(openPort, "/api/pair/exchange", { host: `127.0.0.1:${openPort}` }, bodyFor(localCode))
+    assert.equal(local.status, 200, local.body)
+    await new Promise<void>((resolve) => open.close(() => resolve()))
 
     const httpsCode = (await mgr.startAsync({ access: "read", host: remote, fingerprint: "a".repeat(64) })).code
     const proxied = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, bodyFor(httpsCode))
@@ -180,23 +194,26 @@ test("exchange accepts direct local and trusted HTTPS proxy paths, and rejects e
 
 test("custom stateDir stays on the sandbox guards after the short socket dir is removed", async () => {
   const { protectedPaths, readDenies } = await import("../../src/sandbox.ts")
-  const { shortSocketDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const { openboardProtectedDirs, shortSocketDir } = await import("../../src/web/remote/pair-runtime.ts")
   const p = project()
   const xdg = freshState()
+  const fallback = freshState()
   const stateDir = join(xdg, "custom-openboard")
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
   const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
-  const sock = shortSocketDir()
+  const sock = shortSocketDir(fallback)
   try {
     await web.close()
+    mkdirSync(sock, { recursive: true, mode: 0o700 })
     rmSync(sock, { recursive: true, force: true })
+    assert.equal(existsSync(shortSocketDir()), true)
     assert.equal(protectedPaths(p.dir, process.env).includes(stateDir), true)
     assert.equal(readDenies(process.env).active.includes(stateDir), true)
+    assert.equal(openboardProtectedDirs(process.env, false, fallback).includes(stateDir), true)
   } finally {
-    mkdirSync(sock, { recursive: true, mode: 0o700 })
-    chmodSync(sock, 0o700)
     await web.close().catch(() => {})
     rmSync(xdg, { recursive: true, force: true })
+    rmSync(fallback, { recursive: true, force: true })
   }
 })
 
@@ -325,7 +342,12 @@ test("a real TLS-terminating proxy can exchange, direct loopback still works, an
 
       const directCode = JSON.parse((await post(web.port, "/api/pair/start", { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
       const direct = await post(web.port, "/api/pair/exchange", { host: `127.0.0.1:${web.port}` }, JSON.stringify({ code: directCode.code, device_name: "Laptop", platform: "web" }))
-      assert.equal(direct.status, 200, direct.body)
+      assert.equal(direct.status, 403)
+      assert.equal(JSON.parse(direct.body).error, "tls_required")
+      const { readWebRuntime } = await import("../../src/web/remote/pair-runtime.ts")
+      const socketPath = readWebRuntime(p.dir, { stateDir })?.record.socket
+      const viaUnix = await post(0, "/api/pair/exchange", {}, JSON.stringify({ code: directCode.code, device_name: "Laptop", platform: "web" }), socketPath)
+      assert.equal(viaUnix.status, 200, viaUnix.body)
 
       const httpProto = await post(web.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "http", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: "2222-2222", device_name: "X", platform: "web" }))
       assert.equal(httpProto.status, 403)

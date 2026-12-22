@@ -228,8 +228,7 @@ export function exchangeTransportOk(
   unixSocket?: boolean,
 ): boolean {
   if (unixSocket) return true
-  if (isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)) return true
-  if (remoteHosts.length === 0) return false
+  if (remoteHosts.length === 0) return isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)
   if (!remoteAddress || !isLoopbackAddr(remoteAddress)) return false
   if (!isAllowedRequest(headers, bound, bindHost, remoteHosts, remoteAddress)) return false
   const host = typeof headers.host === "string" ? headers.host : undefined
