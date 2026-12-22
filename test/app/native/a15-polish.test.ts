@@ -1,0 +1,103 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { test } from "node:test"
+import {
+  createHapticsAdapter,
+  noopHaptics,
+  type HapticsDriver,
+} from "../../../apps/openboard/src/native/haptics-core.ts"
+import { triggerHaptic } from "../../../apps/openboard/src/native/haptics.ts"
+import {
+  MIN_TOUCH_TARGET,
+  computeHitSlop,
+  ensureTouchTargetSize,
+  touchTargetStyle,
+} from "../../../apps/openboard/src/native/touch-target.ts"
+import {
+  computeSheetInsets,
+  mergeSafeAreaPadding,
+} from "../../../apps/openboard/src/native/safe-area.ts"
+
+const ROOT = join(import.meta.dirname, "../../..")
+
+test("haptics adapter maps every feedback kind and swallows driver errors; web haptics is a no-op", async () => {
+  const calls: string[] = []
+  const driver: HapticsDriver = {
+    selection: async () => { calls.push("selection") },
+    impact: async (style) => { calls.push(`impact:${style}`) },
+    notification: async (type) => { calls.push(`notification:${type}`) },
+  }
+  const haptics = createHapticsAdapter(driver)
+  await haptics("selection")
+  await haptics("impact_light")
+  await haptics("impact_medium")
+  await haptics("success")
+  await haptics("warning")
+  await haptics("error")
+
+  assert.deepEqual(calls, [
+    "selection",
+    "impact:light",
+    "impact:medium",
+    "notification:success",
+    "notification:warning",
+    "notification:error",
+  ])
+
+  const failing = createHapticsAdapter({
+    selection: async () => { throw new Error("unsupported") },
+    impact: async () => { throw new Error("unsupported") },
+    notification: async () => { throw new Error("unsupported") },
+  })
+  await assert.doesNotReject(() => failing("selection"))
+  await assert.doesNotReject(() => failing("success"))
+  await assert.doesNotReject(() => noopHaptics("error"))
+  await assert.doesNotReject(() => triggerHaptic("selection"))
+})
+
+test("touch target helpers enforce 44 px minimum size and hitSlop on touch without growing desktop", () => {
+  assert.equal(MIN_TOUCH_TARGET, 44)
+  assert.equal(ensureTouchTargetSize(32, true), 44)
+  assert.equal(ensureTouchTargetSize(48, true), 48)
+  assert.equal(ensureTouchTargetSize(32, false), 32)
+
+  assert.deepEqual(computeHitSlop(28, 28), { top: 8, bottom: 8, left: 8, right: 8 })
+  assert.deepEqual(computeHitSlop(44, 44), { top: 0, bottom: 0, left: 0, right: 0 })
+  assert.deepEqual(computeHitSlop(60, 32), { top: 6, bottom: 6, left: 0, right: 0 })
+
+  assert.deepEqual(touchTargetStyle(true), { minHeight: 44, minWidth: 44 })
+  assert.deepEqual(touchTargetStyle(false), {})
+})
+
+test("safe-area helpers compute sheet and container padding cleanly for notches and home indicators", () => {
+  const insets = { top: 59, bottom: 34, left: 16, right: 16 }
+  assert.deepEqual(
+    computeSheetInsets(insets, { sheetLayout: true, placement: "center", basePadding: 16 }),
+    { paddingTop: 12, paddingBottom: 50, paddingLeft: 32, paddingRight: 32 },
+  )
+  assert.deepEqual(
+    computeSheetInsets(insets, { sheetLayout: true, placement: "top", basePadding: 16 }),
+    { paddingTop: 71, paddingBottom: 50, paddingLeft: 32, paddingRight: 32 },
+  )
+  assert.deepEqual(
+    mergeSafeAreaPadding(insets, { top: 8, bottom: 12, horizontal: 16 }),
+    { paddingTop: 67, paddingBottom: 46, paddingLeft: 32, paddingRight: 32 },
+  )
+})
+
+test("native-only modules stay isolated from web files", () => {
+  const webHaptics = readFileSync(join(ROOT, "apps/openboard/src/native/haptics.ts"), "utf8")
+  assert.equal(webHaptics.includes("expo-haptics"), false)
+
+  const nativeHaptics = readFileSync(join(ROOT, "apps/openboard/src/native/haptics.native.ts"), "utf8")
+  assert.equal(nativeHaptics.includes("expo-haptics"), true)
+
+  const webDispatch = readFileSync(join(ROOT, "apps/openboard/src/notifications/dispatch.ts"), "utf8")
+  assert.equal(webDispatch.includes("expo-haptics"), false)
+  assert.equal(webDispatch.includes("expo-notifications"), false)
+
+  const nativeDialog = readFileSync(join(ROOT, "apps/openboard/src/components/ui/dialog.native.tsx"), "utf8")
+  assert.equal(nativeDialog.includes("react-dom"), false)
+  assert.equal(nativeDialog.includes("useSafeAreaInsets"), true)
+})

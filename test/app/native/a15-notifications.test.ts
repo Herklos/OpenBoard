@@ -1,0 +1,157 @@
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import { createApiClient, type NotificationsPayload } from "../../../packages/api/src/index.ts"
+import {
+  PUSH_RELAY_ENABLED,
+  buildLocalNotification,
+  getInstanceNotificationTier,
+  sanitizeNotificationItem,
+  setInstanceNotificationTier,
+  setNotificationStorage,
+  type NotificationTier,
+} from "../../../apps/openboard/src/notifications/policy.ts"
+import {
+  createNotificationPoller,
+  type LocalNotificationDispatcher,
+  type LocalNotificationEvent,
+} from "../../../apps/openboard/src/notifications/poller.ts"
+
+const memoryStorage = () => {
+  const map = new Map<string, string>()
+  return {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => { map.set(key, value) },
+  }
+}
+
+const makePayload = (over: Partial<NotificationsPayload> = {}): NotificationsPayload => ({
+  version: 1,
+  board: "demo-board",
+  tier: 2,
+  cursor: 10,
+  has_more: false,
+  counts: { needs_you: 0, problems: 0, total: 0 },
+  items: [],
+  ...over,
+})
+
+test("push relay stays strictly disabled and per-instance tier preferences persist", () => {
+  assert.equal(PUSH_RELAY_ENABLED, false)
+  const kv = memoryStorage()
+  setNotificationStorage(kv)
+
+  assert.equal(getInstanceNotificationTier("inst-a"), 1)
+  setInstanceNotificationTier("inst-a", 2)
+  setInstanceNotificationTier("inst-b", 0)
+
+  assert.equal(getInstanceNotificationTier("inst-a"), 2)
+  assert.equal(getInstanceNotificationTier("inst-b"), 0)
+  assert.equal(getInstanceNotificationTier("inst-unknown"), 1)
+})
+
+test("sanitizer strips card text and secrets and maps tier 0 / 1 / 2 alerts safely", () => {
+  const rawWithSecrets = {
+    seq: 42,
+    ts: "2026-12-22T12:00:00.000Z",
+    tier: 1 as const,
+    kind: "approval_needed" as const,
+    category: "needs_you" as const,
+    title: "CANARY_SECRET_TITLE",
+    body: "CANARY_SECRET_BODY",
+    token: "obd_secret_token",
+    question: "CANARY_SECRET_QUESTION",
+  }
+  const clean = sanitizeNotificationItem(rawWithSecrets)
+  assert.ok(clean)
+  assert.deepEqual(Object.keys(clean).sort(), ["category", "kind", "seq", "tier", "ts"])
+  assert.equal(JSON.stringify(clean).includes("CANARY_SECRET"), false)
+  assert.equal(JSON.stringify(clean).includes("obd_secret_token"), false)
+
+  const t1 = buildLocalNotification("inst-a", "demo-board", clean, 1)
+  assert.ok(t1)
+  assert.equal(t1.tier, 1)
+  assert.equal(t1.priority, "urgent")
+  assert.equal(JSON.stringify(t1).includes("CANARY_SECRET"), false)
+
+  const problemClean = sanitizeNotificationItem({
+    seq: 43,
+    ts: "2026-12-22T12:01:00.000Z",
+    tier: 2,
+    kind: "runner_suspended",
+    category: "problem",
+  })
+  assert.ok(problemClean)
+  const t2 = buildLocalNotification("inst-a", "demo-board", problemClean, 2)
+  assert.ok(t2)
+  assert.equal(t2.tier, 2)
+  assert.equal(t2.priority, "standard")
+
+  assert.equal(buildLocalNotification("inst-a", "demo-board", clean, 0), null)
+  assert.equal(buildLocalNotification("inst-a", "demo-board", problemClean, 1), null)
+})
+
+test("poller queries GET /api/notifications?since=, advances cursor monotonically, and avoids duplicates", async () => {
+  const calls: string[] = []
+  const responses: NotificationsPayload[] = [
+    makePayload({
+      cursor: 10,
+      counts: { needs_you: 1, problems: 0, total: 1 },
+      items: [{ seq: 10, ts: "2026-12-22T12:00:00Z", tier: 1, kind: "approval_needed", category: "needs_you" }],
+    }),
+    makePayload({
+      cursor: 10,
+      counts: { needs_you: 1, problems: 0, total: 1 },
+      items: [{ seq: 10, ts: "2026-12-22T12:00:00Z", tier: 1, kind: "approval_needed", category: "needs_you" }],
+    }),
+    makePayload({
+      cursor: 12,
+      counts: { needs_you: 0, problems: 1, total: 1 },
+      items: [{ seq: 12, ts: "2026-12-22T12:01:00Z", tier: 2, kind: "card_failed", category: "problem" }],
+    }),
+  ]
+  let idx = 0
+  const client = createApiClient({
+    baseUrl: "https://mac.tail.ts.net",
+    token: "obd_test",
+    fetch: async (input) => {
+      calls.push(String(input))
+      const body = responses[Math.min(idx++, responses.length - 1)]!
+      return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
+    },
+  })
+
+  const sent: LocalNotificationEvent[] = []
+  const badges: number[] = []
+  const dispatcher: LocalNotificationDispatcher = {
+    relayEnabled: false,
+    dispatch: (event) => { sent.push(event) },
+    setBadgeCount: (count) => { badges.push(count) },
+  }
+
+  let tier: NotificationTier = 2
+  const poller = createNotificationPoller({
+    instanceId: "inst-1",
+    client,
+    getTier: () => tier,
+    dispatcher,
+    initialCursor: 0,
+  })
+
+  await poller.pollOnce()
+  await poller.pollOnce()
+  await poller.pollOnce()
+
+  assert.equal(calls.length, 3)
+  assert.match(calls[0]!, /\/api\/notifications\?since=0&tier=2/)
+  assert.match(calls[1]!, /\/api\/notifications\?since=10&tier=2/)
+  assert.match(calls[2]!, /\/api\/notifications\?since=10&tier=2/)
+
+  assert.equal(poller.getCursor(), 12)
+  assert.deepEqual(sent.map((e) => e.seq), [10, 12])
+  assert.equal(badges.at(-1), 1)
+
+  tier = 0
+  await poller.pollOnce()
+  assert.equal(sent.length, 2)
+  assert.equal(badges.at(-1), 0)
+})

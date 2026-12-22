@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Platform, Pressable, Text, type StyleProp, type ViewStyle } from "react-native"
 import { useTheme, useViewport } from "../../theme"
+import { computeHitSlop } from "../../native/touch-target"
 import { buttonStyle, type ButtonSize, type ButtonVariant } from "./styles"
 
 export type ButtonProps = {
@@ -35,8 +36,11 @@ export function Button({
   const { theme } = useTheme()
   const { isPhone } = useViewport()
   const isDisabled = disabled || busy
+  const isTouch = isPhone || Platform.OS !== "web"
+  const hitSlop = isTouch && size === "sm" ? computeHitSlop(32, 32) : undefined
   return (
     <Pressable
+      hitSlop={hitSlop}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       {...(title ? { title } : {})}

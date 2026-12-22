@@ -1,5 +1,6 @@
 import type {
   InstanceInfo, ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, Health, Inbox, ModelsPayload, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
+import type { NotificationsPayload, NotificationsQuery } from "../contract/screens.ts"
 import type { Transport } from "./request.ts"
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -102,6 +103,14 @@ export function readEndpoints(transport: Transport) {
     },
     getRoadmap(init?: Query): Promise<RoadmapPayload> {
       return transport.request("GET", "/api/view/roadmap", init)
+    },
+    getNotifications(init?: NotificationsQuery & Query): Promise<NotificationsPayload> {
+      const path = `/api/notifications${query({
+        since: init?.since,
+        tier: init?.tier,
+        limit: init?.limit,
+      })}`
+      return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
     },
   }
 }
