@@ -1,13 +1,12 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, test } from "node:test"
 import { tmpProject } from "../helpers.ts"
 
-const { startWeb } = await import("../../src/web/server.ts")
-const { passwdHome, recordActiveShell } = await import("../../src/web/remote/pair-runtime.ts")
+const { ensurePairingStateDir, passwdHome, recordActiveShell } = await import("../../src/web/remote/pair-runtime.ts")
 const { PairingManager, PAIR_MAX_FAILURES, PAIR_RATE_LIMIT } = await import("../../src/web/remote/pairing.ts")
 const TMP = realpathSync(tmpdir())
 const SERVER = join(process.cwd(), "src/web/server.ts")
@@ -44,25 +43,33 @@ function collect(child: ChildProcess): Promise<{ status: number | null; out: str
 }
 
 describe("pairing registry and shell leases", { concurrency: 1 }, () => {
-  test("a live shell blocks a new custom state dir until it drains, and the default root stays allowed", async () => {
-    process.env.OPENBOARD_UNSAFE_NO_SANDBOX = "1"
+  test("a live shell blocks a new custom state dir until it drains, and the default root stays allowed", () => {
     const p = project()
+    const regDir = fresh()
+    mkdirSync(regDir, { recursive: true, mode: 0o700 })
     const custom = join(fresh(), "custom-state")
     mkdirSync(custom, { recursive: true, mode: 0o700 })
     const unrelated = join(fresh(), "unrelated")
     mkdirSync(unrelated, { recursive: true, mode: 0o700 })
-    const release = recordActiveShell([unrelated], [unrelated])
-    const blocked = startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "lease", stateDir: custom })
-    release()
-    await assert.rejects(() => blocked, /active sandboxed shells must drain/)
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "lease", stateDir: custom })
-    await web.close()
     const homeState = join(passwdHome(), ".local", "state", "openboard")
     const covered = join(homeState, `lease-${process.pid}-${Date.now()}`)
-    const hold = recordActiveShell([homeState], [homeState])
-    const allowed = startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "lease", stateDir: covered })
-    hold()
-    try { await (await allowed).close() } finally { rmSync(covered, { recursive: true, force: true }) }
+    mkdirSync(covered, { recursive: true, mode: 0o700 })
+    const release = recordActiveShell([unrelated], [unrelated], regDir)
+    try {
+      assert.throws(() => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: regDir }), /active sandboxed shells must drain/)
+      release()
+      ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: regDir })
+      const hold = recordActiveShell([homeState], [homeState], regDir)
+      try {
+        ensurePairingStateDir(p.dir, { stateDir: covered, registryParent: regDir })
+      } finally {
+        hold()
+        rmSync(covered, { recursive: true, force: true })
+      }
+    } finally {
+      release()
+      rmSync(regDir, { recursive: true, force: true })
+    }
   })
 
   test("two homes share one registry for the same board", async () => {
@@ -118,7 +125,7 @@ test("an exchange admitted before a new session does not spend the replacement c
   assert.equal(admitted.ok, true)
   if (!admitted.ok) return
   const second = mgr.start({ access: "write", host: "127.0.0.1", fingerprint: fp })
-  const stale = await mgr.exchangeDeviceAsync("0000-0000", { name: "Phone", platform: "ios" }, undefined, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId })
+  const stale = await mgr.exchangeDeviceAsync("0000-0000", { name: "Phone", platform: "ios" }, undefined, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch })
   assert.equal(stale.ok, false)
   if (stale.ok) return
   assert.equal(stale.status, 401)
@@ -136,7 +143,7 @@ test("an exchange admitted before a new session does not spend the replacement c
   assert.equal(ticket.ok, true)
   if (!ticket.ok) return
   rate.start({ access: "read", host: "127.0.0.1", fingerprint: fp })
-  const charged = await rate.exchangeDeviceAsync("0000-0000", { name: "Phone", platform: "ios" }, undefined, { alreadyAdmitted: true, admittedSessionId: ticket.sessionId })
+  const charged = await rate.exchangeDeviceAsync("0000-0000", { name: "Phone", platform: "ios" }, undefined, { alreadyAdmitted: true, admittedSessionId: ticket.sessionId, admittedRateEpoch: ticket.rateEpoch })
   assert.equal(charged.ok, false)
   if (!charged.ok) assert.equal(charged.status, 401)
   for (let i = 0; i < PAIR_RATE_LIMIT - 1; i++) {
@@ -151,6 +158,42 @@ test("an exchange admitted before a new session does not spend the replacement c
     assert.equal(limited.error, "rate_limited")
   }
   assert.notEqual(prior.code, second.code)
+})
+
+test("a missing custom state dir is created and registered before the registry lock releases", async () => {
+  const { ensurePairingStateDir, openboardProtectedDirs, readRegisteredStateDirs } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const custom = join(fresh(), "custom-missing")
+  ensurePairingStateDir(p.dir, { stateDir: custom })
+  const canon = realpathSync(custom)
+  assert.equal(statSync(canon).mode & 0o777, 0o700)
+  assert.equal(openboardProtectedDirs(process.env, false).includes(canon), true)
+  assert.equal(readRegisteredStateDirs().includes(canon), true)
+  rmSync(custom, { recursive: true, force: true })
+})
+
+test("consuming a code between admission and exchange does not double-charge the quota", async () => {
+  const mgr = new PairingManager()
+  const fp = "c".repeat(64)
+  const started = mgr.start({ access: "read", host: "127.0.0.1", fingerprint: fp })
+  const admitted = await mgr.admitExchangeAsync()
+  assert.equal(admitted.ok, true)
+  if (!admitted.ok) return
+  assert.equal(mgr.cancel(started.session_id), true)
+  const spent = await mgr.exchangeDeviceAsync(started.code, { name: "Phone", platform: "ios" }, undefined, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch })
+  assert.equal(spent.ok, false)
+  if (!spent.ok) assert.equal(spent.status, 401)
+  for (let i = 0; i < PAIR_RATE_LIMIT - 1; i++) {
+    const miss = await mgr.exchangeDeviceAsync("4444-4444", { name: "Phone", platform: "ios" })
+    assert.equal(miss.ok, false)
+    if (!miss.ok) assert.notEqual(miss.status, 429)
+  }
+  const limited = await mgr.exchangeDeviceAsync("5555-5555", { name: "Phone", platform: "ios" })
+  assert.equal(limited.ok, false)
+  if (!limited.ok) {
+    assert.equal(limited.status, 429)
+    assert.equal(limited.error, "rate_limited")
+  }
 })
 
 test("out-of-order shell completion keeps the still-running shell lease", async () => {

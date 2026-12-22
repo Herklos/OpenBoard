@@ -360,7 +360,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     if (!origin.ok) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
 
     const identity = ctx.getIdentity()
-    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, beforeCommit: () => transportOk() })
+    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch, beforeCommit: () => transportOk() })
     if (!exchanged.ok) {
       const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : NO_STORE
       if (exchanged.status === 429) {

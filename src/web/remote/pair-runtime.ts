@@ -252,13 +252,14 @@ export function ensurePairingStateDir(root: string, opts?: { stateDir?: string; 
   try { dir = canonical(resolveInstanceStateDir(root, opts)) } catch { return }
   if (coveredByDefault(dir)) { registerStateDir(dir, opts?.registryParent); return }
   withRegistryLock(opts?.registryParent, (base) => {
+    withPrivateStateDir(root, opts, (opened) => { dir = canonical(opened.dir) })
     if (!registerStateDir(dir, base)) throw new Error("Refusing to enable pairing: custom state directory is not registered with the write guard.")
     if (liveShellLeases(base).some((lease) => !covers(lease.protected, dir) || !covers(lease.readDenied, dir)))
       throw new Error("Refusing to enable pairing: active sandboxed shells must drain before using a newly registered state directory.")
   })
 }
 
-function readRegisteredStateDirs(): string[] {
+export function readRegisteredStateDirs(): string[] {
   const base = stableRegistryDir(false)
   if (!base) return []
   const regDir = join(base, "dirs")

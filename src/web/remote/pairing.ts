@@ -51,6 +51,7 @@ type PersistedPairState = {
   recentUsed?: PastSession
   recentExpired?: PastSession
   attempts: number[]
+  rate_epoch: number
 }
 
 function digestHex(normalized: string): string {
@@ -114,7 +115,7 @@ export function validateOrigin(raw: unknown): { ok: true; value?: string } | { o
 }
 
 function emptyPair(): PersistedPairState {
-  return { attempts: [] }
+  return { attempts: [], rate_epoch: 0 }
 }
 
 function parsePair(raw: unknown): PersistedPairState {
@@ -125,6 +126,7 @@ function parsePair(raw: unknown): PersistedPairState {
     recentUsed: parsed.recentUsed,
     recentExpired: parsed.recentExpired,
     attempts: Array.isArray(parsed.attempts) ? parsed.attempts.filter((n): n is number => typeof n === "number" && Number.isFinite(n)) : [],
+    rate_epoch: typeof parsed.rate_epoch === "number" && Number.isFinite(parsed.rate_epoch) ? parsed.rate_epoch : 0,
   }
 }
 
@@ -211,6 +213,7 @@ export class PairingManager {
     state.recentUsed = undefined
     state.recentExpired = undefined
     state.attempts = []
+    state.rate_epoch += 1
     return {
       session_id: sessionId,
       code,
@@ -271,8 +274,8 @@ export class PairingManager {
     if (!this.root) this.mem.pairing = emptyPair()
   }
 
-  async admitExchangeAsync(): Promise<{ ok: true; sessionId?: string } | { ok: false; status: 429; error: "rate_limited"; retryAfterSec: number }> {
-    return this.mutateAsync<{ ok: true; sessionId?: string } | { ok: false; status: 429; error: "rate_limited"; retryAfterSec: number }>((state) => {
+  async admitExchangeAsync(): Promise<{ ok: true; sessionId?: string; rateEpoch: number } | { ok: false; status: 429; error: "rate_limited"; retryAfterSec: number }> {
+    return this.mutateAsync<{ ok: true; sessionId?: string; rateEpoch: number } | { ok: false; status: 429; error: "rate_limited"; retryAfterSec: number }>((state) => {
       const ts = this.now()
       let dirty = false
       while (state.attempts.length && ts - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) { state.attempts.shift(); dirty = true }
@@ -281,7 +284,7 @@ export class PairingManager {
         return { result: { ok: false as const, status: 429 as const, error: "rate_limited" as const, retryAfterSec }, save: dirty }
       }
       state.attempts.push(ts)
-      return { result: { ok: true as const, sessionId: state.active?.session_id }, save: true }
+      return { result: { ok: true as const, sessionId: state.active?.session_id, rateEpoch: state.rate_epoch }, save: true }
     })
   }
 
@@ -289,16 +292,17 @@ export class PairingManager {
     rawCode: unknown,
     input: { name: string; platform: string; origin?: string },
     probeOwner?: (socketPath: string) => Promise<boolean>,
-    opts?: { alreadyAdmitted?: boolean; admittedSessionId?: string; beforeCommit?: () => boolean },
+    opts?: { alreadyAdmitted?: boolean; admittedSessionId?: string; admittedRateEpoch?: number; beforeCommit?: () => boolean },
   ): Promise<{ ok: true; token: string; device: PublicDevice } | ConsumeError> {
     return this.mutateAsync<{ ok: true; token: string; device: PublicDevice } | ConsumeError>(async (state, devices) => {
       const ts0 = this.now()
       const normalized = normalizePairCode(rawCode)
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
       let dirty = false
-      const sessionChanged = Boolean(opts?.alreadyAdmitted && state.active?.session_id !== opts.admittedSessionId)
+      const quotaReset = Boolean(opts?.alreadyAdmitted && opts.admittedRateEpoch !== undefined && opts.admittedRateEpoch !== state.rate_epoch)
+      const sessionReplaced = Boolean(opts?.alreadyAdmitted && state.active && state.active.session_id !== opts.admittedSessionId)
 
-      if (!opts?.alreadyAdmitted || sessionChanged) {
+      if (!opts?.alreadyAdmitted || quotaReset) {
         while (state.attempts.length && ts0 - state.attempts[0]! >= PAIR_RATE_WINDOW_MS) { state.attempts.shift(); dirty = true }
         if (state.attempts.length >= PAIR_RATE_LIMIT) {
           const retryAfterSec = Math.max(1, Math.ceil((PAIR_RATE_WINDOW_MS - (ts0 - state.attempts[0]!)) / 1000))
@@ -307,7 +311,7 @@ export class PairingManager {
         state.attempts.push(ts0)
         dirty = true
       }
-      if (sessionChanged && state.active) return { result: { ok: false, status: 401, error: "invalid_code" }, save: dirty }
+      if (sessionReplaced) return { result: { ok: false, status: 401, error: "invalid_code" }, save: dirty }
 
       if (state.active) {
         let live = ownerLiveSync(state.active, this.ownerId)
