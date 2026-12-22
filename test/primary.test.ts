@@ -173,9 +173,19 @@ test("drainInbox writes a system message on primary failure, no-reply, and missi
 
     deposit(t.dir, "chat", { text: "Silent turn" }, undefined, new Date("2026-01-01T00:01:00.000Z"), "web")
     await drainInbox(t.board, t.dir, {
-      primary: {
-        turn: async (id, text) => { chat.message("user", text, new Date("2026-01-01T00:01:01.000Z"), undefined, id) },
-      },
+      primary: new Primary({
+        available: () => true,
+        chat,
+        now: () => new Date("2026-01-01T00:01:01.000Z"),
+        boardDir: t.dir,
+        storage: { get: async () => undefined, set: async () => {} },
+        client: {
+          create: async () => "silent",
+          get: async () => true,
+          prompt: async () => {},
+          wait: async () => {},
+        },
+      }),
     })
     msgs = chat.read().messages
     assert.equal(msgs.at(-1)?.role, "system")

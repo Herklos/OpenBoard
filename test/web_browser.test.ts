@@ -347,7 +347,7 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
         const layout = await page.read(`(() => {
           const box = document.querySelector(".orch-foot textarea")
           const send = [...document.querySelectorAll(".orch-foot button")].find((node) => node.textContent.trim() === "Send")
-          const hint = [...document.querySelectorAll(".orch-foot p")].find((node) => node.textContent.includes("opens this panel"))
+          const hint = [...document.querySelectorAll(".orch-foot p")].find((node) => /opens this panel|J to close/.test(node.textContent || ""))
           const bubble = document.querySelector(".bubble-assistant")
           const log = document.querySelector(".drawer-body")
           const a = box.getBoundingClientRect()

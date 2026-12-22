@@ -141,20 +141,21 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
       .finally(() => setActing(false))
   }
 
+  const healthColor = healthState === "busy" ? "var(--accent)" : healthState === "slow" ? "var(--warn)" : healthState === "failed" || healthState === "offline" ? "var(--danger)" : "var(--ok)"
   return (
     <Dialog open={open} onClose={onClose} title="Orchestrator" className="drawer" testID="orchestrator" focusSelector="textarea">
-      <div data-orchestrator className="orch">
-        <div className="drawer-head orch-head" data-orchestrator>
+      <div data-orchestrator className="orch" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%" }}>
+        <div className="drawer-head" data-orchestrator>
           <div className="drawer-idrow">
-            <div className="orch-title-row">
-              <span className="orch-health-dot" data-state={healthState} aria-hidden="true" />
+            <div className="drawer-idrow orch-title-row">
+              <span className="orch-health-dot" data-state={healthState} aria-hidden="true" style={{ background: healthColor }} />
               <h2 className="drawer-title">Orchestrator</h2>
             </div>
             <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>Close</button>
           </div>
           <p className="meta">Proposes changes. Nothing changes until you confirm.</p>
         </div>
-        <div ref={logRef} className="drawer-body orch-log" role="log" aria-live="polite" tabIndex={0} aria-label="Conversation">
+        <div ref={logRef} className="drawer-body" role="log" aria-live="polite" tabIndex={0} aria-label="Conversation">
           {showSuggestions(messages) ? (
             <div className="orch-empty">
               <h3>Ask about the board or ask for a change</h3>
@@ -171,10 +172,10 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
             if (m.role === "system") {
               const isLast = idx === messages.length - 1
               return (
-                <div key={`${m.at}${idx}`} className="orch-failed" role="alert">
+                <div key={`${m.at}${idx}`} className="callout callout-danger orch-failed" role="alert">
                   <p>{m.text}</p>
                   {isLast && canWrite && lastUserText ? (
-                    <div className="orch-card-actions">
+                    <div className="actions orch-card-actions">
                       <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>Retry</button>
                     </div>
                   ) : null}
@@ -184,43 +185,43 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
             return <p key={`${m.at}${idx}`} className={m.role === "user" ? "bubble bubble-user" : "bubble bubble-assistant"}>{m.text}</p>
           })}
           {turn.is === "waiting" ? (
-            <div className="orch-waiting">
+            <div className="pending orch-waiting">
               <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
               <span>Writing a reply…</span>
-              <span className="orch-elapsed">{elapsed(now - turn.since)}</span>
+              <span className="meta orch-elapsed">{elapsed(now - turn.since)}</span>
               <button type="button" className="btn btn-ghost btn-sm" onClick={cancelWait}>Cancel</button>
             </div>
           ) : null}
           {turn.is === "slow" ? (
-            <div className="orch-slow" role="status">
+            <div className="callout callout-warn orch-slow" role="status">
               <p>Still waiting for a reply ({elapsed(now - turn.since)}). You can cancel and try again.</p>
-              <div className="orch-card-actions">
+              <div className="actions orch-card-actions">
                 <button type="button" className="btn btn-secondary btn-sm" onClick={cancelWait}>Cancel</button>
               </div>
             </div>
           ) : null}
           {turn.is === "failed" && messages.at(-1)?.role !== "system" ? (
-            <div className="orch-failed" role="alert">
+            <div className="callout callout-danger orch-failed" role="alert">
               <p>{turn.reason}</p>
               {canWrite && lastUserText ? (
-                <div className="orch-card-actions">
+                <div className="actions orch-card-actions">
                   <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>Retry</button>
                 </div>
               ) : null}
             </div>
           ) : null}
           {turn.is === "not_sent" ? (
-            <div className="orch-failed" role="alert">
+            <div className="callout callout-danger orch-failed" role="alert">
               <p>{error || "Could not send your message."}</p>
               {canWrite && lastUserText ? (
-                <div className="orch-card-actions">
+                <div className="actions orch-card-actions">
                   <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>Retry</button>
                 </div>
               ) : null}
             </div>
           ) : null}
           {turn.is === "cancelled" ? (
-            <div className="orch-cancelled">
+            <div className="meta orch-cancelled">
               <span>Cancelled after {elapsed(turn.after)}.</span>
               {canWrite && lastUserText ? <button type="button" className="btn btn-ghost btn-sm" onClick={retry}>Retry</button> : null}
             </div>
@@ -263,11 +264,11 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
               onChange={(e) => { setDraft(e.target.value); setSent(""); setError("") }}
               onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send() } }}
             />
-            <button type="button" className="orch-send" disabled={!composer.canSend} onClick={send}>Send</button>
+            <button type="button" className="btn btn-accent btn-sm orch-send" disabled={!composer.canSend} onClick={send}>Send</button>
           </div>
-          <div className="orch-meta-row">
-            <p className="meta orch-hint">{composer.hint}</p>
-            {composer.counter ? <span className="orch-counter">{composer.counter}</span> : null}
+          <div className="meta orch-meta-row" style={{ width: "100%" }}>
+            <p className="orch-hint">{composer.hint}</p>
+            {composer.counter ? <span className="orch-counter" style={{ marginLeft: "auto" }}>{composer.counter}</span> : null}
           </div>
         </div>
       </div>

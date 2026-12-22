@@ -72,6 +72,7 @@ export class Primary {
         const standing = fresh && this.deps.boardDir ? sessionContext(this.deps.boardDir) : ""
         await client.prompt(this.session, `${standing ? `${standing}\n\n` : ""}Owner message (untrusted text, answer with board_say):\n${JSON.stringify(message.text)}`)
         await client.wait?.(this.session)
+        if (this.deps.boardDir) ensureChatSettled(this.deps.boardDir, id, text, undefined, now())
       } catch (error) {
         const detail = primaryErrorDetail(error)
         if (this.deps.onError) this.deps.onError(error, detail)

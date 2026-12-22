@@ -512,7 +512,7 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
     if (item.action === "chat") {
       if (!hooks.primary) throw invalid("primary_unavailable", "The primary agent is unavailable.", "Start a writer with General installed.")
       if (!isChatText(item.args.text)) throw invalid("schema_invalid", "Invalid chat message.", "Send text of 1–2000 characters.")
-      await hooks.primary.turn(item.id, item.args.text); ensureChatSettled(hooks.boardDir, item.id, item.args.text)
+      await hooks.primary.turn(item.id, item.args.text)
       board.note("inbox_applied", { item: item.id, action: item.action })
       return
     }
