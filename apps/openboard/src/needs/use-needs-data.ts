@@ -1,44 +1,42 @@
-import { useCallback, useEffect, useRef, useState } from "react"
-import type { InboxItem, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
-import { canDecide } from "../instances/store"
 import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
-import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
+import { shouldKeepClickId } from "./model"
+import {
+  fetchMergedNeeds,
+  mergeInstanceNeeds,
+  mergedNeedKey,
+  type InstanceNeedsSlice,
+  type MergedNeedsResult,
+} from "./merged"
 
 export type NeedsData = {
-  writeMode: boolean
-  decideMode: boolean
   loading: boolean
   error: string | null
   busyKey: string | null
   actionError: string | null
-  items: NeedItem[]
-  suggestions: NeedsSuggestions | null
-  settled: SettledView | null
-  queued: InboxItem[]
-  refused: RefusedItem[]
+  multiInstance: boolean
+  slices: InstanceNeedsSlice[]
+  merged: MergedNeedsResult
   refresh: () => void
-  runAction: (key: string, payload: Record<string, unknown>, channel?: "pause") => Promise<boolean>
-  retryRejected: (id: string) => Promise<void>
-  dismissRejected: (id: string) => Promise<void>
-  cancelQueued: (id: string) => Promise<void>
+  runAction: (instanceId: string, key: string, payload: Record<string, unknown>, channel?: "pause") => Promise<boolean>
+  retryRejected: (instanceId: string, id: string) => Promise<void>
+  dismissRejected: (instanceId: string, id: string) => Promise<void>
+  cancelQueued: (instanceId: string, id: string) => Promise<void>
   actionsLocked: () => boolean
 }
 
 export function useNeedsData(): NeedsData {
-  const { client, booted, active, status } = useInstances()
-  const [writeMode, setWriteMode] = useState(false)
-  const [decideMode, setDecideMode] = useState(false)
+  const { instances, booted, clientFor, reportInstanceOk, reportInstanceError } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [items, setItems] = useState<NeedItem[]>([])
-  const [suggestions, setSuggestions] = useState<NeedsSuggestions | null>(null)
-  const [settled, setSettled] = useState<SettledView | null>(null)
-  const [queued, setQueued] = useState<InboxItem[]>([])
-  const [refused, setRefused] = useState<RefusedItem[]>([])
+  const [slices, setSlices] = useState<InstanceNeedsSlice[]>([])
+  const slicesRef = useRef<Map<string, InstanceNeedsSlice>>(new Map())
+  const instancesRef = useRef(instances)
+  instancesRef.current = instances
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const jobIdRef = useRef(0)
   const clickIds = useRef<Map<string, string>>(new Map())
@@ -46,21 +44,13 @@ export function useNeedsData(): NeedsData {
   const epochRef = useRef(0)
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
+  const instanceSig = useMemo(
+    () => instances.map((i) => `${i.id}:${i.status}:${i.baseUrl}:${i.scope}:${i.allowHttpDecisions ? 1 : 0}`).join("|"),
+    [instances],
+  )
+
   useEffect(() => {
     if (!booted) return
-    epochRef.current += 1
-    clickIds.current.clear()
-    setBusyKey(null)
-    setLoading(true)
-    setWriteMode(false)
-    setDecideMode(false)
-    setItems([])
-    setSuggestions(null)
-    setSettled(null)
-    setQueued([])
-    setRefused([])
-    setError(null)
-    setActionError(null)
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -69,21 +59,21 @@ export function useNeedsData(): NeedsData {
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      return Promise.all([
-        client.getSnapshot({ signal: request.signal }),
-        client.getInbox({ signal: request.signal }),
-      ]).then(([snapshot, inbox]) => {
+      return fetchMergedNeeds({
+        instances: instancesRef.current,
+        clientFor,
+        signal: request.signal,
+        previousSlices: slicesRef.current,
+        onInstanceOk: reportInstanceOk,
+        onInstanceError: reportInstanceError,
+      }).then((nextSlices) => {
         if (!live || id !== reqId) { staleRecovery(asRecovery); return }
-        const view = extractNeedsView(snapshot)
-        const fullWrite = snapshot.write === true
-        setWriteMode(fullWrite)
-        setDecideMode(fullWrite || (active.kind === "remote" && canDecide(status)))
-        setItems(view.items ?? [])
-        setSuggestions(view.suggestions ?? null)
-        setSettled(view.settled ?? null)
-        setQueued(extractQueuedItems(inbox))
-        setRefused(extractRefusedItems(inbox))
-        setError(null)
+        const cache = new Map<string, InstanceNeedsSlice>()
+        for (const slice of nextSlices) cache.set(slice.instance.id, slice)
+        slicesRef.current = cache
+        setSlices(nextSlices)
+        const onlyLocalFailed = nextSlices.length === 1 && nextSlices[0]!.error
+        setError(onlyLocalFailed ? nextSlices[0]!.error : null)
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
@@ -100,7 +90,7 @@ export function useNeedsData(): NeedsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, booted, active.kind, status])
+  }, [booted, clientFor, instanceSig, reportInstanceOk, reportInstanceError])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
@@ -111,11 +101,12 @@ export function useNeedsData(): NeedsData {
     return () => { off(); job.stop() }
   }, [])
 
-  const run = useCallback(async (key: string, work: () => Promise<unknown>): Promise<boolean> => {
-    const started = guard.current.start(key)
+  const run = useCallback(async (instanceId: string, key: string, work: () => Promise<unknown>): Promise<boolean> => {
+    const composite = mergedNeedKey(instanceId, key)
+    const started = guard.current.start(composite)
     if (!started) return false
     const epoch = epochRef.current
-    setBusyKey(key)
+    setBusyKey(composite)
     setActionError(null)
     try {
       const result = await work()
@@ -131,22 +122,30 @@ export function useNeedsData(): NeedsData {
       refreshShellMeta()
       return true
     } catch (reason) {
-      if (epochRef.current === epoch && !aborted(reason)) setActionError(errMsg(reason))
+      if (epochRef.current === epoch && !aborted(reason)) {
+        reportInstanceError(instanceId, reason)
+        setActionError(errMsg(reason))
+      }
       return false
     } finally {
-      guard.current.finish(started, key)
+      guard.current.finish(started, composite)
       if (epochRef.current === epoch) setBusyKey(null)
     }
-  }, [])
+  }, [reportInstanceError])
 
-  const runAction = useCallback((key: string, payload: Record<string, unknown>, channel?: "pause") => {
+  const runAction = useCallback((instanceId: string, key: string, payload: Record<string, unknown>, channel?: "pause") => {
+    const targetClient = clientFor(instanceId)
+    if (!targetClient) {
+      setActionError("Instance is not connected.")
+      return Promise.resolve(false)
+    }
     if (channel === "pause") {
-      return run(key, async () => {
-        const pause = await client.postSettingsPause({ paused: false })
-        const settings = await client.getSettings()
+      return run(instanceId, key, async () => {
+        const pause = await targetClient.postSettingsPause({ paused: false })
+        const settings = await targetClient.getSettings()
         const record = settings && typeof settings === "object" ? settings as { path?: string; version?: string; values?: Record<string, unknown> } : null
         if (record?.values?.["runner.enabled"] !== false) return pause
-        await client.putSettings({
+        await targetClient.putSettings({
           files: { [record.path ?? ""]: record.version ?? "" },
           changes: [{ key: "runner.enabled", value: true }],
         })
@@ -155,32 +154,70 @@ export function useNeedsData(): NeedsData {
     }
     const action = typeof payload.action === "string" ? payload.action : ""
     const idempotent = action === "approve" || action === "reject" || action === "choose"
-    return run(key, async () => {
+    const clickKey = mergedNeedKey(instanceId, key)
+    return run(instanceId, key, async () => {
       const epoch = epochRef.current
       let body = payload
       if (idempotent) {
         const given = typeof payload.clickId === "string" && payload.clickId ? payload.clickId : ""
-        const clickId = given || clickIds.current.get(key) || (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
-        clickIds.current.set(key, clickId)
+        const clickId = given || clickIds.current.get(clickKey) || (globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`)
+        clickIds.current.set(clickKey, clickId)
         if (!given) body = { ...payload, clickId }
       }
       try {
-        const result = await client.postAction(body)
-        if (epochRef.current === epoch && idempotent && !shouldKeepClickId(result.status)) clickIds.current.delete(key)
+        const result = await targetClient.postAction(body)
+        if (epochRef.current === epoch && idempotent && !shouldKeepClickId(result.status)) clickIds.current.delete(clickKey)
         return result
       } catch (error) {
-        if (epochRef.current === epoch && idempotent && !shouldKeepClickId(error)) clickIds.current.delete(key)
+        if (epochRef.current === epoch && idempotent && !shouldKeepClickId(error)) clickIds.current.delete(clickKey)
         throw error
       }
     })
-  }, [client, run])
-  const retryRejected = useCallback(async (id: string) => { await run(`retry:${id}`, () => client.retryRejected(id)) }, [client, run])
-  const dismissRejected = useCallback(async (id: string) => { await run(`dismiss:${id}`, () => client.dismissRejected(id)) }, [client, run])
-  const cancelQueued = useCallback(async (id: string) => { await run(`cancel:${id}`, () => client.cancelQueued(id)) }, [client, run])
+  }, [clientFor, run])
+
+  const retryRejected = useCallback(async (instanceId: string, id: string) => {
+    const targetClient = clientFor(instanceId)
+    if (!targetClient) return
+    await run(instanceId, `retry:${id}`, () => targetClient.retryRejected(id))
+  }, [clientFor, run])
+
+  const dismissRejected = useCallback(async (instanceId: string, id: string) => {
+    const targetClient = clientFor(instanceId)
+    if (!targetClient) return
+    await run(instanceId, `dismiss:${id}`, () => targetClient.dismissRejected(id))
+  }, [clientFor, run])
+
+  const cancelQueued = useCallback(async (instanceId: string, id: string) => {
+    const targetClient = clientFor(instanceId)
+    if (!targetClient) return
+    await run(instanceId, `cancel:${id}`, () => targetClient.cancelQueued(id))
+  }, [clientFor, run])
+
+  const syncedSlices = useMemo(() => {
+    const byId = new Map(slices.map((s) => [s.instance.id, s]))
+    return instances.map((instance) => {
+      const existing = byId.get(instance.id)
+      return existing
+        ? { ...existing, instance }
+        : { instance, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error: null }
+    })
+  }, [instances, slices])
+
+  const merged = useMemo(() => mergeInstanceNeeds(syncedSlices), [syncedSlices])
 
   return {
-    writeMode, decideMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
-    refresh, runAction, retryRejected, dismissRejected, cancelQueued,
+    loading,
+    error,
+    busyKey,
+    actionError,
+    multiInstance: instances.length > 1,
+    slices: syncedSlices,
+    merged,
+    refresh,
+    runAction,
+    retryRejected,
+    dismissRejected,
+    cancelQueued,
     actionsLocked: () => guard.current.locked(),
   }
 }

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { ApiError, subscribeLive, type ApiClient } from "@openboard/api"
+import { ApiError, subscribeLive, type ApiClient, type InstanceInfo } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
 import { setRailStorage } from "../team/rail-pref"
 import { platformStorage } from "./kv-storage"
@@ -15,6 +15,8 @@ import {
   type InstanceRegistry,
 } from "./registry"
 import {
+  applyInstanceFailure,
+  applyInstanceProbe,
   createLocalClient,
   createRemoteClient,
   mapStatusFromError,
@@ -41,6 +43,9 @@ export type InstancesValue = {
   addInstance: (meta: InstanceMeta, token: string) => void
   removeInstance: (id: string, force?: boolean) => Promise<{ ok: boolean; error?: string }>
   retry: () => void
+  clientFor: (id: string) => ApiClient | null
+  reportInstanceOk: (id: string, info?: InstanceInfo | null) => void
+  reportInstanceError: (id: string, error: unknown) => void
 }
 
 setRegistryStorage(platformStorage)
@@ -126,6 +131,46 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     })
     return { ok: true }
   }, [registry])
+
+  const clientFor = useCallback((id: string): ApiClient | null => {
+    const target = registry.items.find((i) => i.id === id)
+    if (!target) return null
+    if (target.kind === "local") return boot.token ? createLocalClient("", boot.token) : null
+    const tok = registry.tokens[id] ?? ""
+    return tok ? createRemoteClient(target.baseUrl, tok) : null
+  }, [registry.items, registry.tokens, boot.token])
+
+  const reportInstanceOk = useCallback((id: string, info?: InstanceInfo | null) => {
+    setRegistry((prev) => {
+      let changed = false
+      const items = prev.items.map((item) => {
+        if (item.id !== id) return item
+        const next = applyInstanceProbe(item, info, localVersionRef.current)
+        if (next.status === item.status && next.misses === item.misses && next.error === item.error && next.scope === item.scope && next.allowHttpDecisions === item.allowHttpDecisions) return item
+        changed = true
+        return next
+      })
+      if (!changed) return prev
+      const next: InstanceRegistry = { ...prev, items }
+      if (id !== "local") saveRegistry(next)
+      return next
+    })
+  }, [])
+
+  const reportInstanceError = useCallback((id: string, error: unknown) => {
+    setRegistry((prev) => {
+      let persist = false
+      const items = prev.items.map((item) => {
+        if (item.id !== id) return item
+        const res = applyInstanceFailure(item, error, localVersionRef.current)
+        if (res.persist) persist = true
+        return res.next
+      })
+      const next: InstanceRegistry = { ...prev, items }
+      if (persist) saveRegistry(next)
+      return next
+    })
+  }, [])
 
   const retry = useCallback(() => {
     updateInstance(active.id, { status: "connecting", misses: 0, error: undefined })
@@ -320,8 +365,11 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       addInstance,
       removeInstance,
       retry,
+      clientFor,
+      reportInstanceOk,
+      reportInstanceError,
     }),
-    [registry.items, active, client, activeToken, booted, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry],
+    [registry.items, active, client, activeToken, booted, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry, clientFor, reportInstanceOk, reportInstanceError],
   )
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>
 }

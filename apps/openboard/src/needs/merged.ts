@@ -1,0 +1,282 @@
+import type { ApiClient, InboxItem, InstanceInfo, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
+import { canDecide, mapStatusFromError, showsData, type BoardInstance, type InstanceStatus } from "../instances/store.ts"
+import { aborted, errMsg } from "../instances/recovery.ts"
+import { extractNeedsView, extractQueuedItems, extractRefusedItems, type RefusedItem } from "./model.ts"
+
+export type ReadOnlyReason =
+  | "http_read_only"
+  | "scope"
+  | "reconnecting"
+  | "unreachable"
+  | "version_mismatch"
+  | "local_read_only"
+
+export type InstanceNeedsSlice = {
+  instance: BoardInstance
+  writeMode: boolean
+  items: NeedItem[]
+  queued: InboxItem[]
+  refused: RefusedItem[]
+  settled: SettledView | null
+  suggestions: NeedsSuggestions | null
+  error: string | null
+}
+
+export type MergedNeedEntry = {
+  key: string
+  instanceId: string
+  instanceName: string
+  instanceTag: string
+  instanceStatus: InstanceStatus
+  item: NeedItem
+  writeMode: boolean
+  decideMode: boolean
+  readOnlyReason: ReadOnlyReason | null
+  queued: InboxItem | null
+}
+
+export type ExcludedInstanceNotice = {
+  instanceId: string
+  instanceName: string
+  instanceTag: string
+  status: "revoked" | "expired"
+  message: string
+  actionLabel: string
+}
+
+export type InstanceFilterChip = {
+  id: string
+  label: string
+  tag: string
+  status?: InstanceStatus
+  count: number
+}
+
+export type MergedRefusedEntry = {
+  instanceId: string
+  instanceName: string
+  instanceTag: string
+  writeMode: boolean
+  item: RefusedItem
+}
+
+export type MergedSettledEntry = {
+  instanceId: string
+  instanceName: string
+  instanceTag: string
+  writeMode: boolean
+  view: SettledView
+}
+
+export type MergedSuggestionEntry = {
+  instanceId: string
+  instanceName: string
+  instanceTag: string
+  view: NeedsSuggestions
+}
+
+export type MergedNeedsResult = {
+  items: MergedNeedEntry[]
+  excluded: ExcludedInstanceNotice[]
+  refused: MergedRefusedEntry[]
+  settled: MergedSettledEntry[]
+  suggestions: MergedSuggestionEntry[]
+  errors: Array<{ instanceId: string; instanceName: string; message: string }>
+}
+
+const READ_ONLY_COPY: Record<ReadOnlyReason, string> = {
+  http_read_only: "Read-only · reached over http",
+  scope: "Read-only · read-only access",
+  reconnecting: "Reconnecting… may be out of date",
+  unreachable: "Unreachable · may be out of date",
+  version_mismatch: "Version mismatch · update OpenBoard to decide",
+  local_read_only: "Read-only. Actions are unavailable.",
+}
+
+export const mergedNeedKey = (instanceId: string, itemId: string): string => `${instanceId}:${itemId}`
+
+export function resolveReadOnlyReason(instance: BoardInstance, writeMode: boolean): ReadOnlyReason | null {
+  switch (instance.status) {
+    case "read_only_http": return "http_read_only"
+    case "read_only_scope": return "scope"
+    case "reconnecting": return "reconnecting"
+    case "unreachable": return "unreachable"
+    case "version_mismatch": return "version_mismatch"
+    default: break
+  }
+  if (instance.kind === "remote") {
+    if (instance.scope === "read") return "scope"
+    if (!instance.https && !instance.allowHttpDecisions) return "http_read_only"
+  }
+  if (instance.kind === "local" && !writeMode) return "local_read_only"
+  return null
+}
+
+export function describeReadOnlyReason(reason: ReadOnlyReason): string {
+  return READ_ONLY_COPY[reason]
+}
+
+function excludedNotice(instance: BoardInstance): ExcludedInstanceNotice {
+  const status = instance.status === "expired" ? "expired" : "revoked"
+  const detail = status === "expired"
+    ? "this browser's token expired."
+    : "this browser's access was revoked."
+  return {
+    instanceId: instance.id,
+    instanceName: instance.name,
+    instanceTag: instance.tag,
+    status,
+    message: `${instance.name} isn't included: ${detail}`,
+    actionLabel: "Pair again",
+  }
+}
+
+export function mergeInstanceNeeds(slices: InstanceNeedsSlice[]): MergedNeedsResult {
+  const sortable: Array<{ entry: MergedNeedEntry; sliceIdx: number; itemIdx: number }> = []
+  const excluded: ExcludedInstanceNotice[] = []
+  const refused: MergedRefusedEntry[] = []
+  const settled: MergedSettledEntry[] = []
+  const suggestions: MergedSuggestionEntry[] = []
+  const errors: Array<{ instanceId: string; instanceName: string; message: string }> = []
+
+  for (let sliceIdx = 0; sliceIdx < slices.length; sliceIdx += 1) {
+    const slice = slices[sliceIdx]!
+    const { instance } = slice
+    if (!showsData(instance.status)) {
+      excluded.push(excludedNotice(instance))
+      continue
+    }
+    const writeMode = instance.kind === "local" ? slice.writeMode : false
+    const readOnlyReason = resolveReadOnlyReason(instance, writeMode)
+    const decideMode = readOnlyReason === null && (writeMode || (instance.kind === "remote" && canDecide(instance.status)))
+    const queuedByTarget = new Map<string, InboxItem>()
+    for (const row of slice.queued) {
+      if (row.targetId && !queuedByTarget.has(row.targetId)) queuedByTarget.set(row.targetId, row)
+    }
+    for (let itemIdx = 0; itemIdx < slice.items.length; itemIdx += 1) {
+      const item = slice.items[itemIdx]!
+      sortable.push({
+        sliceIdx,
+        itemIdx,
+        entry: {
+          key: mergedNeedKey(instance.id, item.id),
+          instanceId: instance.id,
+          instanceName: instance.name,
+          instanceTag: instance.tag,
+          instanceStatus: instance.status,
+          item,
+          writeMode,
+          decideMode,
+          readOnlyReason,
+          queued: queuedByTarget.get(item.id) ?? null,
+        },
+      })
+    }
+    for (const row of slice.refused) {
+      refused.push({ instanceId: instance.id, instanceName: instance.name, instanceTag: instance.tag, writeMode, item: row })
+    }
+    if (slice.settled && (slice.settled.rows?.length ?? 0) > 0) {
+      settled.push({ instanceId: instance.id, instanceName: instance.name, instanceTag: instance.tag, writeMode, view: slice.settled })
+    }
+    if (slice.suggestions && (slice.suggestions.count ?? 0) > 0) {
+      suggestions.push({ instanceId: instance.id, instanceName: instance.name, instanceTag: instance.tag, view: slice.suggestions })
+    }
+    if (slice.error) {
+      errors.push({ instanceId: instance.id, instanceName: instance.name, message: slice.error })
+    }
+  }
+
+  sortable.sort((a, b) => {
+    const aAge = typeof a.entry.item.ageSeconds === "number" ? a.entry.item.ageSeconds : Number.POSITIVE_INFINITY
+    const bAge = typeof b.entry.item.ageSeconds === "number" ? b.entry.item.ageSeconds : Number.POSITIVE_INFINITY
+    if (aAge !== bAge) return aAge - bAge
+    if (a.sliceIdx !== b.sliceIdx) return a.sliceIdx - b.sliceIdx
+    return a.itemIdx - b.itemIdx
+  })
+
+  return {
+    items: sortable.map((row) => row.entry),
+    excluded,
+    refused,
+    settled,
+    suggestions,
+    errors,
+  }
+}
+
+export function buildInstanceChips(instances: BoardInstance[], mergedItems: MergedNeedEntry[]): InstanceFilterChip[] {
+  if (instances.length <= 1) return []
+  const included = instances.filter((instance) => showsData(instance.status))
+  if (included.length === 0) return []
+  const counts = new Map<string, number>()
+  for (const entry of mergedItems) counts.set(entry.instanceId, (counts.get(entry.instanceId) ?? 0) + 1)
+  return [
+    { id: "all", label: "All", tag: "", count: mergedItems.length },
+    ...included.map((instance) => ({
+      id: instance.id,
+      label: instance.name,
+      tag: instance.tag,
+      status: instance.status,
+      count: counts.get(instance.id) ?? 0,
+    })),
+  ]
+}
+
+export function filterMergedNeeds(items: MergedNeedEntry[], instanceFilter: string): MergedNeedEntry[] {
+  if (!instanceFilter || instanceFilter === "all") return items
+  return items.filter((entry) => entry.instanceId === instanceFilter)
+}
+
+export type FetchMergedNeedsOptions = {
+  instances: BoardInstance[]
+  clientFor: (id: string) => ApiClient | null
+  signal?: AbortSignal
+  previousSlices?: ReadonlyMap<string, InstanceNeedsSlice>
+  onInstanceOk?: (id: string, info: InstanceInfo | null) => void
+  onInstanceError?: (id: string, error: unknown) => void
+}
+
+function emptySlice(instance: BoardInstance, error: string | null = null): InstanceNeedsSlice {
+  return { instance, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error }
+}
+
+export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promise<InstanceNeedsSlice[]> {
+  const { instances, clientFor, signal, previousSlices, onInstanceOk, onInstanceError } = options
+  return Promise.all(instances.map(async (instance): Promise<InstanceNeedsSlice> => {
+    if (!showsData(instance.status)) return emptySlice(instance)
+    const client = clientFor(instance.id)
+    if (!client) return emptySlice(instance)
+    try {
+      const needsProbe = instance.kind === "remote" && (instance.status === "connecting" || instance.status === "reconnecting" || instance.status === "unreachable")
+      const [snapshot, inbox, info] = await Promise.all([
+        client.getSnapshot({ signal }),
+        client.getInbox({ signal }),
+        needsProbe && typeof client.getInstance === "function" ? client.getInstance({ signal }).catch(() => null) : Promise.resolve(null),
+      ])
+      onInstanceOk?.(instance.id, info)
+      const view = extractNeedsView(snapshot)
+      return {
+        instance,
+        writeMode: instance.kind === "local" ? snapshot.write === true : false,
+        items: view.items ?? [],
+        queued: extractQueuedItems(inbox),
+        refused: extractRefusedItems(inbox),
+        settled: view.settled ?? null,
+        suggestions: view.suggestions ?? null,
+        error: null,
+      }
+    } catch (reason: unknown) {
+      if (aborted(reason)) throw reason
+      onInstanceError?.(instance.id, reason)
+      const mapped = mapStatusFromError(reason)
+      if (mapped === "revoked" || mapped === "expired") {
+        return emptySlice({ ...instance, status: mapped, ended: mapped })
+      }
+      const prev = previousSlices?.get(instance.id)
+      if (prev && showsData(mapped)) {
+        return { ...prev, instance: { ...instance, status: mapped }, error: errMsg(reason) }
+      }
+      return emptySlice({ ...instance, status: mapped }, errMsg(reason))
+    }
+  }))
+}

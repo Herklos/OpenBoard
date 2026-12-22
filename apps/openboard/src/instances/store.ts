@@ -1,5 +1,5 @@
 import rootPkg from "../../../../package.json" with { type: "json" }
-import { ApiError, createApiClient, type ApiClient } from "@openboard/api"
+import { ApiError, createApiClient, type ApiClient, type InstanceInfo } from "@openboard/api"
 import type { PillTone } from "../components/ui/styles"
 
 export type InstanceStatus =
@@ -149,3 +149,38 @@ export function statusBadge(status: InstanceStatus): { label: string; glyph: str
 }
 
 export const APP_VERSION: string = typeof rootPkg.version === "string" && rootPkg.version ? rootPkg.version : "dev"
+
+export function applyInstanceProbe(item: BoardInstance, info: InstanceInfo | null | undefined, appVersion: string): BoardInstance {
+  const httpDecisions = info?.capabilities?.http_decisions ?? item.allowHttpDecisions
+  const updated: InstanceMeta = {
+    ...item,
+    name: item.kind === "local" ? item.name : (info?.name || item.name),
+    version: info?.version || item.version,
+    fingerprint: info?.fingerprint || item.fingerprint,
+    allowHttpDecisions: httpDecisions,
+    scope: info?.capabilities?.decide === true ? "decide" : info?.capabilities?.decide === false && (item.https || httpDecisions) ? "read" : item.scope,
+    misses: 0,
+    ended: undefined,
+  }
+  const nextStatus = item.kind === "local" ? "connected" : stateOf(updated, appVersion)
+  return { ...updated, status: nextStatus, error: undefined }
+}
+
+export function applyInstanceFailure(item: BoardInstance, error: unknown, appVersion: string): { next: BoardInstance; persist: boolean } {
+  const errStatus = error instanceof ApiError ? (error.status ?? 0) : 0
+  const errKind = error instanceof ApiError ? error.kind : undefined
+  const errMsgText = error instanceof Error ? error.message : undefined
+  if (item.kind === "local") {
+    return { next: { ...item, status: mapStatusFromError(error), ...(errMsgText ? { error: errMsgText } : {}) }, persist: false }
+  }
+  if (errKind === "http_read_only" || errKind === "http_decisions_disabled") {
+    const updated: InstanceMeta = { ...item, allowHttpDecisions: false }
+    return { next: { ...updated, status: stateOf(updated, appVersion), ...(errMsgText ? { error: errMsgText } : {}) }, persist: true }
+  }
+  const failed = onFailure(item, errStatus, errKind)
+  const nextStatus = stateOf(failed, appVersion)
+  return {
+    next: { ...failed, status: nextStatus, ...(errMsgText ? { error: errMsgText } : {}) },
+    persist: failed.ended !== item.ended || failed.scope !== item.scope,
+  }
+}
