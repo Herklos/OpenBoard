@@ -78,8 +78,8 @@ export default function Layout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <InstanceProvider>
+          <BootRedirect />
           <AppShell>
-            <BootRedirect />
             <Slot />
           </AppShell>
         </InstanceProvider>

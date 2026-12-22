@@ -494,3 +494,39 @@ test("strictTokens rolls back both credential keys when active-id write fails du
   assert.equal(reloaded.tokens["b1"], "obd_old")
   assert.equal(reloaded.activeId, "b1")
 })
+
+test("applyInstanceProbe preserves decide scope on read-only server and tracks serverCanDecide", async () => {
+  const { applyInstanceProbe, isMissingEndpointError } = await import("../../../apps/openboard/src/instances/probe-helpers.ts")
+  const { ApiError } = await import("../../../packages/api/src/index.ts")
+  const reg = addRemoteInstance(createRegistry(""), {
+    id: "rem-ro",
+    name: "RO Server",
+    tag: "RS",
+    kind: "remote",
+    baseUrl: "https://ro.example.com",
+    host: "ro.example.com",
+    https: true,
+    scope: "decide",
+    allowHttpDecisions: false,
+    version: "0.13.0",
+    fingerprint: "a".repeat(64),
+    misses: 0,
+  }, "obd_tok")
+  const next = applyInstanceProbe(reg, "rem-ro", "remote", {
+    id: "rem-ro",
+    name: "RO Server",
+    version: "0.13.0",
+    fingerprint: "a".repeat(64),
+    capabilities: { write: false, decide: false, http_decisions: false, remote_hosts: true, pairing: true, device_tokens: true, notifications: false },
+  }, "0.13.0", "decide")
+  const item = next.items.find((i) => i.id === "rem-ro")!
+  assert.equal(item.scope, "decide")
+  assert.equal(item.status, "connected")
+  assert.equal(item.serverCanDecide, false)
+
+  assert.equal(isMissingEndpointError(new ApiError("http", false, "Not found", 404)), true)
+  assert.equal(isMissingEndpointError(new ApiError("http", false, "Method not allowed", 405)), true)
+  assert.equal(isMissingEndpointError(new ApiError("http", false, "Not implemented", 501)), true)
+  assert.equal(isMissingEndpointError(new ApiError("http", false, "Server error", 500)), false)
+  assert.equal(isMissingEndpointError(new ApiError("unauthorized", false, "Unauthorized", 401)), false)
+})

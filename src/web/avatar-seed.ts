@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto"
 import { spawnSync } from "node:child_process"
 import { accessSync, chmodSync, constants, lstatSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, isAbsolute, join, relative } from "node:path"
-import { parse } from "yaml"
+import { isMap, parseDocument } from "yaml"
 import { gitBin, gitEnv } from "../root.ts"
 import { withConfigLock, writeAtomic } from "../install.ts"
 
@@ -53,16 +53,16 @@ export function ensureAvatarSeed(root: string): string {
       const cfgPath = safeBoardConfig(root)
       if (!cfgPath) return fallbackAvatarSeed(root)
       const text = readFileSync(cfgPath, "utf8")
-      const parsed = parse(text) as Record<string, unknown> | null
-      const saved = parsed && typeof parsed === "object" ? parsed.avatar_seed : undefined
-      if (saved !== undefined && saved !== null) return parseAvatarSeed(saved) ?? fallbackAvatarSeed(root)
+      const doc = parseDocument(text)
+      if (doc.errors.length > 0 || (doc.contents !== null && !isMap(doc.contents))) return fallbackAvatarSeed(root)
+      if (doc.has("avatar_seed")) return parseAvatarSeed(doc.get("avatar_seed")) ?? fallbackAvatarSeed(root)
       try { accessSync(cfgPath, constants.W_OK) } catch { return fallbackAvatarSeed(root) }
       const st = commitState(root)
       if (st.kind === "unavailable") return fallbackAvatarSeed(root)
       const seed = st.kind === "commit" ? digest(st.sha) : randomAvatarSeed()
       const mode = statSync(cfgPath).mode & 0o777
-      const prefix = text.length === 0 || text.endsWith("\n") ? text : `${text}\n`
-      writeAtomic(cfgPath, `${prefix}avatar_seed: ${seed}\n`)
+      doc.set("avatar_seed", seed)
+      writeAtomic(cfgPath, doc.toString())
       chmodSync(cfgPath, mode)
       return seed
     })

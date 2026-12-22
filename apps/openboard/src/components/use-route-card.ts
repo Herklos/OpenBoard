@@ -15,7 +15,17 @@ export function useRouteCard(pathname: string, extraParams: Record<string, strin
     if (prevGenRef.current === generation) return
     prevGenRef.current = generation
     setCardId(null)
-  }, [generation])
+    if (typeof window !== "undefined" && typeof location !== "undefined") {
+      const sp = new URLSearchParams(location.search)
+      if (sp.has("card")) {
+        sp.delete("card")
+        const query = sp.toString()
+        router.replace((query ? `${pathname}?${query}` : pathname) as never)
+      }
+    } else if (routeCard) {
+      router.setParams({ card: "" })
+    }
+  }, [generation, pathname, routeCard, router])
   const openCard = (id: string | null) => {
     setCardId(id)
     if (typeof window !== "undefined" && typeof location !== "undefined") {

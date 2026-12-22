@@ -7,6 +7,7 @@ import { Button, Card, Pill } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
 import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityHourBars, formatActivitySentence, formatCostUsd, formatDayHeading, DEFAULT_ACTIVITY_ROUTE, groupActivityByDay, nextActivitySyncAction, readActivityRoute, serializeActivityParams, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
+import { useInstances } from "../instances/context"
 import { useActivityData } from "./use-activity-data"
 import type { ActivityRow } from "@openboard/api"
 
@@ -22,6 +23,7 @@ export function ActivityView() {
   const [text, setText] = useState("")
   const [cardId, setCardId] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
+  const { generation } = useInstances()
   const data = useActivityData(query)
   const c = theme.colors, g2 = theme.space[2], g3 = theme.space[3]
   const ink = { color: c.ink }
@@ -36,6 +38,17 @@ export function ActivityView() {
   const pendingWriteRef = useRef<ReturnType<typeof readActivityRoute> | null>(null)
   const draftRef = useRef(text)
   draftRef.current = text
+  const prevGenRef = useRef(generation)
+  useEffect(() => {
+    if (prevGenRef.current === generation) return
+    prevGenRef.current = generation
+    pendingWriteRef.current = null
+    setCardId(null)
+    setSessionId(null)
+    if (incomingRoute.card || incomingRoute.session) {
+      router.setParams({ card: undefined, session: undefined })
+    }
+  }, [generation, incomingRoute.card, incomingRoute.session, router])
   const wrap = { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: g2 }
 
   useEffect(() => {

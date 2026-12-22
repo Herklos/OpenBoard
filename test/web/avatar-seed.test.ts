@@ -143,3 +143,25 @@ test("ensureAvatarSeed persists even when config.yaml has unrelated settings err
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test("avatar_seed: null is left untouched without duplicating keys", () => {
+  const root = repo()
+  writeFileSync(join(root, ".board/config.yaml"), `${CONFIG}avatar_seed: null\n`)
+  assert.equal(ensureAvatarSeed(root), fallbackAvatarSeed(root))
+  assert.equal(read(root), `${CONFIG}avatar_seed: null\n`)
+  assert.equal(loadConfig(join(root, ".board")).avatarSeed, undefined)
+})
+
+test("flow-style mapping and explicit document terminator remain valid YAML", () => {
+  const flowRoot = repo()
+  writeFileSync(join(flowRoot, ".board/config.yaml"), "{ lease_minutes: 40 }\n")
+  const flowSeed = ensureAvatarSeed(flowRoot)
+  assert.match(flowSeed, AVATAR_SEED)
+  assert.equal(loadConfig(join(flowRoot, ".board")).avatarSeed, flowSeed)
+
+  const termRoot = repo()
+  writeFileSync(join(termRoot, ".board/config.yaml"), "lease_minutes: 40\n...\n")
+  const termSeed = ensureAvatarSeed(termRoot)
+  assert.match(termSeed, AVATAR_SEED)
+  assert.equal(loadConfig(join(termRoot, ".board")).avatarSeed, termSeed)
+})

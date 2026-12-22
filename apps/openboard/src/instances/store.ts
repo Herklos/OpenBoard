@@ -32,6 +32,7 @@ export type InstanceMeta = {
 export type BoardInstance = InstanceMeta & {
   status: InstanceStatus
   error?: string
+  serverCanDecide?: boolean
 }
 
 const RETRIES = [2_000, 8_000, 20_000]

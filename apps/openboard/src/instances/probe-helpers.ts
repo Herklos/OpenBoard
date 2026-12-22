@@ -12,6 +12,10 @@ export function isEndedError(error: unknown): boolean {
   return error instanceof ApiError && (error.kind === "revoked" || error.kind === "expired")
 }
 
+export function isMissingEndpointError(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 404 || error.status === 405 || error.status === 501)
+}
+
 export function applyRemoteFailure(prev: InstanceRegistry, targetId: string, error: unknown, localVersion: string): { next: InstanceRegistry; changedEnded: boolean } {
   const errStatus = error instanceof ApiError ? (error.status ?? 0) : 0
   const errKind = error instanceof ApiError ? error.kind : undefined
@@ -42,6 +46,7 @@ export function applyInstanceProbe(
   targetKind: BoardInstance["kind"],
   info: Awaited<ReturnType<ApiClient["getInstance"]>> | null,
   localVersion: string,
+  selfAccess?: InstanceMeta["scope"],
 ): InstanceRegistry {
   const items = prev.items.map((item) => {
     if (item.id !== targetId) return item
@@ -52,18 +57,19 @@ export function applyInstanceProbe(
       version: info?.version || item.version,
       fingerprint: info?.fingerprint || item.fingerprint,
       allowHttpDecisions: httpDecisions,
-      scope: info?.capabilities?.decide === true ? "decide" : info?.capabilities?.decide === false && (item.https || httpDecisions) ? "read" : item.scope,
+      scope: selfAccess ?? item.scope,
       misses: 0,
       ended: undefined,
     }
     const nextStatus = targetKind === "local" ? "connected" : stateOf(updated, localVersion)
-    return { ...updated, status: nextStatus, error: undefined }
+    const serverCanDecide = info?.capabilities ? info.capabilities.decide === true : item.serverCanDecide
+    return { ...updated, status: nextStatus, serverCanDecide, error: undefined }
   })
   let credentials = prev.credentials
   const updatedItem = items.find((i) => i.id === targetId)
   const curCred = prev.credentials[targetId]
   if (targetKind === "remote" && updatedItem && curCred) {
-    const { status: _s, error: _e, ended: _end, ...meta } = updatedItem
+    const { status: _s, error: _e, ended: _end, serverCanDecide: _d, ...meta } = updatedItem
     credentials = { ...prev.credentials, [targetId]: { ...curCred, meta } }
   }
   return { ...prev, items, credentials }

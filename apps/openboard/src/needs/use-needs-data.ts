@@ -77,7 +77,7 @@ export function useNeedsData(): NeedsData {
         const view = extractNeedsView(snapshot)
         const fullWrite = snapshot.write === true
         setWriteMode(fullWrite)
-        setDecideMode(fullWrite || (active.kind === "remote" && canDecide(status)))
+        setDecideMode(fullWrite || (active.kind === "remote" && canDecide(status) && active.serverCanDecide !== false))
         setItems(view.items ?? [])
         setSuggestions(view.suggestions ?? null)
         setSettled(view.settled ?? null)
@@ -178,8 +178,9 @@ export function useNeedsData(): NeedsData {
   const dismissRejected = useCallback(async (id: string) => { await run(`dismiss:${id}`, () => client.dismissRejected(id)) }, [client, run])
   const cancelQueued = useCallback(async (id: string) => { await run(`cancel:${id}`, () => client.cancelQueued(id)) }, [client, run])
 
+  const effectiveDecide = writeMode || (decideMode && active.serverCanDecide !== false)
   return {
-    writeMode, decideMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
+    writeMode, decideMode: effectiveDecide, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
     refresh, runAction, retryRejected, dismissRejected, cancelQueued,
     actionsLocked: () => guard.current.locked(),
   }

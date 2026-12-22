@@ -4,7 +4,7 @@ import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/has
 import { setRailStorage } from "../team/rail-pref"
 import { platformStorage, tokenStorage } from "./kv-storage"
 import { normalizeFingerprint } from "./pairing"
-import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isEndedError, verifyRemoteIdentity } from "./probe-helpers"
+import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isEndedError, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
 import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, removeRemoteInstance, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
 import { APP_VERSION, createLocalClient, createProbeClient, createRemoteClient, createUnverifiedClient, mapStatusFromError, nextTryMs, onFailure, stateOf, type BoardInstance, type InstanceMeta, type InstanceStatus } from "./store"
@@ -87,6 +87,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const activeToken = active.kind === "local" ? boot.token : (registry.tokens[active.id] ?? "")
   const terminal = active.status === "revoked" || active.status === "expired"
   const connKey = `${active.id}:${active.baseUrl}:${activeToken}:${terminal ? "end" : "ok"}`
+  const activationKey = `${connKey}#${generation}`
   const prevConnRef = useRef<string | null>(null)
   useLayoutEffect(() => {
     if (!booted) return
@@ -94,11 +95,13 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     if (prevConnRef.current !== connKey) {
       prevConnRef.current = connKey
       noteShellWrite(false)
+      noteRecoveryToken("")
+      setVerifiedConnKey(null)
       setGeneration((g) => g + 1)
     }
   }, [booted, connKey])
 
-  const remoteVerified = active.kind === "local" || verifiedConnKey === connKey
+  const remoteVerified = active.kind === "local" || verifiedConnKey === activationKey
   const effectiveToken = remoteVerified ? activeToken : ""
   const effectiveBooted = booted && remoteVerified
   const client = useMemo(
@@ -111,6 +114,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }, [commitRegistry])
 
   const switchInstance = useCallback((id: string) => {
+    setVerifiedConnKey(null)
+    noteRecoveryToken("")
     const next = commitRegistry((prev) => switchActiveInstance(prev, id))
     saveActiveInstanceId(next.activeId)
   }, [commitRegistry])
@@ -185,7 +190,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     const targetId = active.id
     const targetKind = active.kind
     const expectedFp = normalizeFingerprint(active.fingerprint)
-    const probeKey = connKey
+    const probeKey = activationKey
     const authedProbe = createProbeClient(active.baseUrl, activeToken)
     noteRecoveryToken(targetKind === "local" ? activeToken : (verifiedConnKey === probeKey ? activeToken : ""))
     if (!activeToken) {
@@ -201,6 +206,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     let authFailed = false
     let verified = targetKind === "local"
     let identityOk = targetKind === "local"
+    let selfAccess: InstanceMeta["scope"] | undefined
     let nextIdentityAfter = 0
     let streamStarted = false
     let pollProbing = false
@@ -283,7 +289,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       noteShellWrite(snapshot.write === true)
       if (recovered) publishLive({ type: "poll" })
       if (targetKind === "local" && info?.version) localVersionRef.current = info.version
-      commitRegistry((prev) => applyInstanceProbe(prev, targetId, targetKind, info, localVersionRef.current), targetKind === "remote" ? { upsertId: targetId, onlyIfPresent: true } : undefined)
+      commitRegistry((prev) => applyInstanceProbe(prev, targetId, targetKind, info, localVersionRef.current, selfAccess), targetKind === "remote" ? { upsertId: targetId, onlyIfPresent: true } : undefined)
       startLiveStream()
     }
     const handleProbeError = async (error: unknown) => {
@@ -304,15 +310,32 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           if (!identityOk || Date.now() >= nextIdentityAfter) {
             try {
               if (!(await verifyRemoteIdentity(active.baseUrl, targetId, expectedFp, ctrl.signal))) {
-                identityOk = false; verified = false; authFailed = true; clearRetry(); ctrl.abort(); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
+                identityOk = false; verified = false; authFailed = true; clearRetry(); ctrl.abort(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
               }
               identityOk = true; nextIdentityAfter = Date.now() + 60_000
             } catch (idErr) {
               if (identityOk && idErr instanceof ApiError && idErr.status === 429) nextIdentityAfter = Date.now() + 60_000
-              else throw idErr instanceof ApiError && idErr.kind === "aborted" ? idErr : new ApiError("network", true, idErr instanceof Error ? idErr.message : "Identity check failed")
+              else if (isMissingEndpointError(idErr)) {
+                identityOk = false; verified = false; clearRetry(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("version_mismatch", "Board needs an update to connect"); return
+              } else {
+                if (!(idErr instanceof ApiError && idErr.kind === "aborted")) {
+                  identityOk = false; verified = false; noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k)
+                }
+                throw idErr instanceof ApiError && idErr.kind === "aborted" ? idErr : new ApiError("network", true, idErr instanceof Error ? idErr.message : "Identity check failed")
+              }
             }
           }
-          if (!verified) await authedProbe.getSelfStatus({ signal: ctrl.signal })
+          if (!verified) {
+            try {
+              const st = await authedProbe.getSelfStatus({ signal: ctrl.signal })
+              selfAccess = st.access
+            } catch (stErr) {
+              if (isMissingEndpointError(stErr)) {
+                verified = false; clearRetry(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("version_mismatch", "Board needs an update to connect"); return
+              }
+              throw stErr
+            }
+          }
           await authedProbe.getHealth({ signal: ctrl.signal })
           const info = await authedProbe.getInstance({ signal: ctrl.signal })
           if (!identityMatches(info, targetId, expectedFp)) { applyProbeSuccess({}, info); return }
@@ -344,7 +367,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       })
     }
     return () => { live = false; clearRetry(); ctrl.abort() }
-  }, [booted, connKey, activeToken, active.id, active.baseUrl, active.kind, active.fingerprint, retryTick, updateInstance])
+  }, [booted, activationKey, activeToken, active.id, active.baseUrl, active.kind, active.fingerprint, retryTick, updateInstance])
 
   const value = useMemo<InstancesValue>(
     () => ({
