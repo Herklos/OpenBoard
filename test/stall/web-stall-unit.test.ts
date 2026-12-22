@@ -358,3 +358,8 @@ test("stall copy uses singular verbs and nouns for one card or one failure", () 
   const face = stuckFace({ id: "T-1", title: "t", reason: "suspended", trigger: true, starts: 1 } as never)
   assert.doesNotMatch(JSON.stringify(face), /1 times/)
 })
+
+test("stuckFace does not offer Resume for a role that is not suspended", () => {
+  const face = stuckFace({ id: "runner:builder", kind: "runner", title: "builder" }, [])
+  assert.equal(face, null)
+})

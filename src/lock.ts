@@ -175,8 +175,8 @@ export function writerOwns(boardDir: string, owner: { pid: number; start: string
 const digest = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 16)
 const sleeper = new Int32Array(new SharedArrayBuffer(4))
 
-export function acquireLock(dir: string, now: () => number = () => performance.now()): Lock {
-  const file = join(dir, ".lock")
+export function acquireLock(dir: string, now: () => number = () => performance.now(), filename = ".lock"): Lock {
+  const file = join(dir, filename)
   const start = processStart(process.pid) ?? "unknown"
   const owner = { pid: process.pid, start, id: randomBytes(16).toString("hex") }
   const candidate = `${file}.${owner.id}`

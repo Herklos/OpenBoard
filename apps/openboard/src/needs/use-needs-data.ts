@@ -27,9 +27,8 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { client, booted, active, status } = useInstances()
+  const { client, booted, active, status, generation } = useInstances()
   const [writeMode, setWriteMode] = useState(false)
-  const [decideMode, setDecideMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -47,13 +46,10 @@ export function useNeedsData(): NeedsData {
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
-    if (!booted) return
     epochRef.current += 1
     clickIds.current.clear()
     setBusyKey(null)
-    setLoading(true)
     setWriteMode(false)
-    setDecideMode(false)
     setItems([])
     setSuggestions(null)
     setSettled(null)
@@ -61,6 +57,8 @@ export function useNeedsData(): NeedsData {
     setRefused([])
     setError(null)
     setActionError(null)
+    if (!booted) { loadRef.current = null; setLoading(false); return }
+    setLoading(true)
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -77,7 +75,6 @@ export function useNeedsData(): NeedsData {
         const view = extractNeedsView(snapshot)
         const fullWrite = snapshot.write === true
         setWriteMode(fullWrite)
-        setDecideMode(fullWrite || (active.kind === "remote" && canDecide(status)))
         setItems(view.items ?? [])
         setSuggestions(view.suggestions ?? null)
         setSettled(view.settled ?? null)
@@ -100,7 +97,7 @@ export function useNeedsData(): NeedsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, booted, active.kind, status])
+  }, [client, booted, active.id, active.kind, generation])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
@@ -178,6 +175,7 @@ export function useNeedsData(): NeedsData {
   const dismissRejected = useCallback(async (id: string) => { await run(`dismiss:${id}`, () => client.dismissRejected(id)) }, [client, run])
   const cancelQueued = useCallback(async (id: string) => { await run(`cancel:${id}`, () => client.cancelQueued(id)) }, [client, run])
 
+  const decideMode = writeMode || (active.kind === "remote" && canDecide(status) && active.serverCanDecide !== false)
   return {
     writeMode, decideMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
     refresh, runAction, retryRejected, dismissRejected, cancelQueued,

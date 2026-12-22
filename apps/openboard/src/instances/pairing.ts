@@ -30,7 +30,9 @@ export function isValidPairHost(raw: string): boolean {
 
 export function baseUrlForHost(host: string): { baseUrl: string; https: boolean } {
   const clean = host.trim()
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(clean)
+  const v6 = /^\[::1\](:\d+)?$/i.exec(clean)
+  if (v6) return { baseUrl: `http://localhost${v6[1] ?? ""}`, https: false }
+  const local = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(clean)
   return { baseUrl: `${local ? "http" : "https"}://${clean}`, https: !local }
 }
 
@@ -70,8 +72,10 @@ export function parsePairLink(input: string): PairLink | null {
   return { host, code, fingerprint }
 }
 
-export const showFingerprint = (fp: string): string =>
-  normalizeFingerprint(fp).match(/.{1,4}/g)?.join(" ") ?? ""
+export const showFingerprint = (fp: string): string => {
+  const hex = normalizeFingerprint(fp)
+  return hex.length >= 16 ? hex.slice(0, 16).match(/.{1,4}/g)!.join(" ") : ""
+}
 
 export type PairError =
   | "expired"
@@ -86,7 +90,7 @@ export type PairError =
 
 export type PairStep =
   | { at: "enter"; error?: PairError }
-  | { at: "fingerprint"; link: PairLink; board: string; https: boolean; scope: "read" | "decide"; pendingToken?: string; instanceId?: string }
+  | { at: "fingerprint"; link: PairLink; board: string; https: boolean; scope: "read" | "decide" }
   | { at: "pairing"; link: PairLink; board: string }
   | { at: "paired"; board: string }
 

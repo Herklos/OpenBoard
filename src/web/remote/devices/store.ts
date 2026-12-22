@@ -101,20 +101,33 @@ export async function revokeDeviceById(root: string, id: string, opts?: StoreOpt
   })
 }
 
+export function checkDeviceTokenStatus(
+  root: string,
+  rawToken: string,
+  opts?: StoreOpts & { allowOrigin?: (deviceOrigin: string | undefined) => boolean },
+): { status: "unauthorized" } | { status: "forbidden" } | { status: "active" | "revoked" | "expired"; id: string; access: DeviceRecord["access"]; origin?: string } {
+  const nowMs = opts?.nowMs ?? Date.now()
+  const record = matchToken(readDevices(root, opts), rawToken)
+  if (!record) return { status: "unauthorized" }
+  if (opts?.allowOrigin && !opts.allowOrigin(record.origin)) return { status: "forbidden" }
+  const state = deviceState(record, nowMs)
+  return { status: state.status, id: record.id, access: record.access, ...(record.origin ? { origin: record.origin } : {}) }
+}
+
 export async function revokeDeviceByToken(
   root: string,
   rawToken: string,
   opts?: StoreOpts & { allowOrigin?: (deviceOrigin: string | undefined) => boolean },
-): Promise<{ status: "unauthorized" } | { status: "revoked" } | { status: "expired" } | { status: "forbidden" } | { status: "revoked_now"; id: string; origin?: string }> {
+): Promise<{ status: "unauthorized" } | { status: "forbidden" } | { status: "revoked" | "expired" | "revoked_now"; id: string; origin?: string }> {
   const nowMs = opts?.nowMs ?? Date.now()
   return withStateLockAsync(root, opts, (ctx) => {
     const file = fileOf(ctx)
     const store = parseDeviceStore(readPrivateFile(file))
     const record = matchToken(store.devices, rawToken)
     if (!record) return { status: "unauthorized" }
-    if (record.revoked_at !== null) return { status: "revoked" }
-    if (deviceState(record, nowMs).status === "expired") return { status: "expired" }
     if (opts?.allowOrigin && !opts.allowOrigin(record.origin)) return { status: "forbidden" }
+    if (record.revoked_at !== null) return { status: "revoked", id: record.id, ...(record.origin ? { origin: record.origin } : {}) }
+    if (deviceState(record, nowMs).status === "expired") return { status: "expired", id: record.id, ...(record.origin ? { origin: record.origin } : {}) }
     record.revoked_at = new Date(nowMs).toISOString()
     writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n")
     return { status: "revoked_now", id: record.id, ...(record.origin ? { origin: record.origin } : {}) }

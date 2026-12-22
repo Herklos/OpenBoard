@@ -72,7 +72,7 @@ export function PairScreen() {
       return
     }
     if (runIdRef.current !== runId) {
-      if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
+      if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).postRevokeSelf().catch(() => {})
       return
     }
     if (!res.ok) {
@@ -80,18 +80,15 @@ export function PairScreen() {
       setState({ at: "error", error: res.error })
       return
     }
-    try {
-      await addInstance(res.meta, res.token)
-    } catch {
-      void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
+    const added = await addInstance(res.meta, res.token)
+    if (runIdRef.current !== runId) return
+    if (!added.ok) {
       void triggerHaptic("error")
-      if (runIdRef.current === runId) setState({ at: "error", error: "storage_failed" })
+      setState({ at: "error", error: "storage_failed" })
       return
     }
-    if (runIdRef.current === runId) {
-      void triggerHaptic("success")
-      setState({ at: "paired", board: res.meta.name })
-    }
+    void triggerHaptic("success")
+    setState({ at: "paired", board: res.meta.name })
   }
 
   return (

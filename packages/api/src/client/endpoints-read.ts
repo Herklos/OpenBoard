@@ -1,5 +1,4 @@
-import type {
-  InstanceInfo, ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, Health, Inbox, ModelsPayload, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
+import type { ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, DevicesPayload, FilesPayload, Health, Inbox, InstanceInfo, ModelsPayload, PairIdentity, SelfStatusResult, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
 import type { NotificationsPayload, NotificationsQuery } from "../contract/screens.ts"
 import type { Transport } from "./request.ts"
 
@@ -14,9 +13,6 @@ function query(params: Record<string, string | number | undefined>): string {
 
 export function readEndpoints(transport: Transport) {
   return {
-    getInstance(init?: Query): Promise<InstanceInfo> {
-      return transport.request<InstanceInfo>("GET", "/api/instance", { signal: init?.signal })
-    },
     getHealth(init?: Query): Promise<Health> {
       return transport.request("GET", "/api/health", init)
     },
@@ -79,6 +75,9 @@ export function readEndpoints(transport: Transport) {
     getContext(init?: Query): Promise<ContextPayload> {
       return transport.request("GET", "/api/context", init)
     },
+    getFiles(init?: Query): Promise<FilesPayload> {
+      return transport.request("GET", "/api/files", init)
+    },
     getStats(init?: Query & { since?: string }): Promise<StatsPayload> {
       const path = `/api/view/stats${query({ since: init?.since || undefined })}`
       return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
@@ -98,11 +97,24 @@ export function readEndpoints(transport: Transport) {
         type: init?.type || undefined,
         blocked: init?.blocked === true ? "1" : undefined,
         done: init?.done && init.done !== "7d" ? init.done : undefined,
+        archived: init?.archived === true ? "1" : undefined,
       })}`
       return transport.request("GET", path, init?.signal ? { signal: init.signal } : undefined)
     },
     getRoadmap(init?: Query): Promise<RoadmapPayload> {
       return transport.request("GET", "/api/view/roadmap", init)
+    },
+    getInstance(init?: Query): Promise<InstanceInfo> {
+      return transport.request("GET", "/api/instance", init)
+    },
+    getDevices(init?: Query): Promise<DevicesPayload> {
+      return transport.request("GET", "/api/devices", init)
+    },
+    getPairIdentity(init?: Query): Promise<PairIdentity> {
+      return transport.request("GET", "/api/pair/identity", { signal: init?.signal, redirect: "error" })
+    },
+    getSelfStatus(init?: Query): Promise<SelfStatusResult> {
+      return transport.request("GET", "/api/devices/self/status", { signal: init?.signal, redirect: "error" })
     },
     getNotifications(init?: NotificationsQuery & Query): Promise<NotificationsPayload> {
       const path = `/api/notifications${query({

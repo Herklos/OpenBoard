@@ -42,7 +42,7 @@ function oldProject() {
 }
 
 const snapshot = (dir: string) => readdirSync(dir, { recursive: true, withFileTypes: true })
-  .filter((e) => e.isFile())
+  .filter((e) => e.isFile() && e.name !== ".config.lock")
   .map((e) => { const f = join(e.parentPath, e.name); return `${f} ${sha(readFileSync(f, "utf8"))} ${statSync(f).mtimeMs}` })
   .sort()
 

@@ -110,6 +110,10 @@ export function SettingsView() {
           {data.storage ? <Text style={ink}>{`${data.storage.modeLabel}\n${data.storage.location}\n${data.storage.count} files\n${data.storage.usageText}`}</Text> : null}
         </Card>
         <Card>
+          <Text style={{ ...ink, fontWeight: "700" }}>Devices</Text>
+          <Text style={muted}>Devices can only be managed from a browser on this board&apos;s computer (localhost).</Text>
+        </Card>
+        <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Links</Text>
           {([["Agents", "/agents"], ["Signals", "/product/signals"], ["Decisions", "/product/decisions"], ["Context", "/product/context"], ["Stats", "/stats"]] as const).map(([label, href]) => (
             <Pressable key={href} accessibilityRole="link" onPress={() => go(href)} style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}><Text style={{ color: theme.colors.accent, fontFamily: theme.fonts.sans }}>{label}</Text></Pressable>

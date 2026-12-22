@@ -23,8 +23,8 @@ export function canonicalOrigin(raw: unknown): string | undefined {
 
 export function isCorsEligiblePath(path: string): boolean {
   if (!path.startsWith("/api/")) return false
-  if (path === "/api/pair/start" || path === "/api/pair/cancel" || path === "/api/pair/exchange") return false
-  if (path === "/api/devices/self/revoke") return true
+  if (path === "/api/pair/start" || path === "/api/pair/cancel" || path === "/api/pair/exchange" || path === "/api/pair/identity") return false
+  if (path === "/api/devices/self/revoke" || path === "/api/devices/self/status") return true
   if (path === "/api/devices" || path.startsWith("/api/devices/")) return false
   return true
 }
@@ -41,6 +41,17 @@ export function activePairedOrigins(root: string, opts?: { stateDir?: string; no
   try { devices = readDevices(root, opts) } catch { return out }
   for (const record of devices) {
     if (deviceState(record, nowMs).status !== "active") continue
+    const origin = canonicalOrigin(record.origin)
+    if (origin) out.add(origin)
+  }
+  return out
+}
+
+export function pairedOriginsForStatus(root: string, opts?: { stateDir?: string }): Set<string> {
+  const out = new Set<string>()
+  let devices
+  try { devices = readDevices(root, opts) } catch { return out }
+  for (const record of devices) {
     const origin = canonicalOrigin(record.origin)
     if (origin) out.add(origin)
   }
@@ -68,19 +79,20 @@ export function applyDeviceCors(req: IncomingMessage, res: ServerResponse, path:
 
 export function handleCorsPreflight(method: string, path: string, req: IncomingMessage, res: ServerResponse, ctx: CorsPreflightCtx): boolean {
   if (method !== "OPTIONS") return false
-  if (path === "/api/pair/exchange") {
+  if (path === "/api/pair/exchange" || path === "/api/pair/identity") {
     const origin = canonicalOrigin(req.headers.origin)
     const reqMethod = typeof req.headers["access-control-request-method"] === "string"
       ? req.headers["access-control-request-method"].trim().toUpperCase()
       : ""
-    if (!origin || reqMethod !== "POST") {
+    const expected = path === "/api/pair/identity" ? "GET" : "POST"
+    if (!origin || reqMethod !== expected) {
       ctx.empty(res, 403, NO_STORE)
       return true
     }
     ctx.empty(res, 204, {
       ...NO_STORE,
       "Access-Control-Allow-Origin": origin,
-      "Access-Control-Allow-Methods": "POST",
+      "Access-Control-Allow-Methods": expected,
       "Access-Control-Allow-Headers": "Content-Type",
       "Access-Control-Max-Age": "600",
       Vary: "Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
@@ -91,7 +103,11 @@ export function handleCorsPreflight(method: string, path: string, req: IncomingM
     ctx.empty(res, 403, NO_STORE)
     return true
   }
-  const origin = isOriginAllowed(ctx.root, req.headers.origin, { stateDir: ctx.stateDir })
+  const selfPath = path === "/api/devices/self/status" || path === "/api/devices/self/revoke"
+  const rawOrigin = canonicalOrigin(req.headers.origin)
+  const origin = selfPath
+    ? (rawOrigin && pairedOriginsForStatus(ctx.root, { stateDir: ctx.stateDir }).has(rawOrigin) ? rawOrigin : undefined)
+    : isOriginAllowed(ctx.root, req.headers.origin, { stateDir: ctx.stateDir })
   if (!origin) {
     ctx.empty(res, 403, NO_STORE)
     return true

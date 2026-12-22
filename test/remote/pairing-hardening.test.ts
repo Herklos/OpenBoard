@@ -100,12 +100,18 @@ async function setup(hosts?: string[]) {
 test("S2 review hardening: separate admin token, proxied quota isolation + fresh-start reset, SIGHUP cancel, and long stateDir socket fallback", async () => {
   const s = await setup(["mac.tail.ts.net"])
   try {
-    // 1. Remote-read board token must not authorize pairing administration
+    // 1. Separate CLI admin token; localhost board web token works only on loopback same-origin
     assert.notEqual(s.token, s.pairToken)
+    const startRemoteBoardToken = await post(s.port, "/api/pair/start", { host: "mac.tail.ts.net", authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "decide" }))
+    assert.equal(startRemoteBoardToken.status, 403)
+    const startBadOrigin = await post(s.port, "/api/pair/start", { origin: "https://evil.example", authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "decide" }))
+    assert.equal(startBadOrigin.status, 403)
+    const startWrongToken = await post(s.port, "/api/pair/start", { authorization: "Bearer wrong-token" }, JSON.stringify({ access: "decide" }))
+    assert.equal(startWrongToken.status, 401)
     const startWithBoardToken = await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.token}` }, JSON.stringify({ access: "decide" }))
-    assert.equal(startWithBoardToken.status, 401)
+    assert.equal(startWithBoardToken.status, 200)
     const cancelWithBoardToken = await post(s.port, "/api/pair/cancel", { authorization: `Bearer ${s.token}` }, "{}")
-    assert.equal(cancelWithBoardToken.status, 401)
+    assert.equal(cancelWithBoardToken.status, 200)
 
     // 2. Forwarding headers cannot spoof per-source quota, and fresh pairing start clears stale rate windows
     for (let i = 0; i < 15; i++) {

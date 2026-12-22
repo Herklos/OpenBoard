@@ -1,3 +1,4 @@
+import { useEffect, useRef, type ComponentRef } from "react"
 import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native"
 import { useTheme, useViewport } from "../theme"
 import { PresenceAvatar } from "./PresenceAvatar"
@@ -74,10 +75,31 @@ export function GlobalAgentsRail({
   const c = theme.colors
   const viewport = useViewport()
   const rail = useAgentsRail(viewport.width, askOpen)
-  if (rail.mode === "hidden") return null
-
   const mini = rail.mode === "rail"
   const drawer = rail.mode === "drawer"
+  const drawerRef = useRef<ComponentRef<typeof View>>(null)
+  const closeRef = useRef(rail.closeDrawer)
+  closeRef.current = rail.closeDrawer
+  useEffect(() => {
+    if (!drawer || Platform.OS !== "web" || typeof document === "undefined") return
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    const host = drawerRef.current as unknown as HTMLElement | null
+    const focusables = () => host ? [...host.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"]), [role="button"]')]
+      .filter((el) => !el.hasAttribute("disabled") && el.getAttribute("aria-disabled") !== "true") : []
+    focusables()[0]?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { e.preventDefault(); closeRef.current(); return }
+      if (e.key !== "Tab") return
+      const list = focusables()
+      if (!list.length) return
+      const first = list[0]!, last = list[list.length - 1]!
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+    }
+    document.addEventListener("keydown", onKey)
+    return () => { document.removeEventListener("keydown", onKey); opener?.focus() }
+  }, [drawer])
+  if (rail.mode === "hidden") return null
   const width = drawer ? Math.min(320, Math.max(240, viewport.width - 48)) : mini ? 64 : 256
   const sorted = [...team].sort((a, b) => byNeed(a.presence, b.presence))
 
@@ -204,7 +226,7 @@ export function GlobalAgentsRail({
 
   if (drawer) {
     const overlay = (
-      <View style={{ position: Platform.OS === "web" ? ("fixed" as unknown as "absolute") : "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 55, flexDirection: "row" }}>
+      <View ref={drawerRef} role="dialog" aria-modal={true} aria-label="Agents" style={{ position: Platform.OS === "web" ? ("fixed" as unknown as "absolute") : "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 55, flexDirection: "row" }}>
         {body}
         <Pressable aria-label="Close agents sidebar" onPress={rail.closeDrawer} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }} />
       </View>

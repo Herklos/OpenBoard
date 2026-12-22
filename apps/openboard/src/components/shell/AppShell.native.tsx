@@ -49,7 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets()
   const pathname = usePathname()
   const router = useRouter()
-  const { status } = useInstances()
+  const { status , generation } = useInstances()
   const { needs, write } = useShellMeta()
   useNotificationPolling()
   const [panel, setPanel] = useState<ShellPanel>("")
@@ -117,13 +117,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </View>
       <InstanceBanner />
-      <View style={{ flex: 1, flexDirection: "row" }}><GlobalAgentsRail seed={railData.seed} team={railData.team} runner={railData.runner} canWrite={write && canDecide(status)} toggling={railData.toggling} askOpen={panel === "orchestrator"} onOpen={(agent) => router.push({ pathname: "/agents", params: { agent } })} onHub={() => router.replace("/agents")} onTogglePause={() => { void railData.togglePause() }} /><View style={{ flex: 1 }}><RestartStrip />{children}</View></View>
+      <View style={{ flex: 1, flexDirection: "row" }}><GlobalAgentsRail seed={railData.seed} team={railData.team} runner={railData.runner} canWrite={write && canDecide(status)} toggling={railData.toggling} askOpen={panel === "orchestrator"} onOpen={(agent) => router.push({ pathname: "/agents", params: { agent } })} onHub={() => router.replace("/agents")} onTogglePause={() => { void railData.togglePause() }} /><View style={{ flex: 1 }}>{status === "revoked" || status === "expired" ? null : <><RestartStrip />{children}</>}</View></View>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help">
         <Text>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</Text>
       </Dialog>
-      <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
-      <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
-      <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
+      <SearchDialog key={generation} open={panel === "search"} onClose={() => setPanel("")} />
+      <NewCardDialog key={generation} open={panel === "new"} onClose={() => setPanel("")} />
+      <Orchestrator key={generation} open={panel === "orchestrator"} onClose={() => setPanel("")} />
       <AddInstanceDialog />
       {phone ? <View style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingLeft: Math.max(insets.left, space[2]), paddingRight: Math.max(insets.right, space[2]), borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface1 }}>{tabRow(true)}</View> : null}
     </View>
