@@ -21,6 +21,7 @@ export function useAgentsData() {
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
+    setAvatarSeed("v1-0000000000000000")
     if (!booted) return
     let live = true
     let reqId = 0
@@ -42,7 +43,7 @@ export function useAgentsData() {
         const rows = agentsBody.agents ?? []
         const facts = snap.views.todayFacts
         setAgents(rows)
-        if (agentsBody.avatarSeed) setAvatarSeed(agentsBody.avatarSeed)
+        setAvatarSeed(agentsBody.avatarSeed || "v1-0000000000000000")
         setSummary(extractAgentsSummary({
           live: rows,
           runner: snap.runner,

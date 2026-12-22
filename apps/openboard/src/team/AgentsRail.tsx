@@ -83,7 +83,7 @@ export function GlobalAgentsRail({
 
   const pick = (agent: string) => {
     onOpen(agent)
-    if (drawer) rail.closeDrawer()
+    if (drawer) rail.dismissDrawer()
   }
 
   const body = (
@@ -105,7 +105,7 @@ export function GlobalAgentsRail({
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: mini ? "center" : "space-between", paddingHorizontal: mini ? 6 : 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
         <Pressable
-          onPress={() => { onHub(); if (drawer) rail.closeDrawer() }}
+          onPress={() => { onHub(); if (drawer) rail.dismissDrawer() }}
           role="link"
           aria-label="Agents"
           style={{ minHeight: 28, justifyContent: "center" }}

@@ -23,7 +23,7 @@ export function NeedsView() { const { theme } = useTheme()
   const { active: activeInstance } = useInstances()
   const boardEpochRef = useRef(0)
   const [picked, setPicked] = useState<string[]>([])
-  useEffect(() => { boardEpochRef.current += 1; setPicked([]) }, [activeInstance.id])
+  useEffect(() => { boardEpochRef.current += 1; setPicked([]); return () => { boardEpochRef.current += 1 } }, [activeInstance.id])
   const { cardId, openCard } = useRouteCard("/needs")
   const settledCount = data.settled?.rows?.length ?? 0
   const filters = buildNeedFilters(data.items, settledCount)

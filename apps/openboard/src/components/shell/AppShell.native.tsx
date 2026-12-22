@@ -91,8 +91,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       })}
     </View>
   )
-  const barStyle: ViewStyle = { paddingTop: insets.top, paddingHorizontal: phone ? space[4] : layout.pagePadX, minHeight: layout.barH + insets.top, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface1, flexDirection: "row", alignItems: "center", gap: space[3] }
-  const endRow: ViewStyle = { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: phone ? space[1] : space[2] }
+  const barStyle: ViewStyle = { paddingTop: insets.top, paddingHorizontal: phone ? space[2] : layout.pagePadX, minHeight: layout.barH + insets.top, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface1, flexDirection: "row", flexWrap: phone ? "wrap" : "nowrap", alignItems: "center", rowGap: space[1], columnGap: phone ? space[2] : space[3] }
+  const endRow: ViewStyle = { flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: "row", flexWrap: phone ? "wrap" : "nowrap", alignItems: "center", justifyContent: "flex-end", gap: phone ? space[1] : space[2] }
   const productOn = tab === null && pathname.includes("/product")
   return (
     <View testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: colors.bg }}>

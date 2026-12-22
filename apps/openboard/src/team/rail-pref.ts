@@ -76,13 +76,14 @@ export function toggleAgentsRailForWidth(width: number): void {
   setAgentsRail(!visible)
 }
 
-export function useAgentsRail(width = 1440, askOpen = false): { open: boolean; mode: RailMode; toggle: () => void; closeDrawer: () => void } {
+export function useAgentsRail(width = 1440, askOpen = false): { open: boolean; mode: RailMode; toggle: () => void; closeDrawer: () => void; dismissDrawer: () => void } {
   const s = useSyncExternalStore(subscribe, getSnapshot, () => serverSnapshot)
   const open = width < 600 ? (s.pinned && !s.dismissed) : s.pinned
   return {
     open,
     mode: resolveRailMode(open, width, askOpen),
     toggle: () => toggleAgentsRailForWidth(width),
-    closeDrawer: () => setAgentsDrawer(false),
+    closeDrawer: () => setAgentsRail(false),
+    dismissDrawer: () => setAgentsDrawer(false),
   }
 }

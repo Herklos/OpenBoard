@@ -4,7 +4,7 @@ import { useTheme } from "../theme"
 import { useInstances } from "./context"
 import { statusBadge } from "./store"
 
-const UPGRADE_CMD = "npm i -g openboard@latest"
+const UPGRADE_CMD = "curl -fsSL https://raw.githubusercontent.com/Herklos/OpenBoard/main/install.sh | bash -s -- update"
 const HTTPS_HELP = "Use Tailscale Serve or an HTTPS reverse proxy, or set remote.allow_http_decisions: true in .board/config.yaml."
 
 export function InstanceBanner() {

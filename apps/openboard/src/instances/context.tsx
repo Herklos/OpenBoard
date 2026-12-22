@@ -256,7 +256,10 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       signal: ctrl.signal,
       onEvent: (event) => {
         recoverLive()
-        if (event.type === "reset") noteStreamReset()
+        if (event.type === "reset") {
+          noteStreamReset()
+          void runProbe()
+        }
         publishLive(event)
       },
       onState: (streamState) => {
