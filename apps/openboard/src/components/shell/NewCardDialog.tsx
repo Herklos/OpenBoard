@@ -48,7 +48,7 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
     const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
     void Promise.all([
       ...["spec_row", "epic"].map((kindName) =>
-        fetch(`/api/view/records?kind=${kindName}`, { signal: ctrl.signal, headers }).then((res) => res.ok ? res.json() : null).catch(() => null),
+        fetch(`${active.baseUrl}/api/view/records?kind=${kindName}`, { signal: ctrl.signal, headers }).then((res) => res.ok ? res.json() : null).catch(() => null),
       ),
       client.getBoard({ signal: ctrl.signal }).catch(() => null),
     ]).then((pages) => {

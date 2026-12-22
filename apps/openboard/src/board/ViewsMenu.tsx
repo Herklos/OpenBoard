@@ -109,7 +109,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       if (!stop && body.write !== true) setCanWrite(false)
     }).catch(() => { if (!stop) setCanWrite(false) })
     return () => { stop = true }
-  }, [token])
+  }, [token, active.baseUrl])
   const shareLocal = (row: Row) => {
     if (!write) return
     setViewError(null)

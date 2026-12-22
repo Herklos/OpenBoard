@@ -91,8 +91,8 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
       const file = shots.find((row) => row.sha256 === sha)
       if (!file) continue
       if (isHeicName(file.name)) {
-        if (heicCached(sha)?.state === "loading") continue
-        void loadHeicView(sha, token).then((view) => {
+        if (heicCached(sha, active.baseUrl)?.state === "loading") continue
+        void loadHeicView(sha, token, active.baseUrl).then((view) => {
           if (stop) return
           setHeic((prev) => prev[sha]?.state === view.state && prev[sha]?.url === view.url ? prev : { ...prev, [sha]: view })
           if (view.url) setPreviews((prev) => prev[sha] ? prev : { ...prev, [sha]: view.url! })
@@ -233,8 +233,8 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
         return (
           <div key={file.sha256} className="att-c">
             <button type="button" className={nopv ? "att-th att-nopv" : "att-th"} onClick={() => {
-              if (heicFile && !heicCached(file.sha256)) {
-                void loadHeicView(file.sha256, token).then((view) => {
+              if (heicFile && !heicCached(file.sha256, active.baseUrl)) {
+                void loadHeicView(file.sha256, token, active.baseUrl).then((view) => {
                   if (!liveRef.current) return
                   setHeic((prev) => ({ ...prev, [file.sha256]: view }))
                   if (view.url) setPreviews((prev) => prev[file.sha256] ? prev : { ...prev, [file.sha256]: view.url! })
@@ -253,7 +253,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
       })}
       {others.map((file) => (
         <div key={file.sha256} className="att-i">
-          <a href={attUrl(file.sha256)} download={file.name} onClick={(event) => { event.preventDefault(); void saveAttachment(file.sha256, file.name, token, active.baseUrl) }}>{file.name}</a>
+          <a href={attUrl(file.sha256, active.baseUrl)} download={file.name} onClick={(event) => { event.preventDefault(); void saveAttachment(file.sha256, file.name, token, active.baseUrl) }}>{file.name}</a>
           {rm(file)}
         </div>
       ))}

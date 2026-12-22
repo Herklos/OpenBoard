@@ -50,45 +50,46 @@ async function authed(path: string, token: string): Promise<Response> {
   return fetch(path, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
 }
 
-export async function loadHeicView(sha: string, token: string): Promise<HeicView> {
-  const known = cache.get(sha)
+export async function loadHeicView(sha: string, token: string, base = ""): Promise<HeicView> {
+  const key = `${base}:${sha}`
+  const known = cache.get(key)
   if (known && known.state !== "loading") return known
-  cache.set(sha, { state: "loading" })
+  cache.set(key, { state: "loading" })
   const soft = (s: number) => s >= 500 || s === 429
   try {
-    const preview = await authed(`/api/attachment/${encodeURIComponent(sha)}/preview`, token)
+    const preview = await authed(`${base}/api/attachment/${encodeURIComponent(sha)}/preview`, token)
     if (preview.ok) {
       const url = URL.createObjectURL(await preview.blob())
       const next = { state: "preview" as const, url }
-      cache.set(sha, next)
+      cache.set(key, next)
       return next
     }
-    if (soft(preview.status)) { cache.delete(sha); return { state: "none" } }
-    const raw = await authed(`/api/attachment/${encodeURIComponent(sha)}`, token)
+    if (soft(preview.status)) { cache.delete(key); return { state: "none" } }
+    const raw = await authed(`${base}/api/attachment/${encodeURIComponent(sha)}`, token)
     if (raw.ok) {
       const url = URL.createObjectURL(new Blob([await raw.blob()], { type: "image/heic" }))
       if (await showable(url)) {
         const next = { state: "original" as const, url }
-        cache.set(sha, next)
+        cache.set(key, next)
         return next
       }
       URL.revokeObjectURL(url)
     }
-    if (soft(raw.status)) { cache.delete(sha); return { state: "none" } }
+    if (soft(raw.status)) { cache.delete(key); return { state: "none" } }
     const none = { state: "none" as const }
-    cache.set(sha, none)
+    cache.set(key, none)
     return none
   } catch {
-    cache.delete(sha)
+    cache.delete(key)
     return { state: "none" }
   }
 }
 
-export function clearHeicCache(sha?: string) {
-  if (sha) cache.delete(sha)
+export function clearHeicCache(sha?: string, base = "") {
+  if (sha) cache.delete(`${base}:${sha}`)
   else cache.clear()
 }
 
-export function heicCached(sha: string): HeicView | undefined {
-  return cache.get(sha)
+export function heicCached(sha: string, base = ""): HeicView | undefined {
+  return cache.get(`${base}:${sha}`)
 }
