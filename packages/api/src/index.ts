@@ -77,6 +77,17 @@ export type {
   BoardPayload,
   RoadmapRow,
   RoadmapPayload,
+  DeviceAccess,
+  InstanceCapabilities,
+  InstanceInfo,
+  PairedDevice,
+  DevicesPayload,
+  PairStartBody,
+  PairStartResult,
+  PairCancelBody,
+  PairCancelResult,
+  DeviceRevokeResult,
+  SelfRevokeResult,
 } from "./contract/types.ts"
 export { ApiError } from "./client/errors.ts"
 export type { ApiErrorKind } from "./client/errors.ts"

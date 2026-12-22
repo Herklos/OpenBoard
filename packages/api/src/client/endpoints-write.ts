@@ -1,4 +1,4 @@
-import type { ActionBody, ActionResult, PauseBody, Query, SettingsResult, SettingsWrite } from "../contract/types.ts"
+import type { ActionBody, ActionResult, DeviceRevokeResult, PairCancelBody, PairCancelResult, PairStartBody, PairStartResult, PauseBody, Query, SelfRevokeResult, SettingsResult, SettingsWrite } from "../contract/types.ts"
 import type { Transport } from "./request.ts"
 
 export function writeEndpoints(transport: Transport) {
@@ -20,6 +20,18 @@ export function writeEndpoints(transport: Transport) {
     },
     postSettingsPause(body: PauseBody, init?: Query): Promise<{ paused: boolean }> {
       return transport.request("POST", "/api/settings/pause", { json: body, signal: init?.signal })
+    },
+    postPairStart(body: PairStartBody, init?: Query): Promise<PairStartResult> {
+      return transport.request("POST", "/api/pair/start", { json: body, signal: init?.signal })
+    },
+    postPairCancel(body?: PairCancelBody, init?: Query): Promise<PairCancelResult> {
+      return transport.request("POST", "/api/pair/cancel", { json: body ?? {}, signal: init?.signal })
+    },
+    postRevokeDevice(id: string, init?: Query): Promise<DeviceRevokeResult> {
+      return transport.request("POST", `/api/devices/${encodeURIComponent(id)}/revoke`, { json: {}, signal: init?.signal })
+    },
+    postRevokeSelf(init?: Query): Promise<SelfRevokeResult> {
+      return transport.request("POST", "/api/devices/self/revoke", { json: {}, signal: init?.signal })
     },
   }
 }

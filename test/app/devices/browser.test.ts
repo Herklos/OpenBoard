@@ -1,0 +1,132 @@
+import assert from "node:assert/strict"
+import { chmodSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { test } from "node:test"
+import { findChrome, tmpProject } from "../../helpers.ts"
+import { openChrome } from "../../ui/chrome-page.ts"
+
+const { startWeb } = await import("../../../src/web/server.ts")
+const axeSource = readFileSync(new URL("../../../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+
+test("Settings > Devices localhost flow: pair dialog, QR, scope switch, exchange, and revoke", { skip: findChrome() ? false : "no Chrome" }, async (t) => {
+  const browser = findChrome()!
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const stateDir = mkdtempSync(join(tmpdir(), "ob-a13-"))
+  chmodSync(stateDir, 0o700)
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, stateDir })
+  t.after(() => web.close())
+
+  const page = await openChrome(browser, "a13-devices")
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/settings&t=${web.token}` })
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='pair-device-btn']"))`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='devices-list']")?.textContent?.includes("No paired devices yet."))`), true)
+
+    await page.read(`document.querySelector("[data-testid='pair-device-btn']").click(); true`)
+    const ready = await page.until(`Boolean(document.querySelector("[data-testid='pair-code-value']") || document.querySelector("[data-testid='pair-device-dialog'] [role='alert']"))`)
+    assert.equal(ready, true)
+    const alertText = String(await page.read(`document.querySelector("[data-testid='pair-device-dialog'] [role='alert']")?.textContent || ""`))
+    assert.equal(alertText, "", `unexpected pairing alert: ${alertText}`)
+    const firstCode = String(await page.read(`document.querySelector("[data-testid='pair-code-value']").textContent.trim()`))
+    assert.match(firstCode, /^[2-9A-HJ-KM-NP-Z]{4}-[2-9A-HJ-KM-NP-Z]{4}$/)
+
+    const hasQr = await page.read(`Boolean(document.querySelector("svg[aria-label='Pairing QR code'] path")?.getAttribute("d"))`)
+    assert.equal(hasQr, true)
+
+    await page.read(`document.querySelector("[data-testid='pair-scope-decide']").click(); true`)
+    assert.equal(await page.until(`document.querySelector("[data-testid='pair-code-value']")?.textContent?.trim() !== ${JSON.stringify(firstCode)}`), true)
+    const decideCode = String(await page.read(`document.querySelector("[data-testid='pair-code-value']").textContent.trim()`))
+    assert.match(decideCode, /^[2-9A-HJ-KM-NP-Z]{4}-[2-9A-HJ-KM-NP-Z]{4}$/)
+
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+    const noOverflowDialog = await page.read(`document.documentElement.scrollWidth <= window.innerWidth`)
+    assert.equal(noOverflowDialog, true)
+
+    await page.read(`${axeSource}\n;void 0`)
+    const dialogViolations = await page.read(`axe.run(document.querySelector("[data-testid='pair-device-dialog']"), { resultTypes: ["violations"] }).then((r) => r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id))`) as string[]
+    assert.deepEqual(dialogViolations, [])
+
+    const exchanged = await fetch(`http://127.0.0.1:${web.port}/api/pair/exchange`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: decideCode, device_name: "Phone Test", platform: "ios" }),
+    })
+    assert.equal(exchanged.status, 200)
+    const pairBody = await exchanged.json() as { token: string; device: { id: string } }
+    assert.ok(pairBody.token.startsWith("obd_"))
+
+    await page.read(`document.querySelector("[data-testid='pair-cancel']").click(); true`)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='device-row-${pairBody.device.id}']"))`), true)
+    const rowText = String(await page.read(`document.querySelector("[data-testid='device-row-${pairBody.device.id}']").textContent`))
+    assert.match(rowText, /Phone Test/)
+    assert.match(rowText, /Read and decide/)
+
+    const noOverflowSettings = await page.read(`document.documentElement.scrollWidth <= window.innerWidth`)
+    assert.equal(noOverflowSettings, true)
+    const settingsViolations = await page.read(`axe.run(document.querySelector("[data-testid='settings-devices']"), { resultTypes: ["violations"] }).then((r) => r.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => v.id))`) as string[]
+    assert.deepEqual(settingsViolations, [])
+
+    await page.read(`document.querySelector("[data-testid='device-revoke-${pairBody.device.id}']").click(); true`)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='device-revoke-confirm-${pairBody.device.id}']"))`), true)
+    await page.read(`document.querySelector("[data-testid='device-revoke-confirm-${pairBody.device.id}']").click(); true`)
+
+    assert.equal(await page.until(`!document.querySelector("[data-testid='device-row-${pairBody.device.id}']") && Boolean(document.querySelector("[data-testid='devices-ended-list']"))`), true)
+    const revokedCheck = await fetch(`http://127.0.0.1:${web.port}/api/health`, {
+      headers: { authorization: `Bearer ${pairBody.token}` },
+    })
+    assert.equal(revokedCheck.status, 401)
+  } finally {
+    await page.close()
+  }
+})
+
+test("Settings > Devices hides management for paired device tokens and supports self-revoke", { skip: findChrome() ? false : "no Chrome" }, async (t) => {
+  const browser = findChrome()!
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const stateDir = mkdtempSync(join(tmpdir(), "ob-a13-rem-"))
+  chmodSync(stateDir, 0o700)
+  t.after(() => rmSync(stateDir, { recursive: true, force: true }))
+
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, stateDir })
+  t.after(() => web.close())
+
+  const started = await fetch(`http://127.0.0.1:${web.port}/api/pair/start`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${web.token}`, "content-type": "application/json" },
+    body: JSON.stringify({ access: "read" }),
+  })
+  assert.equal(started.status, 200)
+  const { code } = await started.json() as { code: string }
+
+  const exchanged = await fetch(`http://127.0.0.1:${web.port}/api/pair/exchange`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ code, device_name: "Remote Browser", platform: "web" }),
+  })
+  assert.equal(exchanged.status, 200)
+  const { token: deviceToken } = await exchanged.json() as { token: string }
+
+  const page = await openChrome(browser, "a13-devices-remote")
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#/settings&t=${deviceToken}` })
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='devices-remote-note']"))`), true)
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-testid='pair-device-btn']"))`), false)
+
+    await page.read(`document.querySelector("[data-testid='device-self-revoke-btn']").click(); true`)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='device-self-revoke-confirm']"))`), true)
+    await page.read(`document.querySelector("[data-testid='device-self-revoke-confirm']").click(); true`)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='devices-remote-note']")?.textContent?.includes("Disconnected"))`), true)
+
+    const after = await fetch(`http://127.0.0.1:${web.port}/api/health`, {
+      headers: { authorization: `Bearer ${deviceToken}` },
+    })
+    assert.equal(after.status, 401)
+  } finally {
+    await page.close()
+  }
+})
