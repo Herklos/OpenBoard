@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Platform, Text, View } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { createApiClient } from "@openboard/api"
@@ -14,7 +14,7 @@ import {
 } from "../instances/pairing"
 import { useTheme } from "../theme"
 import { QrScanner, canScanQr } from "./QrScanner"
-import { parsePairRouteParams } from "./pair-link"
+import { pairLinkKey, parsePairRouteParams } from "./pair-link"
 
 type ScreenState =
   | { at: "confirm"; link: PairLink }
@@ -35,16 +35,23 @@ export function PairScreen() {
   const router = useRouter()
   const { addInstance, setAddOpen } = useInstances()
   const rawParams = useLocalSearchParams<Record<string, string | string[]>>()
-  const parsed = useMemo(() => parsePairRouteParams(rawParams), [rawParams])
+  const parsed = parsePairRouteParams(rawParams)
+  const parsedKey = pairLinkKey(parsed)
   const [state, setState] = useState<ScreenState>(() =>
     parsed ? { at: "confirm", link: parsed } : { at: "error", error: "not_a_link" },
   )
+  const lastKeyRef = useRef(parsedKey)
+  const parsedRef = useRef(parsed)
+  parsedRef.current = parsed
   const runIdRef = useRef(0)
 
   useEffect(() => {
+    if (lastKeyRef.current === parsedKey) return
+    lastKeyRef.current = parsedKey
     runIdRef.current += 1
-    setState(parsed ? { at: "confirm", link: parsed } : { at: "error", error: "not_a_link" })
-  }, [parsed])
+    const next = parsedRef.current
+    setState(next ? { at: "confirm", link: next } : { at: "error", error: "not_a_link" })
+  }, [parsedKey])
 
   useEffect(() => () => { runIdRef.current += 1 }, [])
 
@@ -70,8 +77,14 @@ export function PairScreen() {
       setState({ at: "error", error: res.error })
       return
     }
-    addInstance(res.meta, res.token)
-    setState({ at: "paired", board: res.meta.name })
+    try {
+      await addInstance(res.meta, res.token)
+    } catch {
+      void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
+      if (runIdRef.current === runId) setState({ at: "error", error: "storage_failed" })
+      return
+    }
+    if (runIdRef.current === runId) setState({ at: "paired", board: res.meta.name })
   }
 
   return (
@@ -95,7 +108,7 @@ export function PairScreen() {
           return (
             <View style={{ gap: space[3] }}>
               <Text style={{ fontSize: 13, color: colors.ink2 }}>
-                { `Check that this fingerprint matches the board at ${state.link.host}:` }
+                {`Check that this fingerprint matches the board at ${state.link.host}:`}
               </Text>
               <Text testID="pair-link-fingerprint" style={{ fontSize: 15, fontWeight: "700", letterSpacing: 1, color: colors.accent }}>
                 {showFingerprint(state.link.fingerprint)}
@@ -114,12 +127,12 @@ export function PairScreen() {
         })() : null}
 
         {state.at === "pairing" ? (
-          <Text style={{ fontSize: 13, color: colors.ink2 }}>{ `Pairing with ${state.link.host}…` }</Text>
+          <Text style={{ fontSize: 13, color: colors.ink2 }}>{`Pairing with ${state.link.host}…`}</Text>
         ) : null}
 
         {state.at === "paired" ? (
           <View style={{ gap: space[3] }}>
-            <Text testID="pair-link-success" style={{ fontSize: 14, color: colors.ok }}>{ `Paired with ${state.board}.` }</Text>
+            <Text testID="pair-link-success" style={{ fontSize: 14, color: colors.ok }}>{`Paired with ${state.board}.`}</Text>
             <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
               <Button onPress={() => router.replace("/board")}>Open board</Button>
             </View>

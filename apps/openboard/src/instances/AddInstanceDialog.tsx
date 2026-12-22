@@ -119,20 +119,26 @@ export function AddInstanceDialog() {
     if (pendingToken) {
       pendingRef.current = null
       const { baseUrl } = baseUrlForHost(link.host)
-      addInstance({
-        id: instanceId || link.host,
-        name: board,
-        tag: tagForName(board),
-        kind: "remote",
-        baseUrl,
-        host: link.host,
-        https,
-        scope,
-        allowHttpDecisions: false,
-        version: "",
-        fingerprint: link.fingerprint,
-        misses: 0,
-      }, pendingToken)
+      try {
+        await addInstance({
+          id: instanceId || link.host,
+          name: board,
+          tag: tagForName(board),
+          kind: "remote",
+          baseUrl,
+          host: link.host,
+          https,
+          scope,
+          allowHttpDecisions: false,
+          version: "",
+          fingerprint: link.fingerprint,
+          misses: 0,
+        }, pendingToken)
+      } catch {
+        void createApiClient({ baseUrl, token: pendingToken }).revokeSelf().catch(() => {})
+        setStep({ at: "enter", error: "storage_failed" })
+        return
+      }
       setStep({ at: "paired", board })
       return
     }
@@ -150,8 +156,14 @@ export function AddInstanceDialog() {
       return
     }
     if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
-    addInstance(res.meta, res.token)
-    setStep({ at: "paired", board: res.meta.name })
+    try {
+      await addInstance(res.meta, res.token)
+    } catch {
+      void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
+      if (runIdRef.current === runId) setStep({ at: "enter", error: "storage_failed" })
+      return
+    }
+    if (runIdRef.current === runId) setStep({ at: "paired", board: res.meta.name })
   }
 
   const err = step.at === "enter" && step.error ? PAIR_ERROR[step.error] : null

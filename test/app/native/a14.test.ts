@@ -189,3 +189,49 @@ test("Expo native config is prebuild-ready for local builds and web modules do n
   assert.ok(!webTokenStore.includes("expo-secure-store"))
   assert.ok(!webQrScanner.includes("expo-camera"))
 })
+
+test("native token migration copies legacy KV tokens into SecureStore before scrubbing KV and propagates write failures", async () => {
+  const { hydrateAndMigrateNativeTokens } = await import("../../../apps/openboard/src/auth/token-store-core.ts")
+  const { adapter, store } = memorySecureStore()
+  const tokenStore = createSecureTokenStore(adapter)
+  const { kv, data } = memoryKv()
+
+  const legacyReg = addRemoteInstance(createRegistry(""), remoteMeta, "obd_legacy_token")
+  saveRegistry(legacyReg, kv, { persistTokens: true })
+  assert.ok([...data.values()].join("\n").includes("obd_legacy_token"))
+
+  const loaded = loadRegistry("", kv)
+  let scrubbed = false
+  const migrated = await hydrateAndMigrateNativeTokens(loaded, tokenStore, () => {
+    scrubbed = true
+    saveRegistry(loaded, kv, { persistTokens: false })
+  })
+  assert.equal(migrated.migrated, true)
+  assert.equal(scrubbed, true)
+  assert.equal(migrated.tokens[remoteMeta.id], "obd_legacy_token")
+  assert.equal(await tokenStore.get(remoteMeta.id), "obd_legacy_token")
+  assert.ok(![...data.values()].join("\n").includes("obd_legacy_token"), "KV scrubbed after SecureStore migration")
+
+  const failingStore = createSecureTokenStore({
+    getItemAsync: async () => null,
+    setItemAsync: async () => { throw new Error("Keychain locked") },
+    deleteItemAsync: async () => { throw new Error("Keychain locked") },
+  })
+  await assert.rejects(() => failingStore.set(remoteMeta.id, "obd_fail"), /Keychain locked/)
+  await assert.rejects(() => failingStore.remove(remoteMeta.id), /Keychain locked/)
+
+  let scrubbedOnFail = false
+  const failedMig = await hydrateAndMigrateNativeTokens(loaded, failingStore, () => { scrubbedOnFail = true })
+  assert.equal(failedMig.migrated, false)
+  assert.equal(scrubbedOnFail, false, "KV must NOT be scrubbed if SecureStore migration failed")
+  assert.equal(store.size, 1)
+})
+
+test("pairLinkKey is stable across distinct object instances with identical params", async () => {
+  const { pairLinkKey } = await import("../../../apps/openboard/src/pair/pair-link.ts")
+  const a = parsePairRouteParams({ h: "mac.tail.ts.net:4173", c: "7KQM-4F2X", fp: FP })
+  const b = parsePairRouteParams({ h: "mac.tail.ts.net:4173", c: "7kqm4f2x", fp: FP_UPPER })
+  assert.notEqual(a, b)
+  assert.equal(pairLinkKey(a), pairLinkKey(b))
+  assert.equal(pairLinkKey(null), "")
+})

@@ -22,6 +22,10 @@ export function parsePairRouteParams(
   )
 }
 
+export function pairLinkKey(link: PairLink | null): string {
+  return link ? `${link.host}\0${link.code}\0${link.fingerprint}` : ""
+}
+
 export function buildPairRoute(link: PairLink): string {
   return `/pair?h=${encodeURIComponent(link.host)}&c=${encodeURIComponent(link.code)}&fp=${encodeURIComponent(link.fingerprint)}`
 }

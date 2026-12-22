@@ -82,6 +82,7 @@ export type PairError =
   | "host_not_allowed"
   | "fingerprint_mismatch"
   | "not_a_link"
+  | "storage_failed"
 
 export type PairStep =
   | { at: "enter"; error?: PairError }
@@ -97,5 +98,6 @@ export const PAIR_ERROR: Record<PairError, { copy: string; field: "code" | "host
   unreachable: { copy: "No answer. Check that it's awake and you're on its network.", field: "host" },
   host_not_allowed: { copy: "The board doesn't accept this address.", field: "host" },
   not_a_link: { copy: "This isn't an OpenBoard pairing link.", field: "link" },
+  storage_failed: { copy: "Could not save credentials securely on this device.", field: "screen" },
   fingerprint_mismatch: { copy: "This isn't the board you scanned.", field: "screen" },
 }

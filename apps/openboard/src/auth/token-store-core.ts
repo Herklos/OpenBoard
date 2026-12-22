@@ -32,15 +32,11 @@ export function createSecureTokenStore(adapter: SecureStoreAdapter): TokenStore 
     },
     async set(instanceId, token) {
       const key = secureTokenKey(instanceId)
-      try {
-        if (!token) await adapter.deleteItemAsync(key)
-        else await adapter.setItemAsync(key, token)
-      } catch { /* ignore unavailable keystore */ }
+      if (!token) await adapter.deleteItemAsync(key)
+      else await adapter.setItemAsync(key, token)
     },
     async remove(instanceId) {
-      try {
-        await adapter.deleteItemAsync(secureTokenKey(instanceId))
-      } catch { /* ignore unavailable keystore */ }
+      await adapter.deleteItemAsync(secureTokenKey(instanceId))
     },
     async loadAll(instanceIds) {
       const entries = await Promise.all(
@@ -53,4 +49,30 @@ export function createSecureTokenStore(adapter: SecureStoreAdapter): TokenStore 
       return tokens
     },
   }
+}
+
+export async function hydrateAndMigrateNativeTokens(
+  loaded: { items: { id: string; kind: string }[]; tokens: Record<string, string> },
+  store: TokenStore,
+  scrubLegacyKv: () => void,
+): Promise<{ tokens: Record<string, string>; migrated: boolean }> {
+  const remoteIds = loaded.items.filter((item) => item.kind === "remote").map((item) => item.id)
+  const existing = remoteIds.length > 0 ? await store.loadAll(remoteIds) : {}
+  const legacyEntries = Object.entries(loaded.tokens).filter(([, token]) => Boolean(token))
+  if (legacyEntries.length === 0) {
+    return { tokens: existing, migrated: true }
+  }
+  const merged: Record<string, string> = { ...existing }
+  let allMigrated = true
+  for (const [id, token] of legacyEntries) {
+    if (existing[id]) continue
+    try {
+      await store.set(id, token)
+      merged[id] = token
+    } catch {
+      allMigrated = false
+    }
+  }
+  if (allMigrated) scrubLegacyKv()
+  return { tokens: merged, migrated: allMigrated }
 }

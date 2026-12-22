@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { ApiError, subscribeLive, type ApiClient } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
 import { nativeSecureTokens, tokenStore } from "../auth/token-store"
+import { hydrateAndMigrateNativeTokens } from "../auth/token-store-core"
 import { setRailStorage } from "../team/rail-pref"
 import { platformStorage } from "./kv-storage"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
@@ -39,7 +40,7 @@ export type InstancesValue = {
   addOpen: boolean
   setAddOpen: (open: boolean) => void
   switchInstance: (id: string) => void
-  addInstance: (meta: InstanceMeta, token: string) => void
+  addInstance: (meta: InstanceMeta, token: string) => Promise<void>
   removeInstance: (id: string, force?: boolean) => Promise<{ ok: boolean; error?: string }>
   retry: () => void
 }
@@ -57,6 +58,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const [addOpen, setAddOpen] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
   const localVersionRef = useRef(APP_VERSION)
+  const legacyMigratedRef = useRef(!nativeSecureTokens)
 
   useLayoutEffect(() => {
     const next = bootWebSession()
@@ -68,10 +70,19 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     }
     setRegistry(loaded)
     if (!nativeSecureTokens) return
+    const hasLegacy = Object.values(loaded.tokens).some(Boolean)
+    legacyMigratedRef.current = !hasLegacy
     const remoteIds = loaded.items.filter((item) => item.kind === "remote").map((item) => item.id)
-    if (remoteIds.length === 0) return
+    if (remoteIds.length === 0 && !hasLegacy) return
     let cancelled = false
-    void tokenStore.loadAll(remoteIds).then((tokens) => {
+    void hydrateAndMigrateNativeTokens(loaded, tokenStore, () => {
+      legacyMigratedRef.current = true
+      setRegistry((prev) => {
+        saveRegistry(prev, undefined, { persistTokens: false })
+        return prev
+      })
+    }).then(({ tokens, migrated }) => {
+      if (migrated) legacyMigratedRef.current = true
       if (cancelled || Object.keys(tokens).length === 0) return
       setRegistry((prev) => ({ ...prev, tokens: { ...tokens, ...prev.tokens } }))
     })
@@ -94,7 +105,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         ...prev,
         items: prev.items.map((item) => item.id === targetId ? { ...item, ...patch } : item),
       }
-      if (persist) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
+      if (persist) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
       return next
     })
   }, [])
@@ -102,16 +113,16 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const switchInstance = useCallback((id: string) => {
     setRegistry((prev) => {
       const next = switchActiveInstance(prev, id)
-      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
+      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
       return next
     })
   }, [])
 
-  const addInstance = useCallback((meta: InstanceMeta, token: string) => {
-    if (nativeSecureTokens) void tokenStore.set(meta.id, token)
+  const addInstance = useCallback(async (meta: InstanceMeta, token: string) => {
+    if (nativeSecureTokens) await tokenStore.set(meta.id, token)
     setRegistry((prev) => {
       const next = addRemoteInstance(prev, meta, token)
-      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
+      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
       return next
     })
   }, [])
@@ -130,10 +141,16 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-    if (nativeSecureTokens) void tokenStore.remove(id)
+    if (nativeSecureTokens) {
+      try {
+        await tokenStore.remove(id)
+      } catch {
+        if (!force) return { ok: false, error: "Could not remove stored credentials." }
+      }
+    }
     setRegistry((prev) => {
       const next = removeRemoteInstance(prev, id)
-      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
+      saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
       return next
     })
     return { ok: true }
@@ -212,7 +229,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           return { ...failed, status: nextStatus, ...(errMsg ? { error: errMsg } : { error: undefined }) }
         })
         const next: InstanceRegistry = { ...prev, items }
-        if (changedEnded) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
+        if (changedEnded) saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
         return next
       })
       if (!stopAuth(error) && nextDelay !== null) scheduleRetry(nextDelay)
@@ -246,7 +263,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           return { ...updated, status: nextStatus, error: undefined }
         })
         const next: InstanceRegistry = { ...prev, items }
-        if (targetKind === "remote") saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens })
+        if (targetKind === "remote") saveRegistry(next, undefined, { persistTokens: !nativeSecureTokens || !legacyMigratedRef.current })
         return next
       })
     }
