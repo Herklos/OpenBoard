@@ -204,7 +204,7 @@ export function encodeQr(text: string): QrMatrix {
   }
   for (const r of spec.align) {
     for (const c of spec.align) {
-      if (locked[r]![c]) continue
+      if ((r < 7 && c < 7) || (r < 7 && c > size - 8) || (r > size - 8 && c < 7)) continue
       drawAlignment(base, locked, r, c)
     }
   }
