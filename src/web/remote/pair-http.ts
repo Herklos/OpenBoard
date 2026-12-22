@@ -37,7 +37,7 @@ export type PairRouteCtx = {
   unixSocket?: boolean
   localPair?: boolean
   pairSocketError?: string | (() => string | undefined)
-  proxyToken?: string
+  proxyToken?: string; webToken?: string
 }
 
 export type PairSocketHandle = {
@@ -182,7 +182,7 @@ function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRou
     }
   }
   const header = req.headers.authorization ?? ""
-  if (!sameToken(header, `Bearer ${ctx.pairing.adminToken}`)) {
+  if (!sameToken(header, `Bearer ${ctx.pairing.adminToken}`) && (!ctx.webToken || ctx.localPair || !sameToken(header, `Bearer ${ctx.webToken}`))) {
     ctx.empty(res, 401, NO_STORE)
     return false
   }
