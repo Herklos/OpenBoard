@@ -17,6 +17,7 @@ export type InstancesValue = {
   generation: number
   client: ApiClient
   token: string
+  tokens: Record<string, string>
   booted: boolean
   sessionBooted: boolean
   redirectPath: string | null
@@ -372,24 +373,12 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     return () => { live = false; clearRetry(); ctrl.abort() }
   }, [booted, activationKey, activeToken, active.id, active.baseUrl, active.kind, active.fingerprint, retryTick, updateInstance])
 
-  const value = useMemo<InstancesValue>(
-    () => ({
-      instances: registry.items,
-      active,
-      status: active.status,
-      generation,
-      client,
-      token: effectiveToken,
-      booted: effectiveBooted, sessionBooted: booted,
-      redirectPath: boot.redirectPath,
-      addOpen, setAddOpen,
-      switchInstance,
-      addInstance,
-      removeInstance,
-      retry, ...access,
-    }),
-    [registry.items, active, generation, client, effectiveToken, effectiveBooted, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry, booted, access],
-  )
+  const value = useMemo<InstancesValue>(() => ({
+    instances: registry.items, active, status: active.status, generation, client, token: effectiveToken,
+    tokens: { ...registry.tokens, ...(boot.token ? { local: boot.token } : {}) },
+    booted: effectiveBooted, sessionBooted: booted, redirectPath: boot.redirectPath, addOpen, setAddOpen,
+    switchInstance, addInstance, removeInstance, retry, ...access,
+  }), [registry.items, active, generation, client, effectiveToken, registry.tokens, boot.token, effectiveBooted, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry, booted, access])
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>
 }
 

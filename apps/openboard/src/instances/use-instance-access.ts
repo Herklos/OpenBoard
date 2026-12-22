@@ -8,7 +8,7 @@ import { createLocalClient, createRemoteClient, mapStatusFromError, stateOf, typ
 export type InstanceAccess = {
   clientFor: (id: string, signal?: AbortSignal) => Promise<ApiClient | null>
   reportInstanceOk: (id: string, info?: InstanceInfo | null) => void
-  reportInstanceError: (id: string, error: unknown) => void
+  reportInstanceError: (id: string, error: unknown, expectedToken?: string) => void
 }
 
 type Deps = {
@@ -66,10 +66,11 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
     commitRegistry((prev) => applyInstanceProbe(prev, id, item.kind, info ?? null, versionRef.current), item.kind === "remote" ? { upsertId: id, onlyIfPresent: true } : undefined)
   }, [registryRef, versionRef, commitRegistry])
 
-  const reportInstanceError = useCallback((id: string, error: unknown) => {
+  const reportInstanceError = useCallback((id: string, error: unknown, expectedToken?: string) => {
     const cur = registryRef.current
     const item = cur.items.find((i) => i.id === id)
     if (!item) return
+    if (expectedToken !== undefined && item.kind === "remote" && (cur.tokens[id] ?? "") !== expectedToken) return
     const kind = error instanceof ApiError ? error.kind : ""
     const status = error instanceof ApiError ? error.status : 0
     if (id === cur.activeId && !AUTH_OR_PERMISSION.has(kind) && status !== 401 && status !== 403) return

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
-import { showsData } from "../instances/store"
+import { showsData, type BoardInstance } from "../instances/store"
 import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { shouldKeepClickId } from "./model"
 import {
@@ -9,6 +9,7 @@ import {
   mergeInstanceNeeds,
   mergedNeedKey,
   NEEDS_IDLE_REFRESH_MS,
+  syncNeedsSlice,
   type InstanceNeedsSlice,
   type MergedNeedsResult,
 } from "./merged"
@@ -30,7 +31,7 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { instances, sessionBooted: booted, clientFor, reportInstanceOk, reportInstanceError } = useInstances()
+  const { instances, active, sessionBooted: booted, clientFor, reportInstanceOk, reportInstanceError, tokens } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -39,24 +40,29 @@ export function useNeedsData(): NeedsData {
   const slicesRef = useRef<Map<string, InstanceNeedsSlice>>(new Map())
   const instancesRef = useRef(instances)
   instancesRef.current = instances
-  const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const activeIdRef = useRef(active.id)
+  activeIdRef.current = active.id
+  const tokensRef = useRef(tokens)
+  tokensRef.current = tokens
+  const loadAllRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const loadOneRef = useRef<((instance: BoardInstance, asRecovery?: boolean) => Promise<unknown>) | null>(null)
+  const boardCtl = useRef(new Map<string, AbortController>())
+  const boardReq = useRef(new Map<string, number>())
   const jobIdRef = useRef(0)
   const clickIds = useRef<Map<string, string>>(new Map())
   const guard = useRef(createActionGuard())
   const epochRef = useRef(0)
-  const refresh = useCallback(() => { void loadRef.current?.() }, [])
+  const refresh = useCallback(() => { void loadAllRef.current?.() }, [])
 
   const instanceSig = useMemo(
-    () => instances.map((i) => `${i.id}:${i.baseUrl}:${i.ended ?? ""}:${i.scope}:${i.allowHttpDecisions ? 1 : 0}`).join("|"),
-    [instances],
+    () => instances.map((i) => `${i.id}:${i.baseUrl}:${i.ended ?? ""}:${i.scope}:${i.allowHttpDecisions ? 1 : 0}:${tokens[i.id] ?? ""}`).join("|"),
+    [instances, tokens],
   )
 
   useEffect(() => {
     if (!booted) return
     epochRef.current += 1
     let live = true
-    let reqId = 0
-    let inFlight: AbortController | null = null
     const publish = (slice: InstanceNeedsSlice) => {
       if (!live) return
       slicesRef.current.set(slice.instance.id, slice)
@@ -68,52 +74,63 @@ export function useNeedsData(): NeedsData {
       setError(included.length === 1 ? included[0]!.error : null)
       setLoading(false)
     }
-    const load = (asRecovery = false) => {
-      const id = ++reqId
-      inFlight?.abort()
+    const tokenFor = (id: string) => tokensRef.current[id]
+    const loadOne = (instance: BoardInstance, asRecovery = false) => {
+      const id = instance.id
+      const req = (boardReq.current.get(id) ?? 0) + 1
+      boardReq.current.set(id, req)
+      boardCtl.current.get(id)?.abort()
       const request = new AbortController()
-      inFlight = request
+      boardCtl.current.set(id, request)
       return fetchMergedNeeds({
-        instances: instancesRef.current,
+        instances: [instance],
         clientFor,
         signal: request.signal,
         previousSlices: slicesRef.current,
+        tokenFor,
         onInstanceOk: reportInstanceOk,
         onInstanceError: reportInstanceError,
-        onSlice: (slice) => { if (live && id === reqId) publish(slice) },
+        onSlice: (slice) => { if (live && boardReq.current.get(id) === req) publish(slice) },
       }).then((nextSlices) => {
-        if (!live || id !== reqId) { staleRecovery(asRecovery); return }
-        const cache = new Map<string, InstanceNeedsSlice>()
-        for (const slice of nextSlices) cache.set(slice.instance.id, slice)
-        slicesRef.current = cache
-        setSlices(nextSlices)
-        const included = nextSlices.filter((slice) => showsData(slice.instance.status))
-        setError(included.length === 1 ? included[0]!.error : null)
-        setLoading(false)
-        notifyRecovered(jobIdRef.current)
+        if (!live || boardReq.current.get(id) !== req) { staleRecovery(asRecovery); return }
+        const slice = nextSlices[0]
+        if (slice) {
+          slicesRef.current.set(slice.instance.id, slice)
+          publish(slice)
+        }
+        if (!asRecovery) notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        if (!live || boardReq.current.get(id) !== req || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason
       })
     }
-    loadRef.current = load
-    void load()
+    const loadAll = (asRecovery = false) =>
+      Promise.all(instancesRef.current.map((inst) => loadOne(inst, asRecovery))).then(() => {
+        if (live && asRecovery) notifyRecovered(jobIdRef.current)
+      })
+    loadOneRef.current = loadOne
+    loadAllRef.current = loadAll
+    void loadAll()
     return () => {
       live = false
-      loadRef.current = null
-      inFlight?.abort()
+      loadOneRef.current = null
+      loadAllRef.current = null
+      for (const ctl of boardCtl.current.values()) ctl.abort()
+      boardCtl.current.clear()
     }
   }, [booted, clientFor, instanceSig, reportInstanceOk, reportInstanceError])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
-      if (event.type === "changed" || event.type === "reset" || event.type === "inbox" || event.type === "poll") void loadRef.current?.()
+      if (event.type !== "changed" && event.type !== "reset" && event.type !== "inbox" && event.type !== "poll") return
+      const inst = instancesRef.current.find((row) => row.id === activeIdRef.current)
+      if (inst) void loadOneRef.current?.(inst)
     })
-    const job = registerRecoveryJob(() => loadRef.current?.(true) ?? Promise.resolve())
+    const job = registerRecoveryJob(() => loadAllRef.current?.(true) ?? Promise.resolve())
     jobIdRef.current = job.id
-    const tick = setInterval(() => { void loadRef.current?.() }, NEEDS_IDLE_REFRESH_MS)
+    const tick = setInterval(() => { void loadAllRef.current?.() }, NEEDS_IDLE_REFRESH_MS)
     return () => { off(); job.stop(); clearInterval(tick) }
   }, [])
 
@@ -134,7 +151,7 @@ export function useNeedsData(): NeedsData {
           return false
         }
       }
-      loadRef.current?.()
+      loadAllRef.current?.()
       refreshShellMeta()
       return true
     } catch (reason) {
@@ -220,15 +237,10 @@ export function useNeedsData(): NeedsData {
     await run(instanceId, `cancel:${id}`, () => targetClient.cancelQueued(id))
   }, [resolveClient, run])
 
-  const syncedSlices = useMemo(() => {
-    const byId = new Map(slices.map((s) => [s.instance.id, s]))
-    return instances.map((instance) => {
-      const existing = byId.get(instance.id)
-      return existing
-        ? { ...existing, instance }
-        : { instance, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error: null }
-    })
-  }, [instances, slices])
+  const syncedSlices = useMemo(
+    () => instances.map((instance) => syncNeedsSlice(instance, slices.find((s) => s.instance.id === instance.id))),
+    [instances, slices],
+  )
 
   const merged = useMemo(() => mergeInstanceNeeds(syncedSlices), [syncedSlices])
 

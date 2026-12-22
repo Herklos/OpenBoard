@@ -229,6 +229,21 @@ export function filterMergedNeeds(items: MergedNeedEntry[], instanceFilter: stri
   return items.filter((entry) => entry.instanceId === instanceFilter)
 }
 
+export function syncNeedsSlice(instance: BoardInstance, existing?: InstanceNeedsSlice | null): InstanceNeedsSlice {
+  if (!existing) return { instance, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error: null }
+  if (!existing.error || !showsData(instance.status) || existing.instance.status === instance.status) {
+    return { ...existing, instance }
+  }
+  return {
+    ...existing,
+    instance: {
+      ...instance,
+      status: existing.instance.status,
+      ...(existing.instance.ended ? { ended: existing.instance.ended } : {}),
+    },
+  }
+}
+
 export const NEEDS_FETCH_TIMEOUT_MS = 10_000
 export const NEEDS_IDLE_REFRESH_MS = 15_000
 
@@ -238,8 +253,9 @@ export type FetchMergedNeedsOptions = {
   signal?: AbortSignal
   previousSlices?: ReadonlyMap<string, InstanceNeedsSlice>
   onInstanceOk?: (id: string, info: InstanceInfo | null) => void
-  onInstanceError?: (id: string, error: unknown) => void
+  onInstanceError?: (id: string, error: unknown, token?: string) => void
   onSlice?: (slice: InstanceNeedsSlice) => void
+  tokenFor?: (id: string) => string | undefined
   timeoutMs?: number
 }
 
@@ -264,10 +280,12 @@ function withBoardTimeout<T>(ms: number, parent: AbortSignal | undefined, run: (
 }
 
 export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promise<InstanceNeedsSlice[]> {
-  const { instances, clientFor, signal, previousSlices, onInstanceOk, onInstanceError, onSlice, timeoutMs = NEEDS_FETCH_TIMEOUT_MS } = options
+  const { instances, clientFor, signal, previousSlices, onInstanceOk, onInstanceError, onSlice, tokenFor, timeoutMs = NEEDS_FETCH_TIMEOUT_MS } = options
   return Promise.all(instances.map(async (instance): Promise<InstanceNeedsSlice> => {
     const publish = (slice: InstanceNeedsSlice) => { onSlice?.(slice); return slice }
     if (!showsData(instance.status)) return publish(emptySlice(instance))
+    const requestToken = tokenFor?.(instance.id)
+    const staleCred = () => requestToken !== undefined && tokenFor?.(instance.id) !== requestToken
     try {
       return publish(await withBoardTimeout(timeoutMs, signal, async (boardSignal) => {
         const client = await clientFor(instance.id, boardSignal)
@@ -278,6 +296,7 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
           client.getInbox({ signal: boardSignal }),
           needsProbe && typeof client.getInstance === "function" ? client.getInstance({ signal: boardSignal }).catch(() => null) : Promise.resolve(null),
         ])
+        if (staleCred()) return previousSlices?.get(instance.id) ?? emptySlice(instance)
         onInstanceOk?.(instance.id, info)
         const view = extractNeedsView(snapshot)
         return {
@@ -293,7 +312,8 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
       }))
     } catch (reason: unknown) {
       if (aborted(reason)) throw reason
-      onInstanceError?.(instance.id, reason)
+      if (staleCred()) return publish(previousSlices?.get(instance.id) ?? emptySlice(instance))
+      onInstanceError?.(instance.id, reason, requestToken)
       const mapped = mapStatusFromError(reason)
       if (mapped === "revoked" || mapped === "expired") {
         return publish(emptySlice({ ...instance, status: mapped, ended: mapped }))

@@ -237,7 +237,7 @@ export function NeedsView() {
         ))}
         {!data.loading && !visible.length && !scopedRefused.length && !(showSettled && settledCount > 0) && !scopedSuggestions.length ? (
           <Card>
-            <Text style={{ ...ink, fontWeight: "700" }}>Nothing waiting for you</Text>
+            <Text style={{ ...ink, fontWeight: "700" }}>Nothing needs you</Text>
             <Text style={muted}>Approvals, questions, and blocked cards show up here.</Text>
           </Card>
         ) : null}
