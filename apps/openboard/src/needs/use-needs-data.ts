@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { ApiError } from "@openboard/api"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
 import { canDecide, showsData, type BoardInstance } from "../instances/store"
@@ -178,8 +179,12 @@ export function useNeedsData(): NeedsData {
       const result = await work()
       if (epochRef.current !== epoch) return false
       if (result && typeof result === "object" && "status" in result) {
-        const failed = actionErrorMessage(result as { status: number; sentence?: string; outcome: string })
+        const action = result as { status: number; sentence?: string; outcome: string; code?: string }
+        const failed = actionErrorMessage(action)
         if (failed) {
+          const kind = action.code === "expired" || action.outcome === "expired" ? "expired"
+            : action.code === "revoked" || action.outcome === "revoked" ? "revoked" : null
+          if (action.status === 401 && kind) reportInstanceError(instanceId, new ApiError(kind, false, failed, 401), expectedToken)
           setActionError(failed)
           return false
         }

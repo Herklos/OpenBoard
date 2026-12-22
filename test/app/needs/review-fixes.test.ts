@@ -36,13 +36,19 @@ const makeNeed = (id: string, ageSeconds = 30): NeedItem => ({
 const snap = (items: NeedItem[], write = true): Snapshot => ({ write, views: { needs: { items } } } as unknown as Snapshot)
 const emptyInbox: Inbox = { items: [] }
 
-test("shells keep route children mounted when the active board is revoked or expired", () => {
+test("shells keep Needs mounted and gate credential-dependent routes when active board ends", async () => {
+  const { hidesContent } = await import("../../../apps/openboard/src/components/shell/content-gate.ts")
+  assert.equal(hidesContent("revoked", "/board"), true)
+  assert.equal(hidesContent("expired", "/activity"), true)
+  assert.equal(hidesContent("revoked", "/needs"), false)
+  assert.equal(hidesContent("expired", "/pair"), false)
+  assert.equal(hidesContent("connected", "/board"), false)
   const web = readFileSync(new URL("../../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
   const native = readFileSync(new URL("../../../apps/openboard/src/components/shell/AppShell.native.tsx", import.meta.url), "utf8")
+  assert.match(web, /hidesContent\(status,\s*pathname\)/)
+  assert.match(native, /hidesContent\(status,\s*pathname\)/)
   assert.doesNotMatch(web, /status === "revoked" \|\| status === "expired" \? null/)
   assert.doesNotMatch(native, /status === "revoked" \|\| status === "expired" \? null/)
-  assert.match(web, /\{children\}/)
-  assert.match(native, /\{children\}/)
 })
 
 test("useNeedsData gives each board its own abort lifecycle so live refresh cannot cancel peers", () => {
@@ -502,4 +508,50 @@ test("tokenless local expires on boot even when a remote board is active", () =>
   assert.match(boot, /if \(!next\.token\)/)
   assert.match(boot, /status: "expired"/)
   assert.doesNotMatch(boot, /activeId === "local"/)
+})
+
+test("fetchMergedNeeds rejects the slice when authenticated board identity mismatches", async () => {
+  const paired = "a".repeat(64)
+  const spoofed = "b".repeat(64)
+  const remote = makeInstance({
+    id: "hz", name: "Hetzner", tag: "HZ", kind: "remote",
+    baseUrl: "https://hz.ts.net", host: "hz.ts.net", fingerprint: paired,
+  })
+  const oks: Array<{ id: string; fp?: string }> = []
+  const clients: Record<string, ApiClient> = {
+    hz: {
+      getSnapshot: async () => snap([makeNeed("T-1")]),
+      getInbox: async () => emptyInbox,
+      getInstance: async () => ({
+        id: "hz", name: "Impostor", version: "0.13.0", fingerprint: spoofed,
+        capabilities: { write: false, decide: true, http_decisions: true, remote_hosts: true, pairing: true, device_tokens: true, notifications: false },
+      }),
+    } as unknown as ApiClient,
+  }
+  const slices = await fetchMergedNeeds({
+    instances: [remote],
+    clientFor: (id) => clients[id] ?? null,
+    tokenFor: () => "live-token",
+    onInstanceOk: (id, info) => oks.push({ id, fp: info?.fingerprint }),
+  })
+  assert.equal(slices[0]?.items.length, 0)
+  assert.match(slices[0]?.error ?? "", /identity/i)
+  assert.equal(oks.length, 1)
+  assert.equal(oks[0]?.fp, spoofed)
+  const access = readFileSync(new URL("../../../apps/openboard/src/instances/use-instance-access.ts", import.meta.url), "utf8")
+  const body = access.slice(access.indexOf("const reportInstanceOk"), access.indexOf("const reportInstanceError"))
+  assert.match(body, /identityRef\.current\.delete\(id\)/)
+  const merged = readFileSync(new URL("../../../apps/openboard/src/needs/merged.ts", import.meta.url), "utf8")
+  assert.match(merged, /identityMatches/)
+})
+
+test("approve or reject 401 revoked or expired applies terminal status immediately", () => {
+  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
+  const run = needs.slice(needs.indexOf("const run = "), needs.indexOf("const decideModeOf"))
+  assert.match(run, /reportInstanceError\(instanceId/)
+  assert.match(run, /status === 401/)
+  assert.match(run, /revoked/)
+  assert.match(run, /expired/)
+  const failed = run.slice(run.indexOf("actionErrorMessage"), run.indexOf("await loadAllRef"))
+  assert.match(failed, /reportInstanceError/)
 })

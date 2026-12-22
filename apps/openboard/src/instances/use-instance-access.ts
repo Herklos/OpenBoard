@@ -73,7 +73,10 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
     const item = cur.items.find((i) => i.id === id)
     if (!item || item.ended) return
     if (expectedToken !== undefined && item.kind === "remote" && (cur.tokens[id] ?? "") !== expectedToken) return
-    if (item.kind === "remote" && info && !identityMatches(info, id, normalizeFingerprint(item.fingerprint))) return
+    if (item.kind === "remote" && info && !identityMatches(info, id, normalizeFingerprint(item.fingerprint))) {
+      identityRef.current.delete(id)
+      return
+    }
     const after = applyInstanceProbe(cur, id, item.kind, info ?? null, versionRef.current).items.find((i) => i.id === id)
     if (!after || unchanged(item, after)) return
     commitRegistry((prev) => applyInstanceProbe(prev, id, item.kind, info ?? null, versionRef.current), item.kind === "remote" ? { upsertId: id, onlyIfPresent: true } : undefined)

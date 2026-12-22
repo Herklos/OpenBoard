@@ -1,5 +1,6 @@
 import type { ApiClient, InboxItem, InstanceInfo, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
-import { isAuthStop } from "../instances/probe-helpers.ts"
+import { normalizeFingerprint } from "../instances/pairing.ts"
+import { identityMatches, isAuthStop } from "../instances/probe-helpers.ts"
 import { canDecide, mapStatusFromError, showsData, type BoardInstance, type InstanceStatus } from "../instances/store.ts"
 import { aborted, errMsg } from "../instances/recovery.ts"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, type RefusedItem } from "./model.ts"
@@ -314,6 +315,10 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         }
         if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
         if (staleCred()) return previousSlices?.get(instance.id) ?? emptySlice(instance)
+        if (needsProbe && info && !identityMatches(info, instance.id, normalizeFingerprint(instance.fingerprint))) {
+          onInstanceOk?.(instance.id, info, requestToken)
+          return emptySlice(instance, "Instance identity mismatch")
+        }
         onInstanceOk?.(instance.id, info, requestToken)
         const view = extractNeedsView(snapshot)
         return {
