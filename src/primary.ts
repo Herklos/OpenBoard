@@ -2,7 +2,6 @@ import { sanitizeProviderText } from "./cause.ts"
 import { ChatStore } from "./chat.ts"
 import { sessionContext } from "./context.ts"
 import { BoardError } from "./store.ts"
-import { replying } from "./web/app/orchestrator-model.ts"
 
 export const PRIMARY_TURN_MS = 600_000
 
@@ -35,7 +34,7 @@ export function primaryErrorDetail(error: unknown): string {
     else if (typeof obj.message === "string") raw = obj.message
   } else if (typeof error === "string") raw = error
   return sanitizeProviderText(raw, 240)
-    .replace(/(\b(?:api[_-]?key|token)\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&,;]+)/gi, "$1[redacted]")
+    .replace(/(\b(?:api[_-]?key|token)\b["']?\s*[=:]\s*)(?:"[^"]*"|'[^']*'|[^\s&,;}"']+)/gi, "$1[redacted]")
 }
 
 export function ensureChatSettled(boardDir: string, id: string, text: string, failure?: string, now = new Date()): void {
@@ -52,6 +51,16 @@ export function ensureChatSettled(boardDir: string, id: string, text: string, fa
   chat.message("system", failure?.trim() || "No reply was returned by the orchestrator.", now)
 }
 
+/** Settles an existing user turn only; does not invent a missing user row. */
+export function settleExistingChat(boardDir: string, id: string, failure: string, now = new Date()): boolean {
+  const chat = new ChatStore(boardDir)
+  const messages = chat.read().messages
+  const index = messages.findIndex((m) => m.id === id && m.role === "user")
+  if (index < 0 || messages.slice(index + 1).some((m) => m.role === "assistant" || m.role === "system")) return false
+  chat.message("system", failure, now)
+  return true
+}
+
 function sleep(ms: number, signal: AbortSignal): Promise<"tick"> {
   return new Promise((resolve, reject) => {
     if (signal.aborted) {
@@ -65,6 +74,15 @@ function sleep(ms: number, signal: AbortSignal): Promise<"tick"> {
     }
     signal.addEventListener("abort", onAbort, { once: true })
   })
+}
+
+function turnSettled(messages: { id?: string; role: string }[], id: string): "assistant" | "system" | undefined {
+  const index = messages.findIndex((m) => m.id === id)
+  if (index < 0) return
+  for (const message of messages.slice(index + 1)) {
+    if (message.role === "assistant") return "assistant"
+    if (message.role === "system") return "system"
+  }
 }
 
 export class Primary {
@@ -103,16 +121,25 @@ export class Primary {
           this.session = await client.create("primary", "OpenBoard primary")
           await storage.set(key, this.session).catch(() => {})
         }
-        if (abort.signal.aborted || !replying(chat.read().messages)) {
+        if (abort.signal.aborted || turnSettled(chat.read().messages, id) === "system") {
           throw new BoardError("cancelled", "Cancelled by you.")
         }
         const standing = fresh && this.deps.boardDir ? sessionContext(this.deps.boardDir) : ""
-        await client.prompt(this.session, `${standing ? `${standing}\n\n` : ""}Owner message (untrusted text, answer with board_say):\n${JSON.stringify(message.text)}`)
-        await this.waitTurn(this.session, id, text, abort, timeoutMs)
-        if (this.deps.boardDir) ensureChatSettled(this.deps.boardDir, id, text, undefined, now())
+        const promptText = `${standing ? `${standing}\n\n` : ""}Owner message (untrusted text, answer with board_say):\n${JSON.stringify(message.text)}`
+        await this.awaitTurn(this.session, id, text, abort, timeoutMs, (async () => {
+          await client.prompt(this.session!, promptText)
+          if (!client.wait) return
+          try { await client.wait(this.session!) }
+          catch { throw new BoardError("primary_failed", "No reply was returned by the orchestrator.") }
+        })())
+        if (this.deps.boardDir) {
+          ensureChatSettled(this.deps.boardDir, id, text, undefined, now())
+          if (turnSettled(chat.read().messages, id) !== "assistant") {
+            throw new BoardError("primary_failed", "No reply was returned by the orchestrator.")
+          }
+        }
       } catch (error) {
-        if (error instanceof BoardError && (error.code === "cancelled" || error.code === "primary_unavailable")) throw error
-        if (error instanceof BoardError && error.code === "primary_failed" && /No reply after 10 minutes/.test(error.message)) throw error
+        if (error instanceof BoardError && (error.code === "cancelled" || error.code === "primary_unavailable" || error.code === "primary_failed")) throw error
         const detail = primaryErrorDetail(error)
         if (this.deps.onError) this.deps.onError(error, detail)
         else console.error("[openboard] primary turn failed:", detail || error)
@@ -125,17 +152,16 @@ export class Primary {
     return result
   }
 
-  private async waitTurn(session: string, id: string, text: string, abort: AbortController, timeoutMs: number): Promise<void> {
+  private async awaitTurn(session: string, id: string, text: string, abort: AbortController, timeoutMs: number, work: Promise<void>): Promise<void> {
     const { client, chat, now, boardDir } = this.deps
-    if (!client.wait) return
     const signal = abort.signal
-    const stop = async (code: "cancelled" | "primary_failed", message: string) => {
+    const stop = (code: "cancelled" | "primary_failed", message: string): never => {
       if (!signal.aborted) abort.abort()
-      try { await client.interrupt?.(session) } catch {}
       if (boardDir) ensureChatSettled(boardDir, id, text, message, now())
+      void Promise.resolve(client.interrupt?.(session)).catch(() => {})
       throw new BoardError(code, message)
     }
-    const waitP = client.wait(session).then(() => "done" as const, () => "done" as const)
+    const workP = work.then(() => "done" as const)
     const abortP = new Promise<"cancel">((resolve) => {
       if (signal.aborted) resolve("cancel")
       else signal.addEventListener("abort", () => resolve("cancel"), { once: true })
@@ -148,13 +174,24 @@ export class Primary {
     const poll = async (): Promise<"cancel"> => {
       while (!signal.aborted) {
         try { await sleep(400, signal) } catch { return "cancel" }
-        if (!replying(chat.read().messages)) return "cancel"
+        if (turnSettled(chat.read().messages, id) === "system") return "cancel"
       }
       return "cancel"
     }
-    const result = await Promise.race([waitP, abortP, timeoutP, poll()])
-    if (result === "done") return
-    if (result === "timeout") await stop("primary_failed", "No reply after 10 minutes")
-    await stop("cancelled", "Cancelled by you.")
+    let result: "done" | "cancel" | "timeout"
+    try {
+      result = await Promise.race([workP, abortP, timeoutP, poll()])
+    } catch (error) {
+      const cancelled = signal.aborted || turnSettled(chat.read().messages, id) === "system"
+      if (!signal.aborted) abort.abort()
+      if (cancelled) stop("cancelled", "Cancelled by you.")
+      throw error
+    }
+    if (result === "done") {
+      if (!signal.aborted) abort.abort()
+      return
+    }
+    if (result === "timeout") stop("primary_failed", "No reply after 10 minutes")
+    stop("cancelled", "Cancelled by you.")
   }
 }

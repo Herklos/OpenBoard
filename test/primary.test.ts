@@ -209,10 +209,12 @@ test("primaryErrorDetail redacts bearer tokens, api keys, sk-, token=, and Autho
     "bad key sk-abcdefghijklmnopqrstuvwxyz0123",
     "upstream token=supersecrettokenvalue123",
     "api_key=plain-api-key-value-here-xx",
+    '{"api_key":"json-api-key-secret-value","token":"json-token-secret-value"}',
+    "{\"api_key\" : \"spaced-json-api-key-secret\"}",
   ]
   for (const sample of samples) {
     const out = primaryErrorDetail(new Error(sample))
-    assert.doesNotMatch(out, /eyJhbGciOiJIUzI1NiJ9|secret-token-value-here|sk-abcdefghijklmnopqrstuvwxyz0123|supersecrettokenvalue123|plain-api-key-value-here/)
+    assert.doesNotMatch(out, /eyJhbGciOiJIUzI1NiJ9|secret-token-value-here|sk-abcdefghijklmnopqrstuvwxyz0123|supersecrettokenvalue123|plain-api-key-value-here|json-api-key-secret-value|json-token-secret-value|spaced-json-api-key-secret/)
     assert.match(out, /\[redacted\]/)
   }
 })
@@ -266,7 +268,7 @@ test("Primary.cancel settles a hung turn so a later chat is not blocked behind i
     client: {
       create: async () => "c1",
       get: async () => true,
-      prompt: async () => {},
+      prompt: async () => { if (!hang) chat.message("assistant", "Retry ok", new Date("2026-01-01T00:01:00.000Z")) },
       wait: async () => { if (!hang) return; waiting = true; return hung },
       interrupt: async (id) => { interrupted.push(id); release() },
     },
@@ -293,4 +295,175 @@ test("Primary.cancel settles a hung turn so a later chat is not blocked behind i
     assert.equal(chat.read().messages.some((m) => m.text === "Retry after cancel"), true)
     assert.equal(replying(chat.read().messages), false)
   } finally { release(); t.board.close() }
+})
+
+test("Primary times out a hung prompt before wait, settles without awaiting a hung interrupt", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  const interrupted: string[] = []
+  let promptStarted = false
+  let releasePrompt!: () => void
+  const stuckPrompt = new Promise<void>((resolve) => { releasePrompt = resolve })
+  const primary = new Primary({
+    available: () => true,
+    chat,
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    boardDir: t.dir,
+    turnTimeoutMs: 50,
+    storage: { get: async () => undefined, set: async () => {} },
+    client: {
+      create: async () => "prompt-hang",
+      get: async () => true,
+      prompt: async () => { promptStarted = true; await stuckPrompt },
+      wait: async () => {},
+      interrupt: async (id) => { interrupted.push(id) },
+    },
+  })
+  try {
+    const id = "00000000000000dd"
+    const turning = primary.turn(id, "Hang in prompt")
+    const end = Date.now() + 2000
+    while (!promptStarted && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(promptStarted, true)
+    await assert.rejects(turning, (err: any) => err.code === "primary_failed" && /10 minutes/.test(err.message))
+    assert.deepEqual(interrupted, ["prompt-hang"])
+    assert.equal(replying(chat.read().messages), false)
+    assert.match(chat.read().messages.at(-1)?.text ?? "", /10 minutes|No reply/i)
+  } finally { releasePrompt(); t.board.close() }
+})
+
+test("cancelling a queued chat does not settle-interrupt a different active turn", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  let release!: () => void
+  const hung = new Promise<void>((resolve) => { release = resolve })
+  const interrupted: string[] = []
+  let waiting = false
+  const primary = new Primary({
+    available: () => true,
+    chat,
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    boardDir: t.dir,
+    turnTimeoutMs: 5_000,
+    storage: { get: async () => undefined, set: async () => {} },
+    client: {
+      create: async () => "active",
+      get: async () => true,
+      prompt: async () => {},
+      wait: async () => { waiting = true; return hung },
+      interrupt: async (id) => { interrupted.push(id); release() },
+    },
+  })
+  try {
+    const activeId = "00000000000000a1"
+    const turning = primary.turn(activeId, "Active turn A")
+    const end = Date.now() + 2000
+    while (!waiting && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(waiting, true)
+    const { item: queued } = deposit(t.dir, "chat", { text: "Queued turn B" }, undefined, new Date("2026-01-01T00:00:30.000Z"), "web")
+    assert.equal(cancelInboxItem(t.dir, queued.id), "cancelled")
+    await new Promise((r) => setTimeout(r, 600))
+    assert.deepEqual(interrupted, [])
+    assert.equal(chat.read().messages.some((m) => m.id === queued.id), false)
+    assert.equal(replying(chat.read().messages), true)
+    chat.message("assistant", "A finished", new Date("2026-01-01T00:00:02.000Z"))
+    release()
+    await turning
+    assert.deepEqual(interrupted, [])
+    assert.equal(chat.read().messages.some((m) => m.id === activeId), true)
+  } finally { release(); t.board.close() }
+})
+
+test("after board_say the poll does not interrupt while wait is still finishing", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  let release!: () => void
+  const hung = new Promise<void>((resolve) => { release = resolve })
+  const interrupted: string[] = []
+  let waiting = false
+  const primary = new Primary({
+    available: () => true,
+    chat,
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    boardDir: t.dir,
+    turnTimeoutMs: 5_000,
+    storage: { get: async () => undefined, set: async () => {} },
+    client: {
+      create: async () => "said",
+      get: async () => true,
+      prompt: async () => { chat.message("assistant", "Done via board_say", new Date("2026-01-01T00:00:01.000Z")) },
+      wait: async () => { waiting = true; return hung },
+      interrupt: async (id) => { interrupted.push(id) },
+    },
+  })
+  try {
+    const id = "00000000000000a2"
+    const turning = primary.turn(id, "Please reply")
+    const end = Date.now() + 2000
+    while (!waiting && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(waiting, true)
+    await new Promise((r) => setTimeout(r, 600))
+    assert.deepEqual(interrupted, [])
+    release()
+    await turning
+    assert.equal(interrupted.length, 0)
+    assert.equal(chat.read().messages.some((m) => m.role === "assistant"), true)
+  } finally { release(); t.board.close() }
+})
+
+test("cancelInboxItem settles an orphan chat turn when the inbox file is already gone", () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  try {
+    const id = "00000000000000c1"
+    chat.message("user", "Left waiting after upgrade", new Date("2026-01-01T00:00:00.000Z"), undefined, id)
+    assert.equal(replying(chat.read().messages), true)
+    assert.equal(cancelInboxItem(t.dir, id), "cancelled")
+    assert.equal(replying(chat.read().messages), false)
+    assert.match(chat.read().messages.at(-1)?.text ?? "", /Cancelled/)
+  } finally { t.board.close() }
+})
+
+test("a silent turn and a rejected wait are refused so Activity Problems can see them", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  try {
+    deposit(t.dir, "chat", { text: "Silent turn" }, undefined, new Date("2026-01-01T00:01:00.000Z"), "web")
+    await drainInbox(t.board, t.dir, {
+      primary: new Primary({
+        available: () => true,
+        chat,
+        now: () => new Date("2026-01-01T00:01:01.000Z"),
+        boardDir: t.dir,
+        storage: { get: async () => undefined, set: async () => {} },
+        client: {
+          create: async () => "silent",
+          get: async () => true,
+          prompt: async () => {},
+          wait: async () => {},
+        },
+      }),
+    })
+    assert.equal(t.board.events.some((e) => e.type === "inbox_refused" && /no reply/i.test(String((e.data as { reason?: string }).reason ?? ""))), true)
+    assert.equal(t.board.events.some((e) => e.type === "inbox_applied" && e.data.action === "chat"), false)
+
+    deposit(t.dir, "chat", { text: "Wait rejected" }, undefined, new Date("2026-01-01T00:02:00.000Z"), "web")
+    await drainInbox(t.board, t.dir, {
+      primary: new Primary({
+        available: () => true,
+        chat,
+        now: () => new Date("2026-01-01T00:02:01.000Z"),
+        boardDir: t.dir,
+        storage: { get: async () => undefined, set: async () => {} },
+        client: {
+          create: async () => "reject-wait",
+          get: async () => true,
+          prompt: async () => {},
+          wait: async () => { throw new Error("session ended early") },
+        },
+      }),
+    })
+    assert.equal(t.board.events.filter((e) => e.type === "inbox_refused").length >= 2, true)
+    assert.equal(replying(chat.read().messages), false)
+  } finally { t.board.close() }
 })

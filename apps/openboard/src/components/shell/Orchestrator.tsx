@@ -35,6 +35,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const reqSeq = useRef(0)
   const postInFlight = useRef(false)
   const sendGen = useRef(0)
+  const timedOutCancel = useRef(false)
 
   useEffect(() => {
     if (!open || !token) return
@@ -61,20 +62,21 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const serverTurn = chatTurnState(messages)
   const isReplying = replying(messages)
 
+  const since = waitSince ?? serverTurn.since ?? now
   let turn: TurnPhase = { is: "idle" }
   if (sending) turn = { is: "sending" }
   else if (notSentText) turn = { is: "not_sent" }
   else if (cancelledAfter !== null && isReplying) turn = { is: "cancelled", after: cancelledAfter }
-  else if (isReplying) turn = tickTurn({ is: "waiting", since: waitSince ?? now }, now)
+  else if (isReplying) turn = tickTurn({ is: "waiting", since: Number.isFinite(since) ? since : now }, now)
   else if (serverTurn.status === "failed") turn = { is: "failed", reason: serverTurn.error ?? "The primary turn failed.", details: "" }
 
   useEffect(() => {
-    if (isReplying) setWaitSince((prev) => prev ?? Date.now())
+    if (isReplying) setWaitSince((prev) => prev ?? serverTurn.since ?? Date.now())
     else {
       setWaitSince(null)
       if (!postInFlight.current) { setSending(false); setCancelledAfter(null) }
     }
-  }, [isReplying])
+  }, [isReplying, serverTurn.since])
 
   useEffect(() => {
     if (!open) return
@@ -87,6 +89,18 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     const node = logRef.current
     if (node) node.scrollTop = node.scrollHeight
   }, [open, messages.length, chat.proposals?.length, turn.is, error])
+
+  const pendingId = [...messages].reverse().find((m) => m.role === "user")?.id
+  useEffect(() => {
+    if (!isReplying) timedOutCancel.current = false
+    if (!open || !token || !pendingId || turn.is !== "failed" || !isReplying || timedOutCancel.current) return
+    if (!/10 minutes/.test(turn.reason)) return
+    timedOutCancel.current = true
+    void fetch(`/api/inbox/${encodeURIComponent(pendingId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }).then(() => loadRef.current()).catch(() => {})
+  }, [open, token, pendingId, turn.is, isReplying, turn.is === "failed" ? turn.reason : ""])
 
   if (!open || Platform.OS !== "web") return null
   const proposals = chat.proposals ?? []
@@ -124,16 +138,18 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const send = () => sendText(draft, true)
   const retry = () => { if (lastUserText) sendText(lastUserText, false) }
   const cancelWait = () => {
-    const since = turn.is === "waiting" || turn.is === "slow" ? turn.since : now
-    setCancelledAfter(Math.max(0, now - since))
-    setSending(false)
-    const pendingId = [...messages].reverse().find((m) => m.role === "user")?.id
-    if (pendingId && token) {
-      void fetch(`/api/inbox/${encodeURIComponent(pendingId)}`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      }).then(() => loadRef.current()).catch(() => {})
-    }
+    const elapsedMs = turn.is === "waiting" || turn.is === "slow" ? now - turn.since : 0
+    if (!pendingId || !token) return
+    void fetch(`/api/inbox/${encodeURIComponent(pendingId)}`, {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((res) => {
+      if (!res.ok) { setError(`Could not cancel (${res.status})`); return }
+      setCancelledAfter(Math.max(0, elapsedMs))
+      setSending(false)
+      setError("")
+      loadRef.current()
+    }).catch(() => { setError("Could not cancel") })
   }
 
   const act = (proposal: ChatCard, reject: boolean) => {

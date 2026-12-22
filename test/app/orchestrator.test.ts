@@ -47,3 +47,13 @@ test("accepted send clears sending so waiting owns timeout and Cancel aborts the
   assert.match(orch, /method:\s*"DELETE"/)
   assert.doesNotMatch(orch, /healthState === "offline"/)
 })
+
+test("Cancel waits for a 2xx DELETE before unlocking Retry, and local timeout cancels server-side", () => {
+  assert.match(orch, /if\s*\(!res\.ok\)\s*\{\s*setError\(`Could not cancel/)
+  assert.match(orch, /setCancelledAfter\(/)
+  const cancelFn = orch.slice(orch.indexOf("const cancelWait"), orch.indexOf("const act"))
+  assert.match(cancelFn, /!res\.ok/)
+  assert.ok(cancelFn.indexOf("setCancelledAfter") > cancelFn.indexOf("!res.ok") || cancelFn.indexOf("setCancelledAfter") > cancelFn.indexOf("res.ok"))
+  assert.match(orch, /10 minutes/)
+  assert.match(orch, /turn\.is !== "failed"/)
+})

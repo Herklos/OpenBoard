@@ -33,26 +33,28 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
     const id = setInterval(() => setNow(Date.now()), 60_000)
     return () => clearInterval(id)
   }, [])
-  const messages = chat.messages ?? []
+  const raw = chat.messages ?? []
   const proposals = chat.proposals ?? []
   const canWrite = chat.write !== false && writeMode.value
-  const waiting = sending || replying(messages)
-  const user = [...messages].reverse().find((m) => m.role === "user")
-  const pending = turnPending(messages, proposals)
+  const user = [...raw].reverse().find((m) => m.role === "user")
+  const timedOut = !!user && replying(raw) && now - Date.parse(user.at) >= 600_000
+  const messages = timedOut ? [...raw, { role: "system" as const, text: "No reply after 10 minutes", at: user.at }] : raw
+  const waiting = sending || !timedOut && replying(raw)
+  const pending = turnPending(raw, proposals)
   const limited = limitNotice(pending.length)
   const model = agents.value.roles?.find((r) => r.role === "primary")?.model
   const modelName = model?.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : ""
   const locked = !canWrite || waiting || offline
   const hint = !canWrite ? "" : offline ? "Offline" : waiting ? "Wait…" : "⌘Enter to send · ⌘J to close"
   const post = (text: string, clear: boolean) => {
-    if (!text || locked) return
-    setSending(true)
+    if (!text || !canWrite || waiting) return
+    setSending(true); setOffline(false)
     void getJson("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }).then(() => {
       setOffline(false); setSending(false); if (clear) setDraft(""); setSent("Sent"); load()
     }).catch(() => { setOffline(true); setSent(""); setSending(false) })
   }
   const send = () => post(draft.trim(), true)
-  const retry = () => post(user?.text?.trim() ?? "", false)
+  const retry = () => { if (timedOut && user?.id) cancelQueued(user.id); post(user?.text?.trim() ?? "", false) }
   const cancelWait = () => { if (user?.id) cancelQueued(user.id) }
   const act = (proposal: ChatCard, reject: boolean) => {
     void postAction(reject ? { action: "proposal_reject", proposalId: proposal.id, via: "web" } : confirmBody(proposal)).then((res) => {
@@ -142,7 +144,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
         })}
       </div>
       <div class="drawer-foot orch-foot">
-        {offline ? <div class="callout callout-danger" role="alert"><span>{OFFLINE_TEXT}</span> <Button label="Retry" onClick={() => { setOffline(false); if (draft.trim()) send(); else load() }} /></div> : null}
+        {offline ? <div class="callout callout-danger" role="alert"><span>{OFFLINE_TEXT}</span> <Button label="Retry" onClick={() => { if (draft.trim()) post(draft.trim(), true); else { setOffline(false); load() } }} /></div> : null}
         <span class="vh" role="status" aria-live="polite">{sent}</span>
         {!canWrite ? <p class="meta">{READ_ONLY_REASON}</p> : null}
         <div class="orch-field">

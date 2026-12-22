@@ -4,7 +4,7 @@ import { userInfo } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { applyBranchAction, isChatText } from "./actions.ts"
 import { cardVersion, conflictSentence } from "./card-version.ts"
-import { ensureChatSettled, primaryErrorDetail, type Primary } from "./primary.ts"
+import { ensureChatSettled, primaryErrorDetail, settleExistingChat, type Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
 import { processAlive, processStart, readLock, writerOwns } from "./lock.ts"
 import type { Runner } from "./runner.ts"
@@ -949,7 +949,7 @@ export function cancelInboxItem(boardDir: string, requestId: string): "cancelled
   if (!REQUEST_ID.test(requestId)) return "bad_id"
   const dir = inboxDir(boardDir)
   let names: string[]
-  try { names = readdirSync(dir) } catch { return "not_found" }
+  try { names = readdirSync(dir) } catch { names = [] }
   for (const name of names.filter((n) => NAME.test(n))) {
     const file = readNamed(dir, name)
     if (!file) continue
@@ -958,12 +958,12 @@ export function cancelInboxItem(boardDir: string, requestId: string): "cancelled
     if (item.id !== requestId) continue
     if (item.via !== "web") return "not_cancellable"
     try {
-      if (item.action === "chat") try { ensureChatSettled(boardDir, item.id, typeof item.args.text === "string" ? item.args.text : "", "Cancelled by you.") } catch {}
+      if (item.action === "chat") try { settleExistingChat(boardDir, item.id, "Cancelled by you.") } catch {}
       if (item.action === "chat" || item.proposalId) place(dir, name, { ...item, error: { code: "cancelled", message: item.action === "chat" ? "Cancelled by you." : "Cancelled by the owner." } }, "rejected"); else rmSync(join(dir, name))
     } catch { return "not_found" }
     return "cancelled"
   }
-  return "not_found"
+  try { return settleExistingChat(boardDir, requestId, "Cancelled by you.") ? "cancelled" : "not_found" } catch { return "not_found" }
 }
 
 /** Cheap signature of inbox + done + rejected for change detection. */
