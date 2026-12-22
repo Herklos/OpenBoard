@@ -158,7 +158,15 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     let live = true
     let authFailed = false
     let pollProbing = false
+    let localMisses = active.misses
     let retryTimer: ReturnType<typeof setTimeout> | null = null
+    const scheduleRetry = (delayMs: number) => {
+      if (!live || retryTimer) return
+      retryTimer = setTimeout(() => {
+        retryTimer = null
+        if (live) setRetryTick((n) => n + 1)
+      }, delayMs)
+    }
     const apply = (status: InstanceStatus, error?: string) => {
       if (!live) return
       updateInstance(targetId, { status, ...(error ? { error } : { error: undefined }) })
@@ -169,17 +177,23 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       const errKind = error instanceof ApiError ? error.kind : undefined
       const errMsg = error instanceof Error ? error.message : undefined
       if (targetKind === "local") {
+        const mapped = mapStatusFromError(error)
         apply(mapStatusFromError(error), errMsg)
+        if (mapped === "unreachable" || mapped === "reconnecting") {
+          localMisses += 1
+          scheduleRetry(nextTryMs({ ...active, misses: localMisses }) ?? 2000)
+        }
         return
       }
-      let nextDelay: number | null = null
+      localMisses += 1
+      const est = onFailure({ ...active, misses: localMisses - 1 }, errStatus, errKind)
+      const nextDelay = nextTryMs(est)
       setRegistry((prev) => {
         let changedEnded = false
         const items = prev.items.map((item) => {
           if (item.id !== targetId) return item
           const failed = onFailure(item, errStatus, errKind)
           const nextStatus = stateOf(failed, localVersionRef.current)
-          nextDelay = nextTryMs(failed)
           if (failed.ended && failed.ended !== item.ended) changedEnded = true
           return { ...failed, status: nextStatus, ...(errMsg ? { error: errMsg } : { error: undefined }) }
         })
@@ -187,12 +201,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         if (changedEnded) saveRegistry(next)
         return next
       })
-      if (nextDelay !== null && !retryTimer) {
-        retryTimer = setTimeout(() => {
-          retryTimer = null
-          if (live) setRetryTick((n) => n + 1)
-        }, nextDelay)
-      }
+      if (nextDelay !== null) scheduleRetry(nextDelay)
     }
     const stopAuth = (error: unknown) => {
       if (!(error instanceof ApiError)) return false
@@ -200,6 +209,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     }
     const applyProbeSuccess = (snapshot: { write?: boolean }, info: Awaited<ReturnType<ApiClient["getInstance"]>> | null) => {
       if (!live || authFailed || ctrl.signal.aborted) return
+      localMisses = 0
       noteShellWrite(snapshot.write === true)
       if (targetKind === "local" && info?.version) localVersionRef.current = info.version
       setRegistry((prev) => {
@@ -239,6 +249,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         })
     void runProbe()
     const recoverLive = () => {
+      localMisses = 0
       setRegistry((prev) => {
         const cur = prev.items.find((i) => i.id === targetId)
         if (!cur || (cur.status !== "reconnecting" && cur.status !== "unreachable")) return prev

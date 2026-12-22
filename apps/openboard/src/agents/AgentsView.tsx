@@ -29,6 +29,7 @@ export function AgentsView() {
   const data = useAgentsData()
   const [now, setNow] = useState(Date.now())
   const paramSession = param(params.session)
+  const focusAgent = param(params.agent)
   const [sessionId, setSessionId] = useState<string | null>(paramSession || null)
   useEffect(() => { setSessionId(paramSession || null) }, [paramSession])
   useEffect(() => {
@@ -39,7 +40,8 @@ export function AgentsView() {
   const openSession = (id: string | null) => { setSessionId(id); router.setParams({ session: id || "" }) }
   const ink = { color: theme.colors.ink }
   const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
-  const { active, idle } = partitionAgents(data.agents)
+  const filteredAgents = focusAgent && data.agents.some((a) => a.role === focusAgent) ? data.agents.filter((a) => a.role === focusAgent) : data.agents
+  const { active, idle } = partitionAgents(filteredAgents)
   const summary = data.summary
   const go = (role: string) => router.push({ pathname: "/activity", params: { q: role } })
   const metrics = [
@@ -51,7 +53,10 @@ export function AgentsView() {
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }} {...{ dataSet: { agents: "1" } }}>
       <ScrollView contentContainerStyle={{ padding: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
-        <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Agents</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space[2] }}>
+          <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>{focusAgent ? `Agents · ${focusAgent}` : "Agents"}</Text>
+          {focusAgent ? <Button size="sm" variant="ghost" onPress={() => router.setParams({ agent: "" })}>Show all</Button> : null}
+        </View>
         {data.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
 
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>

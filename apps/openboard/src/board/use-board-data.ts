@@ -85,15 +85,15 @@ function useTokenResource<T>(
 }
 
 export function useBoardData(query: Required<BoardQuery>): Resource<BoardPayload> {
-  const { client, token, booted } = useInstances()
+  const { client, token, booted, active } = useInstances()
   const { scope, q, epic, agent, type, blocked, done } = query
-  const key = `${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
-  return useTokenResource(booted, token, (signal) => client.getBoard({ scope, q, epic, agent, type, blocked, done, signal }), [client, scope, q, epic, agent, type, blocked, done, key], key)
+  const key = `${active.id}|${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}`
+  return useTokenResource(booted, token, (signal) => client.getBoard({ scope, q, epic, agent, type, blocked, done, signal }), [client, active.id, scope, q, epic, agent, type, blocked, done, key], key)
 }
 
 export function useRoadmapData(): Resource<RoadmapPayload> {
-  const { client, token, booted } = useInstances()
-  return useTokenResource(booted, token, (signal) => client.getRoadmap({ signal }), [client])
+  const { client, token, booted, active } = useInstances()
+  return useTokenResource(booted, token, (signal) => client.getRoadmap({ signal }), [client, active.id], active.id)
 }
 
 export type CardDetailModel = {

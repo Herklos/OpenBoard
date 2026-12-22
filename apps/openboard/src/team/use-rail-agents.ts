@@ -67,7 +67,7 @@ export function useRailAgents() {
     loadRef.current = load
     load()
     const off = subscribeBoardLive((ev) => {
-      if (ev.type === "changed" || ev.type === "activity" || ev.type === "poll") load()
+      if (ev.type === "changed" || ev.type === "activity" || ev.type === "poll" || ev.type === "reset") load()
     })
     return () => { live = false; off(); ctrl?.abort() }
   }, [client, booted, token])
