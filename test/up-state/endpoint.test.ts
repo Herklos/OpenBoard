@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync } from "node:fs"
+import { mkdirSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { listenStable, upEndpoint } from "../../src/up-state/endpoint.ts"
@@ -37,6 +37,8 @@ test("upEndpoint falls back to HOME state and ignores corrupt port files", () =>
   ep.save(5000)
   const file = readdirSync(join(env.HOME, ".local", "state", "openboard", "up")).find((f) => f.endsWith(".json"))!
   assert.match(readFileSync(join(env.HOME, ".local", "state", "openboard", "up", file), "utf8"), /"port":5000/)
+  writeFileSync(join(env.HOME, ".local", "state", "openboard", "up", file), "{not json")
+  assert.equal(upEndpoint(repo, { HOME: env.HOME }).port, 0)
 })
 
 test("listenStable falls back to a free port when the saved port is busy and saves the new port", async () => {
