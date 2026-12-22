@@ -337,7 +337,7 @@ function versionOf(override?: string): string {
   return packageVersion || "dev"
 }
 
-export function instancePayload(opts: { root: string; version?: string; write: boolean; remoteHosts: readonly string[]; identity: { id: string; fingerprint: string } }): InstanceInfo {
+export function instancePayload(opts: { root: string; version?: string; write: boolean; remoteHosts: readonly string[]; identity: { id: string; fingerprint: string }; pairingReady?: boolean }): InstanceInfo {
   return {
     id: opts.identity.id,
     name: basename(canonical(opts.root)),
@@ -346,7 +346,7 @@ export function instancePayload(opts: { root: string; version?: string; write: b
     capabilities: {
       write: opts.write,
       remote_hosts: opts.remoteHosts.length > 0,
-      pairing: true,
+      pairing: opts.pairingReady ?? true,
       device_tokens: false,
       notifications: false,
     },

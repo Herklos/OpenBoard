@@ -199,9 +199,12 @@ function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRou
 }
 
 function defaultAddress(remoteHosts: readonly string[], boundAddress: string, boundPort: number): string | undefined {
-  for (const entry of remoteHosts) {
-    const parsed = parseHostToken(entry, true)
-    if (parsed && !parsed.wildcard) return formatHostToken(parsed)
+  if (remoteHosts.length > 0) {
+    for (const entry of remoteHosts) {
+      const parsed = parseHostToken(entry, true)
+      if (parsed && !parsed.wildcard) return formatHostToken(parsed)
+    }
+    return undefined
   }
   if (boundAddress === "::" || boundAddress === "::1") return `[::1]:${boundPort}`
   if (boundAddress === "0.0.0.0" || !boundAddress) return `127.0.0.1:${boundPort}`

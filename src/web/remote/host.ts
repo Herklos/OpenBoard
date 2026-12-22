@@ -192,6 +192,33 @@ function proxyPrefixed(headers: IncomingMessage["headers"]): boolean {
   return Object.keys(headers).some((name) => name.startsWith("proxy-"))
 }
 
+function headerPresent(value: string | string[] | undefined): boolean {
+  if (typeof value === "string") return value.trim() !== ""
+  return Array.isArray(value) && value.some((item) => item.trim() !== "")
+}
+
+function forwardedHasFor(value: string | string[] | undefined): boolean {
+  if (typeof value !== "string") return false
+  const elements = splitDelim(value, ",")
+  if (!elements) return false
+  for (const element of elements) {
+    const pairs = splitDelim(element, ";")
+    if (!pairs) return false
+    for (const pair of pairs) {
+      const eq = pair.indexOf("=")
+      const key = eq > 0 ? pair.slice(0, eq).trim() : ""
+      if (key.toLowerCase() !== "for") continue
+      const decoded = forwardedValue(pair.slice(eq + 1).trim())
+      if (decoded) return true
+    }
+  }
+  return false
+}
+
+function hasClientForward(headers: IncomingMessage["headers"]): boolean {
+  return headerPresent(headers["x-forwarded-for"]) || headerPresent(headers["x-real-ip"]) || headerPresent(headers["tailscale-user-login"]) || forwardedHasFor(headers.forwarded)
+}
+
 export function exchangeTransportOk(
   headers: IncomingMessage["headers"],
   bound: number,
@@ -201,14 +228,15 @@ export function exchangeTransportOk(
   unixSocket?: boolean,
 ): boolean {
   if (unixSocket) return true
-  if (remoteHosts.length === 0) return isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)
+  if (isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)) return true
+  if (remoteHosts.length === 0) return false
   if (!remoteAddress || !isLoopbackAddr(remoteAddress)) return false
   if (!isAllowedRequest(headers, bound, bindHost, remoteHosts, remoteAddress)) return false
   const host = typeof headers.host === "string" ? headers.host : undefined
   if (!matchesRemoteHost(host, remoteHosts)) return false
   const forwarded = forwardedAuthorities(headers)
   if (!forwarded || !forwarded.every((value) => matchesRemoteHost(value, remoteHosts))) return false
-  return httpsProof(headers)
+  return httpsProof(headers) && hasClientForward(headers)
 }
 
 export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[], remoteAddress?: string): boolean {

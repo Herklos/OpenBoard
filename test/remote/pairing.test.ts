@@ -12,7 +12,7 @@ import { built, tmpProject } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
-const TUNNEL = { host: "mac.tail.ts.net", "x-forwarded-proto": "https" }
+const TUNNEL = { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }
 const TMP = realpathSync(tmpdir())
 
 type Res = { status: number; body: string; headers: http.IncomingHttpHeaders }
@@ -130,7 +130,7 @@ test("S2 pairing start, single-use exchange, hashed 0600 storage outside .board/
     const ex1 = await post(
       s.port,
       "/api/pair/exchange",
-      { host: "mac.tail.ts.net", "x-forwarded-proto": "https" },
+      { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" },
       JSON.stringify({ code: normalized, device_name: "Phone", platform: "ios", origin: "https://app.example.com" }),
     )
     assert.equal(ex1.status, 200, ex1.body)
@@ -146,7 +146,7 @@ test("S2 pairing start, single-use exchange, hashed 0600 storage outside .board/
     const ex2 = await post(
       s.port,
       "/api/pair/exchange",
-      { host: "mac.tail.ts.net", "x-forwarded-proto": "https" },
+      { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" },
       JSON.stringify({ code: started.code, device_name: "Phone 2", platform: "ios" }),
     )
     assert.equal(ex2.status, 409, ex2.body)
@@ -206,7 +206,7 @@ test("S2 /api/pair/start enforces localhost-only, bearer auth, and CSRF/proxy gu
 })
 
 test("S2 single live code, cancel, brute-force invalidation, and rate limit", async () => {
-  const s = await setup(["*.ts.net"])
+  const s = await setup(["mac.tail.ts.net"])
   try {
     const first = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     const second = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
@@ -254,7 +254,7 @@ test("S2 openboard pair CLI discovers running board and prints pairing payload",
     assert.equal(parsed.access, "decide")
     assert.ok(parsed.link.startsWith("openboard://pair?h=my-mac.ts.net&c="))
 
-    const ex = await post(s.port, "/api/pair/exchange", { host: "my-mac.ts.net", "x-forwarded-proto": "https" }, JSON.stringify({ code: parsed.code, device_name: "CLI Test", platform: "android" }))
+    const ex = await post(s.port, "/api/pair/exchange", { host: "my-mac.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: parsed.code, device_name: "CLI Test", platform: "android" }))
     assert.equal(ex.status, 200, ex.body)
   } finally {
     await s.close()
@@ -275,7 +275,7 @@ test("S2 concurrent exchange allows only one winner and 120s expiry returns 410"
     assert.equal(expired.error, "code_expired")
   }
 
-  const s = await setup(["*.ts.net"])
+  const s = await setup(["mac.tail.ts.net"])
   try {
     const r = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     const results = await Promise.all(
@@ -311,7 +311,7 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
   assert.equal(normalizePairCode("7KQM-4F2L"), undefined, "L is excluded from PAIR_ALPHABET")
   assert.equal(normalizePairCode("7kqm4f2x"), "7KQM4F2X")
 
-  const s = await setup(["*.ts.net"])
+  const s = await setup(["mac.tail.ts.net"])
   try {
     const first = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { session_id: string; code: string }
     const second = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { session_id: string; code: string }
@@ -341,7 +341,7 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
     dropState(s.xdg)
   }
 
-  const sFail = await setup(["*.ts.net"])
+  const sFail = await setup(["mac.tail.ts.net"])
   const { chmodSync } = await import("node:fs")
   try {
     const started = JSON.parse((await post(sFail.port, "/api/pair/start", { authorization: `Bearer ${sFail.pairToken}` }, JSON.stringify({ access: "decide" }))).body) as { code: string }
@@ -360,7 +360,7 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
 
 test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead-PID lock recovery, and listener auth", async () => {
   const { chmodSync } = await import("node:fs")
-  const s1 = await setup(["*.ts.net"])
+  const s1 = await setup(["mac.tail.ts.net"])
   const s2 = await startWeb({ root: s1.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: s1.stateDir })
   try {
     const r1 = JSON.parse((await post(s1.port, "/api/pair/start", { authorization: `Bearer ${s1.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }

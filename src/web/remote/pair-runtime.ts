@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { closeSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, closeSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { homedir } from "node:os"
 import { dirname, isAbsolute, join, sep } from "node:path"
@@ -45,11 +45,25 @@ export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false): 
     for (const d of dirs) { try { mkdirSync(d, { recursive: true, mode: 0o700 }) } catch { /* ignore */ } }
   }
   const sock = safeFallbackSocketDir(create)
-  if (sock) {
-    dirs.add(sock)
-    for (const extra of readRegisteredStateDirs(sock)) dirs.add(extra)
-  }
+  if (sock) dirs.add(sock)
+  for (const extra of readRegisteredStateDirs()) dirs.add(extra)
   return [...dirs]
+}
+
+function stableRegistryDir(create = false): string | undefined {
+  const dir = join(homedir(), ".local", "state", "openboard", "registry")
+  const safe = () => {
+    const st = lstatSync(dir)
+    return !st.isSymbolicLink() && st.isDirectory() && owned(st.uid) && (st.mode & 0o077) === 0
+  }
+  try { if (safe()) return dir; return undefined } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT" || !create) return undefined
+  }
+  try {
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    chmodSync(dir, 0o700)
+    return safe() ? dir : undefined
+  } catch { return undefined }
 }
 
 function coveredByDefault(dir: string): boolean {
@@ -57,11 +71,11 @@ function coveredByDefault(dir: string): boolean {
   return dir === root || dir.startsWith(root + sep)
 }
 
-export function registerStateDir(stateDir: string, sockDir?: string): boolean {
+export function registerStateDir(stateDir: string, parent?: string): boolean {
   if (!stateDir || !isAbsolute(stateDir) || /[\0\r\n]/.test(stateDir)) return false
-  const sock = sockDir ?? safeFallbackSocketDir(true)
-  if (!sock) return false
-  const regDir = join(sock, "dirs")
+  const base = parent ?? stableRegistryDir(true)
+  if (!base) return false
+  const regDir = join(base, "dirs")
   try {
     mkdirSync(regDir, { recursive: true, mode: 0o700 })
     const st = lstatSync(regDir)
@@ -94,9 +108,9 @@ function bindingLive(row: BoardBinding): boolean {
 }
 
 function withBoardBindings<T>(root: string, fn: (rows: BoardBinding[]) => { result: T; rows?: BoardBinding[] }): T {
-  const sock = safeFallbackSocketDir(true)
-  if (!sock) throw new Error("Refusing to start: board state directory cannot be recorded.")
-  const dir = join(sock, "boards")
+  const base = stableRegistryDir(true)
+  if (!base) throw new Error("Refusing to start: board state directory cannot be recorded.")
+  const dir = join(base, "boards")
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const st = lstatSync(dir)
   if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0) throw new Error("Refusing an unsafe board binding directory.")
@@ -151,8 +165,10 @@ export function ensurePairingStateDir(root: string, opts?: { stateDir?: string; 
   if (!registerStateDir(dir)) throw new Error("Refusing to enable pairing: custom state directory is not registered with the write guard.")
 }
 
-function readRegisteredStateDirs(sockDir: string): string[] {
-  const regDir = join(sockDir, "dirs")
+function readRegisteredStateDirs(): string[] {
+  const base = stableRegistryDir(false)
+  if (!base) return []
+  const regDir = join(base, "dirs")
   try {
     const st = lstatSync(regDir)
     if (st.isSymbolicLink() || !st.isDirectory() || !owned(st.uid) || (st.mode & 0o077) !== 0) return []
@@ -290,5 +306,3 @@ export function resolvePairSocketPath(opts: { root: string; stateDir?: string; r
   }
   return path ? { path } : { error: error ?? "could not resolve private pairing socket path" }
 }
-
-

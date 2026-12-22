@@ -115,7 +115,7 @@ test("S2 review hardening: separate admin token, proxied quota isolation + fresh
     assert.equal(spoofedBlocked.status, 429)
 
     const fresh = JSON.parse((await post(s.port, "/api/pair/start", { authorization: `Bearer ${s.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
-    const freshOk = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https" }, JSON.stringify({ code: fresh.code, device_name: "Alice Phone", platform: "ios" }))
+    const freshOk = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: fresh.code, device_name: "Alice Phone", platform: "ios" }))
     assert.equal(freshOk.status, 200)
 
     // 3. SIGHUP in interactive CLI cancels the active pairing code
@@ -136,7 +136,7 @@ test("S2 review hardening: separate admin token, proxied quota isolation + fresh
     const codeLine = out.find((l) => l.startsWith("Pairing code:"))
     assert.ok(codeLine, out.join("\n"))
     const hupCode = codeLine.split(":")[1]!.trim()
-    const afterHup = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https" }, JSON.stringify({ code: hupCode, device_name: "Late", platform: "web" }))
+    const afterHup = await post(s.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: hupCode, device_name: "Late", platform: "web" }))
     assert.equal(afterHup.status, 401)
   } finally {
     await s.close()
@@ -212,16 +212,24 @@ test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncE
     // End-to-end exchange rollback on post-rename dir fsync EIO -> 503 commit_uncertain, then retry -> 200
     const { PairingManager } = await import("../../src/web/remote/pairing.ts")
     const { handlePairRoute } = await import("../../src/web/remote/pair-http.ts")
-    let failSyncOnce = false
+    let failCommit = false
+    let commitSyncs = 0
     const mgr = new PairingManager({
       root: p.dir,
       stateDir,
       syncDir: () => {
-        if (failSyncOnce) { failSyncOnce = false; const e = new Error("eio") as NodeJS.ErrnoException; e.code = "EIO"; throw e }
+        if (!failCommit) return
+        commitSyncs += 1
+        if (commitSyncs < 2) return
+        failCommit = false
+        const e = new Error("eio") as NodeJS.ErrnoException
+        e.code = "EIO"
+        throw e
       },
     })
     const started = await mgr.startAsync({ access: "read", host: "127.0.0.1", fingerprint: "a".repeat(64) })
-    failSyncOnce = true
+    failCommit = true
+    commitSyncs = 0
     const srv = http.createServer((req, res) => {
       const boundPort = (srv.address() as { port?: number } | null)?.port ?? 0
       handlePairRoute(req.method ?? "GET", req.url ?? "/", req, res, {

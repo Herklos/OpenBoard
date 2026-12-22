@@ -1,8 +1,10 @@
 import assert from "node:assert/strict"
+import { execFileSync, spawn } from "node:child_process"
 import { EventEmitter } from "node:events"
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import type { IncomingMessage, ServerResponse } from "node:http"
+import https from "node:https"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -132,16 +134,16 @@ test("exchange accepts direct local and trusted HTTPS proxy paths, and rejects e
   const port = (srv.address() as { port: number }).port
   const bodyFor = (code: string) => JSON.stringify({ code, device_name: "Phone", platform: "ios" })
   try {
-    const direct = await post(port, "/api/pair/exchange", { host: `127.0.0.1:${port}` }, bodyFor("2222-2222"))
-    assert.equal(direct.status, 403, direct.body)
-    assert.equal(JSON.parse(direct.body).error, "tls_required")
+    const directCode = (await mgr.startAsync({ access: "read", host: "127.0.0.1", fingerprint: "a".repeat(64) })).code
+    const direct = await post(port, "/api/pair/exchange", { host: `127.0.0.1:${port}` }, bodyFor(directCode))
+    assert.equal(direct.status, 200, direct.body)
 
     const httpsCode = (await mgr.startAsync({ access: "read", host: remote, fingerprint: "a".repeat(64) })).code
-    const proxied = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "https" }, bodyFor(httpsCode))
+    const proxied = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, bodyFor(httpsCode))
     assert.equal(proxied.status, 200, proxied.body)
 
     const fwdCode = (await mgr.startAsync({ access: "read", host: remote, fingerprint: "a".repeat(64) })).code
-    const forwarded = await post(port, "/api/pair/exchange", { host: remote, forwarded: "proto=https" }, bodyFor(fwdCode))
+    const forwarded = await post(port, "/api/pair/exchange", { host: remote, forwarded: "proto=https;for=203.0.113.8" }, bodyFor(fwdCode))
     assert.equal(forwarded.status, 200, forwarded.body)
 
     const plain = await post(port, "/api/pair/exchange", { host: remote, "x-forwarded-proto": "http" }, bodyFor("2222-2222"))
@@ -173,5 +175,186 @@ test("exchange accepts direct local and trusted HTTPS proxy paths, and rejects e
     mgr.close()
     await new Promise<void>((resolve) => srv.close(() => resolve()))
     rmSync(xdg, { recursive: true, force: true })
+  }
+})
+
+test("custom stateDir stays on the sandbox guards after the short socket dir is removed", async () => {
+  const { protectedPaths, readDenies } = await import("../../src/sandbox.ts")
+  const { shortSocketDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const xdg = freshState()
+  const stateDir = join(xdg, "custom-openboard")
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const sock = shortSocketDir()
+  try {
+    await web.close()
+    rmSync(sock, { recursive: true, force: true })
+    assert.equal(protectedPaths(p.dir, process.env).includes(stateDir), true)
+    assert.equal(readDenies(process.env).active.includes(stateDir), true)
+  } finally {
+    mkdirSync(sock, { recursive: true, mode: 0o700 })
+    chmodSync(sock, 0o700)
+    await web.close().catch(() => {})
+    rmSync(xdg, { recursive: true, force: true })
+  }
+})
+
+test("a failed listen releases the board binding so another stateDir can start", async () => {
+  const p = project()
+  const blocker = http.createServer((_req, res) => { res.end("busy") })
+  await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", () => resolve()))
+  const port = (blocker.address() as { port: number }).port
+  const dirA = freshState()
+  const dirB = freshState()
+  try {
+    await assert.rejects(() => startWeb({ root: p.dir, host: "127.0.0.1", port, version: "review", stateDir: join(dirA, "state-a") }))
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: join(dirB, "state-b") })
+    assert.equal(typeof web.port, "number")
+    await web.close()
+  } finally {
+    await new Promise<void>((resolve) => blocker.close(() => resolve()))
+    rmSync(dirA, { recursive: true, force: true })
+    rmSync(dirB, { recursive: true, force: true })
+  }
+})
+
+test("pairing capability is false and pair start is 503 when the pair socket cannot bind", async () => {
+  const p = project()
+  const xdg = freshState()
+  const stateDir = join(xdg, "openboard", "instances")
+  mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+  const script = join(xdg, "degraded.ts")
+  writeFileSync(script, `
+import { Server } from "node:net"
+const orig = Server.prototype.listen
+Server.prototype.listen = function (...args) {
+  if (typeof args[0] === "string" && args[0].endsWith(".sock")) {
+    const error = Object.assign(new Error("denied"), { code: "EACCES" })
+    process.nextTick(() => this.emit("error", error))
+    return this
+  }
+  return orig.apply(this, args)
+}
+const { startWeb } = await import(${JSON.stringify(join(process.cwd(), "src/web/server.ts"))})
+const web = await startWeb({ root: ${JSON.stringify(p.dir)}, host: "127.0.0.1", port: 0, version: "review", stateDir: ${JSON.stringify(stateDir)} })
+process.stdout.write(JSON.stringify({ port: web.port, token: web.token, pairToken: web.pairToken }) + "\\n")
+await new Promise((resolve) => process.once("SIGTERM", resolve))
+await web.close()
+`)
+  const child = spawn(process.execPath, [script], { cwd: process.cwd(), stdio: ["ignore", "pipe", "pipe"] })
+  const err: Buffer[] = []
+  child.stderr.on("data", (chunk) => err.push(chunk))
+  const line = await new Promise<string>((resolve, reject) => {
+    let buf = ""
+    child.stdout.on("data", (chunk) => {
+      buf += chunk.toString()
+      const nl = buf.indexOf("\n")
+      if (nl >= 0) resolve(buf.slice(0, nl))
+    })
+    child.once("exit", (code) => reject(new Error(`degraded child exited ${code}: ${Buffer.concat(err).toString()}`)))
+  })
+  try {
+    const info = JSON.parse(line) as { port: number; token: string; pairToken: string }
+    const inst = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = http.request({ hostname: "127.0.0.1", port: info.port, path: "/api/instance", headers: { host: `127.0.0.1:${info.port}`, authorization: `Bearer ${info.token}` } }, (res) => {
+        const chunks: Buffer[] = []
+        res.on("data", (chunk) => chunks.push(chunk))
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+      })
+      req.on("error", reject)
+      req.end()
+    })
+    assert.equal(inst.status, 200, inst.body)
+    assert.equal((JSON.parse(inst.body) as { capabilities: { pairing: boolean } }).capabilities.pairing, false)
+    const started = await post(info.port, "/api/pair/start", { host: `127.0.0.1:${info.port}`, authorization: `Bearer ${info.pairToken}` }, JSON.stringify({ access: "read" }))
+    assert.equal(started.status, 503, started.body)
+    assert.equal(JSON.parse(started.body).error, "pair_socket_unavailable")
+  } finally {
+    child.kill("SIGTERM")
+    await new Promise((resolve) => child.once("exit", resolve))
+    rmSync(xdg, { recursive: true, force: true })
+  }
+})
+
+function tlsRequest(port: number, path: string, headers: Record<string, string>, body: string, cert: string): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = https.request({ hostname: "127.0.0.1", port, path, method: "POST", rejectUnauthorized: false, ca: readFileSync(cert), headers: { "content-type": "application/json", "content-length": String(Buffer.byteLength(body)), ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8"), headers: res.headers }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
+}
+
+test("a real TLS-terminating proxy can exchange, direct loopback still works, and spoofed or wildcard-only starts do not", async () => {
+  const work = freshState()
+  const key = join(work, "key.pem")
+  const cert = join(work, "cert.pem")
+  try {
+    execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-keyout", key, "-out", cert, "-days", "1", "-nodes", "-subj", "/CN=localhost"], { stdio: "ignore" })
+    const p = project()
+    const cfg = join(p.dir, ".board", "config.yaml")
+    writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - mac.tail.ts.net\n")
+    const stateDir = join(work, "instances")
+    mkdirSync(stateDir, { recursive: true, mode: 0o700 })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+    const proxy = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+      const headers: Record<string, string | string[] | undefined> = { ...req.headers }
+      for (const name of Object.keys(headers)) {
+        if (name === "forwarded" || name.startsWith("x-forwarded-")) delete headers[name]
+      }
+      headers.host = "mac.tail.ts.net"
+      headers["x-forwarded-proto"] = "https"
+      headers["x-forwarded-for"] = req.socket.remoteAddress ?? "127.0.0.1"
+      const up = http.request({ hostname: "127.0.0.1", port: web.port, path: req.url, method: req.method, headers }, (proxied) => {
+        res.writeHead(proxied.statusCode ?? 502, proxied.headers)
+        proxied.pipe(res)
+      })
+      up.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end() })
+      req.pipe(up)
+    })
+    await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", () => resolve()))
+    const proxyPort = (proxy.address() as { port: number }).port
+    try {
+      const started = JSON.parse((await post(web.port, "/api/pair/start", { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+      const viaProxy = await tlsRequest(proxyPort, "/api/pair/exchange", { host: "evil.example", "x-forwarded-proto": "http", "x-forwarded-for": "198.51.100.9", forwarded: "proto=http" }, JSON.stringify({ code: started.code, device_name: "Phone", platform: "ios" }), cert)
+      assert.equal(viaProxy.status, 200, viaProxy.body)
+
+      const directCode = JSON.parse((await post(web.port, "/api/pair/start", { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
+      const direct = await post(web.port, "/api/pair/exchange", { host: `127.0.0.1:${web.port}` }, JSON.stringify({ code: directCode.code, device_name: "Laptop", platform: "web" }))
+      assert.equal(direct.status, 200, direct.body)
+
+      const httpProto = await post(web.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "http", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: "2222-2222", device_name: "X", platform: "web" }))
+      assert.equal(httpProto.status, 403)
+      assert.equal(JSON.parse(httpProto.body).error, "tls_required")
+      const bare = await post(web.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https" }, JSON.stringify({ code: "2222-2222", device_name: "X", platform: "web" }))
+      assert.equal(bare.status, 403)
+      assert.equal(JSON.parse(bare.body).error, "tls_required")
+      const multi = await post(web.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https, https", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: "2222-2222", device_name: "X", platform: "web" }))
+      assert.equal(multi.status, 403)
+      assert.equal(JSON.parse(multi.body).error, "tls_required")
+    } finally {
+      await new Promise<void>((resolve) => proxy.close(() => resolve()))
+      await web.close()
+    }
+
+    const wild = project()
+    const wildCfg = join(wild.dir, ".board", "config.yaml")
+    writeFileSync(wildCfg, readFileSync(wildCfg, "utf8") + "\nremote:\n  hosts:\n    - \"*.ts.net\"\n")
+    const wildState = join(work, "wild")
+    mkdirSync(wildState, { recursive: true, mode: 0o700 })
+    const wildWeb = await startWeb({ root: wild.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: wildState })
+    try {
+      const omitted = await post(wildWeb.port, "/api/pair/start", { host: `127.0.0.1:${wildWeb.port}`, authorization: `Bearer ${wildWeb.pairToken}` }, JSON.stringify({ access: "read" }))
+      assert.equal(omitted.status, 400, omitted.body)
+      assert.equal(JSON.parse(omitted.body).error, "address_required")
+    } finally {
+      await wildWeb.close()
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true })
   }
 })

@@ -149,8 +149,8 @@ test("exchange follows a stripping proxy and the unix socket, and rejects a rewr
     up.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end() })
     req.pipe(up)
   })
-  const good = relay((headers) => { headers.host = "mac.tail.ts.net"; headers["x-forwarded-proto"] = "https" })
-  const bad = relay((headers) => { headers.host = `127.0.0.1:${web.port}` })
+  const good = relay((headers) => { headers.host = "mac.tail.ts.net"; headers["x-forwarded-proto"] = "https"; headers["x-forwarded-for"] = "203.0.113.8" })
+  const bad = relay((headers) => { headers.host = `127.0.0.1:${web.port}`; headers["x-forwarded-host"] = "mac.tail.ts.net"; headers["x-forwarded-for"] = "203.0.113.9" })
   const listen = (server: http.Server) => new Promise<number>((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as { port: number }).port)))
   try {
     const started = JSON.parse((await post({ port: web.port, path: "/api/pair/start", headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.pairToken}` }, body: JSON.stringify({ access: "read" }) })).body) as { code: string }
