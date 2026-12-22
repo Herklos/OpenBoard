@@ -29,9 +29,9 @@ function blockedIds(board: Board, now: Date): string[] {
   const records = board.records()
   const byId = new Map(records.map((record) => [record.id, record]))
   return records
-    .filter((record) => record.run.phase === "held"
+    .filter((record) => !record.archivedAt && (record.run.phase === "held"
       || (record.kind === "task" && board.blockedBy(record.id).length > 0)
-      || (record.run.phase === "queued" && openClaimGuard(record, (id) => byId.get(id), () => records, now)))
+      || (record.run.phase === "queued" && openClaimGuard(record, (id) => byId.get(id), () => records, now))))
     .sort((a, b) => a.seq - b.seq)
     .map((record) => record.id)
 }

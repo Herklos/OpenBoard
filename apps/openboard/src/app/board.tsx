@@ -25,6 +25,7 @@ export default function BoardScreen() { const params = useLocalSearchParams()
     type: one(params.type),
     blocked: one(params.blocked),
     done: one(params.done),
+    archived: one(params.archived),
   })
   const paramView = one(params.view) === "roadmap" || one(params.tab) === "roadmap" ? "roadmap" : "board"
   const paramCard = one(params.card) || null
@@ -89,6 +90,7 @@ export default function BoardScreen() { const params = useLocalSearchParams()
       type: params.get("type") ?? "",
       blocked: params.get("blocked") ?? "",
       done: params.get("done") ?? "",
+      archived: params.get("archived") ?? "",
     })
     const nextRoadmap = { release: params.get("release") ?? roadmap.release,
       released: params.get("released") === "1" || params.get("released") === "true" ? true : params.has("released") ? false : roadmap.released,

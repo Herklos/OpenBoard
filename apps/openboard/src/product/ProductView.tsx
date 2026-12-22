@@ -29,6 +29,9 @@ export function ProductView({ screen }: { screen: ProductScreen }) { const { the
         {Platform.OS === "web" ? <h1 style={{ ...ink, fontSize: 28, margin: 0 }}>Product</h1> : <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Product</Text>}
         {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
+          <Pressable accessibilityRole="button" onPress={() => router.push("/files")}>
+            <Pill tone="neutral">Files</Pill>
+          </Pressable>
           {TABS.map((tab) => (
             <Pressable key={tab} accessibilityRole="button" accessibilityState={{ selected: screen === tab }} onPress={() => router.push(tab === "signals" ? "/product/signals" : tab === "decisions" ? "/product/decisions" : "/product/context")}>
               <Pill tone={screen === tab ? "accent" : "neutral"}>{productTabLabel(tab, tab === "context" ? data.pendingCount : 0)}</Pill>

@@ -66,7 +66,7 @@ export function needsQuestionState(state: Face, boardDir: string | undefined, re
   return { blocks, questions, ...(question ? { question } : {}) }
 }
 
-type Listed = { id: string; kind?: string; status?: string; fields?: Record<string, unknown>; cites?: string[]; links?: { target: string }[]; run: { phase: string } }
+type Listed = { id: string; kind?: string; status?: string; archivedAt?: string; fields?: Record<string, unknown>; cites?: string[]; links?: { target: string }[]; run: { phase: string } }
 
 export type ListRouting = { mode: string; config?: Face["config"] }
 
@@ -77,7 +77,7 @@ export function routingListContext(boardDir: string): ListRouting {
 }
 
 export function recordListedForOwner(boardDir: string, events: readonly QuestionEvent[], record: Listed, lookup?: (id: string) => Ruled | undefined, prepared?: ListRouting): boolean {
-  if (record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") return false
+  if (record.archivedAt || record.status === "done" || record.status === "cancelled" || record.run.phase === "done" || record.run.phase === "cancelled") return false
   if (record.run.phase === "awaiting_approval" || record.run.phase === "held") return true
   const mode = prepared?.mode ?? loadRoutingConfig(boardDir).questions
   const threads = foldQuestions(events, record.id).filter((item) => item.state !== "answered")

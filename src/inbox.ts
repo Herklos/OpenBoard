@@ -14,7 +14,7 @@ import { deleteAgentNote } from "./context.ts"
 import { approveSuggestion, dismissSuggestion } from "./context-suggestions.ts"
 import { applyContextAction, guardContextDeposit } from "./context/inbox.ts"
 import { applyRuleChange } from "./rules.ts"
-import { applySuggestionItem } from "./suggestions/actions.ts"
+import { applyArchiveAction } from "./archive/items.ts"; import { applySuggestionItem } from "./suggestions/actions.ts"
 import { applyDeleteView, applySaveView } from "./saved-views.ts"
 import { boardLayout, dismissSetup } from "./setup.ts"
 import { refusedItems } from "./inbox/refused.ts"
@@ -26,7 +26,7 @@ import { assertResumeModel, resumeRole } from "./fallback/resume.ts"
 
 export const MAX_ITEM_BYTES = 64 * 1024
 const KEEP = 200
-const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel", "answer", "overrule", "settled_ack"])
+const ACTIONS = new Set(["file", "signal", "approve", "reject", "requeue", "cancel", "archive_card", "unarchive_card", "delete_card", "start", "runner_stop", "runner_resume", "chat", "setup_dismiss", "context_save", "context_edit", "context_generate", "context_draft_discard", "context_suggestion_approve", "context_suggestion_dismiss", "note_delete", "rule_change", "link", "unlink", "repeat", "save_view", "delete_view", "attach", "detach", "undone", "suggestion.approve", "suggestion.refuse", "suggestion.note", "suggestion.cancel_revision", "suggestion.restore", "scan.start", "scan.cancel", "answer", "overrule", "settled_ack"])
 const KEYS = new Set(["version", "id", "created_at", "by", "action", "args", "seen", "via", "proposalId", "click", "baseVersion"])
 const HEX = /^[0-9a-f]{16}$/
 const NAME = /^[0-9]{8}T[0-9]{9}Z-[0-9a-f]{16}\.json$/
@@ -433,6 +433,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
       case "repeat":
         result = applyRepeat(board, item.args)
         break
+      case "archive_card": case "unarchive_card": case "delete_card": result = applyArchiveAction(board, item.action, item.args); break
       case "cancel": {
         const id = item.args.id
         if (typeof id !== "string" || !id) throw invalid("schema_invalid", "An id is required.", "Pass the record id.")
@@ -447,10 +448,7 @@ export function applyItem(board: Board, item: InboxItem): unknown {
         resumeRole(board, role, item.args.model, item.via ?? "cli", item.args.until)
         result = { resumed: role }; break
       }
-      case "setup_dismiss":
-        dismissSetup(board)
-        result = { dismissed: true }
-        break
+      case "setup_dismiss": dismissSetup(board); result = { dismissed: true }; break
       case "context_generate":
       case "context_save":
       case "context_draft_discard":

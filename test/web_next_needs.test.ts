@@ -375,8 +375,8 @@ test("needs me omits empty spec sections, shows a question reason once, and sepa
     const homeLeft = home.left
     assert.deepEqual(homePills, ["Waiting"])
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=engineering&dscreen=board` })
-    assert.equal(await waitForMounted(browser, 'document.body.innerText.includes("T-4") && (document.querySelector("main.screen")?.getBoundingClientRect().left ?? -1) >= 0', { timeout: 30_000 }), true)
-    const boardLeft = Number(await browser.read(`document.body.innerText.includes("T-4") ? document.querySelector("main.screen")?.getBoundingClientRect().left ?? -1 : -1`))
+    assert.equal(await waitForMounted(browser, 'Boolean(document.querySelector("[data-board]")) && document.body.innerText.includes("T-4") && (document.querySelector("main.screen")?.getBoundingClientRect().left ?? -1) >= 0', { timeout: 30_000 }), true)
+    const boardLeft = Number(await browser.read(`document.querySelector("[data-board]") && document.body.innerText.includes("T-4") ? document.querySelector("main.screen")?.getBoundingClientRect().left ?? -1 : -1`))
     assert.ok(Math.abs(homeLeft - boardLeft) <= 1, `column left home ${homeLeft} board ${boardLeft}`)
   } finally {
     await browser.close()

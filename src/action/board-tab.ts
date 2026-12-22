@@ -31,7 +31,7 @@ function stampTap(board: Board, cards: { id: string; attention?: { action?: TapA
   }
 }
 
-type Opts = { now: Date; scope?: string; q?: string; epic?: string; agent?: string; type?: string; blocked?: boolean; done?: string }
+type Opts = { now: Date; scope?: string; q?: string; epic?: string; agent?: string; type?: string; blocked?: boolean; done?: string; archived?: boolean }
 
 export function boardTab(board: Board, opts: Opts) {
   const tab = staged(board, opts)
