@@ -17,6 +17,7 @@ type AuthCtx = {
   stateDir?: string
   json: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void
   empty: (res: ServerResponse, status: number, extra?: Record<string, string>) => void
+  touch?: boolean
 }
 
 function sameToken(a: string, b: string): boolean {
@@ -84,7 +85,7 @@ export function authenticateRequest(req: IncomingMessage, res: ServerResponse, c
     const state = deviceState(record, nowMs)
     if (state.status === "revoked") return deny(res, ctx, "revoked")
     if (state.status === "expired") return deny(res, ctx, "expired")
-    if (!touchSeen(record, nowMs, ctx, res)) return
+    if (ctx.touch !== false && !touchSeen(record, nowMs, ctx, res)) return
     return deviceAuth(record)
   }
   return deny(res, ctx)

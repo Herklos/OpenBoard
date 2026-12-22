@@ -17,6 +17,7 @@ export type DeviceRouteCtx = {
   listenHost: string
   json: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void
   empty: (res: ServerResponse, status: number, extra?: Record<string, string>) => void
+  onRevoke?: (deviceId: string) => void
 }
 
 function sameToken(a: string, b: string): boolean {
@@ -127,6 +128,7 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
         if (result.status === "revoked") return ctx.json(res, 401, { error: "revoked" }, NO_STORE)
         if (result.status === "expired") return ctx.json(res, 401, { error: "expired" }, NO_STORE)
         ctx.json(res, 200, { revoked: true, id: result.id }, NO_STORE)
+        ctx.onRevoke?.(result.id)
       } catch (err) { routeError(res, ctx, err) }
     })()
     return true
@@ -144,6 +146,7 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
         const result = await revokeDeviceById(ctx.root, id, { stateDir: ctx.stateDir })
         if (result.status === "not_found") return ctx.json(res, 404, { error: "not_found" }, NO_STORE)
         ctx.json(res, 200, { revoked: true, device: result.device }, NO_STORE)
+        ctx.onRevoke?.(result.device.id)
       } catch (err) { routeError(res, ctx, err) }
     })()
     return true

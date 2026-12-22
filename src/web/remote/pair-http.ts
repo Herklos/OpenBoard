@@ -321,7 +321,6 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 }
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
-  if (blockDeviceExchange(req, res, ctx)) return
   if (tooManyHeaders(req)) return ctx.empty(res, 431, NO_STORE)
   const peer = req.socket?.remoteAddress
   const transportOk = () => {
@@ -331,6 +330,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     return exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket, ctx.proxyToken)
   }
   if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
+  if (blockDeviceExchange(req, res, ctx)) return
   if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const source = peer ?? "unknown"
   const slot = reserveAdmission(admissionKey(ctx), source, () => ctx.pairing.currentRateEpoch())
