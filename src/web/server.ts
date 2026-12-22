@@ -498,7 +498,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     req.on("error", (error) => { if (!done) reject(error) })
   })
 
-  let boundPort = port; let remoteInvalid = opened.remoteInvalid; let unixSocket = false; let socketCleanup = () => {}; let closeBound = async (listening: typeof server) => { await new Promise<void>((r) => { listening.close(() => r()); listening.closeAllConnections?.() }) }; let socketUrl: string | undefined
+  let boundPort = port; let remoteInvalid = opened.remoteInvalid; let unixSocket = Boolean(options.socketPath); let socketCleanup = () => {}; let closeBound = async (listening: typeof server) => { await new Promise<void>((r) => { listening.close(() => r()); listening.closeAllConnections?.() }) }; let socketUrl: string | undefined
   const refreshConfig = () => refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
   const getRemote = () => { refreshConfig(); return { remoteInvalid, remoteHosts: config.remote.hosts, allowHttpDecisions: config.remote.allow_http_decisions } }
   const writeCtx = (allowDeviceDecision: boolean) => ({ webToken: token, root, stateDir: options.stateDir, json, empty, getRemote, boundPort, listenHost: host, allowDeviceDecision, write, proxyToken, unixSocket })
@@ -585,19 +585,19 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const refund = writeLimiter.accept(auth)
     if (!refund) return empty(res, 429)
     const meta = { ...(typeof clickId === "string" ? { click: clickId } : {}), ...(typeof cardBase === "number" ? { baseVersion: cardBase } : {}) }
-    const clickKey = typeof clickId === "string" && auth.kind === "device" ? `d:${auth.device.id}:${clickId}` : clickId
+    const clickBucket: "owner" | "device" = auth.kind === "device" ? "device" : "owner"; const clickKey = typeof clickId === "string" && auth.kind === "device" ? `d:${auth.device.id}:${clickId}` : clickId
     if (typeof clickKey === "string") {
-      let prior = clicks.take(clickKey)
+      let prior = clicks.take(clickKey, clickBucket)
       while (prior) {
         const done = await prior
         const live = writeChecks(req, res, !isChat)
         if (!live || (!isChat && !checkDeviceActionPolicy(req, res, live, payload, decisionCtx()))) { refund(); return }
-        if (done.status === 401 || done.status === 403) { prior = clicks.take(clickKey); continue }
+        if (done.status === 401 || done.status === 403 || done.status === 503) { prior = clicks.take(clickKey, clickBucket); continue }
         if (done.empty) return empty(res, done.status)
         return json(res, done.status, done.body)
       }
       let settled = false
-      clickReplies.set(res, (done) => { if (!settled) { settled = true; clicks.finish(clickKey, done) } })
+      clickReplies.set(res, (done) => { if (!settled) { settled = true; clicks.finish(clickKey, done, clickBucket) } })
     }
     {
       const guard = Board.openReadOnly(logPath, config)
@@ -1119,7 +1119,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   server.requestTimeout = IDLE_MS
   server.timeout = IDLE_MS
   try {
-  const boundSock = await bindWebListener(server, { port, host, socketPath: options.socketPath }); unixSocket = boundSock.unixSocket; socketCleanup = boundSock.cleanup; closeBound = boundSock.close; if (boundSock.path) socketUrl = `unix://${boundSock.path}`
+  configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: () => boundPort, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error, unixSocket }); refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
+  const boundSock = await bindWebListener(server, { port, host, socketPath: options.socketPath }); unixSocket = boundSock.unixSocket; socketCleanup = boundSock.cleanup; closeBound = boundSock.close; if (boundSock.path) socketUrl = `unix://${boundSock.path}`; { const addr = server.address(); if (typeof addr === "object" && addr) boundPort = addr.port }
   const boot = snapshot()
   if (!("broken" in boot) && !("missing" in boot)) {
     lastSeq = boot.seq
@@ -1228,7 +1229,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const boundAddress = typeof bound === "object" && bound ? bound.address : host
   const booted = await openPairSocket({ root, boardDir, host, boundAddress, actual, shownHost, token, options, pairing, proxyToken, json, empty, pairSockError, yamlStamp, reloadConfig: () => configWatch?.reload(), remoteState: () => ({ hosts: config.remote.hosts, invalid: remoteInvalid }), identityOf: () => identity, rememberIdentity: (value) => { identity = value }, checkSandbox })
   pairSock = booted.pairSock; pairSockError = booted.pairSockError; const url = socketUrl ?? booted.url; pairingWatch = true; sandboxBeat = publishWebRuntime({ root, boundAddress, actual, pingMs, options, pairing, pairSock, checkSandbox })
-  configWatch = attachRemoteWatch({ boardDir, agentsDir: join(root, ".opencode", "agents"), getConfig: () => config, setConfig: (next) => { config = next }, port: actual, listenHost: host, clients, clientHeaders, publish, warn: options.warn, setInvalid: (invalid) => { remoteInvalid = invalid }, initialFailure: opened.error, unixSocket })
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {
     port: actual,
@@ -1252,5 +1252,5 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       socketCleanup()
     },
   }
-  } catch (err) { try { pairing.close() } catch { /* closed */ } try { await closeBound(server) } catch { /* not listening */ } socketCleanup(); if (pairSock) { try { await pairSock.close() } catch { /* closed */ } } releaseBoardStateDir(root, pairing.ownerId); throw err }
+  } catch (err) { try { configWatch?.close() } catch { /* closed */ } try { pairing.close() } catch { /* closed */ } try { await closeBound(server) } catch { /* not listening */ } socketCleanup(); if (pairSock) { try { await pairSock.close() } catch { /* closed */ } } releaseBoardStateDir(root, pairing.ownerId); throw err }
 }

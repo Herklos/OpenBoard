@@ -301,7 +301,7 @@ export function exchangeTransportOk(
   unixSocket?: boolean,
   proxyToken?: string,
 ): boolean {
-  if (unixSocket) return remoteAddress === undefined && remoteProxyProof(headers, bound, bindHost, remoteHosts, remoteAddress, true)
+  if (unixSocket) return remoteAddress === undefined && proxyAuthed(headers, proxyToken) && remoteProxyProof(headers, bound, bindHost, remoteHosts, remoteAddress, true)
   if (remoteHosts.length === 0) return isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)
   if (!proxyAuthed(headers, proxyToken)) return false
   if (!remoteAddress || !isLoopbackAddr(remoteAddress)) return false
@@ -312,7 +312,7 @@ export function isSecureDecisionTransport(req: IncomingMessage, remoteHosts: rea
   if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted === true) return true
   if (remoteHosts.length === 0) return false
   const remoteAddress = req.socket?.remoteAddress
-  if (unixSocket) return remoteAddress === undefined && oneHttpsToken(req.headers["x-forwarded-proto"]) && remoteProxyProof(req.headers, bound, bindHost, remoteHosts, remoteAddress, true)
+  if (unixSocket) return remoteAddress === undefined && proxyAuthed(req.headers, proxyToken) && oneHttpsToken(req.headers["x-forwarded-proto"]) && remoteProxyProof(req.headers, bound, bindHost, remoteHosts, remoteAddress, true)
   if (!proxyAuthed(req.headers, proxyToken) || !remoteAddress || !isLoopbackAddr(remoteAddress)) return false
   return oneHttpsToken(req.headers["x-forwarded-proto"]) && remoteProxyProof(req.headers, bound, bindHost, remoteHosts, remoteAddress, false)
 }

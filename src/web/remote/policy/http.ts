@@ -4,7 +4,7 @@ import { authenticateRequest, type AuthContext } from "../devices/auth.ts"
 import { parseDeviceStore, readDevices } from "../devices.ts"
 import { deviceState, matchToken } from "../devices/store.ts"
 import { isAllowedRequest, isLocalRequest, isSecureDecisionTransport, requestAuthority } from "../host.ts"
-import { readPrivateFile, withStateLockAsync } from "../state.ts"
+import { LockHeld, readPrivateFile, withStateLockAsync } from "../state.ts"
 export { bindWebListener, type BoundWebListener } from "./listener.ts"
 
 const NO_STORE = { "Cache-Control": "no-store" }
@@ -192,15 +192,23 @@ export async function commitDeviceDeposit(
   proceed: () => boolean,
   publish: () => void,
 ): Promise<void> {
-  await withStateLockAsync(root, { stateDir }, (lockCtx) => {
-    const store = parseDeviceStore(readPrivateFile(join(lockCtx.dir, `${lockCtx.key}.devices.json`)))
-    const record = matchToken(store.devices, rawToken)
-    if (!record) { empty(res, 401, NO_STORE); return }
-    const status = deviceState(record, Date.now()).status
-    if (status === "revoked") { json(res, 401, { error: "revoked" }, NO_STORE); return }
-    if (status === "expired") { json(res, 401, { error: "expired" }, NO_STORE); return }
-    if (record.access !== "decide") { json(res, 403, { error: "scope" }, NO_STORE); return }
-    if (!proceed()) return
-    publish()
-  })
+  try {
+    await withStateLockAsync(root, { stateDir }, (lockCtx) => {
+      const store = parseDeviceStore(readPrivateFile(join(lockCtx.dir, `${lockCtx.key}.devices.json`)))
+      const record = matchToken(store.devices, rawToken)
+      if (!record) { empty(res, 401, NO_STORE); return }
+      const status = deviceState(record, Date.now()).status
+      if (status === "revoked") { json(res, 401, { error: "revoked" }, NO_STORE); return }
+      if (status === "expired") { json(res, 401, { error: "expired" }, NO_STORE); return }
+      if (record.access !== "decide") { json(res, 403, { error: "scope" }, NO_STORE); return }
+      if (!proceed()) return
+      publish()
+    })
+  } catch (error) {
+    if (error instanceof LockHeld) {
+      json(res, 503, { error: "busy" }, { ...NO_STORE, "Retry-After": "1" })
+      return
+    }
+    throw error
+  }
 }

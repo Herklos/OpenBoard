@@ -43,7 +43,7 @@ function send(port: number, method: string, path: string, token: string, body?: 
   })
 }
 
-async function boot(opts: { write?: boolean; remote?: string; socketPath?: string } = {}) {
+async function boot(opts: { write?: boolean; remote?: string; socketPath?: string; proxyToken?: string } = {}) {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   if (opts.remote) {
@@ -53,7 +53,7 @@ async function boot(opts: { write?: boolean; remote?: string; socketPath?: strin
   const stateDir = mkdtempSync(join(tmpdir(), "openboard-s4h-"))
   const web = await startWeb({
     root: project.dir, host: "127.0.0.1", port: 0, write: opts.write ?? true, version: VERSION,
-    stateDir, socketPath: opts.socketPath, registryParent: shellLeaseRegistry(),
+    stateDir, socketPath: opts.socketPath, proxyToken: opts.proxyToken, registryParent: shellLeaseRegistry(),
   })
   return { dir: project.dir, stateDir, ...web, async done() { await web.close(); rmSync(stateDir, { recursive: true, force: true }) } }
 }
@@ -70,7 +70,7 @@ function gate(dir: string) {
   return { id: row.id, seen: { phase: rec.run.phase, step: stepLabel(rec.flow[rec.run.pos]) ?? "", pendingHash: pendingHash(rec) } }
 }
 
-function tlsProxy(socketPath: string): Promise<{ port: number; close: () => Promise<void> }> {
+function tlsProxy(socketPath: string, proxyToken?: string): Promise<{ port: number; close: () => Promise<void> }> {
   const dir = mkdtempSync(join(tmpdir(), "ob-tls-"))
   const keyFile = join(dir, "key.pem")
   const certFile = join(dir, "cert.pem")
@@ -85,6 +85,7 @@ function tlsProxy(socketPath: string): Promise<{ port: number; close: () => Prom
       "x-forwarded-for": "100.64.0.2",
     }
     delete headers["x-openboard-proxy-token"]
+    if (proxyToken) headers["x-openboard-proxy-token"] = proxyToken
     const up = unixRequest({ socketPath, path: req.url, method: req.method, headers }, (got) => {
       res.writeHead(got.statusCode ?? 502, got.headers)
       got.pipe(res)
@@ -125,11 +126,11 @@ function viaTls(port: number, method: string, path: string, token: string, body?
   })
 }
 
-test("Tailscale Serve over an isolated unix socket can decide without a proxy token", async () => {
+test("Tailscale Serve over an isolated unix socket can decide with a proxy token", async () => {
   const dir = mkdtempSync(join(tmpdir(), "ob-sock-")); chmodSync(dir, 0o700)
   const socketPath = join(dir, "web.sock")
-  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socketPath })
-  const proxy = await tlsProxy(socketPath)
+  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socketPath, proxyToken: "sock-secret" })
+  const proxy = await tlsProxy(socketPath, "sock-secret")
   try {
     assert.equal(statSync(socketPath).mode & 0o777, 0o600)
     const card = gate(web.dir)
@@ -477,7 +478,7 @@ test("openboard web --socket serves Tailscale HTTPS decisions", async () => {
   let out = ""
   const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--socket", socketPath], {
     cwd: project.dir,
-    env: { ...process.env, HOME: home, XDG_STATE_HOME: join(home, "state"), TMPDIR: process.env.TMPDIR || tmpdir() },
+    env: { ...process.env, HOME: home, XDG_STATE_HOME: join(home, "state"), TMPDIR: process.env.TMPDIR || tmpdir(), OPENBOARD_PROXY_TOKEN: "cli-proxy-secret" },
     stdio: ["ignore", "pipe", "pipe"],
   })
   child.stdout?.on("data", (chunk) => { out += chunk })
@@ -487,7 +488,7 @@ test("openboard web --socket serves Tailscale HTTPS decisions", async () => {
     while (!out.includes("unix://") && child.exitCode === null && Date.now() < deadline) await new Promise((r) => setTimeout(r, 40))
     assert.match(out, /unix:\/\//, out)
     assert.equal(statSync(socketPath).mode & 0o777, 0o600)
-    const proxy = await tlsProxy(socketPath)
+    const proxy = await tlsProxy(socketPath, "cli-proxy-secret")
     try {
       const card = gate(project.dir)
       const dev = addDevice(project.dir, { name: "Phone", platform: "ios", access: "decide" }, { env: { HOME: home, XDG_STATE_HOME: join(home, "state") } })
@@ -514,4 +515,82 @@ test("openboard web --socket serves Tailscale HTTPS decisions", async () => {
     rmSync(dir, { recursive: true, force: true })
     rmSync(home, { recursive: true, force: true })
   }
+})
+
+function httpUnixProxy(socketPath: string, rewrite: (headers: Record<string, string | string[] | undefined>) => void) {
+  const proxy = createServer((req, res) => {
+    const headers: Record<string, string | string[] | undefined> = { ...req.headers }
+    rewrite(headers)
+    const up = unixRequest({ socketPath, path: req.url, method: req.method, headers }, (got) => { res.writeHead(got.statusCode ?? 502, got.headers); got.pipe(res) })
+    up.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end() })
+    req.pipe(up)
+  })
+  return new Promise<{ port: number; close: () => Promise<void> }>((resolve) => {
+    proxy.listen(0, "127.0.0.1", () => {
+      const addr = proxy.address()
+      resolve({ port: typeof addr === "object" && addr ? addr.port : 0, close: () => new Promise((done) => proxy.close(() => done())) })
+    })
+  })
+}
+
+test("unauthenticated unix proxy cannot promote a spoofed https proto", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-plain-")); chmodSync(dir, 0o700)
+  const socketPath = join(dir, "web.sock")
+  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socketPath })
+  const proxy = await httpUnixProxy(socketPath, (headers) => {
+    headers.host = "localhost"
+    headers["x-forwarded-host"] = TS_HOST
+    headers["x-forwarded-for"] = "100.64.0.2"
+    delete headers["x-openboard-proxy-token"]
+  })
+  try {
+    const card = gate(web.dir)
+    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir: web.stateDir })
+    const spoof = { Host: "localhost", "X-Forwarded-Host": TS_HOST, "X-Forwarded-Proto": "https", "X-Forwarded-For": "100.64.0.2" }
+    const action = await send(proxy.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen }, spoof)
+    assert.equal(action.status, 403)
+    assert.deepEqual(JSON.parse(action.body), { error: "http_read_only" })
+    const exchanged = await send(proxy.port, "POST", "/api/pair/exchange", "unused", { code: "1111-1111", device_name: "X", platform: "ios" }, spoof)
+    assert.equal(exchanged.status, 403)
+    assert.deepEqual(JSON.parse(exchanged.body), { error: "tls_required" })
+  } finally { await proxy.close(); await web.done(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("authenticated unix proxy that advertises http rejects a spoofed https decision", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-httpfwd-")); chmodSync(dir, 0o700)
+  const socketPath = join(dir, "web.sock")
+  const token = "plain-proxy-secret"
+  const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socketPath, proxyToken: token })
+  const proxy = await httpUnixProxy(socketPath, (headers) => {
+    headers.host = "localhost"
+    headers["x-forwarded-host"] = TS_HOST
+    headers["x-forwarded-proto"] = "http"
+    headers["x-forwarded-for"] = "100.64.0.2"
+    headers["x-openboard-proxy-token"] = token
+  })
+  try {
+    const card = gate(web.dir)
+    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir: web.stateDir })
+    const spoof = { Host: "localhost", "X-Forwarded-Host": TS_HOST, "X-Forwarded-Proto": "https", "X-Forwarded-For": "100.64.0.2" }
+    const action = await send(proxy.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen }, spoof)
+    assert.equal(action.status, 403)
+    assert.deepEqual(JSON.parse(action.body), { error: "http_read_only" })
+  } finally { await proxy.close(); await web.done(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("concurrent unix binds do not change process umask", async () => {
+  const saved = process.umask(0o022)
+  const a = mkdtempSync(join(tmpdir(), "ob-umask-a-")); chmodSync(a, 0o700)
+  const b = mkdtempSync(join(tmpdir(), "ob-umask-b-")); chmodSync(b, 0o700)
+  const sa = createServer(); const sb = createServer()
+  try {
+    const [ba, bb] = await Promise.all([
+      bindWebListener(sa, { port: 0, host: "127.0.0.1", socketPath: join(a, "a.sock") }),
+      bindWebListener(sb, { port: 0, host: "127.0.0.1", socketPath: join(b, "b.sock") }),
+    ])
+    assert.equal(process.umask(0o022), 0o022)
+    const made = join(a, "kept"); mkdirSync(made)
+    assert.equal(statSync(made).mode & 0o100, 0o100)
+    await ba.close(sa); await bb.close(sb)
+  } finally { process.umask(saved); rmSync(a, { recursive: true, force: true }); rmSync(b, { recursive: true, force: true }) }
 })

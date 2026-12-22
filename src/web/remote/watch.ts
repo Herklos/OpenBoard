@@ -7,7 +7,8 @@ import { configYamlChanged, loadRemoteConfig, type RemoteConfig } from "./config
 import { isAllowedRequest } from "./host.ts"
 
 export function refreshRemoteConfig(boardDir: string, stamp: { v: string }, reload?: () => void) {
-  if (configYamlChanged(boardDir, stamp)) reload?.()
+  if (!reload) return
+  if (configYamlChanged(boardDir, stamp)) reload()
 }
 
 export function openBoardConfig(boardDir: string, warn?: (line: string) => void): { config: Config; remoteInvalid: boolean; error?: string } {
@@ -24,7 +25,7 @@ export function attachRemoteWatch(opts: {
   agentsDir: string
   getConfig: () => Config
   setConfig: (config: Config) => void
-  port: number
+  port: number | (() => number)
   listenHost: string
   clients: Set<ServerResponse>
   clientHeaders: WeakMap<ServerResponse, { headers: IncomingMessage["headers"]; remoteAddress?: string }>
@@ -35,11 +36,12 @@ export function attachRemoteWatch(opts: {
 }) {
   let wasWritable = !opts.initialFailure && opts.getConfig().remote.hosts.length === 0
   const apply = (remote: RemoteConfig) => {
+    const port = typeof opts.port === "function" ? opts.port() : opts.port
     const prev = opts.getConfig().remote
     opts.setConfig({ ...opts.getConfig(), remote })
     for (const res of [...opts.clients]) {
       const saved = opts.clientHeaders.get(res)
-      if (saved && !isAllowedRequest(saved.headers, opts.port, opts.listenHost, remote.hosts, saved.remoteAddress, opts.unixSocket)) {
+      if (saved && !isAllowedRequest(saved.headers, port, opts.listenHost, remote.hosts, saved.remoteAddress, opts.unixSocket)) {
         opts.clients.delete(res)
         opts.clientHeaders.delete(res)
         res.end()

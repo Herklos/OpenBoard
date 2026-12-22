@@ -206,13 +206,10 @@ export async function bindWebListener(server: Server, opts: { port: number; host
   assertPrivateParent(dirname(resolved))
   return withSocketBindLock(resolved, async () => {
     await unlinkOwnedSocket(resolved)
-    const prev = process.umask(0o177)
-    try {
-      await new Promise<void>((resolveListen, reject) => {
-        server.once("error", reject)
-        server.listen(resolved, () => resolveListen())
-      })
-    } finally { process.umask(prev) }
+    await new Promise<void>((resolveListen, reject) => {
+      server.once("error", reject)
+      server.listen(resolved, () => resolveListen())
+    })
     chmodSync(resolved, 0o600)
     const st = lstatSync(resolved)
     if (st.isSymbolicLink()) throw new Error(`Bound Unix socket must not be a symlink: ${resolved}`)

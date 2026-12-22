@@ -16,6 +16,7 @@ import { isSecureDecisionTransport } from "../../src/web/remote/host.ts"
 import { createWriteLimiter } from "../../src/web/remote/policy/http.ts"
 import { readPrivateFile, withStateLockAsync, writePrivateFileAtomic } from "../../src/web/remote/state.ts"
 import { startWeb } from "../../src/web/server.ts"
+import { refreshRemoteConfig } from "../../src/web/remote/watch.ts"
 import { shellLeaseRegistry, tmpProject } from "../helpers.ts"
 
 const TMP = process.env.TMPDIR || "/tmp"
@@ -522,6 +523,33 @@ test("plain-HTTP click replay cannot inherit a prior success after policy tighte
     const cfg = join(web.dir, ".board", "config.yaml")
     writeFileSync(cfg, readFileSync(cfg, "utf8").replace("allow_http_decisions: true", "allow_http_decisions: false"))
     assertErr(await send(web.port, "POST", "/api/action", dev.token, body), "http_read_only")
+  } finally { await web.done() }
+})
+
+test("refreshRemoteConfig does not advance the stamp without a reload callback", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const stamp = { v: "sentinel" }
+  refreshRemoteConfig(join(p.dir, ".board"), stamp)
+  assert.equal(stamp.v, "sentinel")
+})
+
+test("device click capacity cannot evict an owner replay", async () => {
+  const web = await setup(remoteBlock(["allow_http_decisions: true"]))
+  try {
+    const card = web.cards.approve
+    const origin = { Origin: `http://127.0.0.1:${web.port}` }
+    const ownerBody = { action: "approve", id: card.id, seen: card.seen, clickId: "owner-keep" }
+    assertQueued(await send(web.port, "POST", "/api/action", web.token, ownerBody, origin))
+    const inbox = join(web.dir, ".board", "inbox")
+    const ownerFiles = () => readdirSync(inbox).filter((name) => name.endsWith(".json") && readFileSync(join(inbox, name), "utf8").includes('"click":"owner-keep"'))
+    assert.equal(ownerFiles().length, 1)
+    const devs = Array.from({ length: 9 }, (_, i) => addDevice(web.dir, { name: `P${i}`, platform: "ios", access: "decide" }, { stateDir: web.stateDir }))
+    for (const dev of devs) {
+      for (let n = 0; n < 29; n++) assert.equal((await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen, clickId: `d-${dev.device.id}-${n}` })).status, 200)
+    }
+    assertQueued(await send(web.port, "POST", "/api/action", web.token, ownerBody, origin))
+    assert.equal(ownerFiles().length, 1)
   } finally { await web.done() }
 })
 
