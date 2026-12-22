@@ -149,13 +149,13 @@ function packBwrapArgs(args: string[]): Record<string, string> {
     if (cur.length && bytes + len + 1 > SB_ARGS_CHUNK_BYTES) { out[idx ? `${SB_ARGS}_${idx}` : SB_ARGS] = cur.join("\n"); idx++; cur = [a]; bytes = len }
     else { cur.push(a); bytes += len + (cur.length > 1 ? 1 : 0) }
   }
-  out[idx ? `${SB_ARGS}_${idx}` : SB_ARGS] = cur.join("\n"); out[`${SB_ARGS}_N`] = String(idx + 1); return out
+  out[idx ? `${SB_ARGS}_${idx}` : SB_ARGS] = cur.join("\n"); out[`${SB_ARGS}_N`] = String(idx + 1); out[`${SB_ARGS}_C`] = String(args.length); return out
 }
 
 export function bwrapArgs(protectedDirs: string[], denyRead: string[], opts: SandboxOptions = {}): string[] {
   const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
   const binds = [...new Set(protectedDirs)].filter((p) => existsSync(p) && !hidden.has(p) && !hidden.has((() => { try { return realpathSync(p) } catch { return p } })())).flatMap((p) => ["--ro-bind", p, p])
-  const args = ["--dev-bind", "/", "/", "--unshare-pid", ...(opts.network === "deny" ? ["--unshare-net"] : []), "--die-with-parent", ...binds, ...readMaskArgs(denyRead)]
+  const args = ["--dev-bind", "/", "/", "--unshare-pid", ...(opts.network === "deny" ? ["--unshare-net"] : []), ...binds, ...readMaskArgs(denyRead), "--die-with-parent"]
   if (args.some((a) => a.includes("\n") || a.includes("\0"))) throw new Error("bubblewrap argument contains a newline")
   return args
 }
@@ -184,7 +184,7 @@ export function worktreeSandboxEnv(principal: string, allowWrite: string[], prot
     const profile = seatbeltProfile(protectedDirs, denyRead, opts) + `(deny file-write*\n${deny})\n(allow file-write*\n${allow})\n` + (again ? `(deny file-write*\n${again})\n` : "")
     return { [SB_PROFILE]: profile }
   }
-  const args = ["--dev-bind", "/", "/", "--unshare-pid", ...(opts.network === "deny" ? ["--unshare-net"] : []), "--die-with-parent", "--ro-bind", principal, principal]
+  const args = ["--dev-bind", "/", "/", "--unshare-pid", ...(opts.network === "deny" ? ["--unshare-net"] : []), "--ro-bind", principal, principal]
   if (worktreesDir && existsSync(worktreesDir) && !isLink(worktreesDir)) args.push("--ro-bind", worktreesDir, worktreesDir)
   for (const path of writable) if (existsSync(path) && !isLink(path)) args.push("--bind", path, path)
   const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
@@ -196,7 +196,7 @@ export function worktreeSandboxEnv(principal: string, allowWrite: string[], prot
     if ((real.startsWith(principal + sep) || real === principal) && !underAny(real, allowWrite)) continue
     args.push("--ro-bind", path, path)
   }
-  args.push(...readMaskArgs(denyRead))
+  args.push(...readMaskArgs(denyRead), "--die-with-parent")
   if (args.some((a) => a.includes("\n") || a.includes("\0"))) throw new Error("bubblewrap argument contains a newline")
   return packBwrapArgs(args)
 }
@@ -230,11 +230,11 @@ function sandboxReadsCheckUnchecked(active: string[], platform: string): "ok" | 
   return "not verified"
 }
 
-const stripSbArgs = `u=$(env) || exit 126; u=$(printf "%s\\n" "$u" | sed -n "s/^\\(${SB_ARGS}[A-Za-z0-9_]*\\)=.*/unset \\1;/p") || exit 126; eval "$u"; unset u; `
+const stripSbArgs = `nl=$(printf "\\nx"); nl=\${nl%x}; u=$(env) || exit 126; u=$(printf "%s\\n" "$u" | sed -n "s/^\\(${SB_ARGS}[A-Za-z0-9_]*\\)=.*/unset \\1;/p") || exit 126; eval "$u" || exit 126; u=$(env) || exit 126; case "\${nl}\${u}" in *"\${nl}${SB_ARGS}"*=*) exit 126;; esac; unset u nl; `
 export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = [], opts: SandboxOptions = {}): string {
   const strip = stripOpencode + stripUnlisted(opts.env_allow)
   if (platform === "darwin") return `exec /bin/sh -c '${strip}${stripSbArgs}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
-  return `exec /bin/sh -c '${strip}shell=$1; cmd=$2; n=\${${SB_ARGS}_N:-}; case "$n" in ""|*[!0-9]*|0*|?????*) exit 126;; esac; [ -n "\${${SB_ARGS}:-}" ] || exit 126; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; i=1; while [ "$i" -lt "$n" ]; do eval "[ -n \\"\\\${${SB_ARGS}_$i:-}\\" ] || exit 126; set -- \\"\\$@\\" \\$${SB_ARGS}_$i"; i=$((i+1)); done; [ "$i" -eq "$n" ] || exit 126; ${stripSbArgs}exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
+  return `exec /bin/sh -c '${strip}shell=$1; cmd=$2; n=\${${SB_ARGS}_N:-}; c=\${${SB_ARGS}_C:-}; case "$n" in ""|*[!0-9]*|0*|?????*) exit 126;; esac; case "$c" in ""|*[!0-9]*|0*|????????*) exit 126;; esac; [ -n "\${${SB_ARGS}:-}" ] || exit 126; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; i=1; while [ "$i" -lt "$n" ]; do eval "[ -n \\"\\\${${SB_ARGS}_$i:-}\\" ] || exit 126; set -- \\"\\$@\\" \\$${SB_ARGS}_$i"; i=$((i+1)); done; [ "$i" -eq "$n" ] && [ "$#" -eq "$c" ] || exit 126; eval "last=\\\${$#}"; [ "$last" = "--die-with-parent" ] || exit 126; ${stripSbArgs}exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {
