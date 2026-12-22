@@ -131,7 +131,7 @@ export function useNeedsData(): NeedsData {
       return false
     } finally {
       guard.current.finish(started, composite)
-      if (epochRef.current === epoch) setBusyKey(null)
+      setBusyKey((current) => current === composite ? null : current)
     }
   }, [reportInstanceError])
 
