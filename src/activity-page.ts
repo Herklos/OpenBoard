@@ -550,7 +550,7 @@ export function activityPage(input: {
       })
       continue
     }
-    const refused = event.type === "inbox_refused", cancelled = refused && data.code === "cancelled"
+    const refused = event.type === "inbox_refused", cancelled = refused && isObject(data.error) && data.error.code === "cancelled"
     const problem = refused && !cancelled || isRejection(data) || isLease(event.type, data) || isCheck(event.type, data) || isFailed(data)
     const outcome = cancelled ? "cancelled" : refused || isFailed(data) ? "failed" : isRejection(data) ? "rejected" : isLease(event.type, data) ? "expired" : isCheck(event.type, data) ? "check" : isDone(data) ? "done" : undefined
     let summary = title || event.type

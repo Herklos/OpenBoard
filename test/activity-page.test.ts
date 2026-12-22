@@ -459,3 +459,19 @@ test("GET /api/activity serves the page when range is set and stays authenticate
     await web.close()
   }
 })
+
+test("owner-cancelled inbox_refused does not count as an Activity problem while primary_failed does", () => {
+  const ts1 = "2026-12-10T11:50:00.000Z"
+  const ts2 = "2026-12-10T11:55:00.000Z"
+  const cancelledOnly = page([{ ts: ts1, type: "inbox_refused", data: { error: { code: "cancelled", message: "Cancelled by you." } } }], { range: "24h", filter: "problems" })
+  assert.equal(cancelledOnly.problems, 0)
+  assert.equal(cancelledOnly.rows.length, 0)
+
+  const mixed = page([
+    { ts: ts1, type: "inbox_refused", data: { error: { code: "cancelled", message: "Cancelled by you." } } },
+    { ts: ts2, type: "inbox_refused", data: { error: { code: "primary_failed", message: "No reply after 10 minutes" } } },
+  ], { range: "24h", filter: "problems" })
+  assert.equal(mixed.problems, 1)
+  assert.equal(mixed.rows.length, 1)
+  assert.match(mixed.rows[0].summary, /Orchestrator reply failed/)
+})
