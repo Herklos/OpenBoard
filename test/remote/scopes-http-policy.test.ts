@@ -71,9 +71,10 @@ function seed(dir: string) {
   board.submit("s-split", parent.id, { summary: "tasks" })
   board.claim("builder", { session: "s-b", model: "openai/gpt-6.2-sol", agent: "builder" }, task.id)
   board.block("s-b", task.id, "question", "Which store?", "technical")
+  const askRef = board.events.at(-1)!.seq
   board.release("s-b", task.id, "waiting for an answer")
   board.close()
-  return { approve, reject, askId: task.id }
+  return { approve, reject, askId: task.id, askRef }
 }
 
 async function setup(remote?: string, opts: { write?: boolean; proxyToken?: string } = {}) {
@@ -282,7 +283,7 @@ test("a decide token can approve, reject, and answer over a real TLS proxy and n
     for (const body of [
       { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen },
       { action: "reject", id: web.cards.reject.id, seen: web.cards.reject.seen, note: "no" },
-      { action: "answer", id: web.cards.askId, text: "SQLite." },
+      { action: "answer", id: web.cards.askId, text: "SQLite.", ref: web.cards.askRef },
     ]) assertQueued(await via("POST", "/api/action", body))
     assertErr(await via("POST", "/api/action", { action: "file", kind: "task", title: "Nope" }), "scope")
     const spoof = { Host: TS_HOST, "X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.9" }
@@ -310,7 +311,7 @@ test("allow_http_decisions lets a decide token decide on plain HTTP until config
     for (const body of [
       { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen },
       { action: "reject", id: web.cards.reject.id, seen: web.cards.reject.seen, note: "no" },
-      { action: "answer", id: web.cards.askId, text: "SQLite." },
+      { action: "answer", id: web.cards.askId, text: "SQLite.", ref: web.cards.askRef },
     ]) assertQueued(await send(web.port, "POST", "/api/action", dev.token, body, headers))
     assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "file", kind: "task", title: "Nope" }, headers), "scope")
     assertErr(await send(web.port, "PUT", "/api/settings", dev.token, { changes: [] }, headers), "scope")

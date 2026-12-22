@@ -111,12 +111,11 @@ function pidAlive(pid: number): boolean {
   catch (error) { return (error as NodeJS.ErrnoException).code === "EPERM" }
 }
 
-function lockIsStale(lockPath: string, st: { mtimeMs: number }): boolean {
-  if (Date.now() - st.mtimeMs > 5000) return true
-  try {
-    const pid = Number(readFileSync(lockPath, "utf8").split("\n")[0])
-    return Number.isSafeInteger(pid) && pid > 0 && !pidAlive(pid)
-  } catch { return false }
+function lockIsStale(lockPath: string, st: { mtimeMs: number; size: number }): boolean {
+  let pid = Number.NaN
+  try { pid = Number(readFileSync(lockPath, "utf8").split("\n")[0]) } catch { /* unread */ }
+  if (Number.isSafeInteger(pid) && pid > 0) return !pidAlive(pid)
+  return st.size === 0 && Date.now() - st.mtimeMs > 5000
 }
 
 function tryRecoverStaleLock(lockPath: string): boolean {

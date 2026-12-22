@@ -111,6 +111,13 @@ export function checkDeviceActionPolicy(req: IncomingMessage, res: ServerRespons
     ctx.json(res, 403, { error: "http_read_only" }, NO_STORE)
     return false
   }
+  if (payload.action === "answer") {
+    const ref = payload.ref !== undefined ? payload.ref : payload.question
+    if (!(typeof ref === "number" && Number.isSafeInteger(ref) && ref > 0)) {
+      ctx.json(res, 400, { error: "invalid", field: "ref" }, NO_STORE)
+      return false
+    }
+  }
   return true
 }
 
@@ -154,7 +161,7 @@ export function createWriteLimiter(limit: number, windowMs: number, maxDevices =
   }
 }
 
-export function createDeviceStreams() {
+export function createDeviceStreams(onDrop?: (res: ServerResponse) => void) {
   const open = new Map<string, Set<ServerResponse>>()
   const byRes = new WeakMap<ServerResponse, string>()
   return {
@@ -170,7 +177,7 @@ export function createDeviceStreams() {
       const set = open.get(id)
       if (!set) return
       open.delete(id)
-      for (const res of set) { try { res.end() } catch { /* already closed */ } }
+      for (const res of set) { try { onDrop?.(res); res.destroy() } catch { /* already closed */ } }
     },
   }
 }

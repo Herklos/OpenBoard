@@ -217,7 +217,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   let lastJournal: "live" | "stopped" = "stopped"
   let seenSeq = -1
   let seenHash = ""
-  const clients = new Set<ServerResponse>(), remoteClients = new WeakSet<ServerResponse>(), deviceStreams = createDeviceStreams(), clientHeaders = new WeakMap<ServerResponse, { headers: IncomingMessage["headers"]; remoteAddress?: string }>(), yamlStamp = { v: "" }
+  const clients = new Set<ServerResponse>(), remoteClients = new WeakSet<ServerResponse>(), deviceStreams = createDeviceStreams((res) => clients.delete(res)), clientHeaders = new WeakMap<ServerResponse, { headers: IncomingMessage["headers"]; remoteAddress?: string }>(), yamlStamp = { v: "" }
 
   function snapshot(): Snap | { broken: true }
   function snapshot(filters: { view?: string; kind?: string; tag?: string; role?: string; id?: string; since?: string; n?: number; status?: string }): Snap | { missing: true } | { broken: true }
@@ -617,7 +617,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     if (!write) return payload.proposalId === undefined ? empty(res, 405, { Allow: "GET, HEAD" }) : fail(403)
     let lock
     try { lock = acquireLock(join(boardDir, "inbox")) } catch (error) {
-      if (error instanceof LockHeld) return json(res, 409, { error: "already_queued" })
+      if (error instanceof LockHeld) { refund(); return json(res, 503, { error: "busy" }, { "Cache-Control": "no-store", "Retry-After": "1" }) }
       throw error
     }
     const recheck = () => { const live = writeChecks(req, res, !isChat); if (!live || (!isChat && !checkDeviceActionPolicy(req, res, live, payload, decisionCtx()))) { refund(); return false } return true }
