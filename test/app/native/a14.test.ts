@@ -129,3 +129,23 @@ test("native registry has no usable local board and pair routes refuse fragments
   assert.equal(cam[1].microphonePermission, false)
   assert.equal(cam[1].recordAudioAndroid, false)
 })
+
+test("web /pair never consumes a token fragment", async () => {
+  const { bootWebSession } = await import("../../../apps/openboard/src/auth/hash-boot.ts")
+  const saved: string[] = []
+  const boot = bootWebSession({
+    location: { pathname: "/pair", search: "?h=mac.tail.ts.net&c=7KQM-4F2X&fp=" + FP, hash: "#t=secret" },
+    history: { replaceState: () => {} },
+    storage: { getItem: () => null, setItem: (_k, v) => { saved.push(v) } },
+  })
+  assert.equal(boot.token, "")
+  assert.ok(!saved.includes("secret"))
+})
+
+test("native removal of the active remote selects a remaining remote", async () => {
+  const { forNative, createRegistry, removeRemoteInstance } = await import("../../../apps/openboard/src/instances/registry.ts")
+  const base = createRegistry("")
+  const r = (id: string) => ({ ...base.items[0]!, id, kind: "remote" as const })
+  const reg = { ...base, activeId: "a", items: [...base.items, r("a"), r("b")] }
+  assert.equal(forNative(removeRemoteInstance(reg, "a"), true).activeId, "b")
+})

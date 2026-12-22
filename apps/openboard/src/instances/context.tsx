@@ -52,7 +52,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const commitRegistry = useCallback((updater: (cur: InstanceRegistry) => InstanceRegistry, persistOpts?: Parameters<typeof saveRegistry>[3]): InstanceRegistry => {
-    const next = updater(registryRef.current)
+    const next = forNative(updater(registryRef.current), isNative)
     if (persistOpts) saveRegistry(next, undefined, undefined, persistOpts)
     registryRef.current = next
     setRegistry(next)
@@ -72,7 +72,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (typeof window === "undefined") return
+    if (typeof window?.addEventListener !== "function") return
     const onStorage = (e: StorageEvent) => {
       if (e.key === REGISTRY_STORAGE_KEY) commitRegistry((prev) => reconcileSharedRemotes(prev))
     }
@@ -194,7 +194,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     const authedProbe = createProbeClient(active.baseUrl, activeToken)
     noteRecoveryToken(targetKind === "local" ? activeToken : (verifiedConnKey === probeKey ? activeToken : ""))
     if (!activeToken) {
-      updateInstance(targetId, { status: "expired", error: targetKind === "local" ? "This link has expired" : undefined })
+      updateInstance(targetId, { status: "expired", error: targetKind !== "local" ? undefined : isNative ? "Pair a board to get started" : "This link has expired" })
       return
     }
     if (targetKind === "remote" && active.ended) {

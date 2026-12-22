@@ -180,8 +180,9 @@ export function bootWebSession(env?: BootEnv): WebBoot {
   if (!env && browserBoot) return browserBoot
   const live = env ?? browserEnv()
   if (!live) return { token: "", redirectPath: null }
-  rememberScreen(live.location.hash)
-  const taken = takeHashToken(live.location.hash)
+  const hash = live.location.pathname === "/pair" ? "" : live.location.hash
+  rememberScreen(hash)
+  const taken = takeHashToken(hash)
   const redirectPath = hashToAppPath(taken.hash, live.location.pathname)
   let token = taken.token
   if (token) {
