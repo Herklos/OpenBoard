@@ -37,7 +37,7 @@ export async function postAttachmentCommit(req: IncomingMessage, res: ServerResp
   write: boolean
   json: Json
   empty: Empty
-  writeChecks: (req: IncomingMessage, res: ServerResponse) => boolean
+  writeChecks: (req: IncomingMessage, res: ServerResponse) => unknown
   acceptWrite: (res: ServerResponse) => boolean
   writeAllowed?: () => boolean
   readLimited: (req: IncomingMessage, limit: number) => Promise<Buffer | null>

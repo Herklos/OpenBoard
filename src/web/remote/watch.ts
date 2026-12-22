@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from "node:util"
 import { watchConfig } from "../../config-watch.ts"
 import { loadConfig, type Config } from "../../config.ts"
 import { logText } from "../../tail.ts"
-import { configYamlChanged, loadRemoteHosts } from "./config.ts"
+import { configYamlChanged, loadRemoteConfig, type RemoteConfig } from "./config.ts"
 import { isAllowedRequest } from "./host.ts"
 
 export function refreshRemoteConfig(boardDir: string, stamp: { v: string }, reload?: () => void) {
@@ -33,16 +33,18 @@ export function attachRemoteWatch(opts: {
   setInvalid: (invalid: boolean) => void
 }) {
   let wasWritable = !opts.initialFailure && opts.getConfig().remote.hosts.length === 0
-  const apply = (hosts: string[]) => {
-    opts.setConfig({ ...opts.getConfig(), remote: { hosts } })
+  const apply = (remote: RemoteConfig) => {
+    const prev = opts.getConfig().remote
+    opts.setConfig({ ...opts.getConfig(), remote })
     for (const res of [...opts.clients]) {
       const saved = opts.clientHeaders.get(res)
-      if (saved && !isAllowedRequest(saved.headers, opts.port, opts.listenHost, hosts, saved.remoteAddress)) {
+      if (saved && !isAllowedRequest(saved.headers, opts.port, opts.listenHost, remote.hosts, saved.remoteAddress)) {
         opts.clients.delete(res)
         opts.clientHeaders.delete(res)
         res.end()
       }
     }
+    return !isDeepStrictEqual(prev.hosts, remote.hosts) || prev.allow_http_decisions !== remote.allow_http_decisions
   }
   const noteWritable = (writable: boolean) => {
     const changed = writable !== wasWritable
@@ -55,19 +57,22 @@ export function attachRemoteWatch(opts: {
     onAgents() { opts.publish(true) },
     onConfig(next, changed, recovered) {
       opts.setInvalid(false)
-      const hostsChanged = !isDeepStrictEqual(opts.getConfig().remote.hosts, next.remote.hosts)
+      const prev = opts.getConfig().remote
+      const hostsChanged = !isDeepStrictEqual(prev.hosts, next.remote.hosts)
+      const httpChanged = prev.allow_http_decisions !== next.remote.allow_http_decisions
       const writeabilityChanged = noteWritable(next.remote.hosts.length === 0)
       opts.setConfig(next)
-      if (hostsChanged || next.remote.hosts.length > 0) apply(next.remote.hosts)
-      if (changed.length || recovered || writeabilityChanged) opts.publish(true)
+      if (hostsChanged || next.remote.hosts.length > 0) apply(next.remote)
+      if (changed.length || recovered || writeabilityChanged || hostsChanged || httpChanged) opts.publish(true)
     },
     onFailed() {
-      const hosts = loadRemoteHosts(opts.boardDir)
-      const writeabilityChanged = noteWritable(Boolean(hosts && hosts.length === 0))
-      if (hosts) { opts.setInvalid(false); apply(hosts); if (writeabilityChanged) opts.publish(true); return }
-      opts.setInvalid(true)
-      apply([])
-      if (writeabilityChanged) opts.publish(true)
+      const remote = loadRemoteConfig(opts.boardDir)
+      const next = remote ?? { hosts: [], allow_http_decisions: false }
+      const writeabilityChanged = noteWritable(Boolean(remote && remote.hosts.length === 0))
+      if (remote) opts.setInvalid(false)
+      else opts.setInvalid(true)
+      const changed = apply(next)
+      if (writeabilityChanged || changed) opts.publish(true)
     },
     onError(message) { opts.warn?.(message) },
   })

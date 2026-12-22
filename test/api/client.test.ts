@@ -84,6 +84,8 @@ test("maps HTTP, JSON, network, timeout, and abort failures onto ApiError", asyn
     { status: 403, body: { error: "nope" }, kind: "forbidden", retryable: false },
     { status: 403, body: { code: "http_decisions_disabled" }, kind: "http_decisions_disabled", retryable: false },
     { status: 403, body: { error: "http_decisions_disabled" }, kind: "http_decisions_disabled", retryable: false },
+    { status: 403, body: { error: "http_read_only" }, kind: "http_read_only", retryable: false },
+    { status: 403, body: { error: "scope" }, kind: "scope", retryable: false },
     { status: 404, body: { error: "not_found" }, kind: "not_found", retryable: false },
     { status: 409, body: { error: "stale" }, kind: "conflict", retryable: false },
     { status: 429, body: { error: "busy" }, kind: "rate_limited", retryable: true },

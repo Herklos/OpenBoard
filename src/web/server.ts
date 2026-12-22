@@ -1,4 +1,4 @@
-import { timingSafeEqual, randomBytes } from "node:crypto"
+import { randomBytes } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http"
 import { isDeepStrictEqual } from "node:util"
@@ -52,7 +52,8 @@ import { getAttachment, putAttachment, recordAttachments, stampBoard } from "../
 import { servePreview } from "../attachments/preview.ts"
 import { postAttachmentCommit, storagePayload } from "../attachments/storage-http.ts"
 import { attachRemoteWatch, openBoardConfig, refreshRemoteConfig } from "./remote/watch.ts"
-import { isAllowedRequest, isLocalRequest } from "./remote/host.ts"
+import { isAllowedRequest, isLocalRequest, isSecureDecisionTransport } from "./remote/host.ts"
+import { authorizeWrite, canDecide, checkDeviceActionPolicy } from "./remote/policy/http.ts"
 import { instancePayload, loadInstanceIdentity } from "./remote/instance.ts"
 import { openPairSocket, publishWebRuntime } from "./remote/boot/pair-startup.ts"; import { PairingManager } from "./remote/pairing.ts"; import { bindBoardStateDir, ensurePairingStateDir, handlePairRoute, releaseBoardStateDir, removeWebRuntime } from "./remote/pair-http.ts"; import { pairingSandboxError } from "./remote/plugin-sandbox.ts"; import { authenticateRequest } from "./remote/devices/auth.ts"; import { handleDeviceRoute } from "./remote/devices/http.ts"
 const GENESIS = "0".repeat(64)
@@ -73,6 +74,7 @@ const SECURITY = {
 export type WebHandle = {
   port: number
   token: string; pairToken: string
+  stateDir?: string
   write: boolean
   url: string
   close: () => Promise<void>
@@ -114,13 +116,6 @@ const ACTION_LIMIT = 30
 
 function loopback(host: string): boolean {
   return host === "127.0.0.1" || host === "localhost" || host === "::1"
-}
-
-function same(a: string, b: string): boolean {
-  const left = Buffer.from(a)
-  const right = Buffer.from(b)
-  const probe = left.length === right.length ? left : right
-  return timingSafeEqual(probe, right) && left.length === right.length
 }
 
 function canonical(path: string): string {
@@ -503,17 +498,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   })
 
   let boundPort = port; let remoteInvalid = opened.remoteInvalid
-  const writeChecks = (req: IncomingMessage, res: ServerResponse): boolean => {
-    refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
-    const header = req.headers.authorization ?? ""
-    if (!same(header, `Bearer ${token}`)) { empty(res, 401); return false }
-    const origin = req.headers.origin
-    if (typeof origin !== "string" || origin !== `http://${req.headers.host}`) { empty(res, 403); return false }
-    if (remoteInvalid || config.remote.hosts.length > 0 || !isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress)) { empty(res, 403); return false }
-    const site = req.headers["sec-fetch-site"]
-    if (site !== undefined && site !== "same-origin") { empty(res, 403); return false }
-    return true
-  }
+  const refreshConfig = () => refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
+  const writeCtx = (allowDeviceDecision: boolean) => ({ refreshConfig, webToken: token, root, stateDir: options.stateDir, json, empty, remoteInvalid, remoteHosts: config.remote.hosts, boundPort, listenHost: host, allowDeviceDecision, write, allowHttpDecisions: config.remote.allow_http_decisions })
+  const decisionCtx = () => { refreshConfig(); return { refreshConfig, json, empty, remoteInvalid, write, boundPort, listenHost: host, remoteHosts: config.remote.hosts, allowHttpDecisions: config.remote.allow_http_decisions } }
+  const writeChecks = (req: IncomingMessage, res: ServerResponse, allowDeviceDecision = false) => { refreshConfig(); return authorizeWrite(req, res, writeCtx(allowDeviceDecision)) }
 
   const acceptWrite = (res: ServerResponse): boolean => {
     const now = Date.now()
@@ -573,7 +561,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
 
   const handleWrite = async (req: IncomingMessage, res: ServerResponse, isChat: boolean) => {
     const fail = (status: number) => empty(res, status)
-    if (!writeChecks(req, res)) return
+    const auth = writeChecks(req, res, !isChat)
+    if (!auth) return
     if (isChat && !write) return fail(403)
     const type = String(req.headers["content-type"] ?? "")
     if (!/^application\/json(?:\s*;\s*charset=\S+)?$/i.test(type)) return fail(415)
@@ -598,9 +587,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const keepBase = payload.action === "context_edit" || payload.action === "context_save"
     const cardBase = keepBase ? undefined : baseVersion
     if (!keepBase) delete payload.baseVersion
+    if (!isChat && !checkDeviceActionPolicy(req, res, auth, payload, decisionCtx())) return
     const meta = { ...(typeof clickId === "string" ? { click: clickId } : {}), ...(typeof cardBase === "number" ? { baseVersion: cardBase } : {}) }
-    if (typeof clickId === "string") {
-      const prior = clicks.take(clickId)
+    const clickKey = typeof clickId === "string" && auth.kind === "device" ? `d:${auth.device.id}:${clickId}` : clickId
+    if (typeof clickKey === "string") {
+      const prior = clicks.take(clickKey)
       if (prior) {
         const done = await prior
         if (done.empty) return empty(res, done.status)
@@ -610,7 +601,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       clickReplies.set(res, (done) => {
         if (settled) return
         settled = true
-        clicks.finish(clickId, done)
+        clicks.finish(clickKey, done)
       })
     }
     {
@@ -620,7 +611,9 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if (refusal) return json(res, 409, { error: refusal.code, message: refusal.message, next: refusal.next })
       } finally { guard.close() }
     }
-    if (!writeChecks(req, res)) return
+    const auth2 = writeChecks(req, res, !isChat)
+    if (!auth2) return
+    if (!isChat && !checkDeviceActionPolicy(req, res, auth2, payload, decisionCtx())) return
     if (isChat) {
       if (Object.keys(payload).length !== 1 || !isChatText(payload.text)) return json(res, 400, { error: "invalid" })
       const queued = deposit(boardDir, "chat", { text: payload.text }, undefined, new Date(), "web")
@@ -863,11 +856,11 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (handleDeviceRoute(method, path, req, res, { root, stateDir: options.stateDir, webToken: token, boundPort, listenHost: host, json, empty })) return
       if (isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress)) return fail(403, { "Cache-Control": "no-store" })
       if (method === "PUT" && path === "/api/attachment") {
-        void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => writeChecks(req, res) }).catch(() => { if (!res.headersSent) empty(res, 500) })
+        void putAttachment(req, res, { boardDir, logPath, config, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => !!writeChecks(req, res) }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       if (method === "POST" && path === "/api/attachments/commit") {
-        void postAttachmentCommit(req, res, { root, boardDir, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => writeChecks(req, res), readLimited }).catch(() => { if (!res.headersSent) empty(res, 500) })
+        void postAttachmentCommit(req, res, { root, boardDir, write, json, empty, writeChecks, acceptWrite, writeAllowed: () => !!writeChecks(req, res), readLimited }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       if ((method === "PUT" && path === "/api/settings") || (method === "POST" && path === "/api/settings/pause")) {
@@ -924,16 +917,16 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (serveLegacy(res, path, pageAssets, send)) return
       if (path === "/favicon.ico") return empty(res, 204); if (serveExpo(req, res, path)) return
       const auth = authenticateRequest(req, res, { webToken: token, root, stateDir: options.stateDir, json, empty }); if (!auth) return
-      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite && auth.kind === "web", remoteHosts: config.remote.hosts, identity: (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), pairingReady: !checkSandbox() }))
+      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite && auth.kind === "web", decide: canDecide({ auth, write, remoteInvalid, canWrite, secureTransport: isSecureDecisionTransport(req, config.remote.hosts, boundPort, host), allowHttpDecisions: config.remote.allow_http_decisions }), httpDecisions: !remoteInvalid && config.remote.allow_http_decisions, remoteHosts: config.remote.hosts, identity: (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), pairingReady: !checkSandbox() }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
         void servePreview(req, res, boardDir, preview[1]!, undefined, { readOnly: !localReq || config.remote.hosts.length > 0 || remoteInvalid, allowWrite: () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return localReq && !remoteInvalid && config.remote.hosts.length === 0 } }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
-      if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, canWrite))
+      if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, canWrite && auth.kind === "web"))
       const attachment = /^\/api\/attachment\/([^/]+)$/.exec(path)
       if (attachment) return getAttachment(req, res, boardDir, attachment[1]!)
-      if (path === "/api/chat") return json(res, 200, chatView(new Date(), canWrite))
+      if (path === "/api/chat") return json(res, 200, chatView(new Date(), canWrite && auth.kind === "web"))
       if (path === "/api/settings") return json(res, 200, settingsPayload(root))
       if (path === "/api/models") { void modelsPayload(root, process.env, config).then((body) => json(res, 200, body), () => { if (!res.headersSent) empty(res, 500) }); return }
       if (path === "/api/rules") return json(res, 200, rulesApi(boardDir, logPath, config))
@@ -962,7 +955,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (path === "/api/snapshot") {
         const snap = snapshot({ since: search.get("since") ?? undefined })
         if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
-        return send(res, 200, JSON.stringify("write" in snap ? clientSnap(snap, !canWrite) : snap), "application/json; charset=utf-8")
+        return send(res, 200, JSON.stringify("write" in snap ? clientSnap(snap, !(canWrite && auth.kind === "web")) : snap), "application/json; charset=utf-8")
       }
       if (path === "/api/board") {
         const board = Board.openReadOnly(logPath, config)
@@ -1233,6 +1226,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   if (options.open) await openUrl(url, { opener: options.opener, warn: options.warn })
   return {
     port: actual,
+    stateDir: options.stateDir,
     token, pairToken: pairing.adminToken,
     write: write && !remoteInvalid && config.remote.hosts.length === 0,
     url,

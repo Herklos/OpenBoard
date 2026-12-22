@@ -248,6 +248,17 @@ export function exchangeTransportOk(
   return httpsProof(headers) && hasClientForward(headers)
 }
 
+export function isSecureDecisionTransport(req: IncomingMessage, remoteHosts: readonly string[], bound = 0, bindHost = "127.0.0.1"): boolean {
+  if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted === true) return true
+  const remoteAddress = req.socket?.remoteAddress
+  if (!remoteAddress || !isLoopbackAddr(remoteAddress) || remoteHosts.length === 0) return false
+  const host = typeof req.headers.host === "string" ? req.headers.host : undefined
+  if (!matchesRemoteHost(host, remoteHosts) || isLoopbackHost(host, bound, bindHost)) return false
+  const forwarded = forwardedAuthorities(req.headers)
+  if (!forwarded || !forwarded.every((value) => matchesRemoteHost(value, remoteHosts))) return false
+  return httpsProof(req.headers)
+}
+
 export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[], remoteAddress?: string): boolean {
   const host = typeof headers.host === "string" ? headers.host : undefined
   if (!isAllowedHost(host, bound, bindHost, remoteHosts)) return false

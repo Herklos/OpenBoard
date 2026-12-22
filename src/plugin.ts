@@ -671,7 +671,7 @@ export default {
         e.effect = confineReadEffect(e.effect === "deny" || e.effect === "allow" || e.effect === "ask" ? e.effect : "ask", true)
         e.message = readConfinementLine("on", fileRoot(sid), readToolAllow(root))
         if (owned) deny(String(e.action), String(resources[0] ?? (writeResource(e.input) || fileRoot(sid))))
-      } else if (owned && FILE.has(String(e.action)) && (resources.some((r) => outsideProject(fileRoot(sid), e.action, { path: String(r) })) || outsideProject(fileRoot(sid), String(e.action), e.input) || writesProtected(fileRoot(sid), guardsFor(sid), String(e.action), e.input))) {
+      } else if (owned && FILE.has(String(e.action)) && (resources.some((r) => outsideProject(fileRoot(sid), e.action, { path: String(r) })) || outsideProject(fileRoot(sid), String(e.action), e.input) || writesProtected(fileRoot(sid), guardsFor(sid, true), String(e.action), e.input))) {
         e.effect = "deny"
         e.message = "outside_project"
         const fromInput = writeResource(e.input)

@@ -112,7 +112,43 @@ test("device bearer auth reads /api/instance and board routes, never via query s
         },
         body: JSON.stringify({ changes: [] }),
       })
-      assert.equal(settingsWrite.status, 401)
+      assert.equal(settingsWrite.status, 403)
+      assert.equal(settingsWrite.headers["cache-control"], "no-store")
+      assert.deepEqual(JSON.parse(settingsWrite.body), { error: "scope" })
+
+      const chatRead = await call(web.port, "/api/chat", { headers: { Authorization: `Bearer ${dev.token}` } })
+      assert.equal(chatRead.status, 200)
+      assert.equal((JSON.parse(chatRead.body) as { write: boolean }).write, false)
+
+      const storage = await call(web.port, "/api/attachments/storage", { headers: { Authorization: `Bearer ${dev.token}` } })
+      assert.equal(storage.status, 200)
+      assert.equal((JSON.parse(storage.body) as { write: boolean }).write, false)
+
+      const chatWrite = await call(web.port, "/api/chat", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${dev.token}`,
+          Origin: `http://127.0.0.1:${web.port}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text: "hi" }),
+      })
+      assert.equal(chatWrite.status, 403)
+      assert.equal(chatWrite.headers["cache-control"], "no-store")
+      assert.deepEqual(JSON.parse(chatWrite.body), { error: "scope" })
+
+      const fileAction = await call(web.port, "/api/action", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${dev.token}`,
+          Origin: `http://127.0.0.1:${web.port}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ action: "file", kind: "task", title: "Nope" }),
+      })
+      assert.equal(fileAction.status, 403)
+      assert.equal(fileAction.headers["cache-control"], "no-store")
+      assert.deepEqual(JSON.parse(fileAction.body), { error: "scope" })
     }
   } finally { await web.done() }
 })

@@ -126,7 +126,7 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
         if (result.status === "unauthorized") return ctx.empty(res, 401, NO_STORE)
         if (result.status === "revoked") return ctx.json(res, 401, { error: "revoked" }, NO_STORE)
         if (result.status === "expired") return ctx.json(res, 401, { error: "expired" }, NO_STORE)
-        ctx.json(res, 200, { revoked: true, id: result.id }, NO_STORE)
+        ctx.json(res, 200, { revoked: true }, NO_STORE)
       } catch (err) { routeError(res, ctx, err) }
     })()
     return true
