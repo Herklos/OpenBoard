@@ -21,8 +21,11 @@ export function InstanceBanner() {
     else if (status === "revoked" || status === "expired" || status === "read_only_scope") setAddOpen(true)
     else if (status === "read_only_http") setShowHelp((v) => !v)
     else if (status === "version_mismatch") {
-      if (Platform.OS === "web") {
-        try { void navigator.clipboard?.writeText(UPGRADE_CMD); setCopied(true) } catch { setShowHelp(true) }
+      if (Platform.OS === "web" && typeof navigator !== "undefined" && typeof navigator.clipboard?.writeText === "function") {
+        void navigator.clipboard.writeText(UPGRADE_CMD).then(
+          () => { setCopied(true) },
+          () => { setCopied(false); setShowHelp(true) },
+        )
       } else {
         setShowHelp((v) => !v)
       }

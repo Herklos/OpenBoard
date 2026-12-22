@@ -114,7 +114,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         await createRemoteClient(target.baseUrl, tok).revokeSelf()
       } catch (error) {
         const status = error instanceof ApiError ? error.status : undefined
-        if (status !== 401 && status !== 403 && status !== 404) {
+        if (status !== 401) {
           return { ok: false, error: "Could not revoke device on server. Retry or remove locally." }
         }
       }
@@ -248,10 +248,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         if (event.type === "reset") noteStreamReset()
         publishLive(event)
       },
-      onPoll: () => {
-        recoverLive()
-        publishLive({ type: "poll" })
-      },
+      onPoll: () => { publishLive({ type: "poll" }) },
       onError: (error) => {
         recordFailure(error)
         if (!stopAuth(error)) return

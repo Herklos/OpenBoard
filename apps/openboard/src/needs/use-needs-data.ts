@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { InboxItem, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
+import { canDecide } from "../instances/store"
 import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
 
@@ -25,7 +26,7 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { client, booted } = useInstances()
+  const { client, booted, active, status } = useInstances()
   const [writeMode, setWriteMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -40,11 +41,14 @@ export function useNeedsData(): NeedsData {
   const jobIdRef = useRef(0)
   const clickIds = useRef<Map<string, string>>(new Map())
   const guard = useRef(createActionGuard())
+  const epochRef = useRef(0)
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
     if (!booted) return
+    epochRef.current += 1
     clickIds.current.clear()
+    setBusyKey(null)
     setLoading(true)
     setWriteMode(false)
     setItems([])
@@ -68,7 +72,7 @@ export function useNeedsData(): NeedsData {
       ]).then(([snapshot, inbox]) => {
         if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const view = extractNeedsView(snapshot)
-        setWriteMode(snapshot.write === true)
+        setWriteMode(snapshot.write === true || (active.kind === "remote" && canDecide(status)))
         setItems(view.items ?? [])
         setSuggestions(view.suggestions ?? null)
         setSettled(view.settled ?? null)
@@ -91,7 +95,7 @@ export function useNeedsData(): NeedsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, booted])
+  }, [client, booted, active.kind, status])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
@@ -105,10 +109,12 @@ export function useNeedsData(): NeedsData {
   const run = useCallback(async (key: string, work: () => Promise<unknown>): Promise<boolean> => {
     const started = guard.current.start(key)
     if (!started) return false
+    const epoch = epochRef.current
     setBusyKey(key)
     setActionError(null)
     try {
       const result = await work()
+      if (epochRef.current !== epoch) return false
       if (result && typeof result === "object" && "status" in result) {
         const failed = actionErrorMessage(result as { status: number; sentence?: string; outcome: string })
         if (failed) {
@@ -120,11 +126,11 @@ export function useNeedsData(): NeedsData {
       refreshShellMeta()
       return true
     } catch (reason) {
-      if (!aborted(reason)) setActionError(errMsg(reason))
+      if (epochRef.current === epoch && !aborted(reason)) setActionError(errMsg(reason))
       return false
     } finally {
       guard.current.finish(started, key)
-      setBusyKey(null)
+      if (epochRef.current === epoch) setBusyKey(null)
     }
   }, [])
 
@@ -145,6 +151,7 @@ export function useNeedsData(): NeedsData {
     const action = typeof payload.action === "string" ? payload.action : ""
     const idempotent = action === "approve" || action === "reject" || action === "choose"
     return run(key, async () => {
+      const epoch = epochRef.current
       let body = payload
       if (idempotent) {
         const given = typeof payload.clickId === "string" && payload.clickId ? payload.clickId : ""
@@ -154,10 +161,10 @@ export function useNeedsData(): NeedsData {
       }
       try {
         const result = await client.postAction(body)
-        if (idempotent && !shouldKeepClickId(result.status)) clickIds.current.delete(key)
+        if (epochRef.current === epoch && idempotent && !shouldKeepClickId(result.status)) clickIds.current.delete(key)
         return result
       } catch (error) {
-        if (idempotent && !shouldKeepClickId(error)) clickIds.current.delete(key)
+        if (epochRef.current === epoch && idempotent && !shouldKeepClickId(error)) clickIds.current.delete(key)
         throw error
       }
     })

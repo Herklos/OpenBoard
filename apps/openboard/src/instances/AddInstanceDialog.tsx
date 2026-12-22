@@ -34,16 +34,30 @@ export function AddInstanceDialog() {
   const [codeInput, setCodeInput] = useState("")
   const [step, setStep] = useState<PairStep>({ at: "enter" })
   const runIdRef = useRef(0)
-  useEffect(() => () => { runIdRef.current += 1 }, [])
+  const pendingRef = useRef<{ host: string; token: string } | null>(null)
+  useEffect(() => {
+    pendingRef.current = step.at === "fingerprint" && step.pendingToken ? { host: step.link.host, token: step.pendingToken } : null
+  }, [step])
+  useEffect(() => () => {
+    runIdRef.current += 1
+    const p = pendingRef.current
+    if (p) {
+      pendingRef.current = null
+      const { baseUrl } = baseUrlForHost(p.host)
+      void createApiClient({ baseUrl, token: p.token }).revokeSelf().catch(() => {})
+    }
+  }, [])
 
   const platform = currentPlatform()
   const deviceName = platform === "ios" ? "OpenBoard iOS" : platform === "android" ? "OpenBoard Android" : "OpenBoard Web"
   const browserOrigin = platform === "web" && typeof window !== "undefined" ? window.location.origin : undefined
 
   const revokePending = () => {
-    if (step.at === "fingerprint" && step.pendingToken) {
-      const { baseUrl } = baseUrlForHost(step.link.host)
-      void createApiClient({ baseUrl, token: step.pendingToken }).revokeSelf().catch(() => {})
+    const p = pendingRef.current ?? (step.at === "fingerprint" && step.pendingToken ? { host: step.link.host, token: step.pendingToken } : null)
+    pendingRef.current = null
+    if (p) {
+      const { baseUrl } = baseUrlForHost(p.host)
+      void createApiClient({ baseUrl, token: p.token }).revokeSelf().catch(() => {})
     }
   }
   const reset = () => {
@@ -98,6 +112,7 @@ export function AddInstanceDialog() {
     if (step.at !== "fingerprint") return
     const { link, board, https, scope, pendingToken, instanceId } = step
     if (pendingToken) {
+      pendingRef.current = null
       const { baseUrl } = baseUrlForHost(link.host)
       addInstance({
         id: instanceId || link.host,

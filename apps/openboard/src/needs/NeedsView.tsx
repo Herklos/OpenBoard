@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "expo-router"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import type { NeedItem } from "@openboard/api"
@@ -10,6 +10,7 @@ import { NeedCard } from "./NeedCard"
 import { RejectedSection } from "./RejectedSection"
 import { SettledSection } from "./SettledSection"
 import { buildApprovePayload, buildNeedFilters, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, oldestAgeSeconds, runBulkApprove, sectionLabel, type NeedSection } from "./model"
+import { useInstances } from "../instances/context"
 import { useNeedsData } from "./use-needs-data"
 
 const SECTIONS: NeedSection[] = ["stuck", "approval", "blocked", "question"]
@@ -19,7 +20,9 @@ export function NeedsView() { const { theme } = useTheme()
   const router = useRouter()
   const data = useNeedsData()
   const [filter, setFilter] = useState("all")
+  const { active: activeInstance } = useInstances()
   const [picked, setPicked] = useState<string[]>([])
+  useEffect(() => { setPicked([]) }, [activeInstance.id])
   const { cardId, openCard } = useRouteCard("/needs")
   const settledCount = data.settled?.rows?.length ?? 0
   const filters = buildNeedFilters(data.items, settledCount)
