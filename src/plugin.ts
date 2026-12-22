@@ -218,6 +218,7 @@ export default {
         prompt: runnerClient.prompt,
         get: async (sessionID) => (await ctx.session.get({ sessionID }))?.agent === "primary",
         wait: (sessionID) => ctx.session.wait({ sessionID }),
+        interrupt: runnerClient.interrupt,
       },
       storage: ctx.storage,
       chat,

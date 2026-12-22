@@ -39,3 +39,11 @@ test("orchestrator removes floating Sent label, has error/retry/cancel UX and au
   assert.match(orch, /scrollTop/)
   assert.match(orch, /orch-send/)
 })
+
+test("accepted send clears sending so waiting owns timeout and Cancel aborts the inbox turn", () => {
+  assert.match(orch, /postInFlight\.current = false/)
+  assert.match(orch, /setSending\(false\)/)
+  assert.match(orch, /\/api\/inbox\/\$\{encodeURIComponent\(pendingId\)\}/)
+  assert.match(orch, /method:\s*"DELETE"/)
+  assert.doesNotMatch(orch, /healthState === "offline"/)
+})

@@ -958,8 +958,8 @@ export function cancelInboxItem(boardDir: string, requestId: string): "cancelled
     if (item.id !== requestId) continue
     if (item.via !== "web") return "not_cancellable"
     try {
-      if (item.proposalId) place(dir, name, { ...item, error: { code: "cancelled", message: "Cancelled by the owner." } }, "rejected")
-      else rmSync(join(dir, name))
+      if (item.action === "chat") try { ensureChatSettled(boardDir, item.id, typeof item.args.text === "string" ? item.args.text : "", "Cancelled by you.") } catch {}
+      if (item.action === "chat" || item.proposalId) place(dir, name, { ...item, error: { code: "cancelled", message: item.action === "chat" ? "Cancelled by you." : "Cancelled by the owner." } }, "rejected"); else rmSync(join(dir, name))
     } catch { return "not_found" }
     return "cancelled"
   }

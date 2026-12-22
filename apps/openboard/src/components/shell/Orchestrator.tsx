@@ -47,7 +47,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
           if (stop || !body || seq !== reqSeq.current) return
           if (postInFlight.current && seq < sendGen.current) return
           setChat(body as ChatPayload)
-          if (!postInFlight.current && !replying((body as ChatPayload).messages ?? [])) setSending(false)
+          if (!postInFlight.current) setSending(false)
         })
         .catch(() => {})
     }
@@ -112,7 +112,8 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
       body: JSON.stringify({ text }),
     }).then((res) => {
       postInFlight.current = false
-      if (!res.ok) { setError(`Could not send (${res.status})`); setNotSentText(text); setSending(false); return }
+      setSending(false)
+      if (!res.ok) { setError(`Could not send (${res.status})`); setNotSentText(text); return }
       if (clearDraft) setDraft("")
       setSent("Sent")
       void client.getSnapshot().catch(() => {})
@@ -126,6 +127,13 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     const since = turn.is === "waiting" || turn.is === "slow" ? turn.since : now
     setCancelledAfter(Math.max(0, now - since))
     setSending(false)
+    const pendingId = [...messages].reverse().find((m) => m.role === "user")?.id
+    if (pendingId && token) {
+      void fetch(`/api/inbox/${encodeURIComponent(pendingId)}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      }).then(() => loadRef.current()).catch(() => {})
+    }
   }
 
   const act = (proposal: ChatCard, reject: boolean) => {
@@ -141,7 +149,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
       .finally(() => setActing(false))
   }
 
-  const healthColor = healthState === "busy" ? "var(--accent)" : healthState === "slow" ? "var(--warn)" : healthState === "failed" || healthState === "offline" ? "var(--danger)" : "var(--ok)"
+  const healthColor = healthState === "busy" ? "var(--accent)" : healthState === "slow" ? "var(--warn)" : healthState === "failed" ? "var(--danger)" : "var(--ok)"
   return (
     <Dialog open={open} onClose={onClose} title="Orchestrator" className="drawer" testID="orchestrator" focusSelector="textarea">
       <div data-orchestrator className="orch" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%" }}>

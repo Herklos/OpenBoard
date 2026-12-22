@@ -84,6 +84,20 @@ test("activity ranges fill 24 hour buckets, 7 day buckets and 30 day buckets", (
   assert.equal(page([]).rows.some((row) => row.summary === "left a handoff"), false)
 })
 
+test("activity shows orchestrator inbox_refused failures with feed labels", () => {
+  const ts = "2026-12-10T11:30:00.000Z"
+  const events = [
+    { ts, type: "inbox_refused", data: { action: "chat", via: "web", reason: "The primary turn failed: provider rate limit 429", error: { code: "primary_failed", message: "The primary turn failed: provider rate limit 429" } } },
+    { ts, type: "inbox_refused", data: { action: "chat", via: "web", reason: "The General domain is unavailable.", error: { code: "primary_unavailable", message: "The General domain is unavailable." } } },
+  ]
+  const all = page(events)
+  assert.ok(all.rows.some((row) => /Orchestrator reply failed/.test(row.summary)), JSON.stringify(all.rows))
+  assert.ok(all.rows.some((row) => /Orchestrator unavailable/.test(row.summary)), JSON.stringify(all.rows))
+  assert.equal(all.problems, 2)
+  const problems = page(events, { filter: "problems" })
+  assert.equal(problems.rows.length, 2)
+})
+
 test("activity filters select you, agents and problems and include the problem count", () => {
   const ts = "2026-12-10T11:00:00.000Z"
   const events = [

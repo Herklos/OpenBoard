@@ -1,4 +1,4 @@
-export type ChatTurnMessage = { role: "user" | "assistant" | "system"; text: string; at: string; pending?: boolean }
+export type ChatTurnMessage = { id?: string; role: "user" | "assistant" | "system"; text: string; at: string; pending?: boolean }
 
 export type ChatCard = {
   id: string

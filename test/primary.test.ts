@@ -3,10 +3,10 @@ import { appendFileSync } from "node:fs"
 import { join } from "node:path"
 import plugin from "../src/plugin.ts"
 import { test } from "node:test"
-import { Primary } from "../src/primary.ts"
+import { Primary, primaryErrorDetail } from "../src/primary.ts"
 import { ChatStore } from "../src/chat.ts"
 import { CHAT_TOOLS, OWNER_TOOLS, READ_TOOLS, TOOLS, runTool } from "../src/tools.ts"
-import { deposit, drainInbox, pendingHash } from "../src/inbox.ts"
+import { cancelInboxItem, deposit, drainInbox, pendingHash, waitingItems } from "../src/inbox.ts"
 import { replying } from "../src/web/app/orchestrator-model.ts"
 import { tmp, tmpBoard, tmpProject } from "./helpers.ts"
 
@@ -199,4 +199,98 @@ test("drainInbox writes a system message on primary failure, no-reply, and missi
     assert.match(msgs.at(-1)?.text ?? "", /unavailable/i)
     assert.equal(replying(msgs), false)
   } finally { t.board.close() }
+})
+
+
+test("primaryErrorDetail redacts bearer tokens, api keys, sk-, token=, and Authorization", () => {
+  const samples = [
+    "provider said Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig rejected",
+    "Authorization: Bearer secret-token-value-here failed",
+    "bad key sk-abcdefghijklmnopqrstuvwxyz0123",
+    "upstream token=supersecrettokenvalue123",
+    "api_key=plain-api-key-value-here-xx",
+  ]
+  for (const sample of samples) {
+    const out = primaryErrorDetail(new Error(sample))
+    assert.doesNotMatch(out, /eyJhbGciOiJIUzI1NiJ9|secret-token-value-here|sk-abcdefghijklmnopqrstuvwxyz0123|supersecrettokenvalue123|plain-api-key-value-here/)
+    assert.match(out, /\[redacted\]/)
+  }
+})
+
+test("Primary times out a hung wait, interrupts, settles chat, and unblocks the drain", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  const interrupted: string[] = []
+  let release!: () => void
+  const hung = new Promise<void>((resolve) => { release = resolve })
+  const primary = new Primary({
+    available: () => true,
+    chat,
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    boardDir: t.dir,
+    turnTimeoutMs: 50,
+    storage: { get: async () => undefined, set: async () => {} },
+    client: {
+      create: async () => "hang",
+      get: async () => true,
+      prompt: async () => {},
+      wait: async () => hung,
+      interrupt: async (id) => { interrupted.push(id); release() },
+    },
+  })
+  try {
+    const id = "00000000000000aa"
+    await assert.rejects(primary.turn(id, "Hang please"), (err: any) => err.code === "primary_failed" && /10 minutes/.test(err.message))
+    assert.deepEqual(interrupted, ["hang"])
+    const msgs = chat.read().messages
+    assert.equal(replying(msgs), false)
+    assert.match(msgs.at(-1)?.text ?? "", /10 minutes|No reply/i)
+  } finally { release(); t.board.close() }
+})
+
+test("Primary.cancel settles a hung turn so a later chat is not blocked behind it", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  let release!: () => void
+  const hung = new Promise<void>((resolve) => { release = resolve })
+  const interrupted: string[] = []
+  let waiting = false
+  let hang = true
+  const primary = new Primary({
+    available: () => true,
+    chat,
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    boardDir: t.dir,
+    turnTimeoutMs: 5_000,
+    storage: { get: async () => undefined, set: async () => {} },
+    client: {
+      create: async () => "c1",
+      get: async () => true,
+      prompt: async () => {},
+      wait: async () => { if (!hang) return; waiting = true; return hung },
+      interrupt: async (id) => { interrupted.push(id); release() },
+    },
+  })
+  try {
+    const id = "00000000000000bb"
+    const turning = primary.turn(id, "Please cancel me")
+    const end = Date.now() + 2000
+    while (!waiting && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(waiting, true)
+    assert.equal(primary.cancel(id), true)
+    await assert.rejects(turning, (err: any) => err.code === "cancelled")
+    assert.deepEqual(interrupted, ["c1"])
+    assert.equal(replying(chat.read().messages), false)
+    assert.match(chat.read().messages.at(-1)?.text ?? "", /Cancelled/)
+
+    const { item } = deposit(t.dir, "chat", { text: "queued cancel" }, undefined, new Date("2026-01-01T00:00:30.000Z"), "web")
+    assert.equal(cancelInboxItem(t.dir, item.id), "cancelled")
+    assert.equal(waitingItems(t.dir).some(({ item: row }) => row.id === item.id), false)
+    assert.equal(replying(chat.read().messages), false)
+
+    hang = false
+    await primary.turn("00000000000000cc", "Retry after cancel")
+    assert.equal(chat.read().messages.some((m) => m.text === "Retry after cancel"), true)
+    assert.equal(replying(chat.read().messages), false)
+  } finally { release(); t.board.close() }
 })

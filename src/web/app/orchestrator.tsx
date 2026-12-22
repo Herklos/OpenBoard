@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks"
 import { Check, ChevronDown, ChevronRight, Clock, X } from "lucide-preact"
-import { agents, getJson, openId, panel, postAction, revision, writeMode } from "./data.ts"
+import { agents, cancelQueued, getJson, openId, panel, postAction, revision, writeMode } from "./data.ts"
 import { Drawer } from "./ui/drawer.tsx"
 import { Button } from "./ui/button.tsx"
 import {
@@ -15,12 +15,6 @@ type ChatPayload = {
   write?: boolean
 }
 
-function primaryModel(): string {
-  const model = agents.value.roles?.find((role) => role.role === "primary")?.model
-  if (!model || !model.includes("/")) return ""
-  return model.slice(model.lastIndexOf("/") + 1)
-}
-
 export function Orchestrator({ onClose }: { onClose: () => void }) {
   const [chat, setChat] = useState<ChatPayload>({})
   const [draft, setDraft] = useState("")
@@ -31,9 +25,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
   const [now, setNow] = useState(Date.now())
   const load = () => {
     getJson("/api/chat").then((body) => {
-      setChat(body as ChatPayload)
-      setOffline(false)
-      if (!replying((body as ChatPayload).messages ?? [])) setSending(false)
+      setChat(body as ChatPayload); setOffline(false); setSending(false)
     }).catch(() => setOffline(true))
   }
   useEffect(() => { load() }, [revision.value])
@@ -48,18 +40,20 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
   const user = [...messages].reverse().find((m) => m.role === "user")
   const pending = turnPending(messages, proposals)
   const limited = limitNotice(pending.length)
-  const model = primaryModel()
+  const model = agents.value.roles?.find((r) => r.role === "primary")?.model
+  const modelName = model?.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : ""
   const locked = !canWrite || waiting || offline
   const hint = !canWrite ? "" : offline ? "Offline" : waiting ? "Wait…" : "⌘Enter to send · ⌘J to close"
   const post = (text: string, clear: boolean) => {
     if (!text || locked) return
     setSending(true)
     void getJson("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }).then(() => {
-      setOffline(false); if (clear) setDraft(""); setSent("Sent"); load()
+      setOffline(false); setSending(false); if (clear) setDraft(""); setSent("Sent"); load()
     }).catch(() => { setOffline(true); setSent(""); setSending(false) })
   }
   const send = () => post(draft.trim(), true)
   const retry = () => post(user?.text?.trim() ?? "", false)
+  const cancelWait = () => { if (user?.id) cancelQueued(user.id) }
   const act = (proposal: ChatCard, reject: boolean) => {
     void postAction(reject ? { action: "proposal_reject", proposalId: proposal.id, via: "web" } : confirmBody(proposal)).then((res) => {
       if (res.status >= 400) { setSent(""); return }
@@ -71,7 +65,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
       <div class="drawer-head" data-orchestrator>
         <div class="drawer-idrow">
           <h2 class="drawer-title">Orchestrator</h2>
-          {model ? <span class="pill pill-neutral">{model}</span> : null}
+          {modelName ? <span class="pill pill-neutral">{modelName}</span> : null}
           <Button label="Close (Esc)" icon={X} iconOnly onClick={onClose} />
         </div>
         <p class="meta">Proposes changes. Nothing changes until you confirm.</p>
@@ -98,7 +92,10 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
           <p key={`${message.at}${idx}`} class={message.role === "user" ? "bubble bubble-user" : "bubble bubble-assistant"}>{message.text}</p>
         ))}
         {waiting ? (
-          <p class="bubble bubble-assistant typing"><span class="typing-dots" aria-hidden><i /><i /><i /></span>Writing…</p>
+          <p class="bubble bubble-assistant typing">
+            <span class="typing-dots" aria-hidden><i /><i /><i /></span>Writing…
+            <Button label="Cancel" onClick={cancelWait} />
+          </p>
         ) : null}
         {limited ? <div class="callout callout-warn" role="status">{LIMIT_TEXT}</div> : null}
         {proposals.map((proposal, index) => {
