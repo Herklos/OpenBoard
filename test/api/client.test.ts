@@ -175,6 +175,24 @@ test("reads each board endpoint", async () => {
   }
 })
 
+test("postAction throws typed 403s and keeps conflict results", async () => {
+  const scripted = [
+    response(403, JSON.stringify({ error: "http_read_only" })),
+    response(403, JSON.stringify({ error: "scope" })),
+    response(409, JSON.stringify({ error: "stale_approval", sentence: "This card changed.", next: "reload", requestId: "r9" })),
+  ]
+  const { fetchImpl } = install(() => scripted.shift()!)
+  const api = client(fetchImpl)
+  const readOnly = await catchApi(() => api.postAction({ action: "approve", id: "T-1" }))
+  assert.equal(readOnly.kind, "http_read_only")
+  assert.ok(readOnly instanceof ApiError)
+  const scope = await catchApi(() => api.postAction({ action: "file", kind: "task" }))
+  assert.equal(scope.kind, "scope")
+  assert.deepEqual(await api.postAction({ action: "approve", id: "T-1" }), {
+    status: 409, outcome: "This card changed.", code: "stale_approval", sentence: "This card changed.", next: "reload", requestId: "r9",
+  })
+})
+
 test("writes actions, inbox commands, and settings", async () => {
   const scripted = [
     response(202, JSON.stringify({ queued: "a.json", requestId: "r1", warning: "bare task" })),

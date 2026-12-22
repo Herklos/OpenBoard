@@ -67,7 +67,7 @@ export function attachRemoteWatch(opts: {
     },
     onFailed() {
       const remote = loadRemoteConfig(opts.boardDir)
-      const next = remote ?? { hosts: [], allow_http_decisions: false }
+      const next = { hosts: remote?.hosts ?? [], allow_http_decisions: false }
       const writeabilityChanged = noteWritable(Boolean(remote && remote.hosts.length === 0))
       if (remote) opts.setInvalid(false)
       else opts.setInvalid(true)

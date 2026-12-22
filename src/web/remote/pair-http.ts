@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
 import { exchangeTransportOk, isLocalRequest, isLoopbackAddr } from "./host.ts"
+import { blockDeviceExchange } from "./policy/http.ts"
 import { bindBoardStateDir, ensurePairingStateDir, isPrivateSocket, probeUnixSocket, readWebRuntime, releaseBoardStateDir, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
 import { PAIR_RATE_WINDOW_MS, PairUnavailableError, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
 import { LockHeld, PostRenameSyncError } from "./state.ts"
@@ -20,7 +21,6 @@ const BODY_TIMEOUT_MS = 2000
 const MAX_RAW_HEADERS = 100
 const SOURCE_MAP_MAX = 256
 const MAX_UNIX_PATH = 104
-
 export type PairRouteCtx = {
   root: string
   boundPort: number
@@ -321,6 +321,7 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 }
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
+  if (blockDeviceExchange(req, res, ctx)) return
   if (tooManyHeaders(req)) return ctx.empty(res, 431, NO_STORE)
   const peer = req.socket?.remoteAddress
   const transportOk = () => {
@@ -381,7 +382,6 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     }, NO_STORE)
   } finally { slot.release() }
 }
-
 export function handlePairRoute(method: string, path: string, req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
   if (method !== "POST") return false
   if (path === "/api/pair/start") {

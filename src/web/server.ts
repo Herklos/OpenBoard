@@ -499,9 +499,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
 
   let boundPort = port; let remoteInvalid = opened.remoteInvalid
   const refreshConfig = () => refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
-  const writeCtx = (allowDeviceDecision: boolean) => ({ refreshConfig, webToken: token, root, stateDir: options.stateDir, json, empty, remoteInvalid, remoteHosts: config.remote.hosts, boundPort, listenHost: host, allowDeviceDecision, write, allowHttpDecisions: config.remote.allow_http_decisions })
-  const decisionCtx = () => { refreshConfig(); return { refreshConfig, json, empty, remoteInvalid, write, boundPort, listenHost: host, remoteHosts: config.remote.hosts, allowHttpDecisions: config.remote.allow_http_decisions } }
-  const writeChecks = (req: IncomingMessage, res: ServerResponse, allowDeviceDecision = false) => { refreshConfig(); return authorizeWrite(req, res, writeCtx(allowDeviceDecision)) }
+  const getRemote = () => { refreshConfig(); return { remoteInvalid, remoteHosts: config.remote.hosts, allowHttpDecisions: config.remote.allow_http_decisions } }
+  const writeCtx = (allowDeviceDecision: boolean) => ({ webToken: token, root, stateDir: options.stateDir, json, empty, getRemote, boundPort, listenHost: host, allowDeviceDecision, write, proxyToken })
+  const decisionCtx = () => ({ json, empty, getRemote, write, boundPort, listenHost: host, proxyToken })
+  const writeChecks = (req: IncomingMessage, res: ServerResponse, allowDeviceDecision = false) => authorizeWrite(req, res, writeCtx(allowDeviceDecision))
 
   const acceptWrite = (res: ServerResponse): boolean => {
     const now = Date.now()
@@ -575,7 +576,6 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     }
     const raw = await readLimited(req, ACTION_MAX)
     if (raw === null) return fail(413)
-    if (!acceptWrite(res)) return
     let parsed: unknown
     try { parsed = JSON.parse(raw.toString("utf8")) } catch { return json(res, 400, { error: "invalid" }) }
     const payload = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
@@ -588,6 +588,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
     const cardBase = keepBase ? undefined : baseVersion
     if (!keepBase) delete payload.baseVersion
     if (!isChat && !checkDeviceActionPolicy(req, res, auth, payload, decisionCtx())) return
+    if (!acceptWrite(res)) return
     const meta = { ...(typeof clickId === "string" ? { click: clickId } : {}), ...(typeof cardBase === "number" ? { baseVersion: cardBase } : {}) }
     const clickKey = typeof clickId === "string" && auth.kind === "device" ? `d:${auth.device.id}:${clickId}` : clickId
     if (typeof clickKey === "string") {
@@ -771,7 +772,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   }
 
   const handleCancel = (req: IncomingMessage, res: ServerResponse, requestId: string) => {
-    if (!writeChecks(req, res) || !acceptWrite(res)) return
+    if (!writeChecks(req, res)) return
     const result = cancelInboxItem(boardDir, requestId)
     if (result === "bad_id") return json(res, 400, { error: "invalid" })
     if (result === "not_found") return json(res, 404, { error: "not_found" })
@@ -871,11 +872,12 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         void handleWrite(req, res, path === "/api/chat").catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
-      const rejectedRetry = write ? /^\/api\/inbox\/rejected\/([^/]+)\/retry$/.exec(path) : null
-      const rejectedDrop = write ? /^\/api\/inbox\/rejected\/([^/]+)$/.exec(path) : null
-      const cancel = write ? /^\/api\/inbox\/([^/]+)$/.exec(path) : null
-      if (write && method === "POST" && rejectedRetry) {
-        if (!writeChecks(req, res) || !acceptWrite(res)) return
+      const rejectedRetry = /^\/api\/inbox\/rejected\/([^/]+)\/retry$/.exec(path)
+      const rejectedDrop = /^\/api\/inbox\/rejected\/([^/]+)$/.exec(path)
+      const cancel = /^\/api\/inbox\/([^/]+)$/.exec(path)
+      const openWrite = () => writeChecks(req, res) ? (write ? acceptWrite(res) : (fail(405, { Allow: "GET, HEAD" }), false)) : false
+      if (method === "POST" && rejectedRetry) {
+        if (!openWrite()) return
         let id = rejectedRetry[1]!
         try { id = decodeURIComponent(id) } catch { return json(res, 400, { error: "invalid" }) }
         const result = retryRejected(boardDir, id)
@@ -884,8 +886,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if (result.status === "invalid") return json(res, 409, { error: "invalid" })
         return json(res, 400, { error: "invalid" })
       }
-      if (write && method === "DELETE" && rejectedDrop) {
-        if (!writeChecks(req, res) || !acceptWrite(res)) return
+      if (method === "DELETE" && rejectedDrop) {
+        if (!openWrite()) return
         let id = rejectedDrop[1]!
         try { id = decodeURIComponent(id) } catch { return json(res, 400, { error: "invalid" }) }
         const result = dismissRejected(boardDir, id)
@@ -893,7 +895,8 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if (result === "not_found") return json(res, 404, { error: "not_found" })
         return json(res, 200, { dismissed: true })
       }
-      if (write && method === "DELETE" && cancel) {
+      if (method === "DELETE" && cancel) {
+        if (!openWrite()) return
         handleCancel(req, res, cancel[1]!)
         return
       }
@@ -917,10 +920,10 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       if (serveLegacy(res, path, pageAssets, send)) return
       if (path === "/favicon.ico") return empty(res, 204); if (serveExpo(req, res, path)) return
       const auth = authenticateRequest(req, res, { webToken: token, root, stateDir: options.stateDir, json, empty }); if (!auth) return
-      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite && auth.kind === "web", decide: canDecide({ auth, write, remoteInvalid, canWrite, secureTransport: isSecureDecisionTransport(req, config.remote.hosts, boundPort, host), allowHttpDecisions: config.remote.allow_http_decisions }), httpDecisions: !remoteInvalid && config.remote.allow_http_decisions, remoteHosts: config.remote.hosts, identity: (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), pairingReady: !checkSandbox() }))
+      if (path === "/api/instance") return json(res, 200, instancePayload({ root, version: options.version, write: canWrite && auth.kind === "web", decide: canDecide({ auth, write, remoteInvalid, canWrite, secureTransport: isSecureDecisionTransport(req, config.remote.hosts, boundPort, host, proxyToken), allowHttpDecisions: config.remote.allow_http_decisions }), httpDecisions: !remoteInvalid && config.remote.allow_http_decisions, remoteHosts: config.remote.hosts, identity: (identity ?? (() => { try { return (identity = loadInstanceIdentity(root, { stateDir: options.stateDir })) } catch (error) { if (!(error instanceof Error) || !/not registered/.test(error.message)) throw error; return { id: "unavailable", fingerprint: "0".repeat(64) } } })()), pairingReady: !checkSandbox() }))
       const preview = /^\/api\/attachment\/([^/]+)\/preview$/.exec(path)
       if (preview) {
-        void servePreview(req, res, boardDir, preview[1]!, undefined, { readOnly: !localReq || config.remote.hosts.length > 0 || remoteInvalid, allowWrite: () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return localReq && !remoteInvalid && config.remote.hosts.length === 0 } }).catch(() => { if (!res.headersSent) empty(res, 500) })
+        void servePreview(req, res, boardDir, preview[1]!, undefined, { readOnly: !localReq || config.remote.hosts.length > 0 || remoteInvalid || auth.kind !== "web", allowWrite: () => { refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload()); return auth.kind === "web" && localReq && !remoteInvalid && config.remote.hosts.length === 0 } }).catch(() => { if (!res.headersSent) empty(res, 500) })
         return
       }
       if (path === "/api/attachments/storage") return json(res, 200, storagePayload(root, boardDir, canWrite && auth.kind === "web"))

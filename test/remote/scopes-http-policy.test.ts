@@ -1,9 +1,12 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { request } from "node:http"
 import type { IncomingMessage } from "node:http"
+import https from "node:https"
 import { join } from "node:path"
 import test from "node:test"
+import { putBytes } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { pendingHash } from "../../src/inbox.ts"
 import { Board, stepLabel } from "../../src/store.ts"
@@ -16,6 +19,7 @@ import { shellLeaseRegistry, tmpProject } from "../helpers.ts"
 const TMP = process.env.TMPDIR || "/tmp"
 const VERSION = "0.13.0-test"
 const TS_HOST = "mac.tail.ts.net"
+const PROXY = "test-proxy-secret"
 
 type Res = { status: number; headers: Record<string, string | string[] | undefined>; body: string }
 type Caps = { write: boolean; decide: boolean; http_decisions: boolean }
@@ -69,7 +73,7 @@ function seed(dir: string) {
   return { approve, reject, askId: task.id }
 }
 
-async function setup(remote?: string) {
+async function setup(remote?: string, opts: { write?: boolean; proxyToken?: string } = {}) {
   const p = tmpProject()
   const init = p.cli(["init"])
   assert.equal(init.code, 0, init.out)
@@ -79,7 +83,7 @@ async function setup(remote?: string) {
     writeFileSync(cfg, readFileSync(cfg, "utf8") + remote)
   }
   const stateDir = mkdtempSync(join(TMP, "openboard-s4-"))
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, registryParent: shellLeaseRegistry() })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: opts.write ?? true, version: VERSION, stateDir, proxyToken: opts.proxyToken, registryParent: shellLeaseRegistry() })
   return {
     dir: p.dir,
     cards,
@@ -116,8 +120,8 @@ function caps(res: Res): Caps {
   return (JSON.parse(res.body) as { capabilities: Caps }).capabilities
 }
 
-function transport(headers: Record<string, string>, socket: { encrypted?: boolean; remoteAddress?: string }) {
-  return isSecureDecisionTransport({ headers, socket } as IncomingMessage, [TS_HOST])
+function transport(headers: Record<string, string>, socket: { encrypted?: boolean; remoteAddress?: string }, proxyToken?: string) {
+  return isSecureDecisionTransport({ headers, socket } as IncomingMessage, [TS_HOST], 0, "127.0.0.1", proxyToken)
 }
 
 test("parseRemote accepts allow_http_decisions and rejects bad values and unknown keys", () => {
@@ -131,13 +135,17 @@ test("parseRemote accepts allow_http_decisions and rejects bad values and unknow
   assert.throws(() => parseRemote({ extra: true }), /remote\.extra/)
 })
 
-test("isSecureDecisionTransport trusts TLS and a single loopback Tailscale https hop", () => {
+test("isSecureDecisionTransport trusts TLS and a proxied loopback Tailscale https hop", () => {
+  const hop = { host: TS_HOST, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }
   assert.equal(transport({}, { encrypted: true, remoteAddress: "203.0.113.9" }), true)
-  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "https" }, { remoteAddress: "127.0.0.1" }), true)
-  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "https" }, { encrypted: false, remoteAddress: "203.0.113.9" }), false)
-  assert.equal(transport({ host: "127.0.0.1:9", "x-forwarded-proto": "https" }, { remoteAddress: "127.0.0.1" }), false)
-  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "http, https" }, { remoteAddress: "127.0.0.1" }), false)
-  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "https", forwarded: "proto=http" }, { remoteAddress: "127.0.0.1" }), false)
+  assert.equal(transport(hop, { remoteAddress: "127.0.0.1" }, PROXY), true)
+  assert.equal(transport(hop, { remoteAddress: "127.0.0.1" }), false)
+  assert.equal(transport({ ...hop, "x-openboard-proxy-token": "nope" }, { remoteAddress: "127.0.0.1" }, PROXY), false)
+  assert.equal(transport({ host: TS_HOST, forwarded: "proto=https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
+  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "https" }, { encrypted: false, remoteAddress: "203.0.113.9" }, PROXY), false)
+  assert.equal(transport({ host: "127.0.0.1:9", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
+  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "http, https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
+  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "https", forwarded: "proto=http", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
 })
 
 test("a read device token cannot write or decide and can revoke itself over plain HTTP", async () => {
@@ -170,7 +178,9 @@ test("a read device token cannot write or decide and can revoke itself over plai
     assertErr(await send(web.port, "DELETE", "/api/inbox/abc", dev.token, undefined, headers), "scope")
     const revoked = await send(web.port, "POST", "/api/devices/self/revoke", dev.token)
     assert.equal(revoked.status, 200)
-    assert.deepEqual(JSON.parse(revoked.body), { revoked: true })
+    const self = JSON.parse(revoked.body) as { revoked?: unknown; id?: unknown }
+    assert.equal(self.revoked, true)
+    assert.equal(typeof self.id, "string")
   } finally { await web.done() }
 })
 
@@ -210,16 +220,55 @@ test("a decide token over plain HTTP is read-only for decisions unless allow_htt
     assertErr(await send(web.port, "DELETE", "/api/inbox/abc", dev.token, undefined, headers), "scope")
     const revoked = await send(web.port, "POST", "/api/devices/self/revoke", dev.token)
     assert.equal(revoked.status, 200)
-    assert.deepEqual(JSON.parse(revoked.body), { revoked: true })
+    const self = JSON.parse(revoked.body) as { revoked?: unknown; id?: unknown }
+    assert.equal(self.revoked, true)
+    assert.equal(typeof self.id, "string")
   } finally { await web.done() }
 })
 
-test("a decide token can approve, reject, and answer over Tailscale HTTPS and nothing else", async () => {
-  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`]))
+function tlsCall(port: number, method: string, path: string, headers: Record<string, string>, body: string | undefined, cert: string): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = https.request({ hostname: "127.0.0.1", port, path, method, rejectUnauthorized: false, ca: readFileSync(cert), headers }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.end(body)
+  })
+}
+
+test("a decide token can approve, reject, and answer over a real TLS proxy and not via spoofed proto", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`]), { proxyToken: PROXY })
+  const work = mkdtempSync(join(TMP, "openboard-s4-tls-"))
+  const key = join(work, "key.pem")
+  const cert = join(work, "cert.pem")
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-keyout", key, "-out", cert, "-days", "1", "-nodes", "-subj", "/CN=localhost"], { stdio: "ignore" })
+  const proxy = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
+    const headers: Record<string, string | string[] | undefined> = { ...req.headers }
+    for (const name of Object.keys(headers)) {
+      if (name === "forwarded" || name.startsWith("x-forwarded-") || name === "x-openboard-proxy-token") delete headers[name]
+    }
+    headers.host = TS_HOST
+    headers["x-forwarded-proto"] = "https"
+    headers["x-forwarded-for"] = req.socket.remoteAddress ?? "127.0.0.1"
+    headers["x-openboard-proxy-token"] = PROXY
+    const up = request({ hostname: "127.0.0.1", port: web.port, path: req.url, method: req.method, headers }, (proxied) => {
+      res.writeHead(proxied.statusCode ?? 502, proxied.headers)
+      proxied.pipe(res)
+    })
+    up.on("error", () => { if (!res.headersSent) res.writeHead(502); res.end() })
+    req.pipe(up)
+  })
+  await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", () => resolve()))
+  const proxyPort = (proxy.address() as { port: number }).port
   try {
     const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
-    const headers = { Host: TS_HOST, "X-Forwarded-Proto": "https", Origin: `https://${TS_HOST}` }
-    const got = caps(await send(web.port, "GET", "/api/instance", dev.token, undefined, { Host: TS_HOST, "X-Forwarded-Proto": "https" }))
+    const via = (method: string, path: string, body?: unknown) => {
+      const raw = body === undefined ? undefined : JSON.stringify(body)
+      return tlsCall(proxyPort, method, path, { authorization: `Bearer ${dev.token}`, host: "evil.example", origin: `https://${TS_HOST}`, ...(raw ? { "content-type": "application/json" } : {}) }, raw, cert)
+    }
+    const got = caps(await via("GET", "/api/instance"))
     assert.equal(got.write, false)
     assert.equal(got.decide, true)
     assert.equal(got.http_decisions, false)
@@ -227,20 +276,19 @@ test("a decide token can approve, reject, and answer over Tailscale HTTPS and no
       { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen },
       { action: "reject", id: web.cards.reject.id, seen: web.cards.reject.seen, note: "no" },
       { action: "answer", id: web.cards.askId, text: "SQLite." },
-    ]) assertQueued(await send(web.port, "POST", "/api/action", dev.token, body, headers))
-    for (const body of [
-      { action: "file", kind: "task", title: "Nope" },
-      { action: "requeue", id: web.cards.askId, note: "later" },
-      { action: "choose", id: web.cards.askId, option: "a", hash: "ab" },
-    ]) assertErr(await send(web.port, "POST", "/api/action", dev.token, body, headers), "scope")
-    assertErr(await send(web.port, "PUT", "/api/settings", dev.token, { changes: [] }, headers), "scope")
-    assertErr(await send(web.port, "POST", "/api/chat", dev.token, { text: "hi" }, headers), "scope")
-    assertErr(await send(web.port, "PUT", "/api/attachment", dev.token, { id: web.cards.askId }, headers), "scope")
-    const spoofed = await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, { ...headers, "X-Forwarded-Proto": "http, https" })
-    assert.equal(spoofed.status, 403)
-    const evil = await send(web.port, "POST", "/api/action", dev.token, { action: "answer", id: web.cards.askId, text: "SQLite." }, { ...headers, Origin: "https://evil.example" })
-    assert.equal(evil.status, 403)
-  } finally { await web.done() }
+    ]) assertQueued(await via("POST", "/api/action", body))
+    assertErr(await via("POST", "/api/action", { action: "file", kind: "task", title: "Nope" }), "scope")
+    const spoof = { Host: TS_HOST, "X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.9" }
+    const approve = { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, approve, spoof), "http_read_only")
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, approve, { ...spoof, "X-OpenBoard-Proxy-Token": "nope" }), "http_read_only")
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, approve, { Host: TS_HOST, Forwarded: "proto=https", "X-Forwarded-For": "203.0.113.9", "X-OpenBoard-Proxy-Token": PROXY }), "http_read_only")
+    assert.equal(caps(await send(web.port, "GET", "/api/instance", dev.token, undefined, spoof)).decide, false)
+  } finally {
+    await new Promise<void>((resolve) => proxy.close(() => resolve()))
+    rmSync(work, { recursive: true, force: true })
+    await web.done()
+  }
 })
 
 test("allow_http_decisions lets a decide token decide on plain HTTP until config reload clears it", async () => {
@@ -262,6 +310,89 @@ test("allow_http_decisions lets a decide token decide on plain HTTP until config
     assertErr(await send(web.port, "POST", "/api/chat", dev.token, { text: "hi" }, headers), "scope")
     const cfg = join(web.dir, ".board", "config.yaml")
     writeFileSync(cfg, readFileSync(cfg, "utf8").replace("allow_http_decisions: true", "allow_http_decisions: false"))
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, headers), "http_read_only")
+  } finally { await web.done() }
+})
+
+function hold(port: number, path: string, headers: Record<string, string>, body: string) {
+  let done!: (value: Res) => void
+  let fail!: (error: unknown) => void
+  const result = new Promise<Res>((resolve, reject) => { done = resolve; fail = reject })
+  const payload = Buffer.from(body)
+  const req = request({ hostname: "127.0.0.1", port, path, method: "POST", headers: { "content-type": "application/json", "content-length": String(payload.length), ...headers } }, (res) => {
+    const chunks: Buffer[] = []
+    res.on("data", (chunk) => chunks.push(chunk))
+    res.on("end", () => done({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }))
+  })
+  req.on("error", fail)
+  req.flushHeaders()
+  return { result, finish: () => req.end(payload) }
+}
+
+test("removing a remote host rejects an in-flight plain HTTP decision", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`, "allow_http_decisions: true"]))
+  try {
+    const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    const body = JSON.stringify({ action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen })
+    const pending = hold(web.port, "/api/action", { host: TS_HOST, authorization: `Bearer ${dev.token}`, origin: `http://${TS_HOST}` }, body)
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    const cfg = join(web.dir, ".board", "config.yaml")
+    writeFileSync(cfg, readFileSync(cfg, "utf8").replace(/hosts:\n    - .+\n/, "hosts: []\n"))
+    pending.finish()
+    const res = await pending.result
+    assert.equal(res.status, 403)
+    assert.deepEqual(readdirSync(join(web.dir, ".board", "inbox")).filter((name) => name.endsWith(".json")), [])
+  } finally { await web.done() }
+})
+
+test("denied device actions do not consume the shared write quota", async () => {
+  const web = await setup()
+  try {
+    const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    const headers = { Origin: `http://127.0.0.1:${web.port}` }
+    for (let i = 0; i < 31; i++) {
+      assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "file", kind: "task", title: "Nope" }, headers), "scope")
+      assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, headers), "http_read_only")
+    }
+    const wrote = await send(web.port, "POST", "/api/chat", web.token, { text: "still open" }, headers)
+    assert.equal(wrote.status, 202)
+  } finally { await web.done() }
+})
+
+test("a device bearer cannot exchange a pair code or mutate a read-only inbox", async () => {
+  const web = await setup(undefined, { write: false })
+  try {
+    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "read" }, { stateDir: web.stateDir })
+    assertErr(await send(web.port, "POST", "/api/pair/exchange", dev.token, { code: "2222-2222", device_name: "Phone", platform: "ios" }), "scope")
+    assertErr(await send(web.port, "DELETE", "/api/inbox/abc", dev.token), "scope")
+  } finally { await web.done() }
+})
+
+test("a device preview stays read-only", async () => {
+  const web = await setup()
+  try {
+    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "read" }, { stateDir: web.stateDir })
+    const board = join(web.dir, ".board")
+    const heif = Buffer.alloc(16)
+    heif.write("ftyp", 4, "ascii")
+    heif.write("heic", 8, "ascii")
+    const blob = putBytes(board, heif)
+    rmSync(join(board, "cache"), { recursive: true, force: true })
+    const res = await send(web.port, "GET", `/api/attachment/${blob.sha256}/preview`, dev.token)
+    assert.equal(res.status, 404)
+    assert.equal(existsSync(join(board, "cache", "previews")), false)
+  } finally { await web.done() }
+})
+
+test("a malformed config.yaml cannot enable allow_http_decisions", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`, "allow_http_decisions: true"]))
+  try {
+    const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    const headers = { Host: TS_HOST, Origin: `http://${TS_HOST}` }
+    assert.equal(caps(await send(web.port, "GET", "/api/instance", dev.token, undefined, headers)).http_decisions, true)
+    const cfg = join(web.dir, ".board", "config.yaml")
+    writeFileSync(cfg, `${readFileSync(cfg, "utf8")}\nobservability: []\n`)
+    assert.equal(caps(await send(web.port, "GET", "/api/instance", dev.token, undefined, headers)).http_decisions, false)
     assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, headers), "http_read_only")
   } finally { await web.done() }
 })
