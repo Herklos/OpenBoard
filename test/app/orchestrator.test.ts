@@ -43,7 +43,7 @@ test("orchestrator removes floating Sent label, has error/retry/cancel UX and au
 test("accepted send clears sending so waiting owns timeout and Cancel aborts the inbox turn", () => {
   assert.match(orch, /postInFlight\.current = false/)
   assert.match(orch, /setSending\(false\)/)
-  assert.match(orch, /\/api\/inbox\/\$\{encodeURIComponent\(pendingId\)\}/)
+  assert.match(orch, /\/api\/inbox\/\$\{encodeURIComponent\(id\)\}/)
   assert.match(orch, /method:\s*"DELETE"/)
   assert.doesNotMatch(orch, /healthState === "offline"/)
 })
@@ -55,5 +55,18 @@ test("Cancel waits for a 2xx DELETE before unlocking Retry, and local timeout ca
   assert.match(cancelFn, /!res\.ok/)
   assert.ok(cancelFn.indexOf("setCancelledAfter") > cancelFn.indexOf("!res.ok") || cancelFn.indexOf("setCancelledAfter") > cancelFn.indexOf("res.ok"))
   assert.match(orch, /10 minutes/)
-  assert.match(orch, /turn\.is !== "failed"/)
+  assert.match(orch, /turn\.is !== "cancelling"/)
+})
+
+test("local timeout keeps the composer locked until cancel confirms, and Retry awaits cancel", () => {
+  assert.match(orch, /cancelPending/)
+  const model = readFileSync(new URL("../../apps/openboard/src/components/shell/orchestrator-model.ts", import.meta.url), "utf8")
+  assert.match(model, /cancelling/)
+  assert.match(model, /turn\.is === "cancelling"/)
+  const retryFn = orch.slice(orch.indexOf("const retry"), orch.indexOf("const cancelWait"))
+  assert.match(retryFn, /await/)
+  assert.match(retryFn, /cancelInbox/)
+  const timeoutFx = orch.slice(orch.indexOf("timedOutCancel"), orch.indexOf("if (!open || Platform.OS !== \"web\")"))
+  assert.match(timeoutFx, /!res\.ok/)
+  assert.match(timeoutFx, /cancelPending/)
 })

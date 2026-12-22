@@ -20,42 +20,40 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = useState("")
   const [offline, setOffline] = useState(false)
   const [sent, setSent] = useState("")
-  const [sending, setSending] = useState(false)
+  const [hold, setHold] = useState<"send" | "cancel" | "">("")
   const [openExtra, setOpenExtra] = useState(0)
   const [now, setNow] = useState(Date.now())
-  const load = () => {
-    getJson("/api/chat").then((body) => {
-      setChat(body as ChatPayload); setOffline(false); setSending(false)
-    }).catch(() => setOffline(true))
-  }
+  const load = () => getJson("/api/chat").then((body) => {
+    setChat(body as ChatPayload); setOffline(false); setHold("")
+  }).catch(() => setOffline(true))
+  const cancel = (id: string) => (setHold("cancel"), cancelQueued(id).then(load, () => (setSent("Failed"), setHold(""), Promise.reject())))
   useEffect(() => { load() }, [revision.value])
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 60_000)
-    return () => clearInterval(id)
-  }, [])
-  const raw = chat.messages ?? []
-  const proposals = chat.proposals ?? []
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(id) }, [])
+  const raw = chat.messages ?? [], proposals = chat.proposals ?? []
   const canWrite = chat.write !== false && writeMode.value
   const user = [...raw].reverse().find((m) => m.role === "user")
   const timedOut = !!user && replying(raw) && now - Date.parse(user.at) >= 600_000
-  const messages = timedOut ? [...raw, { role: "system" as const, text: "No reply after 10 minutes", at: user.at }] : raw
-  const waiting = sending || !timedOut && replying(raw)
-  const pending = turnPending(raw, proposals)
-  const limited = limitNotice(pending.length)
+  useEffect(() => { if (timedOut && user?.id && hold !== "cancel") void cancel(user.id) }, [timedOut, user?.id])
+  const messages = timedOut ? [...raw, { role: "system" as const, text: "No reply after 10 minutes", at: user!.at }] : raw
+  const waiting = !!hold || replying(raw), pending = turnPending(raw, proposals), limited = limitNotice(pending.length)
   const model = agents.value.roles?.find((r) => r.role === "primary")?.model
   const modelName = model?.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : ""
   const locked = !canWrite || waiting || offline
   const hint = !canWrite ? "" : offline ? "Offline" : waiting ? "Wait…" : "⌘Enter to send · ⌘J to close"
-  const post = (text: string, clear: boolean) => {
-    if (!text || !canWrite || waiting) return
-    setSending(true); setOffline(false)
+  const post = (text: string, clear: boolean, force = false) => {
+    if (!text || !canWrite || !force && waiting) return
+    setHold("send"); setOffline(false)
     void getJson("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }).then(() => {
-      setOffline(false); setSending(false); if (clear) setDraft(""); setSent("Sent"); load()
-    }).catch(() => { setOffline(true); setSent(""); setSending(false) })
+      setOffline(false); setHold(""); if (clear) setDraft(""); setSent("Sent"); load()
+    }).catch(() => { setOffline(true); setSent(""); setHold("") })
   }
   const send = () => post(draft.trim(), true)
-  const retry = () => { if (timedOut && user?.id) cancelQueued(user.id); post(user?.text?.trim() ?? "", false) }
-  const cancelWait = () => { if (user?.id) cancelQueued(user.id) }
+  const retry = () => {
+    const text = user?.text?.trim() ?? ""
+    if (!text || !canWrite) return
+    void (async () => { if (user?.id && replying(raw)) try { await cancel(user.id) } catch { return }; post(text, false, true) })()
+  }
+  const cancelWait = () => { if (user?.id && hold !== "cancel") void cancel(user.id) }
   const act = (proposal: ChatCard, reject: boolean) => {
     void postAction(reject ? { action: "proposal_reject", proposalId: proposal.id, via: "web" } : confirmBody(proposal)).then((res) => {
       if (res.status >= 400) { setSent(""); return }
@@ -93,7 +91,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
         ) : (
           <p key={`${message.at}${idx}`} class={message.role === "user" ? "bubble bubble-user" : "bubble bubble-assistant"}>{message.text}</p>
         ))}
-        {waiting ? (
+        {waiting && !timedOut ? (
           <p class="bubble bubble-assistant typing">
             <span class="typing-dots" aria-hidden><i /><i /><i /></span>Writing…
             <Button label="Cancel" onClick={cancelWait} />
@@ -102,8 +100,8 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
         {limited ? <div class="callout callout-warn" role="status">{LIMIT_TEXT}</div> : null}
         {proposals.map((proposal, index) => {
           const face = proposalCopy(proposal, now)
-          const collapsed = limited && pending.some((item) => item.id === proposal.id) && pending.findIndex((item) => item.id === proposal.id) > 0 && openExtra !== index
-          if (collapsed) {
+          const rank = pending.findIndex((item) => item.id === proposal.id)
+          if (limited && rank > 0 && openExtra !== index) {
             return (
               <button type="button" class="proposal-row" key={proposal.id} aria-expanded="false" onClick={() => setOpenExtra(index)}>
                 <span>{index + 1}</span><b>{proposal.title}</b><span class="pill pill-warn">Pending</span>
@@ -111,16 +109,14 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
               </button>
             )
           }
+          const live = proposal.state === "Pending" || proposal.state === "expired"
           return (
             <article class="proposal" key={proposal.id}>
               <header>
                 <span>Proposal {index + 1}</span>
-                <span class={`pill ${face.pill === "Confirmed" ? "pill-ok" : face.pill === "Refused" ? "pill-danger" : face.pill === "Queued" ? "pill-info" : face.pill === "Pending" || face.pill === "Expired" ? "pill-warn" : "pill-neutral"}`}>
-                  {face.pill === "Pending" || face.pill === "Expired" ? <Clock size={12} aria-hidden /> : face.pill === "Confirmed" ? <Check size={12} aria-hidden /> : face.pill === "Rejected" ? <X size={12} aria-hidden /> : null}
-                  {face.pill}
-                </span>
+                <span class={`pill pill-${face.pill === "Confirmed" ? "ok" : face.pill === "Refused" ? "danger" : face.pill === "Queued" ? "info" : face.pill === "Pending" || face.pill === "Expired" ? "warn" : "neutral"}`}>{face.pill}</span>
                 <span class="meta proposal-target">{targetLine(proposal)}</span>
-                {limited && pending.findIndex((item) => item.id === proposal.id) > 0 ? <button type="button" aria-label="Collapse" onClick={() => setOpenExtra(0)}><ChevronDown size={16} aria-hidden /></button> : null}
+                {limited && rank > 0 ? <button type="button" aria-label="Collapse" onClick={() => setOpenExtra(0)}><ChevronDown size={16} aria-hidden /></button> : null}
               </header>
               <h3>{proposal.title}</h3>
               <p class="changes">Exactly what changes</p>
@@ -128,9 +124,9 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
               {face.detail ? <p>{face.detail.replace(/ Open .+$/, "").replace(" Ask again", "")}</p> : null}
               {proposal.appliedId && face.pill === "Confirmed" ? <button type="button" onClick={() => { openId.value = proposal.appliedId!; panel.value = "" }}>Open {proposal.appliedId}</button> : null}
               {face.askAgain ? <button type="button" onClick={() => { setDraft(proposal.title); setSent("") }}>Ask again</button> : null}
-              {proposal.state === "Pending" || proposal.state === "expired" || (canWrite && (face.confirm || face.reject)) ? (
+              {live || canWrite && (face.confirm || face.reject) ? (
                 <div class="proposal-foot">
-                  {proposal.state === "Pending" || proposal.state === "expired" ? <p class="expiry"><Clock size={14} aria-hidden /> {proposal.state === "expired" ? "Expired" : expiresLabel(proposal.expiresAt, now)}</p> : null}
+                  {live ? <p class="expiry"><Clock size={14} aria-hidden /> {proposal.state === "expired" ? "Expired" : expiresLabel(proposal.expiresAt, now)}</p> : null}
                   {canWrite && (face.confirm || face.reject) ? (
                     <div class="actions">
                       {face.reject ? <Button label="Reject" onClick={() => act(proposal, true)} /> : null}

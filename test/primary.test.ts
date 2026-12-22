@@ -6,7 +6,7 @@ import { test } from "node:test"
 import { Primary, primaryErrorDetail } from "../src/primary.ts"
 import { ChatStore } from "../src/chat.ts"
 import { CHAT_TOOLS, OWNER_TOOLS, READ_TOOLS, TOOLS, runTool } from "../src/tools.ts"
-import { cancelInboxItem, deposit, drainInbox, pendingHash, waitingItems } from "../src/inbox.ts"
+import { cancelInboxItem, deposit, drainInbox, pendingHash, waitingItems, watchInbox } from "../src/inbox.ts"
 import { replying } from "../src/web/app/orchestrator-model.ts"
 import { tmp, tmpBoard, tmpProject } from "./helpers.ts"
 
@@ -422,6 +422,116 @@ test("cancelInboxItem settles an orphan chat turn when the inbox file is already
     assert.equal(replying(chat.read().messages), false)
     assert.match(chat.read().messages.at(-1)?.text ?? "", /Cancelled/)
   } finally { t.board.close() }
+})
+
+test("Primary times out or cancels a hung session create before prompt", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  let release!: () => void
+  const hung = new Promise<string>((resolve) => { release = () => resolve("late") })
+  const interrupted: string[] = []
+  let creating = false
+  const primary = new Primary({
+    available: () => true,
+    chat,
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    boardDir: t.dir,
+    turnTimeoutMs: 50,
+    storage: { get: async () => undefined, set: async () => {} },
+    client: {
+      create: async () => { creating = true; return hung },
+      get: async () => true,
+      prompt: async () => { throw new Error("prompt must not run") },
+      wait: async () => {},
+      interrupt: async (id) => { interrupted.push(id) },
+    },
+  })
+  try {
+    const id = "00000000000000d1"
+    const turning = primary.turn(id, "Hang in create")
+    const end = Date.now() + 2000
+    while (!creating && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(creating, true)
+    await assert.rejects(turning, (err: any) => err.code === "primary_failed" && /10 minutes/.test(err.message))
+    assert.equal(replying(chat.read().messages), false)
+  } finally { release(); t.board.close() }
+})
+
+test("cancelInboxItem aborts an active Primary turn via bound cancel", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  let release!: () => void
+  const hung = new Promise<void>((resolve) => { release = resolve })
+  const interrupted: string[] = []
+  let waiting = false
+  const primary = new Primary({
+    available: () => true,
+    chat,
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    boardDir: t.dir,
+    turnTimeoutMs: 5_000,
+    storage: { get: async () => undefined, set: async () => {} },
+    client: {
+      create: async () => "bound",
+      get: async () => true,
+      prompt: async () => {},
+      wait: async () => { waiting = true; return hung },
+      interrupt: async (id) => { interrupted.push(id); release() },
+    },
+  })
+  const watch = watchInbox({
+    boardDir: t.dir,
+    holding: () => true,
+    claim: async () => {},
+    board: () => t.board,
+    runner: () => undefined,
+    primary,
+  })
+  try {
+    const id = "00000000000000d2"
+    const turning = primary.turn(id, "Cancel via inbox")
+    const end = Date.now() + 2000
+    while (!waiting && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(waiting, true)
+    assert.equal(cancelInboxItem(t.dir, id), "cancelled")
+    await assert.rejects(turning, (err: any) => err.code === "cancelled")
+    assert.deepEqual(interrupted, ["bound"])
+  } finally { watch.close(); release(); t.board.close() }
+})
+
+test("after board_say a hung wait that outlives the timeout still succeeds", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  let release!: () => void
+  const hung = new Promise<void>((resolve) => { release = resolve })
+  const interrupted: string[] = []
+  let waiting = false
+  const primary = new Primary({
+    available: () => true,
+    chat,
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    boardDir: t.dir,
+    turnTimeoutMs: 80,
+    storage: { get: async () => undefined, set: async () => {} },
+    client: {
+      create: async () => "said-timeout",
+      get: async () => true,
+      prompt: async () => { chat.message("assistant", "Visible reply", new Date("2026-01-01T00:00:01.000Z")) },
+      wait: async () => { waiting = true; return hung },
+      interrupt: async (id) => { interrupted.push(id) },
+    },
+  })
+  try {
+    const id = "00000000000000d3"
+    const turning = primary.turn(id, "Reply then hang")
+    const end = Date.now() + 2000
+    while (!waiting && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
+    assert.equal(waiting, true)
+    await turning
+    assert.deepEqual(interrupted, [])
+    assert.equal(chat.read().messages.some((m) => m.role === "assistant" && m.text === "Visible reply"), true)
+    assert.equal(chat.read().messages.some((m) => m.role === "system"), false)
+  } finally { release(); t.board.close() }
 })
 
 test("a silent turn and a rejected wait are refused so Activity Problems can see them", async () => {

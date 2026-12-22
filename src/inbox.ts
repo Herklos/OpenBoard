@@ -365,10 +365,11 @@ function applyDecision(board: Board, item: InboxItem, decision: "approve" | "rej
 export type DrainHooks = {
   runner?: Runner
   deferChat?: boolean
-  primary?: Pick<Primary, "turn">
+  primary?: Pick<Primary, "turn" | "cancel">
   resolveProposal?: (id: string, state: "Applied" | "Refused", reason?: string) => void
   afterEffect?: () => void
 }
+let primaryCancel: ((id: string) => boolean) | undefined
 
 function applyRepeat(board: Board, args: Record<string, unknown>) {
   const id = args.id
@@ -683,6 +684,7 @@ export function watchInbox(opts: {
   let timer: NodeJS.Timeout | undefined
   let running = false
   let closed = false
+  if (opts.primary) primaryCancel = (id) => opts.primary!.cancel(id)
   const tick = () => {
     if (closed || running) return
     running = true
@@ -702,13 +704,7 @@ export function watchInbox(opts: {
   timer = setInterval(tick, opts.intervalMs ?? 2000)
   timer.unref?.()
   tick()
-  return {
-    close() {
-      closed = true
-      watcher?.close()
-      if (timer) clearInterval(timer)
-    },
-  }
+  return { close() { closed = true; watcher?.close(); if (timer) clearInterval(timer); if (opts.primary) primaryCancel = undefined } }
 }
 
 export const NO_SERVER = "queued in .board/inbox/ but not applied yet: no opencode server is running here, and OpenBoard runs inside opencode as a plugin, not as a standalone daemon.\nStart opencode here (opencode --standalone or opencode serve) to apply it."
@@ -950,6 +946,7 @@ export function cancelInboxItem(boardDir: string, requestId: string): "cancelled
   const dir = inboxDir(boardDir)
   let names: string[]
   try { names = readdirSync(dir) } catch { names = [] }
+  const abort = () => { try { primaryCancel?.(requestId) } catch {} }
   for (const name of names.filter((n) => NAME.test(n))) {
     const file = readNamed(dir, name)
     if (!file) continue
@@ -961,9 +958,10 @@ export function cancelInboxItem(boardDir: string, requestId: string): "cancelled
       if (item.action === "chat") try { settleExistingChat(boardDir, item.id, "Cancelled by you.") } catch {}
       if (item.action === "chat" || item.proposalId) place(dir, name, { ...item, error: { code: "cancelled", message: item.action === "chat" ? "Cancelled by you." : "Cancelled by the owner." } }, "rejected"); else rmSync(join(dir, name))
     } catch { return "not_found" }
+    abort()
     return "cancelled"
   }
-  try { return settleExistingChat(boardDir, requestId, "Cancelled by you.") ? "cancelled" : "not_found" } catch { return "not_found" }
+  try { if (!settleExistingChat(boardDir, requestId, "Cancelled by you.")) return "not_found"; abort(); return "cancelled" } catch { return "not_found" }
 }
 
 /** Cheap signature of inbox + done + rejected for change detection. */

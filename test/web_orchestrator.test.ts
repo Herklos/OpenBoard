@@ -199,10 +199,23 @@ export { agents, panel, writeMode } from "./src/web/app/data.ts"`,
 const ui = await import(outfile)
 
 const posts: { path: string; body: Record<string, unknown> }[] = []
+const deletes: { path: string }[] = []
 let chat: Record<string, unknown> = { session: "primary", messages: [], suggestions: [], proposals: [], write: true }
 let chatStatus = 200
+let deleteStatus = 200
 globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   const path = String(input)
+  if (init?.method === "DELETE") {
+    deletes.push({ path })
+    if (deleteStatus < 300 && path.startsWith("/api/inbox/")) {
+      const msgs = (chat.messages as { role: string; text: string; at: string; id?: string; pending?: boolean }[] | undefined) ?? []
+      if (msgs.length && !msgs.some((m) => m.role === "assistant" || m.role === "system")) {
+        const cleared = msgs.map((m) => m.role === "user" ? { ...m, pending: false } : m)
+        chat = { ...chat, messages: [...cleared, { role: "system", text: "Cancelled by you.", at: msgs.at(-1)!.at }] }
+      }
+    }
+    return new Response(deleteStatus < 300 ? JSON.stringify({ cancelled: true }) : "no", { status: deleteStatus })
+  }
   if (init?.body) posts.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> })
   if (chatStatus >= 500 || path === "/api/chat" && chatStatus >= 500) return new Response("no", { status: chatStatus })
   return new Response(JSON.stringify(path.startsWith("/api/chat") ? chat : { queued: "a", requestId: "b" }), { status: path === "/api/action" ? 202 : 200 })
@@ -351,9 +364,10 @@ test("orchestrator turn phases, timeout, composer state, and chatTurnState", () 
   assert.equal(cancelled.canSend, true)
 })
 
-test("drawer unlocks a pending turn past FAIL_AFTER_MS and shows the timeout", async () => {
+test("drawer timeout cancels server-side before unlock, and Retry awaits cancel", async () => {
   ui.writeMode.value = true
   chatStatus = 200
+  deleteStatus = 200
   const old = new Date(Date.now() - FAIL_AFTER_MS - 5_000).toISOString()
   chat = {
     session: "primary", write: true,
@@ -361,15 +375,44 @@ test("drawer unlocks a pending turn past FAIL_AFTER_MS and shows the timeout", a
     suggestions: [], proposals: [],
   }
   posts.length = 0
+  deletes.length = 0
   const root = mount()
   try {
-    await until(() => /No reply after 10 minutes/.test(root.textContent))
-    assert.match(root.textContent, /No reply after 10 minutes/)
+    await until(() => deletes.some((row) => row.path.includes("/api/inbox/00000000000000ff")))
+    assert.equal(deletes.some((row) => row.path.includes("/api/inbox/00000000000000ff")), true)
+    await until(() => /Cancelled by you|No reply after 10 minutes/.test(root.textContent) && /⌘Enter to send/.test(root.textContent))
+    assert.match(root.textContent, /Cancelled by you|No reply after 10 minutes/)
     assert.equal(root.textContent.includes("Writing…"), false)
+    assert.match(root.textContent, /⌘Enter to send/)
     const retry = root.querySelectorAll("button").find((node) => node.textContent === "Retry")
     assert.ok(retry, root.textContent.slice(0, 240))
-    assert.match(root.textContent, /⌘Enter to send/)
+    deletes.length = 0
+    posts.length = 0
+    chat = {
+      ...chat,
+      messages: [
+        { role: "user", text: "Stale waiting turn", at: old, id: "00000000000000ff", pending: false },
+        { role: "system", text: "Cancelled by you.", at: old },
+      ],
+    }
+    ui.render(null, root)
+    const again = mount()
+    try {
+      await until(() => /Retry/.test(again.textContent) && /⌘Enter to send/.test(again.textContent))
+      again.querySelectorAll("button").find((node) => node.textContent === "Retry")?.click()
+      await until(() => posts.some((row) => row.path === "/api/chat"))
+      assert.equal(posts.some((row) => row.path === "/api/chat" && row.body.text === "Stale waiting turn"), true)
+    } finally { ui.render(null, again) }
   } finally { ui.render(null, root) }
+})
+
+test("cancelQueued refuses non-2xx so Cancel surfaces failure", async () => {
+  const { cancelQueued } = await import("../src/web/app/data.ts")
+  deleteStatus = 500
+  deletes.length = 0
+  await assert.rejects(() => cancelQueued("00000000000000ee"))
+  assert.equal(deletes.some((row) => row.path.includes("/api/inbox/00000000000000ee")), true)
+  deleteStatus = 200
 })
 
 test("offline Retry resends a retained draft once connectivity returns", async () => {

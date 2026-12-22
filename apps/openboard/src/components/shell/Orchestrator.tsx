@@ -30,6 +30,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const [cancelledAfter, setCancelledAfter] = useState<number | null>(null)
   const [waitSince, setWaitSince] = useState<number | null>(null)
   const [notSentText, setNotSentText] = useState("")
+  const [cancelPending, setCancelPending] = useState(false)
   const loadRef = useRef<() => void>(() => {})
   const logRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
@@ -67,7 +68,13 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   if (sending) turn = { is: "sending" }
   else if (notSentText) turn = { is: "not_sent" }
   else if (cancelledAfter !== null && isReplying) turn = { is: "cancelled", after: cancelledAfter }
-  else if (isReplying) turn = tickTurn({ is: "waiting", since: Number.isFinite(since) ? since : now }, now)
+  else if (cancelPending && isReplying) turn = { is: "cancelling", since: Number.isFinite(since) ? since : now, reason: "No reply after 10 minutes" }
+  else if (isReplying) {
+    const ticked = tickTurn({ is: "waiting", since: Number.isFinite(since) ? since : now }, now)
+    turn = ticked.is === "failed" && /10 minutes/.test(ticked.reason)
+      ? { is: "cancelling", since: Number.isFinite(since) ? since : now, reason: ticked.reason }
+      : ticked
+  }
   else if (serverTurn.status === "failed") turn = { is: "failed", reason: serverTurn.error ?? "The primary turn failed.", details: "" }
 
   useEffect(() => {
@@ -80,7 +87,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
 
   useEffect(() => {
     if (!open) return
-    const ms = turn.is === "waiting" || turn.is === "slow" ? 1000 : 60_000
+    const ms = turn.is === "waiting" || turn.is === "slow" || turn.is === "cancelling" ? 1000 : 60_000
     const id = window.setInterval(() => setNow(Date.now()), ms)
     return () => window.clearInterval(id)
   }, [open, turn.is])
@@ -91,16 +98,22 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   }, [open, messages.length, chat.proposals?.length, turn.is, error])
 
   const pendingId = [...messages].reverse().find((m) => m.role === "user")?.id
+  const cancelInbox = (id: string) => fetch(`/api/inbox/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  })
   useEffect(() => {
-    if (!isReplying) timedOutCancel.current = false
-    if (!open || !token || !pendingId || turn.is !== "failed" || !isReplying || timedOutCancel.current) return
-    if (!/10 minutes/.test(turn.reason)) return
+    if (!isReplying) { timedOutCancel.current = false; setCancelPending(false) }
+    if (!open || !token || !pendingId || !isReplying || timedOutCancel.current) return
+    if (turn.is !== "cancelling" || !/10 minutes/.test(turn.reason)) return
     timedOutCancel.current = true
-    void fetch(`/api/inbox/${encodeURIComponent(pendingId)}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    }).then(() => loadRef.current()).catch(() => {})
-  }, [open, token, pendingId, turn.is, isReplying, turn.is === "failed" ? turn.reason : ""])
+    setCancelPending(true)
+    void cancelInbox(pendingId).then((res) => {
+      if (!res.ok) { setError(`Could not cancel (${res.status})`); setCancelPending(false); timedOutCancel.current = false; return }
+      setCancelPending(false)
+      loadRef.current()
+    }).catch(() => { setError("Could not cancel"); setCancelPending(false); timedOutCancel.current = false })
+  }, [open, token, pendingId, turn.is, isReplying, turn.is === "cancelling" ? turn.reason : ""])
 
   if (!open || Platform.OS !== "web") return null
   const proposals = chat.proposals ?? []
@@ -109,15 +122,15 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const limited = limitNotice(turnPending(messages, proposals).length)
   const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
   const composer = composerState({ draft, turn, health: "ready", canWrite, mac, showKeys: true })
-  const healthState = turn.is === "sending" || turn.is === "waiting" ? "busy" : turn.is === "slow" ? "slow" : turn.is === "failed" || turn.is === "not_sent" ? "failed" : "ready"
+  const healthState = turn.is === "sending" || turn.is === "waiting" || turn.is === "cancelling" ? "busy" : turn.is === "slow" ? "slow" : turn.is === "failed" || turn.is === "not_sent" ? "failed" : "ready"
   const lastUserText = notSentText || serverTurn.lastUserText || ""
 
   const ask = (text: string) => { setDraft(text); setSent(""); setError("") }
 
-  const sendText = (raw: string, clearDraft: boolean) => {
+  const sendText = (raw: string, clearDraft: boolean, force = false) => {
     const text = raw.trim()
-    if (!text || !canWrite || composer.locked) return
-    setSending(true); setError(""); setSent(""); setNotSentText(""); setCancelledAfter(null)
+    if (!text || !canWrite || !force && composer.locked) return
+    setSending(true); setError(""); setSent(""); setNotSentText(""); setCancelledAfter(null); setCancelPending(false)
     postInFlight.current = true
     sendGen.current = reqSeq.current + 1
     void fetch("/api/chat", {
@@ -136,20 +149,33 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   }
 
   const send = () => sendText(draft, true)
-  const retry = () => { if (lastUserText) sendText(lastUserText, false) }
+  const retry = () => {
+    if (!lastUserText) return
+    void (async () => {
+      if (pendingId && token && (isReplying || cancelPending)) {
+        setCancelPending(true)
+        try {
+          const res = await cancelInbox(pendingId)
+          if (!res.ok) { setError(`Could not cancel (${res.status})`); setCancelPending(false); return }
+        } catch { setError("Could not cancel"); setCancelPending(false); return }
+        setCancelPending(false)
+        loadRef.current()
+      }
+      sendText(lastUserText, false, true)
+    })()
+  }
   const cancelWait = () => {
-    const elapsedMs = turn.is === "waiting" || turn.is === "slow" ? now - turn.since : 0
-    if (!pendingId || !token) return
-    void fetch(`/api/inbox/${encodeURIComponent(pendingId)}`, {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${token}` },
-    }).then((res) => {
-      if (!res.ok) { setError(`Could not cancel (${res.status})`); return }
+    const elapsedMs = turn.is === "waiting" || turn.is === "slow" || turn.is === "cancelling" ? now - turn.since : 0
+    if (!pendingId || !token || cancelPending) return
+    setCancelPending(true)
+    void cancelInbox(pendingId).then((res) => {
+      if (!res.ok) { setError(`Could not cancel (${res.status})`); setCancelPending(false); return }
       setCancelledAfter(Math.max(0, elapsedMs))
       setSending(false)
+      setCancelPending(false)
       setError("")
       loadRef.current()
-    }).catch(() => { setError("Could not cancel") })
+    }).catch(() => { setError("Could not cancel"); setCancelPending(false) })
   }
 
   const act = (proposal: ChatCard, reject: boolean) => {
@@ -224,10 +250,10 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
               </div>
             </div>
           ) : null}
-          {turn.is === "failed" && messages.at(-1)?.role !== "system" ? (
+          {(turn.is === "cancelling" || turn.is === "failed" && messages.at(-1)?.role !== "system") ? (
             <div className="callout callout-danger orch-failed" role="alert">
               <p>{turn.reason}</p>
-              {canWrite && lastUserText ? (
+              {canWrite && lastUserText && turn.is === "failed" ? (
                 <div className="actions orch-card-actions">
                   <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>Retry</button>
                 </div>

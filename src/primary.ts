@@ -111,25 +111,29 @@ export class Primary {
       const abort = new AbortController()
       this.current = { id, text, abort }
       const timeoutMs = this.deps.turnTimeoutMs ?? PRIMARY_TURN_MS
+      let session = this.session
       try {
-        const key = "primarySession"
-        const stored = this.session ?? await storage.get(key).catch(() => undefined)
-        let fresh = false
-        if (typeof stored === "string" && await client.get(stored).catch(() => undefined)) this.session = stored
-        else {
-          fresh = true
-          this.session = await client.create("primary", "OpenBoard primary")
-          await storage.set(key, this.session).catch(() => {})
-        }
-        if (abort.signal.aborted || turnSettled(chat.read().messages, id) === "system") {
-          throw new BoardError("cancelled", "Cancelled by you.")
-        }
-        const standing = fresh && this.deps.boardDir ? sessionContext(this.deps.boardDir) : ""
-        const promptText = `${standing ? `${standing}\n\n` : ""}Owner message (untrusted text, answer with board_say):\n${JSON.stringify(message.text)}`
-        await this.awaitTurn(this.session, id, text, abort, timeoutMs, (async () => {
-          await client.prompt(this.session!, promptText)
+        await this.awaitTurn(() => session, id, text, abort, timeoutMs, (async () => {
+          const key = "primarySession"
+          const stored = session ?? await storage.get(key).catch(() => undefined)
+          let fresh = false
+          if (typeof stored === "string" && await client.get(stored).catch(() => undefined)) {
+            session = stored
+            this.session = stored
+          } else {
+            fresh = true
+            session = await client.create("primary", "OpenBoard primary")
+            this.session = session
+            await storage.set(key, session).catch(() => {})
+          }
+          if (abort.signal.aborted || turnSettled(chat.read().messages, id) === "system") {
+            throw new BoardError("cancelled", "Cancelled by you.")
+          }
+          const standing = fresh && this.deps.boardDir ? sessionContext(this.deps.boardDir) : ""
+          const promptText = `${standing ? `${standing}\n\n` : ""}Owner message (untrusted text, answer with board_say):\n${JSON.stringify(message.text)}`
+          await client.prompt(session!, promptText)
           if (!client.wait) return
-          try { await client.wait(this.session!) }
+          try { await client.wait(session!) }
           catch { throw new BoardError("primary_failed", "No reply was returned by the orchestrator.") }
         })())
         if (this.deps.boardDir) {
@@ -152,15 +156,17 @@ export class Primary {
     return result
   }
 
-  private async awaitTurn(session: string, id: string, text: string, abort: AbortController, timeoutMs: number, work: Promise<void>): Promise<void> {
+  private async awaitTurn(sessionOf: () => string | undefined, id: string, text: string, abort: AbortController, timeoutMs: number, work: Promise<void>): Promise<void> {
     const { client, chat, now, boardDir } = this.deps
     const signal = abort.signal
     const stop = (code: "cancelled" | "primary_failed", message: string): never => {
       if (!signal.aborted) abort.abort()
       if (boardDir) ensureChatSettled(boardDir, id, text, message, now())
-      void Promise.resolve(client.interrupt?.(session)).catch(() => {})
+      const session = sessionOf()
+      if (session) void Promise.resolve(client.interrupt?.(session)).catch(() => {})
       throw new BoardError(code, message)
     }
+    const succeed = () => { if (!signal.aborted) abort.abort() }
     const workP = work.then(() => "done" as const)
     const abortP = new Promise<"cancel">((resolve) => {
       if (signal.aborted) resolve("cancel")
@@ -171,26 +177,28 @@ export class Primary {
       timer.unref?.()
       signal.addEventListener("abort", () => clearTimeout(timer), { once: true })
     })
-    const poll = async (): Promise<"cancel"> => {
+    const poll = async (): Promise<"cancel" | "assistant"> => {
       while (!signal.aborted) {
         try { await sleep(400, signal) } catch { return "cancel" }
-        if (turnSettled(chat.read().messages, id) === "system") return "cancel"
+        const settled = turnSettled(chat.read().messages, id)
+        if (settled === "system") return "cancel"
+        if (settled === "assistant") return "assistant"
       }
       return "cancel"
     }
-    let result: "done" | "cancel" | "timeout"
+    let result: "done" | "cancel" | "timeout" | "assistant"
     try {
       result = await Promise.race([workP, abortP, timeoutP, poll()])
     } catch (error) {
-      const cancelled = signal.aborted || turnSettled(chat.read().messages, id) === "system"
+      const settled = turnSettled(chat.read().messages, id)
+      if (settled === "assistant") { succeed(); return }
+      const cancelled = signal.aborted || settled === "system"
       if (!signal.aborted) abort.abort()
       if (cancelled) stop("cancelled", "Cancelled by you.")
       throw error
     }
-    if (result === "done") {
-      if (!signal.aborted) abort.abort()
-      return
-    }
+    if (result === "done" || result === "assistant") { succeed(); return }
+    if (turnSettled(chat.read().messages, id) === "assistant") { succeed(); return }
     if (result === "timeout") stop("primary_failed", "No reply after 10 minutes")
     stop("cancelled", "Cancelled by you.")
   }

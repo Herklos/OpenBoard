@@ -88,6 +88,7 @@ export type TurnPhase =
   | { is: "queued" }
   | { is: "waiting"; since: number }
   | { is: "slow"; since: number }
+  | { is: "cancelling"; since: number; reason: string }
   | { is: "failed"; reason: string; details: string }
   | { is: "cancelled"; after: number }
 
@@ -104,7 +105,7 @@ export function tickTurn(turn: TurnPhase, now: number): TurnPhase {
 export type ComposerInput = { draft: string; turn: TurnPhase; health: AgentHealth; canWrite: boolean; mac: boolean; showKeys: boolean }
 
 export function composerState(c: ComposerInput): { locked: boolean; canSend: boolean; hint: string; counter: string | null } {
-  const busy = c.turn.is === "sending" || c.turn.is === "waiting" || c.turn.is === "slow"
+  const busy = c.turn.is === "sending" || c.turn.is === "waiting" || c.turn.is === "slow" || c.turn.is === "cancelling"
   const locked = !c.canWrite || busy || c.health === "offline" || c.health === "unavailable"
   const length = [...c.draft].length
   const mod = c.mac ? "⌘" : "Ctrl+"
