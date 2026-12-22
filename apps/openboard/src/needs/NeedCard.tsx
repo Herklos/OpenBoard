@@ -9,7 +9,7 @@ import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoos
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
-export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, instanceTag, instanceName, picked, busy, onPick, onOpen, onAction, onCancel, onNavigate }: {
+export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, instanceTag, instanceName, isActiveInstance = true, picked, busy, onPick, onOpen, onAction, onCancel, onNavigate }: {
   item: NeedItem
   queued: InboxItem | null
   writeMode: boolean
@@ -17,6 +17,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
   readOnlyReason?: ReadOnlyReason | null
   instanceTag?: string
   instanceName?: string
+  isActiveInstance?: boolean
   picked: boolean
   busy: boolean
   onPick: (id: string) => void
@@ -137,7 +138,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
                   : action.verb === "resume" ? buildRunnerResumePayload(item)
                   : buildChoosePayload(item, option ?? { id: action.option ?? "", label: action.label }, note)
                 void send(key, payload, action.needsNote, action.channel).then((ok) => {
-                  if (ok && action.verb === "approve") skipShellNeed(item.id)
+                  if (ok && action.verb === "approve" && isActiveInstance) skipShellNeed(item.id)
                 })
               }
               if (Platform.OS === "web") {

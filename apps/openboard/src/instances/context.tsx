@@ -61,6 +61,10 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const [addOpen, setAddOpen] = useState(false)
   const [retryTick, setRetryTick] = useState(0)
   const localVersionRef = useRef(APP_VERSION)
+  const registryRef = useRef(registry)
+  registryRef.current = registry
+  const bootTokenRef = useRef(boot.token)
+  bootTokenRef.current = boot.token
 
   useLayoutEffect(() => {
     const next = bootWebSession()
@@ -133,12 +137,13 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }, [registry])
 
   const clientFor = useCallback((id: string): ApiClient | null => {
-    const target = registry.items.find((i) => i.id === id)
+    const cur = registryRef.current
+    const target = cur.items.find((i) => i.id === id)
     if (!target) return null
-    if (target.kind === "local") return boot.token ? createLocalClient("", boot.token) : null
-    const tok = registry.tokens[id] ?? ""
+    if (target.kind === "local") return bootTokenRef.current ? createLocalClient("", bootTokenRef.current) : null
+    const tok = cur.tokens[id] ?? ""
     return tok ? createRemoteClient(target.baseUrl, tok) : null
-  }, [registry.items, registry.tokens, boot.token])
+  }, [])
 
   const reportInstanceOk = useCallback((id: string, info?: InstanceInfo | null) => {
     setRegistry((prev) => {
@@ -159,13 +164,18 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
 
   const reportInstanceError = useCallback((id: string, error: unknown) => {
     setRegistry((prev) => {
+      let changed = false
       let persist = false
       const items = prev.items.map((item) => {
         if (item.id !== id) return item
         const res = applyInstanceFailure(item, error, localVersionRef.current)
+        const n = res.next
+        if (n.status === item.status && n.misses === item.misses && n.error === item.error && n.scope === item.scope && n.allowHttpDecisions === item.allowHttpDecisions && n.ended === item.ended) return item
+        changed = true
         if (res.persist) persist = true
-        return res.next
+        return n
       })
+      if (!changed) return prev
       const next: InstanceRegistry = { ...prev, items }
       if (persist) saveRegistry(next)
       return next

@@ -10,11 +10,21 @@ import { InstanceNeedsBar } from "./InstanceNeedsBar"
 import { NeedCard } from "./NeedCard"
 import { RejectedSection } from "./RejectedSection"
 import { SettledSection } from "./SettledSection"
-import { buildInstanceChips, filterMergedNeeds, type MergedNeedEntry } from "./merged"
+import { buildInstanceChips, filterMergedNeeds, type MergedNeedEntry, type MergedRefusedEntry } from "./merged"
 import { buildApprovePayload, buildNeedFilters, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, oldestAgeSeconds, sectionLabel, type NeedSection } from "./model"
 import { useNeedsData, type NeedsData } from "./use-needs-data"
 
 const SECTIONS: NeedSection[] = ["stuck", "approval", "blocked", "question"]
+
+function groupRefusedByInstance(rows: MergedRefusedEntry[]): Array<[string, MergedRefusedEntry[]]> {
+  const byInstance = new Map<string, MergedRefusedEntry[]>()
+  for (const row of rows) {
+    const list = byInstance.get(row.instanceId) ?? []
+    list.push(row)
+    byInstance.set(row.instanceId, list)
+  }
+  return [...byInstance.entries()]
+}
 
 export function NeedsView() {
   const { theme } = useTheme()
@@ -156,6 +166,7 @@ export function NeedsView() {
                 entry={entry}
                 data={data}
                 showInstance
+                isActiveInstance={entry.instanceId === activeInstance.id}
                 picked={picked.includes(entry.key)}
                 onPick={toggle}
                 onOpen={openEntryCard}
@@ -176,6 +187,7 @@ export function NeedsView() {
                   entry={entry}
                   data={data}
                   showInstance={false}
+                  isActiveInstance={entry.instanceId === activeInstance.id}
                   picked={picked.includes(entry.key)}
                   onPick={toggle}
                   onOpen={openEntryCard}
@@ -209,25 +221,17 @@ export function NeedsView() {
             onAction={(key, body) => data.runAction(entry.instanceId, key, body)}
           />
         )) : null}
-        {scopedRefused.length > 0 ? (() => {
-          const byInstance = new Map<string, typeof scopedRefused>()
-          for (const row of scopedRefused) {
-            const list = byInstance.get(row.instanceId) ?? []
-            list.push(row)
-            byInstance.set(row.instanceId, list)
-          }
-          return [...byInstance.entries()].map(([instId, rows]) => (
-            <RejectedSection
-              key={`refused-${instId}`}
-              items={rows.map((r) => r.item)}
-              writeMode={rows[0]!.writeMode}
-              busy={!!data.busyKey}
-              onOpen={(id) => openInstanceCard(instId, id)}
-              onRetry={(id) => { void data.retryRejected(instId, id) }}
-              onDismiss={(id) => { void data.dismissRejected(instId, id) }}
-            />
-          ))
-        })() : null}
+        {groupRefusedByInstance(scopedRefused).map(([instId, rows]) => (
+          <RejectedSection
+            key={`refused-${instId}`}
+            items={rows.map((r) => r.item)}
+            writeMode={rows[0]!.writeMode}
+            busy={!!data.busyKey}
+            onOpen={(id) => openInstanceCard(instId, id)}
+            onRetry={(id) => { void data.retryRejected(instId, id) }}
+            onDismiss={(id) => { void data.dismissRejected(instId, id) }}
+          />
+        ))}
         {!data.loading && !visible.length && !scopedRefused.length && !(showSettled && settledCount > 0) && !scopedSuggestions.length ? (
           <Card>
             <Text style={{ ...ink, fontWeight: "700" }}>Nothing waiting for you</Text>
@@ -240,10 +244,11 @@ export function NeedsView() {
   )
 }
 
-function NeedRow({ entry, data, showInstance, picked, onPick, onOpen, onNavigate }: {
+function NeedRow({ entry, data, showInstance, isActiveInstance, picked, onPick, onOpen, onNavigate }: {
   entry: MergedNeedEntry
   data: NeedsData
   showInstance: boolean
+  isActiveInstance: boolean
   picked: boolean
   onPick: (key: string) => void
   onOpen: (entry: MergedNeedEntry) => void
@@ -258,6 +263,7 @@ function NeedRow({ entry, data, showInstance, picked, onPick, onOpen, onNavigate
       readOnlyReason={entry.readOnlyReason}
       instanceTag={showInstance ? entry.instanceTag : undefined}
       instanceName={showInstance ? entry.instanceName : undefined}
+      isActiveInstance={isActiveInstance}
       picked={picked}
       busy={!!data.busyKey}
       onPick={() => onPick(entry.key)}

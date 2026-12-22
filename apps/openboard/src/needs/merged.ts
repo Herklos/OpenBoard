@@ -9,6 +9,7 @@ export type ReadOnlyReason =
   | "reconnecting"
   | "unreachable"
   | "version_mismatch"
+  | "connecting"
   | "local_read_only"
 
 export type InstanceNeedsSlice = {
@@ -90,6 +91,7 @@ const READ_ONLY_COPY: Record<ReadOnlyReason, string> = {
   reconnecting: "Reconnecting… may be out of date",
   unreachable: "Unreachable · may be out of date",
   version_mismatch: "Version mismatch · update OpenBoard to decide",
+  connecting: "Connecting…",
   local_read_only: "Read-only. Actions are unavailable.",
 }
 
@@ -108,6 +110,7 @@ export function resolveReadOnlyReason(instance: BoardInstance, writeMode: boolea
     if (instance.scope === "read") return "scope"
     if (!instance.https && !instance.allowHttpDecisions) return "http_read_only"
   }
+  if (instance.status === "connecting") return "connecting"
   if (instance.kind === "local" && !writeMode) return "local_read_only"
   return null
 }

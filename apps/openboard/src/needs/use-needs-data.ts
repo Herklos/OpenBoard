@@ -28,7 +28,7 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { instances, booted, clientFor, reportInstanceOk, reportInstanceError } = useInstances()
+  const { instances, booted, token, clientFor, reportInstanceOk, reportInstanceError } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -45,12 +45,13 @@ export function useNeedsData(): NeedsData {
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   const instanceSig = useMemo(
-    () => instances.map((i) => `${i.id}:${i.status}:${i.baseUrl}:${i.scope}:${i.allowHttpDecisions ? 1 : 0}`).join("|"),
+    () => instances.map((i) => `${i.id}:${i.baseUrl}:${i.ended ?? ""}:${i.scope}:${i.allowHttpDecisions ? 1 : 0}`).join("|"),
     [instances],
   )
 
   useEffect(() => {
     if (!booted) return
+    epochRef.current += 1
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -90,7 +91,7 @@ export function useNeedsData(): NeedsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [booted, clientFor, instanceSig, reportInstanceOk, reportInstanceError])
+  }, [booted, token, clientFor, instanceSig, reportInstanceOk, reportInstanceError])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {

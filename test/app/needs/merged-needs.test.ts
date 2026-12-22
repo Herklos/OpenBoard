@@ -106,6 +106,7 @@ test("resolveReadOnlyReason and describeReadOnlyReason distinguish http_read_onl
     ["reconnecting", false, "remote", "reconnecting", /Reconnecting.*out of date/i],
     ["unreachable", false, "remote", "unreachable", /Unreachable.*out of date/i],
     ["version_mismatch", false, "remote", "version_mismatch", /Version mismatch/i],
+    ["connecting", false, "remote", "connecting", /Connecting/i],
   ]
 
   for (const [status, writeMode, kind, expectedReason, expectedCopy] of cases) {

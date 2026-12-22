@@ -61,7 +61,7 @@ export function InstanceNeedsBar({
             backgroundColor: c.surface2,
           }}
         >
-          <Text style={{ color: selectedReason === "reconnecting" || selectedReason === "unreachable" ? c.warn : c.ink2, fontSize: ty.meta.fontSize }}>
+          <Text style={{ color: selectedReason === "reconnecting" || selectedReason === "unreachable" || selectedReason === "version_mismatch" ? c.warn : c.ink2, fontSize: ty.meta.fontSize }}>
             {selectedInstance.name}: {describeReadOnlyReason(selectedReason)}
           </Text>
         </View>
