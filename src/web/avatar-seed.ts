@@ -1,45 +1,70 @@
-// The one value behind a repo's agent avatars. Saved as `avatar_seed` in .board/config.yaml, so git carries it to every clone.
 import { createHash, randomBytes } from "node:crypto"
 import { spawnSync } from "node:child_process"
-import { lstatSync, realpathSync } from "node:fs"
+import { accessSync, chmodSync, constants, lstatSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, isAbsolute, join, relative } from "node:path"
+import { isMap, parseDocument } from "yaml"
 import { gitBin, gitEnv } from "../root.ts"
-import { readSettings, writeSettings } from "../settings.ts"
+import { withConfigLock, writeAtomic } from "../install.ts"
 
 export const AVATAR_SEED = /^v1-[0-9a-f]{16}$/
 export const parseAvatarSeed = (value: unknown): string | undefined => typeof value === "string" && AVATAR_SEED.test(value) ? value : undefined
 export const randomAvatarSeed = (): string => `v1-${randomBytes(8).toString("hex")}`
 
 const digest = (source: string) => `v1-${createHash("sha256").update(`openboard-avatar:${source}`).digest("hex").slice(0, 16)}`
-const git = (root: string, ...args: string[]) => {
-  const run = spawnSync(gitBin(), args, { cwd: root, encoding: "utf8", timeout: 2000, env: gitEnv() })
-  return run.status === 0 ? run.stdout.trim() : ""
+const gitRun = (root: string, ...args: string[]) => spawnSync(gitBin(), args, { cwd: root, encoding: "utf8", timeout: 2000, env: gitEnv() })
+const git = (root: string, ...args: string[]) => { const run = gitRun(root, ...args); return run.status === 0 ? run.stdout.trim() : "" }
+
+type CommitState = { kind: "commit"; sha: string } | { kind: "unborn" } | { kind: "unavailable" }
+
+function commitState(root: string): CommitState {
+  const shallow = gitRun(root, "rev-parse", "--is-shallow-repository")
+  if (shallow.status !== 0 || shallow.stdout.trim() !== "false") return { kind: "unavailable" }
+  const head = gitRun(root, "rev-parse", "--verify", "HEAD")
+  if (head.status !== 0) {
+    const sym = gitRun(root, "symbolic-ref", "--quiet", "HEAD")
+    return sym.status === 0 ? { kind: "unborn" } : { kind: "unavailable" }
+  }
+  const sha = git(root, "rev-list", "--max-parents=0", "HEAD").split("\n").filter(Boolean).sort()[0] ?? ""
+  return sha ? { kind: "commit", sha } : { kind: "unavailable" }
 }
 
-/** The first commit, which every full clone shares. A shallow clone cannot see it, so it returns nothing there. */
 function firstCommit(root: string): string {
-  if (git(root, "rev-parse", "--is-shallow-repository") !== "false") return ""
-  return git(root, "rev-list", "--max-parents=0", "HEAD").split("\n").filter(Boolean).sort()[0] ?? ""
+  const st = commitState(root)
+  return st.kind === "commit" ? st.sha : ""
 }
 
-/** What to show while nothing is saved, for example on a read-only page. Stable, never random. */
 export const fallbackAvatarSeed = (root: string): string => digest(firstCommit(root) || git(root, "config", "--get", "remote.origin.url") || basename(root))
 
-/** Called when a writable web server (`openboard web`, `openboard up`) starts. Never replaces a saved value and never blocks startup. */
+function safeBoardConfig(root: string): string | null {
+  const boardDir = join(root, ".board")
+  if (lstatSync(boardDir).isSymbolicLink()) return null
+  const realRoot = realpathSync(root), realBoard = realpathSync(boardDir)
+  const rel = relative(realRoot, realBoard)
+  if (isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) return null
+  const cfgPath = join(realBoard, "config.yaml")
+  const st = lstatSync(cfgPath)
+  return !st.isSymbolicLink() && st.isFile() ? cfgPath : null
+}
+
 export function ensureAvatarSeed(root: string): string {
   try {
-    const settings = readSettings(root), saved = settings.values.avatar_seed
-    if (saved !== undefined && saved !== null || settings.readonly) return parseAvatarSeed(saved) ?? fallbackAvatarSeed(root)
-    const boardDir = join(root, ".board")
-    try {
-      const boardStat = lstatSync(boardDir)
-      if (boardStat.isSymbolicLink()) return fallbackAvatarSeed(root)
-      const rel = relative(realpathSync(root), realpathSync(boardDir))
-      if (isAbsolute(rel) || rel === ".." || rel.startsWith("../") || rel.startsWith("..\\")) return fallbackAvatarSeed(root)
-    } catch { /* missing */ }
-    try { if (lstatSync(join(boardDir, "config.yaml")).isSymbolicLink()) return fallbackAvatarSeed(root) } catch { return fallbackAvatarSeed(root) }
-    const commit = firstCommit(root), seed = commit ? digest(commit) : randomAvatarSeed()
-    writeSettings(root, { files: { [settings.path]: settings.version }, changes: [{ key: "avatar_seed", value: seed }] })
-    return seed
+    if (!safeBoardConfig(root)) return fallbackAvatarSeed(root)
+    return withConfigLock(root, () => {
+      const cfgPath = safeBoardConfig(root)
+      if (!cfgPath) return fallbackAvatarSeed(root)
+      const text = readFileSync(cfgPath, "utf8")
+      const doc = parseDocument(text)
+      if (doc.errors.length > 0 || (doc.contents !== null && !isMap(doc.contents))) return fallbackAvatarSeed(root)
+      if (doc.has("avatar_seed")) return parseAvatarSeed(doc.get("avatar_seed")) ?? fallbackAvatarSeed(root)
+      try { accessSync(cfgPath, constants.W_OK) } catch { return fallbackAvatarSeed(root) }
+      const st = commitState(root)
+      if (st.kind === "unavailable") return fallbackAvatarSeed(root)
+      const seed = st.kind === "commit" ? digest(st.sha) : randomAvatarSeed()
+      const mode = statSync(cfgPath).mode & 0o777
+      doc.set("avatar_seed", seed)
+      writeAtomic(cfgPath, doc.toString())
+      chmodSync(cfgPath, mode)
+      return seed
+    })
   } catch { return fallbackAvatarSeed(root) }
 }

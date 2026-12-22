@@ -78,6 +78,7 @@ export function applyAttach(board: Board, boardDir: string, id: string, files: A
 
 export function applyOwnedAttachment(board: Board, action: string, args: Record<string, unknown>): { id: string } {
   const id = typeof args.id === "string" ? args.id : ""
+  if (id && board.get(id).archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before changing attachments.")
   if (action === "detach") return applyDetach(board, id, typeof args.sha256 === "string" ? args.sha256 : "")
   return applyAttach(board, dirname(dirname(board.logPath)), id, parseFiles(args.files))
 }

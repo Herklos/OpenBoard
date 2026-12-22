@@ -1,6 +1,7 @@
 import { LIMITS, NOTE_ID, STAGES } from "./context.ts"
 export { applyBranchAction } from "./action/branch.ts"
 import { ruleChangeArgs } from "./rules.ts"
+import { archiveActionFrom } from "./archive/items.ts"
 import { suggestionActionFrom } from "./suggestions/action-parse.ts"
 import { parseViewName, parseViewQuery } from "./view-query.ts"
 import { canonicalDomain } from "./domain-alias.ts"
@@ -264,6 +265,8 @@ export function actionFrom(body: unknown): WebAction | { error: string; message?
     if (!id || !of) return { error: "invalid" }
     return { action, args: { id, of } }
   }
+  const archived = archiveActionFrom(action, raw)
+  if (archived) return archived
   const suggestion = suggestionActionFrom(action, raw)
   if (suggestion) return suggestion
   if (action === "runner_resume") {

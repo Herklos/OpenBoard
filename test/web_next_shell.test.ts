@@ -271,12 +271,17 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
     assert.equal(themeAfter.stored, "light")
     assert.equal(themeAfter.theme, "light")
     assert.equal(await browser.read(`document.querySelector("[data-slot='theme']")`), null)
-    await browser.read(`location.reload()`)
+    await browser.read(`window.__obReloadGuard = 1; location.reload(); true`)
     const keptAt = Date.now()
     let kept = ""
     while (Date.now() - keptAt < STATE_CEILING_MS) {
-      kept = String(await browser.read(`document.querySelector("[data-settings] [aria-label='Theme'] [aria-pressed='true']")?.textContent || ""`) ?? "")
-      if (kept === "Light") break
+      try {
+        const reloaded = await browser.read(`!window.__obReloadGuard`)
+        if (reloaded) {
+          kept = String(await browser.read(`document.querySelector("[data-settings] [aria-label='Theme'] [aria-pressed='true']")?.textContent || ""`) ?? "")
+          if (kept === "Light") break
+        }
+      } catch { /* reload in flight */ }
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(kept, "Light")

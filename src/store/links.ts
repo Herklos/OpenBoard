@@ -164,6 +164,7 @@ export function register(op: Ops) {
   op.decide = function fn_decide(self: Open, id: string, decision: "approve" | "reject", note?: string, choice = false): BoardRecord{
   op.sweep(self)
   const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before deciding.")
   if (!r.run.pending || (r.run.phase !== "awaiting_approval" && !(choice && r.run.phase === "held" && r.run.pending.reason)))
     throw new BoardError("not_awaiting_approval", `${id} is not waiting for a decision.`)
   if (decision === "reject") {
@@ -191,6 +192,7 @@ export function register(op: Ops) {
   op.requeue = function fn_requeue(self: Open, id: string, note?: string, pos?: number): BoardRecord{
   op.sweep(self)
   const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before requeuing.")
   const back = typeof pos === "number" && pos >= 0 && pos < r.flow.length && r.status !== "done" && r.status !== "cancelled" && r.run.phase !== "done" && r.run.phase !== "cancelled" && r.run.pos > pos
   const gate = r.run.phase === "awaiting_approval" && r.run.pending?.gate === true
   const ok = r.run.phase === "held" || (r.run.phase === "awaiting_approval" && !gate)
@@ -267,7 +269,7 @@ export function register(op: Ops) {
 }
   op.maybePause = function fn_maybePause(self: Open, series: BoardRecord): void{
   const repeat = series.repeat
-  if (!repeat || repeat.paused || series.status === "cancelled" || series.run.phase === "cancelled") return
+  if (!repeat || repeat.paused || series.archivedAt || series.status === "cancelled" || series.run.phase === "cancelled") return
   const limit = repeat.pause_after_failures ?? 3
   if (!failureStreak(op.seriesRuns(self, series.id), limit, op.resumedAt(self, series.id))) return
   op.commit(self, "repeat_set", { id: series.id, repeat: { ...repeat, paused: { reason: `paused after ${limit} failed runs`, ts: self.now().toISOString(), auto: true } } })
@@ -276,6 +278,10 @@ export function register(op: Ops) {
   const current = self.state.records.get(id)
   if (!current?.repeat) {
     if (manual) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
+    return
+  }
+  if (current.archivedAt) {
+    if (manual) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before running.")
     return
   }
   if (current.status === "cancelled" || current.run.phase === "cancelled") {
@@ -314,6 +320,7 @@ export function register(op: Ops) {
 /** Owner only. Replace the schedule. An existing pause stays until resume. */
   op.setRepeat = function fn_setRepeat(self: Open, id: string, value: unknown): BoardRecord{
   const record = op.rec(self, id)
+  if (record.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before editing repeat.")
   const next = op.checkedRepeat(self, value, record.kind, record.workflow)
   if (record.repeat?.paused) next.paused = record.repeat.paused
   op.commit(self, "repeat_set", { id, repeat: next })
@@ -321,12 +328,14 @@ export function register(op: Ops) {
 }
   op.pauseRepeat = function fn_pauseRepeat(self: Open, id: string): BoardRecord{
   const record = op.rec(self, id)
+  if (record.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before pausing repeat.")
   if (!record.repeat) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
   op.commit(self, "repeat_set", { id, repeat: { ...record.repeat, paused: { reason: "paused by the owner.", ts: self.now().toISOString() } } })
   return op.rec(self, id)
 }
   op.resumeRepeat = function fn_resumeRepeat(self: Open, id: string): BoardRecord{
   const record = op.rec(self, id)
+  if (record.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before resuming repeat.")
   if (!record.repeat) throw new BoardError("not_a_series", `${id} is not an ongoing record.`, "Set a repeat with openboard repeat set.")
   const { paused: _paused, ...rest } = record.repeat
   op.commit(self, "repeat_set", { id, repeat: rest })
@@ -343,10 +352,36 @@ export function register(op: Ops) {
   } finally { self.repeatsBusy = false }
 }
 
+  op.archive = function fn_archive(self: Open, id: string, note?: string): BoardRecord{
+  op.sweep(self)
+  const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("already_archived", `${id} is already archived.`)
+  if (r.run.phase === "leased" && r.run.lease && Date.parse(r.run.lease.expiresAt) > self.now().getTime())
+    throw new BoardError("card_leased", `${id} is currently leased by ${r.run.lease.role}.`, "Wait for the lease to end before archiving.")
+  const kept = decisionNote(note)
+  op.commit(self, "archived", { id, ...(kept ? { note: kept } : {}) })
+  return op.rec(self, id)
+}
+  op.unarchive = function fn_unarchive(self: Open, id: string, note?: string): BoardRecord{
+  const r = op.rec(self, id)
+  if (!r.archivedAt) throw new BoardError("not_archived", `${id} is not archived.`)
+  const kept = decisionNote(note)
+  op.commit(self, "unarchived", { id, ...(kept ? { note: kept } : {}) })
+  return op.rec(self, id)
+}
+  op.deleteRecord = function fn_deleteRecord(self: Open, id: string, note?: string): void{
+  op.sweep(self)
+  const r = op.rec(self, id)
+  if (r.run.phase === "leased" && r.run.lease && Date.parse(r.run.lease.expiresAt) > self.now().getTime())
+    throw new BoardError("card_leased", `${id} is currently leased by ${r.run.lease.role}.`, "Wait for the lease to end before deleting.")
+  const kept = decisionNote(note)
+  op.commit(self, "deleted", { id, ...(kept ? { note: kept } : {}) })
+}
 /** Owner only. A record that is not done becomes cancelled and is never claimed. */
   op.cancel = function fn_cancel(self: Open, id: string, note?: string): BoardRecord{
   op.sweep(self)
   const r = op.rec(self, id)
+  if (r.archivedAt) throw new BoardError("card_archived", `${id} is archived.`, "Restore it before cancelling.")
   if (r.status === "done" || r.run.phase === "done" || r.status === "cancelled" || r.run.phase === "cancelled")
     throw new BoardError("not_cancellable", r.run.phase === "cancelled" || r.status === "cancelled" ? `${id} is already cancelled.` : `${id} is done.`, "A done record stays done.")
   const kept = decisionNote(note)

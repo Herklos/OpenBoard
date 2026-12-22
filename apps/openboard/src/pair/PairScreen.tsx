@@ -70,21 +70,20 @@ export function PairScreen() {
       return
     }
     if (runIdRef.current !== runId) {
-      if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
+      if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).postRevokeSelf().catch(() => {})
       return
     }
     if (!res.ok) {
       setState({ at: "error", error: res.error })
       return
     }
-    try {
-      await addInstance(res.meta, res.token)
-    } catch {
-      void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
-      if (runIdRef.current === runId) setState({ at: "error", error: "storage_failed" })
+    const added = await addInstance(res.meta, res.token)
+    if (runIdRef.current !== runId) return
+    if (!added.ok) {
+      setState({ at: "error", error: "storage_failed" })
       return
     }
-    if (runIdRef.current === runId) setState({ at: "paired", board: res.meta.name })
+    setState({ at: "paired", board: res.meta.name })
   }
 
   return (

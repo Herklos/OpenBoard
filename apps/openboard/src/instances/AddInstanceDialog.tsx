@@ -4,7 +4,7 @@ import { createApiClient } from "@openboard/api"
 import { Button, Dialog } from "../components/ui"
 import { useTheme } from "../theme"
 import { useInstances } from "./context"
-import { executePairFlow } from "./pair-flow"
+import { executePairFlow, fetchPairIdentity } from "./pair-flow"
 import {
   CODE_LENGTH,
   PAIR_ERROR,
@@ -17,7 +17,6 @@ import {
   type PairStep,
 } from "./pairing"
 import { QrScanner, canScanQr } from "../pair/QrScanner"
-import { tagForName } from "./store"
 
 function currentPlatform(): "web" | "ios" | "android" {
   if (Platform.OS === "ios") return "ios"
@@ -33,51 +32,44 @@ export function AddInstanceDialog() {
   const [hostInput, setHostInput] = useState("")
   const [codeInput, setCodeInput] = useState("")
   const [step, setStep] = useState<PairStep>({ at: "enter" })
+  const [replaceError, setReplaceError] = useState<string | null>(null)
   const [scanning, setScanning] = useState(false)
   const runIdRef = useRef(0)
-  const pendingRef = useRef<{ host: string; token: string } | null>(null)
-  useEffect(() => {
-    pendingRef.current = step.at === "fingerprint" && step.pendingToken ? { host: step.link.host, token: step.pendingToken } : null
-  }, [step])
-  useEffect(() => () => {
-    runIdRef.current += 1
-    const p = pendingRef.current
-    if (p) {
-      pendingRef.current = null
-      const { baseUrl } = baseUrlForHost(p.host)
-      void createApiClient({ baseUrl, token: p.token }).revokeSelf().catch(() => {})
-    }
-  }, [])
+  const confirmingRunRef = useRef<number | null>(null)
+  useEffect(() => () => { runIdRef.current += 1 }, [])
 
   const platform = currentPlatform()
   const deviceName = platform === "ios" ? "OpenBoard iOS" : platform === "android" ? "OpenBoard Android" : "OpenBoard Web"
   const browserOrigin = platform === "web" && typeof window !== "undefined" ? window.location.origin : undefined
 
-  const revokePending = () => {
-    const p = pendingRef.current ?? (step.at === "fingerprint" && step.pendingToken ? { host: step.link.host, token: step.pendingToken } : null)
-    pendingRef.current = null
-    if (p) {
-      const { baseUrl } = baseUrlForHost(p.host)
-      void createApiClient({ baseUrl, token: p.token }).revokeSelf().catch(() => {})
-    }
-  }
   const reset = () => {
     runIdRef.current += 1
-    revokePending()
+    confirmingRunRef.current = null
     setScanning(false)
     setStep({ at: "enter" })
+    setReplaceError(null)
     setLinkInput("")
     setHostInput("")
     setCodeInput("")
   }
   const close = () => { reset(); setAddOpen(false) }
 
+  const startPreview = async (link: PairLink) => {
+    const runId = ++runIdRef.current
+    setStep({ at: "pairing", link: { ...link, fingerprint: "" }, board: link.host })
+    const preview = await fetchPairIdentity(link.host)
+    if (runIdRef.current !== runId) return
+    if (!preview.ok) { setStep({ at: "enter", error: preview.error }); return }
+    if (preview.fingerprint !== link.fingerprint) { setStep({ at: "enter", error: "fingerprint_mismatch" }); return }
+    setStep({ at: "fingerprint", link, board: preview.name, https: preview.https, scope: "decide" })
+  }
+
   const onContinue = async () => {
+    setReplaceError(null)
     if (linkInput.trim()) {
       const link = parsePairLink(linkInput)
       if (!link) { setStep({ at: "enter", error: "not_a_link" }); return }
-      const { https } = baseUrlForHost(link.host)
-      setStep({ at: "fingerprint", link, board: link.host, https, scope: "decide" })
+      await startPreview(link)
       return
     }
     const host = hostInput.trim()
@@ -86,84 +78,52 @@ export function AddInstanceDialog() {
       setStep({ at: "enter", error: "invalid" })
       return
     }
-    const link: PairLink = { host, code, fingerprint: "" }
     const runId = ++runIdRef.current
-    setStep({ at: "pairing", link, board: host })
-    let res: Awaited<ReturnType<typeof executePairFlow>>
-    try {
-      res = await executePairFlow(link, { platform, deviceName, browserOrigin })
-    } catch {
-      if (runIdRef.current === runId) setStep({ at: "enter", error: "unreachable" })
-      return
-    }
-    if (runIdRef.current !== runId) {
-      if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
-      return
-    }
-    if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
-    pendingRef.current = { host: link.host, token: res.token }
+    const draftLink: PairLink = { host, code, fingerprint: "" }
+    setStep({ at: "pairing", link: draftLink, board: host })
+    const preview = await fetchPairIdentity(host)
+    if (runIdRef.current !== runId) return
+    if (!preview.ok) { setStep({ at: "enter", error: preview.error }); return }
     setStep({
       at: "fingerprint",
-      link: { ...link, fingerprint: res.meta.fingerprint ?? "" },
-      board: res.meta.name,
-      https: res.meta.https,
-      scope: res.meta.scope,
-      pendingToken: res.token,
-      instanceId: res.meta.id,
+      link: { host, code, fingerprint: preview.fingerprint },
+      board: preview.name,
+      https: preview.https,
+      scope: "decide",
     })
   }
 
   const onConfirm = async () => {
-    if (step.at !== "fingerprint") return
-    const { link, board, https, scope, pendingToken, instanceId } = step
-    if (pendingToken) {
-      pendingRef.current = null
-      const { baseUrl } = baseUrlForHost(link.host)
+    if (step.at !== "fingerprint" || confirmingRunRef.current !== null) return
+    const { link, board } = step
+    const runId = ++runIdRef.current
+    confirmingRunRef.current = runId
+    setReplaceError(null)
+    setStep({ at: "pairing", link, board })
+    try {
+      let res: Awaited<ReturnType<typeof executePairFlow>>
       try {
-        await addInstance({
-          id: instanceId || link.host,
-          name: board,
-          tag: tagForName(board),
-          kind: "remote",
-          baseUrl,
-          host: link.host,
-          https,
-          scope,
-          allowHttpDecisions: false,
-          version: "",
-          fingerprint: link.fingerprint,
-          misses: 0,
-        }, pendingToken)
+        res = await executePairFlow(link, { platform, deviceName, browserOrigin })
       } catch {
-        void createApiClient({ baseUrl, token: pendingToken }).revokeSelf().catch(() => {})
-        setStep({ at: "enter", error: "storage_failed" })
+        if (runIdRef.current === runId) setStep({ at: "enter", error: "unreachable" })
         return
       }
-      setStep({ at: "paired", board })
-      return
+      if (runIdRef.current !== runId) {
+        if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).postRevokeSelf().catch(() => {})
+        return
+      }
+      if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
+      const added = await addInstance(res.meta, res.token)
+      if (runIdRef.current !== runId) return
+      if (!added.ok) {
+        setReplaceError(added.error ?? "Could not save instance.")
+        setStep({ at: "enter" })
+        return
+      }
+      setStep({ at: "paired", board: res.meta.name })
+    } finally {
+      if (confirmingRunRef.current === runId) confirmingRunRef.current = null
     }
-    const runId = ++runIdRef.current
-    setStep({ at: "pairing", link, board })
-    let res: Awaited<ReturnType<typeof executePairFlow>>
-    try {
-      res = await executePairFlow(link, { platform, deviceName, browserOrigin })
-    } catch {
-      if (runIdRef.current === runId) setStep({ at: "enter", error: "unreachable" })
-      return
-    }
-    if (runIdRef.current !== runId) {
-      if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
-      return
-    }
-    if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
-    try {
-      await addInstance(res.meta, res.token)
-    } catch {
-      void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
-      if (runIdRef.current === runId) setStep({ at: "enter", error: "storage_failed" })
-      return
-    }
-    if (runIdRef.current === runId) setStep({ at: "paired", board: res.meta.name })
   }
 
   const err = step.at === "enter" && step.error ? PAIR_ERROR[step.error] : null
@@ -184,8 +144,7 @@ export function AddInstanceDialog() {
         <QrScanner
           onScanned={(link) => {
             setScanning(false)
-            const { https } = baseUrlForHost(link.host)
-            setStep({ at: "fingerprint", link, board: link.host, https, scope: "decide" })
+            void startPreview(link)
           }}
           onCancel={() => setScanning(false)}
         />
@@ -232,6 +191,7 @@ export function AddInstanceDialog() {
             />
           </View>
           {err ? <Text role="alert" testID="pair-error" style={{ color: colors.danger, fontSize: 13 }}>{err.copy}</Text> : null}
+          {!err && replaceError ? <Text role="alert" testID="pair-error" style={{ color: colors.danger, fontSize: 13 }}>{replaceError}</Text> : null}
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space[2] }}>
             <Button variant="ghost" onPress={close}>Cancel</Button>
             <Button testID="pair-continue" onPress={() => { void onContinue() }}>Continue</Button>
@@ -239,7 +199,7 @@ export function AddInstanceDialog() {
         </View>
       ) : null}
       {step.at === "pairing" ? (
-        <Text style={{ color: colors.ink2 }}>{`Pairing with ${step.board}…`}</Text>
+        <Text style={{ color: colors.ink2 }}>{step.link.fingerprint ? `Pairing with ${step.board}…` : `Checking ${step.board}…`}</Text>
       ) : null}
       {step.at === "fingerprint" ? (
         <View style={{ gap: space[3] }}>
@@ -249,7 +209,7 @@ export function AddInstanceDialog() {
           </Text>
           {!step.https ? <Text style={{ fontSize: 12, color: colors.warn }}>Plain HTTP connection: decisions will be read-only unless enabled on the board.</Text> : null}
           <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space[2] }}>
-            <Button variant="ghost" onPress={() => { revokePending(); setStep({ at: "enter" }) }}>Back</Button>
+            <Button variant="ghost" onPress={() => { setStep({ at: "enter" }) }}>Back</Button>
             <Button testID="pair-confirm" disabled={!showFingerprint(step.link.fingerprint)} onPress={() => { void onConfirm() }}>Confirm & pair</Button>
           </View>
         </View>

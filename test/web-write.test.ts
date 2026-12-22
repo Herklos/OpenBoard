@@ -436,7 +436,7 @@ test("chat and pulse use the authenticated web API and chat shares the write che
       { name: "engineering", state: "Needs you", waiting: 1 },
     ])
     const emptyChat = JSON.parse((await get("/api/chat")).body)
-    assert.deepEqual(emptyChat, { session: "primary", messages: [], proposals: [], suggestions: emptyChat.suggestions, write: true })
+    assert.deepEqual(emptyChat, { session: "primary", messages: [], proposals: [], suggestions: emptyChat.suggestions, turn: { status: "idle" }, write: true })
     assert.ok(Array.isArray(emptyChat.suggestions) && emptyChat.suggestions.length <= 3)
     for (const [headers, status] of [
       [{ authorization: "wrong" }, 401], [{ origin: "http://example.test" }, 403],

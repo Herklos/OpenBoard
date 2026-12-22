@@ -1,4 +1,4 @@
-export type ChatTurnMessage = { role: "user" | "assistant" | "system"; text: string; at: string; pending?: boolean }
+export type ChatTurnMessage = { id?: string; role: "user" | "assistant" | "system"; text: string; at: string; pending?: boolean }
 
 export type ChatCard = {
   id: string
@@ -61,16 +61,14 @@ export function expiresLabel(expiresAt: string, now: number): string {
 
 export function proposalCopy(proposal: ChatCard, now: number): { pill: string; detail: string; confirm: boolean; reject: boolean; askAgain: boolean; expiry: string } {
   const expiry = expiresLabel(proposal.expiresAt, now)
-  if (proposal.state === "Applied") {
-    const open = proposal.appliedId ? ` Open ${proposal.appliedId}` : ""
-    return { pill: "Confirmed", detail: `Confirmed by you.${open}`, confirm: false, reject: false, askAgain: false, expiry }
-  }
-  if (proposal.state === "Rejected") return { pill: "Rejected", detail: "Rejected by you. Nothing was written.", confirm: false, reject: false, askAgain: false, expiry }
-  if (proposal.state === "expired") return { pill: "Expired", detail: "Not applied: it expired after 24 h. Ask again", confirm: false, reject: false, askAgain: true, expiry }
-  if (proposal.state === "Stale") return { pill: "Out of date", detail: "Out of date: the card changed", confirm: false, reject: false, askAgain: false, expiry }
-  if (proposal.state === "Refused") return { pill: "Refused", detail: proposal.reason ?? "", confirm: false, reject: false, askAgain: false, expiry }
-  if (proposal.state === "Queued" || proposal.state === "Stalled") return { pill: "Queued", detail: "", confirm: false, reject: false, askAgain: false, expiry }
-  return { pill: "Pending", detail: "", confirm: true, reject: true, askAgain: false, expiry }
+  const face = (pill: string, detail: string, confirm = false, reject = false, askAgain = false) => ({ pill, detail, confirm, reject, askAgain, expiry })
+  if (proposal.state === "Applied") return face("Confirmed", `Confirmed by you.${proposal.appliedId ? ` Open ${proposal.appliedId}` : ""}`)
+  if (proposal.state === "Rejected") return face("Rejected", "Rejected by you. Nothing was written.")
+  if (proposal.state === "expired") return face("Expired", "Not applied: it expired after 24 h. Ask again", false, false, true)
+  if (proposal.state === "Stale") return face("Out of date", "Out of date: the card changed")
+  if (proposal.state === "Refused") return face("Refused", proposal.reason ?? "")
+  if (proposal.state === "Queued" || proposal.state === "Stalled") return face("Queued", "")
+  return face("Pending", "", true, true)
 }
 
 export function confirmBody(proposal: ChatCard): Record<string, unknown> {
@@ -80,3 +78,46 @@ export function confirmBody(proposal: ChatCard): Record<string, unknown> {
 export { readOnlyReason as READ_ONLY_REASON } from "../text.ts"
 export const LIMIT_TEXT = "Limit reached: 6 proposals this turn. Confirm or reject these before asking for more. The rest of the plan is in the reply text."
 export const OFFLINE_TEXT = "Board server offline: Your message was not sent. It stays in the box below."
+
+export type AgentHealth = "ready" | "busy" | "unavailable" | "offline"
+export type TurnPhase =
+  | { is: "idle" } | { is: "sending" } | { is: "not_sent" } | { is: "queued" }
+  | { is: "waiting"; since: number } | { is: "slow"; since: number }
+  | { is: "failed"; reason: string; details: string } | { is: "cancelled"; after: number }
+
+export const SLOW_AFTER_MS = 180_000
+export const FAIL_AFTER_MS = 600_000
+
+export function tickTurn(turn: TurnPhase, now: number): TurnPhase {
+  if (turn.is !== "waiting" && turn.is !== "slow") return turn
+  const ms = now - turn.since
+  if (ms >= FAIL_AFTER_MS) return { is: "failed", reason: "No reply after 10 minutes", details: `waited ${Math.round(ms / 1000)}s` }
+  return ms >= SLOW_AFTER_MS ? { is: "slow", since: turn.since } : { is: "waiting", since: turn.since }
+}
+
+export type ComposerInput = { draft: string; turn: TurnPhase; health: AgentHealth; canWrite: boolean; mac: boolean; showKeys: boolean }
+
+export function composerState(c: ComposerInput): { locked: boolean; canSend: boolean; hint: string; counter: string | null } {
+  const busy = c.turn.is === "sending" || c.turn.is === "waiting" || c.turn.is === "slow"
+  const locked = !c.canWrite || busy || c.health === "offline" || c.health === "unavailable"
+  const n = [...c.draft].length, mod = c.mac ? "⌘" : "Ctrl+"
+  const hint = !c.canWrite || !c.showKeys ? "" : c.health === "offline" ? "Reconnecting…" : c.health === "unavailable" ? "Start the agent to send a message" : busy ? "Waiting for reply…" : `${mod}Enter to send · ${mod}J to close`
+  return { locked, canSend: !locked && !!c.draft.trim() && n <= 2000, hint, counter: n >= 1800 ? `${n.toLocaleString("en-US")} of 2,000` : null }
+}
+
+export function elapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)} m ${String(s % 60).padStart(2, "0")} s`
+}
+
+export function chatTurnState(messages: ChatTurnMessage[]): { status: "idle" | "pending" | "failed"; error?: string; lastUserText?: string; since?: number } {
+  let i = -1
+  messages.forEach((m, n) => { if (m.role === "user") i = n })
+  if (i < 0) return { status: "idle" }
+  const user = messages[i]!, after = messages.slice(i + 1), since = Date.parse(user.at)
+  if (user.pending || !after.some((m) => m.role === "assistant" || m.role === "system"))
+    return { status: "pending", lastUserText: user.text, ...(Number.isFinite(since) ? { since } : {}) }
+  const sys = [...after].reverse().find((m) => m.role === "system")
+  if (sys && !after.some((m) => m.role === "assistant")) return { status: "failed", error: sys.text, lastUserText: user.text }
+  return { status: "idle", lastUserText: user.text }
+}

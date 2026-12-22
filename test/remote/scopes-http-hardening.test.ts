@@ -506,8 +506,8 @@ test("openboard web --socket serves Tailscale HTTPS decisions", async () => {
       const pairOut = execFileSync(process.execPath, [join(ROOT, "src/main.ts"), "pair", "--access", "decide", "--address", TS_HOST, "--json", "--no-wait"], {
         cwd: project.dir, env, encoding: "utf8",
       })
-      const started = JSON.parse(pairOut) as { code: string }
-      const exchanged = await viaTls(proxy.port, "POST", "/api/pair/exchange", "unused", { code: started.code, device_name: "Phone", platform: "ios" })
+      const started = JSON.parse(pairOut) as { code: string; fingerprint: string }
+      const exchanged = await viaTls(proxy.port, "POST", "/api/pair/exchange", "unused", { code: started.code, device_name: "Phone", platform: "ios", expected_fingerprint: started.fingerprint })
       assert.equal(exchanged.status, 200, exchanged.body)
       const bearer = (JSON.parse(exchanged.body) as { token?: string }).token
       assert.equal(typeof bearer, "string")

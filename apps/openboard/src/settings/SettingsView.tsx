@@ -10,6 +10,7 @@ import { useTheme, type SchemePreference } from "../theme"
 import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, storedDensity, writeWebPref } from "./model"
 import { RoutingCard } from "./RoutingCard"
 import { StorageCard } from "./StorageCard"
+import { DevicesCard } from "./devices"
 import { useSettingsData } from "./use-settings-data"
 
 const THEMES: SchemePreference[] = ["system", "light", "dark"]
@@ -129,6 +130,7 @@ export function SettingsView() {
             <FallbackSettings settingsVersion={settingsVersion ?? data.file?.version} />
           </View>
           <StorageCard storage={data.storage} onRefresh={data.refresh} />
+          <DevicesCard writeMode={data.writeMode} saving={saving} settingsVersion={settingsVersion ?? data.file?.version} onSave={saveChange} />
           <div className="card"><h2>Links</h2>{LINKS.map(([label, href]) => <a key={href} href={href} role="link" onClick={(e) => { e.preventDefault(); router.push(href) }}>{label}</a>)}</div>
         </ScrollView>
       </div>

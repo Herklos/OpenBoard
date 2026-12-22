@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { AccessibilityInfo, Animated, View } from "react-native"
+import { AccessibilityInfo, Animated, Platform, View } from "react-native"
 import { useTheme } from "../theme"
 import { AgentAvatar } from "./AgentAvatar"
 import { presenceTone, type Presence } from "./presence"
@@ -8,10 +8,22 @@ import { avatar, motion } from "./tokens"
 export function useReduceMotion(): boolean {
   const [reduced, setReduced] = useState(false)
   useEffect(() => {
+    if (Platform.OS === "web") {
+      if (typeof window === "undefined" || typeof window.matchMedia !== "function") return
+      const mq = window.matchMedia("(prefers-reduced-motion: reduce)")
+      setReduced(mq.matches)
+      const onChange = (e: MediaQueryListEvent) => setReduced(e.matches)
+      mq.addEventListener?.("change", onChange)
+      return () => { mq.removeEventListener?.("change", onChange) }
+    }
     let live = true
-    void AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (live) setReduced(value) })
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", setReduced)
-    return () => { live = false; sub.remove() }
+    if (typeof AccessibilityInfo?.isReduceMotionEnabled === "function") {
+      void AccessibilityInfo.isReduceMotionEnabled().then((value) => { if (live) setReduced(value) })
+    }
+    const sub = typeof AccessibilityInfo?.addEventListener === "function"
+      ? AccessibilityInfo.addEventListener("reduceMotionChanged", setReduced)
+      : null
+    return () => { live = false; sub?.remove?.() }
   }, [])
   return reduced
 }

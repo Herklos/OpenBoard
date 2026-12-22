@@ -3,7 +3,9 @@ import { Platform, ScrollView, Text, TextInput, View } from "react-native"
 import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, Pill } from "../components/ui"
 import { useShellMeta } from "../components/shell/shell-meta"
+import { useInstances } from "../instances/context"
 import { useTheme, useViewport } from "../theme"
+import { CardLifecycleActions } from "./archive/CardLifecycleActions"
 import { AttachmentList } from "./attachments"
 import { DecisionCalloutView, DecisionHoldView } from "./decision/chrome"
 import { decisionBadge } from "./decision/badge"
@@ -23,6 +25,8 @@ const failedReject = new Map<string, string>()
 export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | null; onClose: () => void; onOpen?: (id: string) => void }) { const { theme } = useTheme()
   const { detailMode } = useViewport()
   const { write } = useShellMeta()
+  const { active } = useInstances()
+  const rejectKey = cardId ? `${active.id}:${cardId}` : ""
   const detail = useCardDetail(cardId)
   const record = detail.record
   const c = theme.colors, f = theme.fonts, ty = theme.typography, sp = theme.space
@@ -34,7 +38,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const acceptance = record ? extractAcceptance(record) : []
   const files = record ? extractEvidenceFiles(record) : []
   const usage = record ? formatUsage(record) : ""
-  const actions = write && record ? resolveCardActions(record) : []
+  const actions = write && record && !record.archivedAt ? resolveCardActions(record) : []
   const history = record && Array.isArray(record.history) ? record.history as Record<string, unknown>[] : []
   const timeline = mergeTimelineEvents(detail.events, history)
   const parked = record?.parked && typeof record.parked === "object" ? record.parked as { reason?: string; attempts?: number; error?: string; last?: string } : null
@@ -48,27 +52,27 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
   useEffect(() => { setNoteFor("")
-    setNote(cardId ? failedReject.get(cardId) ?? "" : "")
-  }, [cardId])
-  useEffect(() => { if (actions.length === 0) { setNoteFor(""); setNote(cardId ? failedReject.get(cardId) ?? "" : "") } }, [actions.length, cardId])
+    setNote(rejectKey ? failedReject.get(rejectKey) ?? "" : "")
+  }, [rejectKey])
+  useEffect(() => { if (actions.length === 0) { setNoteFor(""); setNote(rejectKey ? failedReject.get(rejectKey) ?? "" : "") } }, [actions.length, rejectKey])
   useEffect(() => {
-    if (!cardId || !showing || gate.retry || gate.hold || badge === "Needs review" || !failedReject.has(cardId)) return
-    failedReject.delete(cardId)
+    if (!rejectKey || !showing || gate.retry || gate.hold || badge === "Needs review" || !failedReject.has(rejectKey)) return
+    failedReject.delete(rejectKey)
     setNote("")
-  }, [cardId, showing, gate.retry, gate.hold, badge])
+  }, [rejectKey, showing, gate.retry, gate.hold, badge])
   const openLinked = onOpen ?? (() => {})
   const noteTrim = note.trim()
   const run = (action: Act, asRetry = false) => { if (!cardId || detail.busy) return
     const key = keyOf(action)
-    const remembered = failedReject.get(cardId) ?? ""
+    const remembered = rejectKey ? failedReject.get(rejectKey) ?? "" : ""
     const stored = noteTrim || (asRetry && noteNeed(action) ? remembered : "")
     if (!asRetry && action.needsNote && noteFor !== key) { setNoteFor(key); return }
     if (noteNeed(action) && !stored) { setNoteFor(key); return }
-    if (noteNeed(action) && stored) failedReject.set(cardId, stored)
+    if (noteNeed(action) && stored && rejectKey) failedReject.set(rejectKey, stored)
     if (action.verb === "approve" || action.verb === "reject" || asRetry) gate.mark(action.verb === "reject" ? "reject" : "approve")
     void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(stored ? { note: stored } : {}) })).then((result) => {
       if (!result.ok || result.status !== 200) return
-      failedReject.delete(cardId)
+      if (rejectKey) failedReject.delete(rejectKey)
       setNoteFor(""); setNote("")
     })
   }
@@ -128,6 +132,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
               )}
             </View>
             <Text style={{ ...bold, fontSize: ty.drawer.fontSize, lineHeight: ty.drawer.lineHeight }}>{title}</Text>
+            <CardLifecycleActions cardId={id} title={title} archived={Boolean(record.archivedAt)} running={stage === "running" || record.phase === "leased"} write={write} busy={detail.busy !== null} onAction={async (act, body) => { const res = await detail.runAction({ action: act, id, ...body }); return res.ok }} onDeleted={onClose} />
             {summary ? <Text style={{ ...ink, fontSize: ty.body.fontSize }}>{summary}</Text> : null}
             {gate.callout ? (Platform.OS === "web" ? <DecisionCalloutView callout={gate.callout} /> : (
               <Card tone="warn" padding="compact">

@@ -155,9 +155,7 @@ function api(path: string, init?: RequestInit): Promise<unknown> {
 }
 
 export async function cancelQueued(requestId: string): Promise<void> {
-  const headers = new Headers()
-  if (token) headers.set("Authorization", `Bearer ${token}`)
-  await fetch(`/api/inbox/${encodeURIComponent(requestId)}`, { method: "DELETE", headers })
+  await getJson(`/api/inbox/${encodeURIComponent(requestId)}`, { method: "DELETE" })
   void refresh()
 }
 

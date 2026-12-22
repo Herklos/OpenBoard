@@ -400,7 +400,8 @@ test("local instance store defaults and error status mapping", () => {
   assert.equal(mapStatusFromError(new ApiError("revoked", false, "revoked", 401)), "revoked")
   assert.equal(mapStatusFromError(new ApiError("expired", false, "expired", 401)), "expired")
   assert.equal(mapStatusFromError(new ApiError("http_decisions_disabled", false, "http", 403)), "read_only_http")
-  assert.equal(mapStatusFromError(new ApiError("forbidden", false, "scope", 403)), "read_only_scope")
+  assert.equal(mapStatusFromError(new ApiError("scope", false, "scope", 403)), "read_only_scope")
+  assert.equal(mapStatusFromError(new ApiError("forbidden", false, "forbidden", 403)), "unreachable")
   assert.equal(mapStatusFromError(new ApiError("network", true, "offline")), "unreachable")
 
   const badge = statusBadge("connected")
