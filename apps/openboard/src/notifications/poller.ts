@@ -66,14 +66,24 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
     try {
       let lastPayload: NotificationsPayload | null = null
       let dispatchedInPoll = 0
-      let skipSeed = false
       for (let attempt = 0; attempt < 3; attempt++) {
         const requestedTier = options.getTier()
-        if ((!seeded && !skipSeed) || requestedTier === 0) {
+        if (!seeded || requestedTier === 0) {
+          const seeding = !seeded
           const payload = await options.client.getNotifications({ since: cursor, tier: 0, signal: controller.signal })
           if (stopped || controller.signal.aborted || payload.error) return null
-          if (options.getTier() > requestedTier) { skipSeed = true; continue }
-          seeded = true
+          const liveTier = options.getTier()
+          if (seeding) {
+            seeded = true
+            if (typeof payload.cursor === "number" && payload.cursor > cursor) remember(payload.cursor)
+            else if (cursor === 0) options.onCursorChange?.(0)
+            if (liveTier === requestedTier || liveTier === 0) {
+              await options.dispatcher.setBadgeCount?.(0)
+              return payload
+            }
+            continue
+          }
+          if (liveTier > requestedTier) continue
           if (typeof payload.cursor === "number" && payload.cursor > cursor) remember(payload.cursor)
           else if (cursor === 0) options.onCursorChange?.(0)
           await options.dispatcher.setBadgeCount?.(0)
@@ -105,7 +115,7 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
             batchSeen.add(clean.seq)
             if (clean.seq > scanned) scanned = clean.seq
             const liveTier = options.getTier()
-            if (liveTier === 0 || liveTier > requestedTier) { halted = true; break }
+            if (liveTier !== requestedTier) { halted = true; break }
             if (stopped || controller.signal.aborted) { halted = true; break }
             const event = buildLocalNotification(options.instanceId, board, clean, liveTier)
             if (!event) continue
@@ -116,12 +126,13 @@ export function createNotificationPoller(options: NotificationPollerOptions): No
               delivered = clean.seq
               remember(delivered)
             }
-            if (stopped || controller.signal.aborted || options.getTier() === 0 || options.getTier() > requestedTier) {
+            if (stopped || controller.signal.aborted || options.getTier() !== requestedTier) {
               halted = true
               break
             }
           }
           if (options.getTier() > requestedTier) { raised = true; break }
+          if (options.getTier() < requestedTier) halted = true
           const nextCursor = halted
             ? delivered
             : Math.max(scanned, typeof payload.cursor === "number" ? payload.cursor : scanned)

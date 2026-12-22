@@ -383,6 +383,109 @@ test("raising the tier during a poll discards that response cursor so a problem 
   assert.equal(persisted.includes(5) && persisted[0] !== 5, true)
 })
 
+test("raising the tier during a cold-start seed keeps that cursor and does not replay history", async () => {
+  let tier: 1 | 2 = 1
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const requests: string[] = []
+  const client = createApiClient({
+    baseUrl: "https://mac.tail.ts.net",
+    token: "obd_test",
+    fetch: async (input) => {
+      const url = new URL(String(input))
+      const since = url.searchParams.get("since")
+      const reqTier = url.searchParams.get("tier")
+      requests.push(`${since}:${reqTier}`)
+      if (requests.length === 1) {
+        tier = 2
+        await gate
+        return new Response(JSON.stringify(makePayload({
+          tier: 0,
+          cursor: 40,
+          counts: { needs_you: 1, problems: 1, total: 2 },
+          items: [
+            { seq: 8, ts: "2026-12-22T11:00:00Z", tier: 1, kind: "approval_needed", category: "needs_you" },
+            { seq: 9, ts: "2026-12-22T11:00:01Z", tier: 2, kind: "card_failed", category: "problem" },
+          ],
+        })), { status: 200, headers: { "content-type": "application/json" } })
+      }
+      const historical = since === "0"
+      return new Response(JSON.stringify(makePayload({
+        tier: 2,
+        cursor: historical ? 40 : 41,
+        counts: { needs_you: 1, problems: historical ? 1 : 0, total: historical ? 2 : 1 },
+        items: historical
+          ? [
+            { seq: 8, ts: "2026-12-22T11:00:00Z", tier: 1, kind: "approval_needed", category: "needs_you" },
+            { seq: 9, ts: "2026-12-22T11:00:01Z", tier: 2, kind: "card_failed", category: "problem" },
+          ]
+          : [{ seq: 41, ts: "2026-12-22T12:00:00Z", tier: 1, kind: "approval_needed", category: "needs_you" }],
+      })), { status: 200, headers: { "content-type": "application/json" } })
+    },
+  })
+  const sent: number[] = []
+  const poller = createNotificationPoller({
+    instanceId: "inst-seed-raise",
+    client,
+    getTier: () => tier,
+    dispatcher: { relayEnabled: false, dispatch: (event) => { sent.push(event.seq) } },
+    initialCursor: null,
+  })
+  const pending = poller.pollOnce()
+  for (let i = 0; i < 40 && requests.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 5))
+  release()
+  await pending
+  assert.deepEqual(requests, ["0:0", "40:2"])
+  assert.deepEqual(sent, [41])
+  assert.equal(poller.getCursor(), 41)
+})
+
+test("lowering the tier during a poll halts before a higher-tier item is scanned past", async () => {
+  let tier: 1 | 2 = 2
+  const requests: string[] = []
+  const items = [
+    { seq: 1, ts: "2026-12-22T12:00:00Z", tier: 1 as const, kind: "approval_needed" as const, category: "needs_you" as const },
+    { seq: 2, ts: "2026-12-22T12:00:01Z", tier: 2 as const, kind: "card_failed" as const, category: "problem" as const },
+    { seq: 3, ts: "2026-12-22T12:00:02Z", tier: 1 as const, kind: "question_open" as const, category: "needs_you" as const },
+  ]
+  const client = createApiClient({
+    baseUrl: "https://mac.tail.ts.net",
+    token: "obd_test",
+    fetch: async (input) => {
+      const url = new URL(String(input))
+      requests.push(`${url.searchParams.get("since")}:${url.searchParams.get("tier")}`)
+      return new Response(JSON.stringify(makePayload({
+        tier: 2,
+        cursor: 3,
+        counts: { needs_you: 2, problems: 1, total: 3 },
+        items,
+      })), { status: 200, headers: { "content-type": "application/json" } })
+    },
+  })
+  const sent: number[] = []
+  const poller = createNotificationPoller({
+    instanceId: "inst-tier-drop",
+    client,
+    getTier: () => tier,
+    dispatcher: {
+      relayEnabled: false,
+      dispatch: (event) => {
+        sent.push(event.seq)
+        if (event.seq === 1) tier = 1
+      },
+    },
+    initialCursor: 0,
+  })
+  await poller.pollOnce()
+  assert.deepEqual(sent, [1])
+  assert.equal(poller.getCursor(), 1)
+  tier = 2
+  await poller.pollOnce()
+  assert.deepEqual(requests[1], "1:2")
+  assert.deepEqual(sent, [1, 2, 3])
+  assert.equal(poller.getCursor(), 3)
+})
+
 test("native alerts queue across boards until the current one is dismissed", () => {
   const shown: string[] = []
   let dismiss = () => {}
