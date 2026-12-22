@@ -39,16 +39,8 @@ export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.p
   const home = env.HOME ?? "/nonexistent"
   const paths = [
     ...opencodeDirs(env), ...openboardProtectedDirs(env, false, undefined, registry),
-    join(home, ".ssh"),
-    join(home, ".gnupg"),
-    join(home, ".aws"),
-    join(home, ".config", "gh"),
-    join(home, ".config", "gcloud"),
-    join(home, ".kube"),
-    join(home, ".docker", "config.json"),
-    join(home, ".netrc"),
-    join(home, ".npmrc"),
-    join(home, ".pypirc"),
+    ...[".ssh", ".gnupg", ".aws", ".kube", ".netrc", ".npmrc", ".pypirc"].map((p) => join(home, p)),
+    join(home, ".config", "gh"), join(home, ".config", "gcloud"), join(home, ".docker", "config.json"),
   ]
   if (platform === "darwin") paths.push(join(home, "Library", "Keychains"))
   return paths
@@ -60,7 +52,7 @@ const expandHome = (path: string, env: NodeJS.ProcessEnv) =>
 export function readDenies(env: NodeJS.ProcessEnv, extra: string[] = [], allow: string[] = [], platform = process.platform, registry?: { strict?: boolean; parent?: string }): { active: string[]; removed: string[] } {
   const allowAbs = allow.map((p) => resolve(expandHome(p, env)))
   const mandatory = openboardProtectedDirs(env, false, undefined, registry)
-  const listed = [...new Set([...credentialReadPaths(env, platform), ...mandatory, ...extra.map((p) => resolve(expandHome(p, env)))])]
+  const listed = [...new Set([...credentialReadPaths(env, platform, registry), ...mandatory, ...extra.map((p) => resolve(expandHome(p, env)))])]
   const removed: string[] = []
   const active = listed.filter((path) => {
     if (mandatory.includes(path)) return true
@@ -120,7 +112,7 @@ export function seatbeltProfile(protectedPaths: string[], denyRead: string[] = [
 const stripOpencode = `eval $(env | sed -n "s/^\\(OPENCODE[A-Za-z0-9_]*\\)=.*/unset \\1;/p"); unset OPENBOARD_PROXY_TOKEN; `
 
 // SHELLOPTS and BASHOPTS are read-only in bash; OB_SB_* are read by the wrapper after the unset.
-export const ENV_ALLOW = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "PWD", "SHLVL", "HOSTNAME", "TERM", "COLORTERM", "NO_COLOR", "FORCE_COLOR", "LANG", "LANGUAGE", "LC_*", "TZ", "TMPDIR", "TMP", "TEMP", "EDITOR", "VISUAL", "PAGER", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CI", "SHELLOPTS", "BASHOPTS", "OB_SB_PROFILE", "OB_SB_ARGS", "GIT_AUTHOR_*", "GIT_COMMITTER_*", "NVM_DIR", "VOLTA_HOME", "CARGO_HOME", "RUSTUP_HOME", "GOPATH", "GOROOT", "HOMEBREW_PREFIX"]
+export const ENV_ALLOW = ["PATH", "HOME", "USER", "LOGNAME", "SHELL", "PWD", "SHLVL", "HOSTNAME", "TERM", "COLORTERM", "NO_COLOR", "FORCE_COLOR", "LANG", "LANGUAGE", "LC_*", "TZ", "TMPDIR", "TMP", "TEMP", "EDITOR", "VISUAL", "PAGER", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "CI", "SHELLOPTS", "BASHOPTS", "OB_SB_PROFILE", "OB_SB_ARGS", "OB_SB_ARGS_*", "GIT_AUTHOR_*", "GIT_COMMITTER_*", "NVM_DIR", "VOLTA_HOME", "CARGO_HOME", "RUSTUP_HOME", "GOPATH", "GOROOT", "HOMEBREW_PREFIX"]
 export const ENV_NAME = /^(?:[A-Za-z_][A-Za-z0-9_]*\*?|\*)$/
 
 function stripUnlisted(extra: string[] = []): string {
@@ -135,33 +127,41 @@ export function effectiveSandboxDirs(dirs: readonly string[], platform = process
 }
 
 function readMaskArgs(paths: string[]): string[] {
-  const args: string[] = []
+  const args: string[] = [], seen = new Set<string>()
   for (const path of paths) {
     if (!existsSync(path)) continue
-    let real = path
-    try { real = realpathSync(path) } catch { /* keep the path that exists */ }
-    let dir = false
-    try { dir = statSync(real).isDirectory() } catch { continue }
-    if (dir) args.push("--tmpfs", real)
-    else args.push("--ro-bind", "/dev/null", real)
+    let real = path; try { real = realpathSync(path) } catch { /* keep */ }
+    if (seen.has(real)) continue
+    let dir = false; try { dir = statSync(real).isDirectory() } catch { continue }
+    seen.add(real); args.push(...(dir ? ["--tmpfs", real] : ["--ro-bind", "/dev/null", real]))
   }
   return args
 }
 
 export const SB_PROFILE = "OB_SB_PROFILE"
 export const SB_ARGS = "OB_SB_ARGS"
+const SB_ARGS_CHUNK_BYTES = 65_536
+function packBwrapArgs(args: string[]): Record<string, string> {
+  const out: Record<string, string> = {}
+  let cur: string[] = [], bytes = 0, idx = 0
+  for (const a of args) {
+    const len = Buffer.byteLength(a); if (!len || len > SB_ARGS_CHUNK_BYTES) throw new Error("invalid bubblewrap argument size")
+    if (cur.length && bytes + len + 1 > SB_ARGS_CHUNK_BYTES) { out[idx ? `${SB_ARGS}_${idx}` : SB_ARGS] = cur.join("\n"); idx++; cur = [a]; bytes = len }
+    else { cur.push(a); bytes += len + (cur.length > 1 ? 1 : 0) }
+  }
+  out[idx ? `${SB_ARGS}_${idx}` : SB_ARGS] = cur.join("\n"); out[`${SB_ARGS}_N`] = String(idx + 1); out[`${SB_ARGS}_C`] = String(args.length); return out
+}
 
 export function bwrapArgs(protectedDirs: string[], denyRead: string[], opts: SandboxOptions = {}): string[] {
   const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
-  const binds = protectedDirs.filter((p) => existsSync(p) && !hidden.has(p) && !hidden.has((() => { try { return realpathSync(p) } catch { return p } })())).flatMap((p) => ["--ro-bind", p, p])
-  const args = ["--dev-bind", "/", "/", ...binds, ...readMaskArgs(denyRead), "--unshare-pid", ...(opts.network === "deny" ? ["--unshare-net"] : []), "--die-with-parent"]
+  const binds = [...new Set(protectedDirs)].filter((p) => existsSync(p) && !hidden.has(p) && !hidden.has((() => { try { return realpathSync(p) } catch { return p } })())).flatMap((p) => ["--ro-bind", p, p])
+  const args = ["--dev-bind", "/", "/", "--unshare-pid", ...(opts.network === "deny" ? ["--unshare-net"] : []), ...binds, ...readMaskArgs(denyRead), "--die-with-parent"]
   if (args.some((a) => a.includes("\n") || a.includes("\0"))) throw new Error("bubblewrap argument contains a newline")
   return args
 }
 
 export function sandboxEnv(protectedDirs: string[], platform = process.platform, denyRead: string[] = [], opts: SandboxOptions = {}): Record<string, string> {
-  if (platform === "darwin") return { [SB_PROFILE]: seatbeltProfile(protectedDirs, denyRead, opts) }
-  return { [SB_ARGS]: bwrapArgs(protectedDirs, denyRead, opts).join("\n") }
+  return platform === "darwin" ? { [SB_PROFILE]: seatbeltProfile(protectedDirs, denyRead, opts) } : packBwrapArgs(bwrapArgs(protectedDirs, denyRead, opts))
 }
 
 /**
@@ -184,7 +184,7 @@ export function worktreeSandboxEnv(principal: string, allowWrite: string[], prot
     const profile = seatbeltProfile(protectedDirs, denyRead, opts) + `(deny file-write*\n${deny})\n(allow file-write*\n${allow})\n` + (again ? `(deny file-write*\n${again})\n` : "")
     return { [SB_PROFILE]: profile }
   }
-  const args = ["--dev-bind", "/", "/", "--ro-bind", principal, principal]
+  const args = ["--dev-bind", "/", "/", "--unshare-pid", ...(opts.network === "deny" ? ["--unshare-net"] : []), "--ro-bind", principal, principal]
   if (worktreesDir && existsSync(worktreesDir) && !isLink(worktreesDir)) args.push("--ro-bind", worktreesDir, worktreesDir)
   for (const path of writable) if (existsSync(path) && !isLink(path)) args.push("--bind", path, path)
   const hidden = new Set(denyRead.filter((p) => existsSync(p)).map((p) => { try { return realpathSync(p) } catch { return p } }))
@@ -196,9 +196,9 @@ export function worktreeSandboxEnv(principal: string, allowWrite: string[], prot
     if ((real.startsWith(principal + sep) || real === principal) && !underAny(real, allowWrite)) continue
     args.push("--ro-bind", path, path)
   }
-  args.push(...readMaskArgs(denyRead), "--unshare-pid", ...(opts.network === "deny" ? ["--unshare-net"] : []), "--die-with-parent")
+  args.push(...readMaskArgs(denyRead), "--die-with-parent")
   if (args.some((a) => a.includes("\n") || a.includes("\0"))) throw new Error("bubblewrap argument contains a newline")
-  return { [SB_ARGS]: args.join("\n") }
+  return packBwrapArgs(args)
 }
 
 export function sandboxReadsCheck(active: string[], platform = process.platform): "ok" | "empty" | "incomplete" | "not verified" {
@@ -230,11 +230,11 @@ function sandboxReadsCheckUnchecked(active: string[], platform: string): "ok" | 
   return "not verified"
 }
 
+const stripSbArgs = `env >/dev/null || exit 126; __ob_u=$(env | sed -n "s/^\\(${SB_ARGS}[A-Za-z0-9_]*\\)=.*/unset \\1;/p") || exit 126; eval "$__ob_u" || exit 126; __ob_u=$(env | sed -n "/^${SB_ARGS}[A-Za-z0-9_]*=/p") || exit 126; [ -z "$__ob_u" ] || exit 126; unset __ob_u; `
 export function wrapShell(command: string, shell: string, protectedDirs: string[], platform = process.platform, _denyRead: string[] = [], opts: SandboxOptions = {}): string {
   const strip = stripOpencode + stripUnlisted(opts.env_allow)
-  if (platform === "darwin")
-    return `exec /bin/sh -c '${strip}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
-  return `exec /bin/sh -c '${strip}shell=$1; cmd=$2; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
+  if (platform === "darwin") return `exec /bin/sh -c '${strip}${stripSbArgs}exec /usr/bin/sandbox-exec -p "$${SB_PROFILE}" "$1" -c "$2"' sh ${q(shell)} ${q(command)}`
+  return `exec /bin/sh -c '${strip}shell=$1; cmd=$2; n=\${${SB_ARGS}_N:-}; c=\${${SB_ARGS}_C:-}; case "$n" in ""|*[!0-9]*|0*|?????*) exit 126;; esac; case "$c" in ""|*[!0-9]*|0*|????????*) exit 126;; esac; [ -n "\${${SB_ARGS}:-}" ] || exit 126; set -f; IFS=$(printf "\\nx"); IFS=\${IFS%x}; set -- $${SB_ARGS}; i=1; while [ "$i" -lt "$n" ]; do eval "[ -n \\"\\\${${SB_ARGS}_$i:-}\\" ] || exit 126; set -- \\"\\$@\\" \\$${SB_ARGS}_$i"; i=$((i+1)); done; [ "$i" -eq "$n" ] && [ "$#" -eq "$c" ] || exit 126; eval "last=\\\${$#}"; [ "$last" = "--die-with-parent" ] || exit 126; ${stripSbArgs}exec bwrap "$@" -- "$shell" -c "$cmd"' sh ${q(shell)} ${q(command)}`
 }
 
 const wild = (p: string) => {

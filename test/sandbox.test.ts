@@ -347,13 +347,14 @@ test("a sandboxed shell cannot read credential paths, and can still read the pro
     writeFileSync(join(dir, ".board", "visible.txt"), "board-visible")
     writeFileSync(join(dir, ".opencode", "visible.txt"), "opencode-visible")
     writeFileSync(join(home, "visible.txt"), "home-visible")
-    const paths = credentialReadPaths(env)
+    const reg = { parent: join(home, ".local/state/openboard/registry") }
+    const paths = credentialReadPaths(env, process.platform, reg).filter((p) => p === home || p.startsWith(home + "/"))
     for (const path of paths) {
       mkdirSync(join(path, ".."), { recursive: true })
       if (path.endsWith(".json") || path.endsWith("rc") || path.includes("config.json")) writeFileSync(path, marker)
       else { mkdirSync(path, { recursive: true }); writeFileSync(join(path, "secret.txt"), marker) }
     }
-    const denies = readDenies(env).active
+    const denies = readDenies(env, [], [], process.platform, reg).active
     const guarded = [join(dir, ".board"), join(dir, ".opencode")]
     const script = paths.map((p) => `echo PATH:${p}; cat ${JSON.stringify(p.endsWith(".json") || p.endsWith("rc") || p.includes("config.json") ? p : join(p, "secret.txt"))} 2>/dev/null || echo DENIED`).join("\n")
       + `\nls "${home}"\ncat .board/visible.txt\ncat .opencode/visible.txt\n`
@@ -499,4 +500,72 @@ test("sandboxStatus follows the configured network: off, on, or unavailable when
     else process.env.OPENBOARD_UNSAFE_NO_SANDBOX = prev
   }
   assert.equal(sandboxUsable("win32", { network: "deny" }), false)
+})
+
+test("linux sandbox chunks large OB_SB_ARGS past MAX_ARG_STRLEN without weakening protection", () => {
+  if (process.platform !== "linux" || !sandboxUsable()) return
+  const dir = mkdtempSync(join(tmpdir(), "ob-e2big-"))
+  try {
+    const masked: string[] = []
+    for (let i = 0; i < 2000; i++) {
+      const p = join(dir, `state-dir-${String(i).padStart(4, "0")}-${"x".repeat(32)}`)
+      mkdirSync(p)
+      masked.push(p)
+    }
+    const special = join(dir, "prot $HOME * tail")
+    const secretDir = join(dir, "secret $HOME tail")
+    mkdirSync(special)
+    mkdirSync(secretDir)
+    writeFileSync(join(secretDir, "token.txt"), "TOP_SECRET_E2BIG")
+    masked.push(secretDir)
+    for (const box of [sandboxEnv([special], "linux", masked), worktreeSandboxEnv(dir, [dir], [special], "linux", masked)]) {
+      assert.ok(Object.values(box).every((v) => Buffer.byteLength(v) <= 65536))
+      const totalBytes = Object.values(box).reduce((n, v) => n + Buffer.byteLength(v), 0)
+      assert.ok(totalBytes > 135_000, `expected >135KB args, got ${totalBytes}`)
+      const cmd = `cat '${join(secretDir, "token.txt")}' 2>/dev/null || echo MASKED; echo x > '${join(special, "w")}' || true; env | grep '^OB_SB_ARGS' || echo CLEAN`
+      const r = spawnSync("/bin/sh", ["-c", wrapShell(cmd, "/bin/sh", [special], "linux", masked)], {
+        encoding: "utf8",
+        env: { ...process.env, OB_SB_ARGS_99: "stale", ...box },
+      })
+      assert.equal(r.error, undefined)
+      assert.equal(r.status, 0, r.stderr)
+      assert.ok(!r.stdout.includes("TOP_SECRET_E2BIG"), r.stdout)
+      assert.match(r.stdout, /MASKED/)
+      assert.match(r.stdout, /CLEAN/)
+      assert.match(r.stderr, /Read-only file system/)
+      assert.equal(existsSync(join(special, "w")), false)
+      const broken = { ...box }
+      delete broken.OB_SB_ARGS_1
+      const fail = spawnSync("/bin/sh", ["-c", wrapShell("echo RAN", "/bin/sh", [special], "linux", masked)], {
+        encoding: "utf8",
+        env: { ...process.env, ...broken },
+      })
+      assert.notEqual(fail.status, 0)
+      assert.equal(fail.stdout, "")
+      for (const badEnv of [
+        { ...box, OB_SB_ARGS_N: "0" },
+        { ...box, OB_SB_ARGS_N: "01" },
+        { ...box, OB_SB_ARGS_N: "999999999999999999999999" },
+        { OB_SB_ARGS: box.OB_SB_ARGS!, OB_SB_ARGS_N: "1", OB_SB_ARGS_C: String(box.OB_SB_ARGS!.split("\n").length) },
+        { ...box, OB_SB_ARGS_C: String(Number(box.OB_SB_ARGS_C) - 1) },
+      ]) {
+        const bad = spawnSync("/bin/sh", ["-c", wrapShell("echo RAN", "/bin/sh", [special], "linux", masked)], {
+          encoding: "utf8",
+          env: { ...process.env, ...badEnv },
+        })
+        assert.notEqual(bad.status, 0)
+        assert.equal(bad.stdout, "")
+      }
+    }
+    const small = sandboxEnv([special], "linux")
+    const stale = spawnSync("/bin/sh", ["-c", wrapShell("env | grep '^OB_SB_ARGS' || printf ok", "/bin/sh", [special], "linux", [], { env_allow: ["*"] })], {
+      encoding: "utf8",
+      env: { ...process.env, OB_SB_ARGS_1: "--invalid-bwrap-flag", OB_SB_ARGS_2: "leak", OB_SB_ARGSFOO: "leak", ...small },
+    })
+    assert.equal(stale.status, 0, stale.stderr)
+    assert.equal(stale.stdout, "ok")
+    assert.match(wrapShell("true", "/bin/sh", [], "darwin", [], { env_allow: ["*"] }), /OB_SB_ARGS[A-Za-z0-9_]*/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })

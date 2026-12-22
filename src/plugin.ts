@@ -617,7 +617,7 @@ export default {
       if (sandbox === "unavailable" || (sandbox === "on" && sandboxStatus(sb) === "unavailable")) throw noSandbox()
       e.env.OPENBOARD_PROXY_TOKEN = undefined
       if (sandbox === "off") return
-      for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_")) e.env[k] = undefined // the server password
+      for (const k of Object.keys(e.env)) if (k === "OPENCODE" || k.startsWith("OPENCODE_") || k.startsWith("OB_SB_")) e.env[k] = undefined
       const command = e.command
       const sid = String(e.sessionID ?? "")
       const tree = locationRunner()?.directoryOf(sid) ?? (!isPrincipal ? locationDir : undefined)
