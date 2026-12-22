@@ -1,5 +1,6 @@
 import type { ServerResponse } from "node:http"
 import { loadInstanceIdentity } from "../instance.ts"
+import { handleDeviceRoute } from "../devices/http.ts"
 import { removeWebRuntime, startPairSocket, writeWebRuntime } from "../pair-http.ts"
 import type { PairingManager } from "../pairing.ts"
 import { pairingSandboxError } from "../plugin-sandbox.ts"
@@ -38,6 +39,7 @@ type BootInput = {
   identityOf: () => Identity | undefined
   rememberIdentity: (value: Identity) => void
   checkSandbox: () => string | undefined
+  onDeviceRevoke?: (deviceId: string) => void
 }
 
 function identityFor(input: BootInput): Identity {
@@ -89,7 +91,14 @@ export async function openPairSocket(input: BootInput): Promise<{ pairSock: Pair
         json: input.json,
         empty: input.empty,
       }
-    }, { root: input.root, stateDir: input.options.stateDir, runtimeId: input.pairing.ownerId, warn: input.options.warn })
+    }, {
+      root: input.root, stateDir: input.options.stateDir, runtimeId: input.pairing.ownerId, warn: input.options.warn,
+      onRoute: (method, path, req, res) => {
+        const ownerRevoke = method === "POST" && /^\/api\/devices\/[^/]+\/revoke$/.test(path) && path !== "/api/devices/self/revoke"
+        if (!((method === "GET" && path === "/api/devices") || ownerRevoke)) return false
+        return handleDeviceRoute(method, path, req, res, { root: input.root, stateDir: input.options.stateDir, webToken: input.pairing.adminToken, boundPort: input.actual, listenHost: input.host, localAdminSocket: true, json: input.json, empty: input.empty, onRevoke: input.onDeviceRevoke })
+      },
+    })
     pairSockError = pairSock.error
     input.pairing.setOwnerSocket(pairSock.socketPath)
   }

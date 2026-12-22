@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto"
 import type { IncomingMessage, ServerResponse } from "node:http"
 import { isLocalRequest } from "../host.ts"
+import { blockDeviceExchange } from "../policy/http.ts"
 import { LockHeld, PostRenameSyncError } from "../state.ts"
 import { listDevices, revokeDeviceById, revokeDeviceByToken } from "./store.ts"
 
@@ -17,6 +18,8 @@ export type DeviceRouteCtx = {
   listenHost: string
   json: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void
   empty: (res: ServerResponse, status: number, extra?: Record<string, string>) => void
+  onRevoke?: (deviceId: string) => void
+  localAdminSocket?: boolean
 }
 
 function sameToken(a: string, b: string): boolean {
@@ -36,20 +39,22 @@ function routeError(res: ServerResponse, ctx: DeviceRouteCtx, err: unknown): voi
 
 function localAdmin(req: IncomingMessage, res: ServerResponse, ctx: DeviceRouteCtx): boolean {
   if (tooManyHeaders(req)) { ctx.empty(res, 431, NO_STORE); return false }
-  const local = isLocalRequest(req.headers, ctx.boundPort, ctx.listenHost, req.socket?.remoteAddress)
-  if (!local || Object.keys(req.headers).some((name) => name.startsWith("proxy-"))) {
-    ctx.empty(res, 403, NO_STORE)
-    return false
-  }
-  const origin = req.headers.origin
-  if (origin !== undefined && (typeof origin !== "string" || origin !== `http://${req.headers.host}`)) {
-    ctx.empty(res, 403, NO_STORE)
-    return false
-  }
-  const site = req.headers["sec-fetch-site"]
-  if (site !== undefined && site !== "same-origin" && site !== "none") {
-    ctx.empty(res, 403, NO_STORE)
-    return false
+  if (!ctx.localAdminSocket) {
+    const local = isLocalRequest(req.headers, ctx.boundPort, ctx.listenHost, req.socket?.remoteAddress)
+    if (!local || Object.keys(req.headers).some((name) => name.startsWith("proxy-"))) {
+      ctx.empty(res, 403, NO_STORE)
+      return false
+    }
+    const origin = req.headers.origin
+    if (origin !== undefined && (typeof origin !== "string" || origin !== `http://${req.headers.host}`)) {
+      ctx.empty(res, 403, NO_STORE)
+      return false
+    }
+    const site = req.headers["sec-fetch-site"]
+    if (site !== undefined && site !== "same-origin" && site !== "none") {
+      ctx.empty(res, 403, NO_STORE)
+      return false
+    }
   }
   const header = typeof req.headers.authorization === "string" ? req.headers.authorization : ""
   if (!sameToken(header, `Bearer ${ctx.webToken}`)) { ctx.empty(res, 401, NO_STORE); return false }
@@ -127,6 +132,7 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
         if (result.status === "revoked") return ctx.json(res, 401, { error: "revoked" }, NO_STORE)
         if (result.status === "expired") return ctx.json(res, 401, { error: "expired" }, NO_STORE)
         ctx.json(res, 200, { revoked: true, id: result.id }, NO_STORE)
+        ctx.onRevoke?.(result.id)
       } catch (err) { routeError(res, ctx, err) }
     })()
     return true
@@ -134,6 +140,7 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
   const revoke = /^\/api\/devices\/([^/]+)\/revoke$/.exec(path)
   if (revoke) {
     if (method !== "POST") { ctx.empty(res, 405, { ...NO_STORE, Allow: "POST" }); return true }
+    if (blockDeviceExchange(req, res, ctx)) return true
     if (!localAdmin(req, res, ctx)) return true
     void (async () => {
       try {
@@ -144,6 +151,7 @@ export function handleDeviceRoute(method: string, path: string, req: IncomingMes
         const result = await revokeDeviceById(ctx.root, id, { stateDir: ctx.stateDir })
         if (result.status === "not_found") return ctx.json(res, 404, { error: "not_found" }, NO_STORE)
         ctx.json(res, 200, { revoked: true, device: result.device }, NO_STORE)
+        ctx.onRevoke?.(result.device.id)
       } catch (err) { routeError(res, ctx, err) }
     })()
     return true

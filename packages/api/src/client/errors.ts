@@ -3,7 +3,9 @@ export type ApiErrorKind =
   | "revoked"
   | "expired"
   | "forbidden"
+  | "http_read_only"
   | "http_decisions_disabled"
+  | "scope"
   | "not_found"
   | "conflict"
   | "server"
@@ -46,7 +48,9 @@ export function classifyStatus(status: number, body: unknown): { kind: ApiErrorK
     return { kind: "unauthorized", retryable: false }
   }
   if (status === 403) {
+    if (code === "http_read_only") return { kind: "http_read_only", retryable: false }
     if (code === "http_decisions_disabled") return { kind: "http_decisions_disabled", retryable: false }
+    if (code === "scope") return { kind: "scope", retryable: false }
     return { kind: "forbidden", retryable: false }
   }
   if (status === 404) return { kind: "not_found", retryable: false }

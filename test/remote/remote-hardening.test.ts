@@ -64,7 +64,7 @@ function instanceBody(raw: string) {
   assert.equal(body.capabilities.notifications, false)
   assert.equal(typeof body.capabilities.write, "boolean")
   assert.equal(typeof body.capabilities.remote_hosts, "boolean")
-  assert.deepEqual(Object.keys(body.capabilities).sort(), ["device_tokens", "notifications", "pairing", "remote_hosts", "write"])
+  assert.deepEqual(Object.keys(body.capabilities).sort(), ["decide", "device_tokens", "http_decisions", "notifications", "pairing", "remote_hosts", "write"])
   return body
 }
 

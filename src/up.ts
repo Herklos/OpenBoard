@@ -29,6 +29,7 @@ export type UpWebOptions = {
   allowLan: boolean
   tokenFile?: string
   write: boolean
+  socketPath?: string
 }
 
 export function opencodeServeEnv(base: NodeJS.ProcessEnv, password: string): NodeJS.ProcessEnv {
@@ -355,6 +356,7 @@ export async function runUp(opts: UpOptions): Promise<number> {
       allowLan: opts.allowLan,
       tokenFile: opts.tokenFile,
       write: opts.write,
+      socketPath: opts.socketPath,
       warn: (line) => (warn ?? opts.err)(clean(line)),
       version: opts.version,
       plugin: opts.plugin,

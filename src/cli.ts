@@ -122,10 +122,10 @@ const HELP = `openboard ${version}
   openboard runner stop [--wait <s>]
   openboard runner resume <role>|usage [--wait <s>]
   openboard inbox [--clear-rejected]
-  openboard web [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--open]
+  openboard web [--port n] [--host addr] [--allow-lan] [--socket path] [--token-file path] [--read-only] [--open]
                                         board page with direct actions that only queue inbox items (loopback hosts only); --read-only serves a read-only page and is required for a non-loopback host; --open opens the printed URL in the default browser; default port 0, host 127.0.0.1
   openboard pair [--access read|decide] [--address <host[:port]>] [--json] [--no-wait]
-  openboard up [--port n] [--host addr] [--allow-lan] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose | -v]
+  openboard up [--port n] [--host addr] [--allow-lan] [--socket path] [--token-file path] [--read-only] [--opencode-port n] [--no-opencode] [--quiet | --verbose | -v]
                                         start opencode serve and the web page together; OPENBOARD_LOG=quiet|info|normal|verbose overrides .board/config.yaml observability.terminal (default normal)
 
 file, signal, approve, reject, requeue, cancel, start, runner, repeat, link, unlink, context set, context generate, context save, context discard, context approve and context dismiss write .board/inbox/ and do not call a model. An approve or reject note is at most 2000 characters.
@@ -591,18 +591,7 @@ Next:
         const webFlags = parseWebFlags(rest, flag, value, ["--open"])
         const pluginBuf = readFileSync(here("../dist/plugin.js"))
         warnPluginDrift(root, version, pluginBuf, err)
-        const started = await startWeb({
-          root,
-          host: webFlags.host,
-          port: webFlags.port,
-          allowLan: webFlags.allowLan,
-          tokenFile: webFlags.tokenFile,
-          write: webFlags.write,
-          open: webFlags.open,
-          warn: err,
-          version,
-          plugin: pluginBuf,
-        })
+        const started = await startWeb({ root, host: webFlags.host, port: webFlags.port, allowLan: webFlags.allowLan, tokenFile: webFlags.tokenFile, write: webFlags.write, open: webFlags.open, socketPath: webFlags.socketPath, warn: err, version, plugin: pluginBuf })
         await new Promise<void>((resolveStop) => {
           const stop = () => { void started.close().then(() => resolveStop()) }
           process.once("SIGINT", stop)
@@ -631,24 +620,7 @@ Next:
         warnPluginDrift(root, version, pluginBuf, err)
         if (devPluginEntry(root)) out(devPluginWarning(version))
         if (devTreeEdits(root)) out(DEV_TREE_EDITS)
-        return await runUp({
-          root,
-          logDir,
-          host: webFlags.host,
-          port: webFlags.port,
-          allowLan: webFlags.allowLan,
-          tokenFile: webFlags.tokenFile,
-          write: webFlags.write,
-          noOpencode: flag("--no-opencode"),
-          logLevel,
-          logPinned,
-          opencodePort,
-          out,
-          err,
-          warn: err,
-          version,
-          plugin: pluginBuf,
-        })
+        return await runUp({ root, logDir, host: webFlags.host, port: webFlags.port, allowLan: webFlags.allowLan, tokenFile: webFlags.tokenFile, write: webFlags.write, socketPath: webFlags.socketPath, noOpencode: flag("--no-opencode"), logLevel, logPinned, opencodePort, out, err, warn: err, version, plugin: pluginBuf })
       }
       case "pair": { if (!existsSync(configPath)) throw new InitError("no_project", projectError); return await runPairCli(rest, { root, out, err }) }
       case "board": {
@@ -808,13 +780,17 @@ function knownFlags(rest: string[], known: Set<string>) {
   for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
 }
 function parseWebFlags(rest: string[], flag: (n: string) => boolean, value: (n: string) => string | undefined, extraKnown: string[] = []) {
-  const known = new Set(["--port", "--host", "--allow-lan", "--token-file", "--write", "--read-only", ...extraKnown])
+  const known = new Set(["--port", "--host", "--allow-lan", "--socket", "--token-file", "--write", "--read-only", ...extraKnown])
   for (const arg of rest) if (arg.startsWith("-") && !known.has(arg)) throw new InitError("usage", `Unknown flag ${arg}.\n\n${HELP}`)
   if (flag("--write") && flag("--read-only")) throw new InitError("usage", "--write and --read-only cannot be combined.\n\n" + HELP)
-  for (const name of ["--port", "--host", "--token-file"]) {
+  for (const name of ["--port", "--host", "--token-file", "--socket"]) {
     if (rest.includes(name) && (!value(name) || value(name)!.startsWith("-")))
       throw new InitError("usage", `Missing value for ${name}.\n\n${HELP}`)
   }
+  const socketPath = value("--socket")
+  if (socketPath !== undefined && (flag("--allow-lan") || rest.includes("--port") || rest.includes("--host")))
+    throw new InitError("usage", "--socket cannot be combined with --port, --host, or --allow-lan.\n\n" + HELP)
+  if (socketPath && flag("--open")) throw new InitError("usage", "--socket and --open cannot be combined.\n\n" + HELP)
   const portText = value("--port")
   if (portText !== undefined && !/^\d+$/.test(portText)) throw new InitError("usage", `Port must be an integer.\n\n${HELP}`)
   const port = portText === undefined ? 0 : Number(portText)
@@ -826,6 +802,7 @@ function parseWebFlags(rest: string[], flag: (n: string) => boolean, value: (n: 
     tokenFile: value("--token-file"),
     write: !flag("--read-only"),
     open: flag("--open"),
+    ...(socketPath ? { socketPath } : {}),
   }
 }
 function waitSeconds(rest: string[]): number {

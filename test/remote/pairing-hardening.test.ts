@@ -266,7 +266,7 @@ test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncE
       let startBody = ""
       const startReq = Object.assign(new EventEmitter(), { method: "POST", url: "/api/pair/start", headers: { host: "127.0.0.1:3000", authorization: `Bearer ${mgr.adminToken}`, "content-type": "application/json", "content-length": "17" }, rawHeaders: [], socket: { remoteAddress: "127.0.0.1" }, pause() {} })
       handlePairRoute("POST", "/api/pair/start", startReq as unknown as http.IncomingMessage, fakeRes as unknown as http.ServerResponse, {
-        root: p.dir, boundPort: 3000, boundAddress: "192.168.1.10", listenHost: "192.168.1.10", remoteHosts: [], stateDir, pairing: mgr, unixSocket: true,
+        root: p.dir, boundPort: 3000, boundAddress: "192.168.1.10", listenHost: "192.168.1.10", remoteHosts: [], stateDir, pairing: mgr, unixSocket: true, localPair: true,
         getIdentity: () => ({ id: "id", fingerprint: "a".repeat(64) }),
         json: (_r, st, body) => { startStatus = st; startBody = JSON.stringify(body) },
         empty: (_r, st) => { startStatus = st },

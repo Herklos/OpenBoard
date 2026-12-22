@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { isIP } from "node:net"
 import { parse } from "yaml"
 
-export type RemoteConfig = { hosts: string[] }
+export type RemoteConfig = { hosts: string[]; allow_http_decisions: boolean }
 
 export type HostToken = { host: string; port?: number; wildcard: boolean; ipv6: boolean }
 
@@ -76,12 +76,14 @@ export function formatHostToken(token: HostToken): string {
 }
 
 export function parseRemote(raw: unknown): RemoteConfig {
-  if (raw === undefined) return { hosts: [] }
+  if (raw === undefined) return { hosts: [], allow_http_decisions: false }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new Error("remote must be an object.")
   const body = raw as Record<string, unknown>
-  const unknown = Object.keys(body).find((key) => key !== "hosts")
+  const unknown = Object.keys(body).find((key) => key !== "hosts" && key !== "allow_http_decisions")
   if (unknown !== undefined) throw new Error(`remote.${unknown} is unknown.`)
-  if (body.hosts === undefined) return { hosts: [] }
+  if (body.allow_http_decisions !== undefined && typeof body.allow_http_decisions !== "boolean") throw new Error("remote.allow_http_decisions must be a boolean.")
+  const allow_http_decisions = body.allow_http_decisions === true
+  if (body.hosts === undefined) return { hosts: [], allow_http_decisions }
   if (!Array.isArray(body.hosts)) throw new Error("remote.hosts must be an array of hostnames.")
   const hosts: string[] = []
   for (const entry of body.hosts) {
@@ -90,7 +92,7 @@ export function parseRemote(raw: unknown): RemoteConfig {
     const host = formatHostToken(token)
     if (!hosts.includes(host)) hosts.push(host)
   }
-  return { hosts }
+  return { hosts, allow_http_decisions }
 }
 
 export function hasConfigFile(path: string): boolean {
@@ -105,17 +107,21 @@ export function parseRemoteSafe(raw: unknown, onError?: (error: Error) => void):
     const err = error instanceof Error ? error : new Error(String(error))
     if (!onError) throw err
     onError(err)
-    return { hosts: [] }
+    return { hosts: [], allow_http_decisions: false }
   }
 }
 
-export function loadRemoteHosts(boardDir: string): string[] | undefined {
+export function loadRemoteConfig(boardDir: string): RemoteConfig | undefined {
   const path = join(boardDir, "config.yaml")
-  try { if (!hasConfigFile(path)) return [] } catch { return }
+  try { if (!hasConfigFile(path)) return { hosts: [], allow_http_decisions: false } } catch { return }
   let raw: unknown
   try { raw = parse(readFileSync(path, "utf8"), { prettyErrors: false }) } catch { return }
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return
-  try { return parseRemote((raw as { remote?: unknown }).remote).hosts } catch { return }
+  try { return parseRemote((raw as { remote?: unknown }).remote) } catch { return }
+}
+
+export function loadRemoteHosts(boardDir: string): string[] | undefined {
+  return loadRemoteConfig(boardDir)?.hosts
 }
 
 function configYamlStamp(path: string): string {

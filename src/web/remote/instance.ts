@@ -7,6 +7,8 @@ declare const OPENBOARD_VERSION: string | undefined
 
 export type InstanceCapabilities = {
   write: boolean
+  decide: boolean
+  http_decisions: boolean
   remote_hosts: boolean
   pairing: boolean
   device_tokens: boolean
@@ -339,7 +341,7 @@ function versionOf(override?: string): string {
   return packageVersion || "dev"
 }
 
-export function instancePayload(opts: { root: string; version?: string; write: boolean; remoteHosts: readonly string[]; identity: { id: string; fingerprint: string }; pairingReady?: boolean; deviceTokensReady?: boolean }): InstanceInfo {
+export function instancePayload(opts: { root: string; version?: string; write: boolean; decide?: boolean; httpDecisions?: boolean; remoteHosts: readonly string[]; identity: { id: string; fingerprint: string }; pairingReady?: boolean; deviceTokensReady?: boolean }): InstanceInfo {
   return {
     id: opts.identity.id,
     name: basename(canonical(opts.root)),
@@ -347,6 +349,8 @@ export function instancePayload(opts: { root: string; version?: string; write: b
     fingerprint: opts.identity.fingerprint,
     capabilities: {
       write: opts.write,
+      decide: opts.decide ?? opts.write,
+      http_decisions: opts.httpDecisions ?? false,
       remote_hosts: opts.remoteHosts.length > 0,
       pairing: opts.pairingReady ?? true,
       device_tokens: opts.deviceTokensReady ?? true,

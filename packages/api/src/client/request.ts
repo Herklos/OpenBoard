@@ -113,6 +113,10 @@ export function createTransport(options: ClientOptions): Transport {
           throw transportFailure(error, init?.signal, timedOut)
         }
         if (!parsed.ok) throw new ApiError("invalid_json", false, "invalid_json", res.status)
+        if (init?.action && res.status === 403) {
+          const err = httpError(res.status, parsed.value)
+          if (err.kind === "http_read_only" || err.kind === "http_decisions_disabled" || err.kind === "scope") throw err
+        }
         if (init?.action) return actionResult(res.status, parsed.value) as T
         if (!res.ok) throw httpError(res.status, parsed.value)
         return parsed.value as T

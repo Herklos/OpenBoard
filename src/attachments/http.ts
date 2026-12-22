@@ -19,7 +19,7 @@ export async function putAttachment(req: IncomingMessage, res: ServerResponse, d
   write: boolean
   json: Json
   empty: Empty
-  writeChecks: (req: IncomingMessage, res: ServerResponse) => boolean
+  writeChecks: (req: IncomingMessage, res: ServerResponse) => unknown
   acceptWrite: (res: ServerResponse) => boolean
   writeAllowed?: () => boolean
 }): Promise<void> {

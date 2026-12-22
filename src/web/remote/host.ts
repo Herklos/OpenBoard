@@ -227,6 +227,84 @@ function proxyAuthed(headers: IncomingMessage["headers"], proxyToken: string | u
   return timingSafeEqual(createHash("sha256").update(proxyToken).digest(), createHash("sha256").update(raw).digest())
 }
 
+/** Embedded IPv4 in a canonical ::ffff:hi:lo literal, or undefined. */
+function mappedIpv4(host: string): string | undefined {
+  const match = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host)
+  if (!match) return
+  const hi = Number.parseInt(match[1]!, 16)
+  const lo = Number.parseInt(match[2]!, 16)
+  return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`
+}
+
+/** Port-independent loopback authority: localhost, 127.0.0.0/8, ::1, or ::ffff:127.0.0.0/8. */
+export function isLoopbackAuthority(value: string): boolean {
+  const parsed = parseHostToken(value, false)
+  if (!parsed || parsed.wildcard) return false
+  if (parsed.host === "localhost") return true
+  if (parsed.ipv6) {
+    if (parsed.host === "::1") return true
+    const embedded = mappedIpv4(parsed.host)
+    return embedded !== undefined && isIpv4Loopback(embedded)
+  }
+  return isIpv4Loopback(parsed.host)
+}
+
+function sameAuthority(a: string, b: string): boolean {
+  const left = parseHostToken(a, false)
+  const right = parseHostToken(b, false)
+  if (!left || !right) return false
+  return left.host === right.host && left.ipv6 === right.ipv6 && left.port === right.port
+}
+
+function remoteAuthority(value: string, remoteHosts: readonly string[]): boolean {
+  return matchesRemoteHost(value, remoteHosts) && !isLoopbackAuthority(value)
+}
+
+/** Verified public authority for Tailscale Serve / proxy Origin and transport checks. */
+export function requestAuthority(
+  headers: IncomingMessage["headers"],
+  remoteHosts: readonly string[],
+  bound: number,
+  bindHost: string,
+  unixSocket?: boolean,
+): string | undefined {
+  const host = typeof headers.host === "string" ? headers.host : undefined
+  if (!host) return
+  const forwarded = forwardedAuthorities(headers)
+  if (!forwarded) return
+  if (unixSocket && remoteHosts.length > 0) {
+    if (isLoopbackAuthority(host) || isLoopbackHost(host, bound, bindHost)) {
+      if (!forwarded.length || !forwarded.every((value) => remoteAuthority(value, remoteHosts))) return
+      const first = forwarded[0]!
+      if (!forwarded.every((value) => sameAuthority(value, first))) return
+      return first
+    }
+    if (!remoteAuthority(host, remoteHosts)) return
+    if (forwarded.length && !forwarded.every((value) => remoteAuthority(value, remoteHosts))) return
+    return host
+  }
+  if (remoteHosts.length > 0) {
+    if (!remoteAuthority(host, remoteHosts)) return
+    if (!forwarded.every((value) => remoteAuthority(value, remoteHosts))) return
+    return host
+  }
+  return isLoopbackHost(host, bound, bindHost) ? host : undefined
+}
+
+function remoteProxyProof(
+  headers: IncomingMessage["headers"],
+  bound: number,
+  bindHost: string,
+  remoteHosts: readonly string[],
+  remoteAddress: string | undefined,
+  unixSocket?: boolean,
+): boolean {
+  if (remoteHosts.length === 0) return false
+  if (!isAllowedRequest(headers, bound, bindHost, remoteHosts, remoteAddress, unixSocket)) return false
+  if (!requestAuthority(headers, remoteHosts, bound, bindHost, unixSocket)) return false
+  return httpsProof(headers) && hasClientForward(headers)
+}
+
 export function exchangeTransportOk(
   headers: IncomingMessage["headers"],
   bound: number,
@@ -236,19 +314,25 @@ export function exchangeTransportOk(
   unixSocket?: boolean,
   proxyToken?: string,
 ): boolean {
-  if (unixSocket) return true
+  if (unixSocket) return remoteAddress === undefined && proxyAuthed(headers, proxyToken) && remoteProxyProof(headers, bound, bindHost, remoteHosts, remoteAddress, true)
   if (remoteHosts.length === 0) return isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)
   if (!proxyAuthed(headers, proxyToken)) return false
   if (!remoteAddress || !isLoopbackAddr(remoteAddress)) return false
-  if (!isAllowedRequest(headers, bound, bindHost, remoteHosts, remoteAddress)) return false
-  const host = typeof headers.host === "string" ? headers.host : undefined
-  if (!matchesRemoteHost(host, remoteHosts)) return false
-  const forwarded = forwardedAuthorities(headers)
-  if (!forwarded || !forwarded.every((value) => matchesRemoteHost(value, remoteHosts))) return false
-  return httpsProof(headers) && hasClientForward(headers)
+  return remoteProxyProof(headers, bound, bindHost, remoteHosts, remoteAddress, false)
 }
 
-export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[], remoteAddress?: string): boolean {
+export function isSecureDecisionTransport(req: IncomingMessage, remoteHosts: readonly string[], bound = 0, bindHost = "127.0.0.1", proxyToken?: string, unixSocket = false): boolean {
+  if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted === true) return true
+  if (remoteHosts.length === 0) return false
+  const remoteAddress = req.socket?.remoteAddress
+  if (unixSocket) return remoteAddress === undefined && proxyAuthed(req.headers, proxyToken) && oneHttpsToken(req.headers["x-forwarded-proto"]) && remoteProxyProof(req.headers, bound, bindHost, remoteHosts, remoteAddress, true)
+  if (!proxyAuthed(req.headers, proxyToken) || !remoteAddress || !isLoopbackAddr(remoteAddress)) return false
+  return oneHttpsToken(req.headers["x-forwarded-proto"]) && remoteProxyProof(req.headers, bound, bindHost, remoteHosts, remoteAddress, false)
+}
+
+export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[], remoteAddress?: string, unixSocket?: boolean): boolean {
+  if (unixSocket && remoteAddress === undefined && remoteHosts.length > 0)
+    return requestAuthority(headers, remoteHosts, bound, bindHost, true) !== undefined
   const host = typeof headers.host === "string" ? headers.host : undefined
   if (!isAllowedHost(host, bound, bindHost, remoteHosts)) return false
   const forwarded = forwardedAuthorities(headers)
