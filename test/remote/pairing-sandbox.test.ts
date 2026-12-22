@@ -9,7 +9,7 @@ import { writePluginSandbox } from "../../src/web/remote/plugin-sandbox.ts"
 import { passwdHome } from "../../src/web/remote/pair-runtime.ts"
 import { spawn, type ChildProcess } from "node:child_process"
 import { runPairCli } from "../../src/web/remote/pair-cli.ts"
-import { tmpProject } from "../helpers.ts"
+import {  tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const TMP = realpathSync(tmpdir())
@@ -59,7 +59,7 @@ test("pairing stays unpublished when the installed plugin does not match the run
   const { p, version } = projectPlugin()
   const state = stateDir()
   const warnings: string[] = []
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin: Buffer.from("replacement-plugin"), stateDir: state, warn: (line) => warnings.push(line) })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin: Buffer.from("replacement-plugin"), stateDir: state, warn: (line) => warnings.push(line), registryParent: shellLeaseRegistry() })
   try {
     const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
     assert.equal(inst.capabilities.pairing, false)
@@ -80,7 +80,7 @@ test("pairing stays unpublished while a live opencode has no matching sandbox ma
   const lock = acquireLock(join(p.dir, ".board", "log"))
   const warnings: string[] = []
   try {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, warn: (line) => warnings.push(line) })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, warn: (line) => warnings.push(line), registryParent: shellLeaseRegistry() })
     try {
       const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
       assert.equal(inst.capabilities.pairing, false)
@@ -97,7 +97,7 @@ test("pairing stays unpublished while a live opencode has no matching sandbox ma
 test("pairing works when the plugin matches and the live opencode recorded the sandbox marker", async () => {
   const { p, version, plugin } = projectPlugin()
   const state = stateDir()
-  const idle = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state })
+  const idle = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, registryParent: shellLeaseRegistry() })
   try {
     const inst = JSON.parse((await request(idle.port, "GET", "/api/instance", { authorization: `Bearer ${idle.token}` })).body) as { capabilities: { pairing: boolean } }
     assert.equal(inst.capabilities.pairing, true)
@@ -107,7 +107,7 @@ test("pairing works when the plugin matches and the live opencode recorded the s
   mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
   const lock = acquireLock(join(p.dir, ".board", "log"))
   writePluginSandbox(p.dir)
-  const marked = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state })
+  const marked = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, registryParent: shellLeaseRegistry() })
   try {
     assert.equal(processStart(process.pid), lock.owner.start)
     const inst = JSON.parse((await request(marked.port, "GET", "/api/instance", { authorization: `Bearer ${marked.token}` })).body) as { capabilities: { pairing: boolean } }
@@ -125,8 +125,14 @@ function peerOpencode(): { pid: number; stop: () => void } {
   return { pid: child.pid!, stop: () => { child.kill("SIGKILL") } }
 }
 
+function requireHome(): string {
+  const home = passwdHome()
+  assert.ok(home)
+  return home
+}
+
 function writePeerMarker(pid: number, start: string): void {
-  const dir = join(passwdHome(), ".local", "state", "openboard", "registry", "plugins")
+  const dir = join(requireHome(), ".local", "state", "openboard", "registry", "plugins")
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   writeFileSync(join(dir, `${pid}.json`), JSON.stringify({ version: 1, pid, start, pairing_guard: true, plugin_sha: "peer" }) + "\n", { mode: 0o600 })
 }
@@ -139,7 +145,7 @@ test("a spawned opencode pid without a plugin marker does not bypass the sandbox
   const lock = acquireLock(join(p.dir, ".board", "log"))
   const warnings: string[] = []
   try {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, spawnedPid: process.pid, listOpencodePids: () => [peer.pid], warn: (line) => warnings.push(line) })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, spawnedPid: process.pid, listOpencodePids: () => [peer.pid], warn: (line) => warnings.push(line), registryParent: shellLeaseRegistry() })
     try {
       const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
       assert.equal(inst.capabilities.pairing, false)
@@ -147,7 +153,7 @@ test("a spawned opencode pid without a plugin marker does not bypass the sandbox
       assert.match(warnings.join("\n"), /older sandbox plugin|Another running opencode/)
     } finally { await web.close() }
     warnings.length = 0
-    const held = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, spawnedPid: process.pid, listOpencodePids: () => [], warn: (line) => warnings.push(line) })
+    const held = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, spawnedPid: process.pid, listOpencodePids: () => [], warn: (line) => warnings.push(line), registryParent: shellLeaseRegistry() })
     try {
       const inst = JSON.parse((await request(held.port, "GET", "/api/instance", { authorization: `Bearer ${held.token}` })).body) as { capabilities: { pairing: boolean } }
       assert.equal(inst.capabilities.pairing, false)
@@ -166,7 +172,7 @@ test("pairing stays unpublished when another same-user opencode has no plugin ma
   const peer = peerOpencode()
   const warnings: string[] = []
   try {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, listOpencodePids: () => [peer.pid], warn: (line) => warnings.push(line) })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, listOpencodePids: () => [peer.pid], warn: (line) => warnings.push(line), registryParent: shellLeaseRegistry() })
     try {
       const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
       assert.equal(inst.capabilities.pairing, false)
@@ -188,7 +194,7 @@ test("pairing stays enabled when another same-user opencode has a matching plugi
   assert.ok(start)
   writePeerMarker(peer.pid, start)
   try {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, listOpencodePids: () => [peer.pid] })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, listOpencodePids: () => [peer.pid], registryParent: shellLeaseRegistry() })
     try {
       const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
       assert.equal(inst.capabilities.pairing, true)
@@ -196,7 +202,7 @@ test("pairing stays enabled when another same-user opencode has a matching plugi
     } finally { await web.close() }
   } finally {
     peer.stop()
-    rmSync(join(passwdHome(), ".local", "state", "openboard", "registry", "plugins", `${peer.pid}.json`), { force: true })
+    rmSync(join(requireHome(), ".local", "state", "openboard", "registry", "plugins", `${peer.pid}.json`), { force: true })
     rmSync(state, { recursive: true, force: true })
   }
 })
@@ -215,7 +221,7 @@ test("a development plugin entry enables pairing only when its marker matches", 
   const lock = acquireLock(join(p.dir, ".board", "log"))
   const marker = join(p.dir, ".board", "log", "plugin-sandbox.json")
   const pairing = async () => {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: installed.version, plugin, stateDir: state })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: installed.version, plugin, stateDir: state, registryParent: shellLeaseRegistry() })
     try {
       const inst = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
       return inst.capabilities.pairing
@@ -239,7 +245,7 @@ test("a peer that appears after startup removes the pairing credential", async (
   const state = stateDir()
   const peer = peerOpencode()
   let pids: number[] = []
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, pingMs: 50, listOpencodePids: () => pids })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version, plugin, stateDir: state, pingMs: 50, listOpencodePids: () => pids, registryParent: shellLeaseRegistry() })
   try {
     assert.equal(filesContaining(state, web.pairToken).length, 1)
     const before = JSON.parse((await request(web.port, "GET", "/api/instance", { authorization: `Bearer ${web.token}` })).body) as { capabilities: { pairing: boolean } }
@@ -265,7 +271,7 @@ test("openboard pair finds a listener started with another state directory", asy
   const { p } = projectPlugin()
   const state = stateDir()
   const other = stateDir()
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, stateDir: state })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, stateDir: state, registryParent: shellLeaseRegistry() })
   const out: string[] = []
   const err: string[] = []
   try {

@@ -35,10 +35,10 @@ export function opencodeDirs(env: NodeJS.ProcessEnv): string[] {
 }
 export const openboardStateDir = (env: NodeJS.ProcessEnv): string => join(env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : join(env.HOME ?? "/nonexistent", ".local/state"), "openboard")
 
-export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.platform): string[] {
+export function credentialReadPaths(env: NodeJS.ProcessEnv, platform = process.platform, registry?: { strict?: boolean; parent?: string }): string[] {
   const home = env.HOME ?? "/nonexistent"
   const paths = [
-    ...opencodeDirs(env), ...openboardProtectedDirs(env, false),
+    ...opencodeDirs(env), ...openboardProtectedDirs(env, false, undefined, registry),
     join(home, ".ssh"),
     join(home, ".gnupg"),
     join(home, ".aws"),

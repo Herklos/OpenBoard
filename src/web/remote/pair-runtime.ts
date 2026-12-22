@@ -25,8 +25,8 @@ export type WebRuntimeRecord = {
 function canonTmp(dir: string): string {
   try { return realpathSync(dir) } catch { return dir }
 }
-export function passwdHome(): string {
-  try { return userInfo().homedir } catch { return homedir() }
+export function passwdHome(): string | undefined {
+  try { const home = userInfo().homedir; return isAbsolute(home) ? home : undefined } catch { return undefined }
 }
 function privateOwnedDir(dir: string, create: boolean): string | undefined {
   const check = () => {
@@ -65,8 +65,8 @@ export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false, f
   const home = env.HOME && isAbsolute(env.HOME) ? env.HOME : homedir()
   const xdgState = env.XDG_STATE_HOME && isAbsolute(env.XDG_STATE_HOME) ? join(env.XDG_STATE_HOME, "openboard") : undefined
   const defaultState = join(home, ".local", "state", "openboard")
-  const passwdState = join(passwdHome(), ".local", "state", "openboard")
-  const dirs = new Set<string>([defaultState, passwdState, ...(xdgState ? [xdgState] : [])])
+  const passwd = passwdHome()
+  const dirs = new Set<string>([defaultState, ...(passwd ? [join(passwd, ".local", "state", "openboard")] : []), ...(xdgState ? [xdgState] : [])])
   if (create) {
     for (const d of dirs) { try { mkdirSync(d, { recursive: true, mode: 0o700 }) } catch { /* ignore */ } }
   }
@@ -76,12 +76,16 @@ export function openboardProtectedDirs(env: NodeJS.ProcessEnv, create = false, f
   return [...dirs]
 }
 function stableRegistryDir(create = false): string | undefined {
-  const root = join(passwdHome(), ".local", "state", "openboard")
+  const home = passwdHome()
+  if (!home) return undefined
+  const root = join(home, ".local", "state", "openboard")
   if (!privateOwnedDir(root, create)) return undefined
   return privateOwnedDir(join(root, "registry"), create)
 }
 function coveredByDefault(dir: string): boolean {
-  const root = canonical(join(passwdHome(), ".local", "state", "openboard"))
+  const home = passwdHome()
+  if (!home) return false
+  const root = canonical(join(home, ".local", "state", "openboard"))
   return dir === root || dir.startsWith(root + sep)
 }
 export function registerStateDir(stateDir: string, parent?: string): boolean {
@@ -102,14 +106,15 @@ export function registerStateDir(stateDir: string, parent?: string): boolean {
   } catch { return false }
 }
 type BoardBinding = { runtime_id: string; pid: number; start: string; stateDir: string }
+const UNSAFE_BOARD = "Refusing an unsafe board binding file."
 function readBoardRows(file: string): BoardBinding[] {
-  try {
-    const st = lstatSync(file)
-    if (st.isSymbolicLink() || !st.isFile() || !owned(st.uid)) return []
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown; bindings?: unknown }
-    if (parsed.version !== 1 || !Array.isArray(parsed.bindings)) return []
-    return parsed.bindings.filter((item): item is BoardBinding => Boolean(item && typeof item === "object" && typeof item.runtime_id === "string" && typeof item.pid === "number" && typeof item.start === "string" && typeof item.stateDir === "string"))
-  } catch { return [] }
+  let st: ReturnType<typeof lstatSync>
+  try { st = lstatSync(file) } catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw new Error(UNSAFE_BOARD) }
+  if (st.isSymbolicLink() || !st.isFile() || !owned(st.uid)) throw new Error(UNSAFE_BOARD)
+  let parsed: { version?: unknown; bindings?: unknown }
+  try { parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown; bindings?: unknown } } catch { throw new Error(UNSAFE_BOARD) }
+  if (parsed.version !== 1 || !Array.isArray(parsed.bindings)) throw new Error(UNSAFE_BOARD)
+  return parsed.bindings.map((item) => { const row = item as BoardBinding; if (!item || typeof item !== "object" || typeof row.runtime_id !== "string" || typeof row.pid !== "number" || typeof row.start !== "string" || typeof row.stateDir !== "string") throw new Error(UNSAFE_BOARD); return row })
 }
 function bindingLive(row: BoardBinding): boolean {
   if (!processAlive(row.pid)) return false
@@ -141,8 +146,8 @@ export function withRegistryLock<T>(parent: string | undefined, fn: (base: strin
   try { return fn(base) } finally { registryHeld = undefined; lock.release() }
 }
 
-function withBoardBindings<T>(root: string, fn: (rows: BoardBinding[]) => { result: T; rows?: BoardBinding[] }): T {
-  const base = stableRegistryDir(true)
+function withBoardBindings<T>(root: string, fn: (rows: BoardBinding[]) => { result: T; rows?: BoardBinding[] }, parent?: string): T {
+  const base = parent ? privateOwnedDir(parent, true) : stableRegistryDir(true)
   if (!base) throw new Error("Refusing to start: board state directory cannot be recorded.")
   const dir = join(base, "boards")
   mkdirSync(dir, { recursive: true, mode: 0o700 })
@@ -161,7 +166,7 @@ function withBoardBindings<T>(root: string, fn: (rows: BoardBinding[]) => { resu
   } finally { lock.release() }
 }
 
-export function bindBoardStateDir(root: string, opts: { stateDir?: string; runtimeId: string; env?: NodeJS.ProcessEnv }): void {
+export function bindBoardStateDir(root: string, opts: { stateDir?: string; runtimeId: string; env?: NodeJS.ProcessEnv; registryParent?: string }): void {
   let dir: string
   try { dir = resolveInstanceStateDir(root, opts) } catch { return }
   const canon = canonical(dir)
@@ -172,7 +177,7 @@ export function bindBoardStateDir(root: string, opts: { stateDir?: string; runti
     }
     others.push({ runtime_id: opts.runtimeId, pid: process.pid, start: processStart(process.pid) ?? "unknown", stateDir: dir })
     return { result: undefined, rows: others }
-  })
+  }, opts.registryParent)
 }
 
 export function releaseBoardStateDir(root: string, runtimeId: string): void {
@@ -192,7 +197,7 @@ let shellExitHooked = false
 
 function shellDir(create: boolean, parent?: string): { ok: boolean; dir?: string } {
   const base = parent ?? stableRegistryDir(create)
-  if (!base) return { ok: !create }
+  if (!base) return { ok: false }
   const dir = join(base, "shells")
   try {
     const st = lstatSync(dir)
@@ -200,7 +205,7 @@ function shellDir(create: boolean, parent?: string): { ok: boolean; dir?: string
     return safe ? { ok: true, dir } : { ok: false }
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") return { ok: false }
-    if (!create) return { ok: true }
+    if (!create) return { ok: false }
     return privateOwnedDir(dir, true) ? { ok: true, dir } : { ok: false }
   }
 }
@@ -350,7 +355,9 @@ export function liveBoundStateDirs(root: string): string[] {
 export function readWebRuntime(root: string, opts?: { stateDir?: string; env?: NodeJS.ProcessEnv }): { record: WebRuntimeRecord; stateDir: string } | undefined {
   if (opts?.stateDir !== undefined) return readWebRuntimeAt(root, opts)
   try { const local = readWebRuntimeAt(root, { env: opts?.env }); if (local) return local } catch { /* the default directory can miss a listener started elsewhere */ }
-  for (const stateDir of liveBoundStateDirs(root)) {
+  let bound: string[]
+  try { bound = liveBoundStateDirs(root) } catch { return }
+  for (const stateDir of bound) {
     let resolved: string
     try { resolved = resolveInstanceStateDir(root, { stateDir, env: opts?.env }) } catch { continue }
     try { const found = readWebRuntimeAt(root, { stateDir: resolved, env: opts?.env }); if (found) return found } catch { /* try the next live binding */ }

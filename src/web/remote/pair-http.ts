@@ -5,7 +5,7 @@ import { basename, join } from "node:path"
 import { formatHostToken, parseHostToken } from "./config.ts"
 import { exchangeTransportOk, isLocalRequest, isLoopbackAddr } from "./host.ts"
 import { bindBoardStateDir, ensurePairingStateDir, isPrivateSocket, probeUnixSocket, readWebRuntime, releaseBoardStateDir, removeWebRuntime, resolvePairSocketPath, type WebRuntimeRecord, writeWebRuntime } from "./pair-runtime.ts"
-import { PAIR_RATE_WINDOW_MS, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
+import { PAIR_RATE_WINDOW_MS, PairUnavailableError, type PairingManager, validateDeviceAccess, validateDeviceName, validateOrigin, validatePlatform } from "./pairing.ts"
 import { LockHeld, PostRenameSyncError } from "./state.ts"
 
 export { bindBoardStateDir, ensurePairingStateDir, isPrivateSocket, readWebRuntime, releaseBoardStateDir, removeWebRuntime, type WebRuntimeRecord, writeWebRuntime }
@@ -91,7 +91,7 @@ function reserveAdmission(boardKey: string, source: string, getRateEpoch: () => 
   }
 }
 
-const pairDown = (ctx: PairRouteCtx): boolean => Boolean(typeof ctx.pairSocketError === "function" ? ctx.pairSocketError() : ctx.pairSocketError)
+const pairSocketErr = (ctx: PairRouteCtx): boolean => Boolean(typeof ctx.pairSocketError === "function" ? ctx.pairSocketError() : ctx.pairSocketError)
 function admissionKey(ctx: PairRouteCtx): string {
   return ctx.root
 }
@@ -166,10 +166,7 @@ function handleRouteError(res: ServerResponse, ctx: PairRouteCtx, err: unknown):
 function tooManyHeaders(req: IncomingMessage): boolean { return req.rawHeaders.length > MAX_RAW_HEADERS }
 
 function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
-  if (tooManyHeaders(req)) {
-    ctx.empty(res, 431, NO_STORE)
-    return false
-  }
+  if (tooManyHeaders(req)) { ctx.empty(res, 431, NO_STORE); return false }
   if (!ctx.unixSocket) {
     if (!isLocalRequest(req.headers, ctx.boundPort, ctx.listenHost, req.socket?.remoteAddress) || Object.keys(req.headers).some((h) => h.startsWith("proxy-"))) {
       ctx.empty(res, 403, NO_STORE)
@@ -284,7 +281,7 @@ async function readJsonBody(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (!checkLocalAdmin(req, res, ctx)) return
-  if (pairDown(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
+  if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const body = await readJsonBody(req, res, ctx)
   if (!body) return
   for (const key of Object.keys(body)) {
@@ -302,14 +299,17 @@ async function handleStart(req: IncomingMessage, res: ServerResponse, ctx: PairR
     if (!parsed) return ctx.json(res, 400, { error: "invalid_address" }, NO_STORE)
     host = formatHostToken(parsed)
   }
-  const identity = ctx.getIdentity()
-  const result = await ctx.pairing.startAsync({ access, host, fingerprint: identity.fingerprint })
-  ctx.json(res, 200, result, NO_STORE)
+  try {
+    ctx.json(res, 200, await ctx.pairing.startAsync({ access, host, fingerprint: ctx.getIdentity().fingerprint }, { beforeCommit: () => !pairSocketErr(ctx) }), NO_STORE)
+  } catch (err) {
+    if (err instanceof PairUnavailableError) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
+    throw err
+  }
 }
 
 async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (!checkLocalAdmin(req, res, ctx)) return
-  if (pairDown(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
+  if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const body = await readJsonBody(req, res, ctx, true)
   if (!body) return
   for (const key of Object.keys(body)) {
@@ -322,7 +322,6 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (tooManyHeaders(req)) return ctx.empty(res, 431, NO_STORE)
-  if (pairDown(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const peer = req.socket?.remoteAddress
   const transportOk = () => {
     if (ctx.unixSocket) return true
@@ -331,6 +330,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     return exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket, ctx.proxyToken)
   }
   if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
+  if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const source = peer ?? "unknown"
   const slot = reserveAdmission(admissionKey(ctx), source, () => ctx.pairing.currentRateEpoch())
   if (!slot.ok) {
@@ -362,7 +362,7 @@ async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: Pa
     if (!origin.ok) return ctx.json(res, 400, { error: "invalid_origin" }, NO_STORE)
 
     const identity = ctx.getIdentity()
-    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch, beforeCommit: () => transportOk() })
+    const exchanged = await ctx.pairing.exchangeDeviceAsync(body.code, { name, platform, origin: origin.value }, probeUnixSocket, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch, beforeCommit: () => !transportOk() ? "tls_required" : pairSocketErr(ctx) ? "pair_socket_unavailable" : true })
     if (!exchanged.ok) {
       const extra = exchanged.retryAfterSec ? { ...NO_STORE, "Retry-After": String(exchanged.retryAfterSec), Connection: "close" } : NO_STORE
       if (exchanged.status === 429) {

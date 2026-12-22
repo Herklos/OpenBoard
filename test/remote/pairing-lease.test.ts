@@ -1,11 +1,11 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, test } from "node:test"
-import { tmpProject } from "../helpers.ts"
+import {  tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 const { ensurePairingStateDir, passwdHome, recordActiveShell } = await import("../../src/web/remote/pair-runtime.ts")
 const { startWeb } = await import("../../src/web/server.ts")
@@ -53,7 +53,9 @@ describe("pairing registry and shell leases", { concurrency: 1 }, () => {
     mkdirSync(custom, { recursive: true, mode: 0o700 })
     const unrelated = join(fresh(), "unrelated")
     mkdirSync(unrelated, { recursive: true, mode: 0o700 })
-    const homeState = join(passwdHome(), ".local", "state", "openboard")
+    const home = passwdHome()
+    assert.ok(home)
+    const homeState = join(home, ".local", "state", "openboard")
     const covered = join(homeState, `lease-${process.pid}-${Date.now()}`)
     mkdirSync(covered, { recursive: true, mode: 0o700 })
     const release = recordActiveShell([unrelated], [unrelated], regDir)
@@ -83,9 +85,9 @@ describe("pairing registry and shell leases", { concurrency: 1 }, () => {
     const stateB = join(fresh(), "state-b")
     mkdirSync(stateA, { recursive: true, mode: 0o700 })
     mkdirSync(stateB, { recursive: true, mode: 0o700 })
-    const hold = `import { startWeb } from ${JSON.stringify(SERVER)}\nconst web = await startWeb({ root: process.env.OB_ROOT, host: "127.0.0.1", port: 0, stateDir: process.env.OB_STATE })\nconsole.log(JSON.stringify({ port: web.port }))\nawait new Promise((resolve) => { process.once("SIGTERM", () => { void web.close().then(() => resolve(0)) }) })\n`
+    const hold = `import { startWeb } from ${JSON.stringify(SERVER)}\nconst web = await startWeb({ root: process.env.OB_ROOT, host: "127.0.0.1", port: 0, stateDir: process.env.OB_STATE, registryParent: process.env.OB_REG })\nconsole.log(JSON.stringify({ port: web.port }))\nawait new Promise((resolve) => { process.once("SIGTERM", () => { void web.close().then(() => resolve(0)) }) })\n`
     const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", hold], {
-      env: { ...process.env, HOME: homeA, OB_ROOT: p.dir, OB_STATE: stateA },
+      env: { ...process.env, HOME: homeA, OB_ROOT: p.dir, OB_STATE: stateA, OB_REG: shellLeaseRegistry() },
       stdio: ["ignore", "pipe", "pipe"],
     })
     const started = new Promise<void>((resolve, reject) => {
@@ -100,13 +102,13 @@ describe("pairing registry and shell leases", { concurrency: 1 }, () => {
     })
     try {
       await started
-      const conflict = `import { startWeb } from ${JSON.stringify(SERVER)}\ntry { await startWeb({ root: process.env.OB_ROOT, host: "127.0.0.1", port: 0, stateDir: process.env.OB_STATE }); console.log(JSON.stringify({ ok: true })) } catch (err) { console.log(JSON.stringify({ error: err instanceof Error ? err.message : String(err) })) }\n`
-      const rejected = await runChild(homeB, conflict, { OB_ROOT: p.dir, OB_STATE: stateB })
+      const conflict = `import { startWeb } from ${JSON.stringify(SERVER)}\ntry { await startWeb({ root: process.env.OB_ROOT, host: "127.0.0.1", port: 0, stateDir: process.env.OB_STATE, registryParent: process.env.OB_REG }); console.log(JSON.stringify({ ok: true })) } catch (err) { console.log(JSON.stringify({ error: err instanceof Error ? err.message : String(err) })) }\n`
+      const rejected = await runChild(homeB, conflict, { OB_ROOT: p.dir, OB_STATE: stateB, OB_REG: shellLeaseRegistry() })
       assert.equal(rejected.status, 0, rejected.err)
       const message = JSON.parse(rejected.out.trim().split("\n").pop()!) as { error?: string }
       assert.match(message.error ?? "", /conflicting state directory/)
-      const look = `import { openboardProtectedDirs } from ${JSON.stringify(RUNTIME)}\nconst dirs = openboardProtectedDirs(process.env, false)\nconsole.log(JSON.stringify({ seen: dirs.includes(process.env.OB_DIR) }))\n`
-      const seen = await runChild(homeC, look, { OB_DIR: stateA })
+      const look = `import { openboardProtectedDirs } from ${JSON.stringify(RUNTIME)}\nconst dirs = openboardProtectedDirs(process.env, false, undefined, { parent: process.env.OB_REG })\nconsole.log(JSON.stringify({ seen: dirs.includes(process.env.OB_DIR) }))\n`
+      const seen = await runChild(homeC, look, { OB_DIR: stateA, OB_REG: shellLeaseRegistry() })
       assert.equal(seen.status, 0, seen.err)
       assert.equal(JSON.parse(seen.out.trim().split("\n").pop()!).seen, true)
     } finally {
@@ -204,7 +206,7 @@ test("a missing registered state dir stays masked and is not recreated under a l
   const p = project()
   const custom = join(fresh(), "custom-state")
   mkdirSync(custom, { recursive: true, mode: 0o700 })
-  ensurePairingStateDir(p.dir, { stateDir: custom })
+  ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: shellLeaseRegistry() })
   rmSync(custom, { recursive: true, force: true })
   const unrelated = join(fresh(), "unrelated")
   mkdirSync(unrelated, { recursive: true, mode: 0o700 })
@@ -242,11 +244,12 @@ test("a missing custom state dir is created and registered before the registry l
   const { ensurePairingStateDir, openboardProtectedDirs, readRegisteredStateDirs } = await import("../../src/web/remote/pair-runtime.ts")
   const p = project()
   const custom = join(fresh(), "custom-missing")
-  ensurePairingStateDir(p.dir, { stateDir: custom })
+  const parent = shellLeaseRegistry()
+  ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: parent })
   const canon = realpathSync(custom)
   assert.equal(statSync(canon).mode & 0o777, 0o700)
-  assert.equal(openboardProtectedDirs(process.env, false).includes(canon), true)
-  assert.equal(readRegisteredStateDirs().includes(canon), true)
+  assert.equal(openboardProtectedDirs(process.env, false, undefined, { parent }).includes(canon), true)
+  assert.equal(readRegisteredStateDirs({ parent }).includes(canon), true)
   rmSync(custom, { recursive: true, force: true })
 })
 
@@ -432,6 +435,62 @@ test("an active shell blocks pairing without stopping the web listener", async (
   } finally {
     release()
     rmSync(regDir, { recursive: true, force: true })
+    rmSync(custom, { recursive: true, force: true })
+  }
+})
+
+test("removing the shells directory blocks custom state pairing", () => {
+  const p = project()
+  const parent = join(fresh(), "registry")
+  const custom = join(fresh(), "custom-state")
+  const unrelated = join(fresh(), "unrelated")
+  const shells = join(parent, "shells")
+  mkdirSync(shells, { recursive: true, mode: 0o700 })
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  mkdirSync(unrelated, { recursive: true, mode: 0o700 })
+  const release = recordActiveShell([unrelated], [unrelated], parent)
+  try {
+    release()
+    rmSync(shells, { recursive: true, force: true })
+    assert.throws(() => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: parent }), /shell lease registry is unavailable/)
+    assert.equal(existsSync(shells), false)
+  } finally {
+    release()
+    rmSync(parent, { recursive: true, force: true })
+    rmSync(custom, { recursive: true, force: true })
+    rmSync(unrelated, { recursive: true, force: true })
+  }
+})
+
+test("corrupt, malformed, or symlinked board bindings are rejected without being overwritten", async () => {
+  const { bindBoardStateDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const { instanceStateKey } = await import("../../src/web/remote/state.ts")
+  const p = project()
+  const parent = fresh()
+  const custom = join(fresh(), "custom-state")
+  mkdirSync(join(parent, "boards"), { recursive: true, mode: 0o700 })
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  const file = join(parent, "boards", `${instanceStateKey(p.dir)}.json`)
+  const bind = () => bindBoardStateDir(p.dir, { stateDir: custom, runtimeId: "rt-review", registryParent: parent })
+  const keep = (body: string) => {
+    writeFileSync(file, body, { mode: 0o600 })
+    assert.throws(bind, /unsafe board binding file/)
+    assert.equal(readFileSync(file, "utf8"), body)
+  }
+  try {
+    keep("{")
+    keep(JSON.stringify({ version: 2, bindings: [] }) + "\n")
+    keep(JSON.stringify({ version: 1, bindings: { runtime_id: "x" } }) + "\n")
+    keep(JSON.stringify({ version: 1, bindings: [{ runtime_id: "x", pid: 1, start: "s" }] }) + "\n")
+    rmSync(file)
+    const target = join(parent, "target.json")
+    writeFileSync(target, JSON.stringify({ version: 1, bindings: [] }) + "\n", { mode: 0o600 })
+    symlinkSync(target, file)
+    assert.throws(bind, /unsafe board binding file/)
+    assert.equal(lstatSync(file).isSymbolicLink(), true)
+    assert.equal(readFileSync(target, "utf8"), JSON.stringify({ version: 1, bindings: [] }) + "\n")
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
     rmSync(custom, { recursive: true, force: true })
   }
 })

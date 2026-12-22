@@ -1,12 +1,12 @@
 import { lstatSync, readdirSync, readFileSync } from "node:fs"
-import { homedir, userInfo } from "node:os"
+import { userInfo } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { owned } from "./instance.ts"
 
 export type RegistryReadOpts = { strict?: boolean; parent?: string }
 
-function passwdHome(): string {
-  try { return userInfo().homedir } catch { return homedir() }
+function passwdHome(): string | undefined {
+  try { const home = userInfo().homedir; return isAbsolute(home) ? home : undefined } catch { return undefined }
 }
 
 function dirKind(dir: string): "enoent" | "ok" | "bad" {
@@ -29,7 +29,9 @@ function reject(opts: RegistryReadOpts | undefined, kind: "enoent" | "ok" | "bad
 export function readRegisteredStateDirs(opts?: RegistryReadOpts): string[] {
   let base = opts?.parent
   if (!base) {
-    const root = join(passwdHome(), ".local", "state", "openboard")
+    const home = passwdHome()
+    if (!home) { if (opts?.strict) refuseRegistry(); return [] }
+    const root = join(home, ".local", "state", "openboard")
     for (const dir of [root, join(root, "registry")]) if (reject(opts, dirKind(dir))) return []
     base = join(root, "registry")
   } else if (reject(opts, dirKind(base))) return []

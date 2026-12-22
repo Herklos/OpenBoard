@@ -37,7 +37,9 @@ function privateDir(dir: string, create: boolean): string | undefined {
 }
 
 function pluginsDir(create: boolean): string | undefined {
-  const root = join(passwdHome(), ".local", "state", "openboard")
+  const home = passwdHome()
+  if (!home) return undefined
+  const root = join(home, ".local", "state", "openboard")
   if (!privateDir(root, create) || !privateDir(join(root, "registry"), create)) return undefined
   return privateDir(join(root, "registry", "plugins"), create)
 }

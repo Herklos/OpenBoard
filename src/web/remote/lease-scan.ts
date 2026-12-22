@@ -8,10 +8,7 @@ type ShellLease = { pid: number; start: string; protected: string[]; readDenied:
 
 export function scanShellLeases(dir: string): ShellLease[] {
   let names: string[]
-  try { names = readdirSync(dir) } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
-    throw new Error(FAIL)
-  }
+  try { names = readdirSync(dir) } catch { throw new Error(FAIL) }
   const out: ShellLease[] = []
   for (const name of names) {
     if (!name.endsWith(".json")) continue

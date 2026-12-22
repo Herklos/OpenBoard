@@ -8,7 +8,7 @@ import https from "node:https"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { tmpProject } from "../helpers.ts"
+import {  tmpProject , shellLeaseRegistry } from "../helpers.ts"
 import { readDevices } from "../../src/web/remote/devices.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
@@ -55,7 +55,7 @@ function project() {
 test("loopback requests carrying X-OpenBoard-Proxy-Token are rejected on local-only pair routes", async () => {
   const p = project()
   const stateDir = join(freshState(), "instances")
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
   try {
     const token = { host: `127.0.0.1:${web.port}`, "x-openboard-proxy-token": "spoofed" }
     const start = await post(web.port, "/api/pair/start", { ...token, authorization: `Bearer ${web.pairToken}` }, JSON.stringify({ access: "read" }))
@@ -73,8 +73,8 @@ test("two listeners share pairing start, exchange, replay, and the board-wide at
   const p = project()
   const xdg = freshState()
   const stateDir = join(xdg, "openboard", "instances")
-  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
-  const b = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
+  const b = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
   try {
     assert.notEqual(a.token, a.pairToken)
     const boardAuth = await post(b.port, "/api/pair/start", { host: `127.0.0.1:${b.port}`, authorization: `Bearer ${a.token}` }, JSON.stringify({ access: "read" }))
@@ -114,12 +114,12 @@ test("custom stateDir joins the write guard only after registration, and registr
   const p = project()
   const xdg = freshState()
   const stateDir = join(xdg, "openboard", "instances")
-  const before = protectedPaths(p.dir, process.env)
+  const before = protectedPaths(p.dir, process.env, { parent: shellLeaseRegistry() })
   assert.equal(before.includes(stateDir), false)
   assert.equal(writesProtected(p.dir, before, "write", { path: join(stateDir, "secret.json") }), false)
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
   try {
-    const after = protectedPaths(p.dir, process.env)
+    const after = protectedPaths(p.dir, process.env, { parent: shellLeaseRegistry() })
     assert.equal(after.includes(stateDir), true)
     assert.equal(writesProtected(p.dir, after, "write", { path: join(stateDir, "secret.json") }), true)
   } finally {
@@ -130,12 +130,12 @@ test("custom stateDir joins the write guard only after registration, and registr
   const warnings: string[] = []
   let degraded: Awaited<ReturnType<typeof startWeb>> | undefined
   try {
-    degraded = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: bad, warn: (msg) => warnings.push(msg) })
+    degraded = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: bad, warn: (msg) => warnings.push(msg), registryParent: shellLeaseRegistry() })
     assert.match(warnings.join("\n"), /not registered/)
     assert.equal((await get(degraded.port, "/api/snapshot", { authorization: `Bearer ${degraded.token}` })).status, 200)
     const inst = JSON.parse((await get(degraded.port, "/api/instance", { authorization: `Bearer ${degraded.token}` })).body) as { capabilities: { pairing: boolean } }; assert.equal(inst.capabilities.pairing, false)
     const started = await post(degraded.port, "/api/pair/start", { host: `127.0.0.1:${degraded.port}`, authorization: `Bearer ${degraded.pairToken}` }, JSON.stringify({ access: "read" })); assert.equal(started.status, 503)
-    assert.equal(existsSync(bad), false); assert.equal(protectedPaths(p.dir, process.env).some((dir) => dir.includes("bad\nstate")), false)
+    assert.equal(existsSync(bad), false); assert.equal(protectedPaths(p.dir, process.env, { parent: shellLeaseRegistry() }).some((dir) => dir.includes("bad\nstate")), false)
   } finally {
     await degraded?.close()
   }
@@ -241,16 +241,16 @@ test("custom stateDir stays on the sandbox guards after the short socket dir is 
   const fallback = freshState()
   const stateDir = join(xdg, "custom-openboard")
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
   const sock = shortSocketDir(fallback)
   try {
     await web.close()
     mkdirSync(sock, { recursive: true, mode: 0o700 })
     rmSync(sock, { recursive: true, force: true })
     assert.equal(existsSync(shortSocketDir()), true)
-    assert.equal(protectedPaths(p.dir, process.env).includes(stateDir), true)
-    assert.equal(readDenies(process.env).active.includes(stateDir), true)
-    assert.equal(openboardProtectedDirs(process.env, false, fallback).includes(stateDir), true)
+    assert.equal(protectedPaths(p.dir, process.env, { parent: shellLeaseRegistry() }).includes(stateDir), true)
+    assert.equal(readDenies(process.env, [], [], process.platform, { parent: shellLeaseRegistry() }).active.includes(stateDir), true)
+    assert.equal(openboardProtectedDirs(process.env, false, fallback, { parent: shellLeaseRegistry() }).includes(stateDir), true)
   } finally {
     await web.close().catch(() => {})
     rmSync(xdg, { recursive: true, force: true })
@@ -266,8 +266,8 @@ test("a failed listen releases the board binding so another stateDir can start",
   const dirA = freshState()
   const dirB = freshState()
   try {
-    await assert.rejects(() => startWeb({ root: p.dir, host: "127.0.0.1", port, version: "review", stateDir: join(dirA, "state-a") }))
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: join(dirB, "state-b") })
+    await assert.rejects(() => startWeb({ root: p.dir, host: "127.0.0.1", port, version: "review", stateDir: join(dirA, "state-a"), registryParent: shellLeaseRegistry() }))
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: join(dirB, "state-b"), registryParent: shellLeaseRegistry() })
     assert.equal(typeof web.port, "number")
     await web.close()
   } finally {
@@ -295,7 +295,7 @@ Server.prototype.listen = function (...args) {
   return orig.apply(this, args)
 }
 const { startWeb } = await import(${JSON.stringify(join(process.cwd(), "src/web/server.ts"))})
-const web = await startWeb({ root: ${JSON.stringify(p.dir)}, host: "127.0.0.1", port: 0, version: "review", stateDir: ${JSON.stringify(stateDir)} })
+const web = await startWeb({ root: ${JSON.stringify(p.dir)}, host: "127.0.0.1", port: 0, version: "review", stateDir: ${JSON.stringify(stateDir)}, registryParent: ${JSON.stringify(shellLeaseRegistry())} })
 process.stdout.write(JSON.stringify({ port: web.port, token: web.token, pairToken: web.pairToken }) + "\\n")
 await new Promise((resolve) => process.once("SIGTERM", resolve))
 await web.close()
@@ -358,7 +358,7 @@ test("a real TLS-terminating proxy can exchange, direct loopback still works, an
     writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - mac.tail.ts.net\n")
     const stateDir = join(work, "instances")
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, proxyToken: PROXY })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, proxyToken: PROXY, registryParent: shellLeaseRegistry() })
     const proxy = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
       const headers: Record<string, string | string[] | undefined> = { ...req.headers }
       for (const name of Object.keys(headers)) {
@@ -410,7 +410,7 @@ test("a real TLS-terminating proxy can exchange, direct loopback still works, an
     writeFileSync(wildCfg, readFileSync(wildCfg, "utf8") + "\nremote:\n  hosts:\n    - \"*.ts.net\"\n")
     const wildState = join(work, "wild")
     mkdirSync(wildState, { recursive: true, mode: 0o700 })
-    const wildWeb = await startWeb({ root: wild.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: wildState })
+    const wildWeb = await startWeb({ root: wild.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: wildState, registryParent: shellLeaseRegistry() })
     try {
       const omitted = await post(wildWeb.port, "/api/pair/start", { host: `127.0.0.1:${wildWeb.port}`, authorization: `Bearer ${wildWeb.pairToken}` }, JSON.stringify({ access: "read" }))
       assert.equal(omitted.status, 400, omitted.body)
@@ -429,7 +429,7 @@ test("invalid remote.hosts fails closed on TCP exchange", async () => {
   writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - \"not a host\"\n")
   const xdg = freshState()
   const stateDir = join(xdg, "openboard", "instances")
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
   try {
     const res = await post(web.port, "/api/pair/exchange", { host: `127.0.0.1:${web.port}` }, JSON.stringify({ code: "2222-2222", device_name: "Phone", platform: "ios" }))
     assert.equal(res.status, 403)
@@ -512,7 +512,7 @@ test("pairing paths reject a disallowed host with tls_required and no-store on e
   const p = project()
   const xdg = freshState()
   const stateDir = join(xdg, "openboard", "instances")
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
   try {
     const rejected = await post(web.port, "/api/pair/exchange", { host: "evil.example" }, JSON.stringify({ code: "2222-2222", device_name: "Phone", platform: "ios" }))
     assert.equal(rejected.status, 403)
@@ -536,7 +536,7 @@ test("remote hosts without a proxy token reject loopback forwarding headers", as
   const cfg = join(p.dir, ".board", "config.yaml")
   writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - mac.tail.ts.net\n")
   const xdg = freshState()
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: join(xdg, "instances") })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir: join(xdg, "instances"), registryParent: shellLeaseRegistry() })
   try {
     const res = await post(web.port, "/api/pair/exchange", { host: "mac.tail.ts.net", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.8" }, JSON.stringify({ code: "2222-2222", device_name: "Phone", platform: "ios" }))
     assert.equal(res.status, 403)
@@ -558,7 +558,7 @@ test("only the TLS proxy that injects the proxy token can exchange", async () =>
     writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - mac.tail.ts.net\n")
     const stateDir = join(work, "instances")
     mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, proxyToken: PROXY })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, proxyToken: PROXY, registryParent: shellLeaseRegistry() })
     const proxy = https.createServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
       const headers: Record<string, string | string[] | undefined> = { ...req.headers }
       for (const name of Object.keys(headers)) {

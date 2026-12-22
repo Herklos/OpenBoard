@@ -5,7 +5,7 @@ import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { tmpProject } from "../helpers.ts"
+import {  tmpProject , shellLeaseRegistry } from "../helpers.ts"
 import { rateEpochReads, resetRateEpochReads } from "../../src/web/remote/rate-epoch.ts"
 import { SOURCE_RATE_LIMIT, handlePairRoute } from "../../src/web/remote/pair-http.ts"
 import { PairingManager } from "../../src/web/remote/pairing.ts"
@@ -35,7 +35,7 @@ test("a fresh pairing session clears another process's stale admission window", 
   const script = join(xdg, "peer.ts")
   writeFileSync(script, `
 const { startWeb } = await import(${JSON.stringify(join(process.cwd(), "src/web/server.ts"))})
-const web = await startWeb({ root: ${JSON.stringify(p.dir)}, host: "127.0.0.1", port: 0, version: "review", stateDir: ${JSON.stringify(stateDir)} })
+const web = await startWeb({ root: ${JSON.stringify(p.dir)}, host: "127.0.0.1", port: 0, version: "review", stateDir: ${JSON.stringify(stateDir)}, registryParent: ${JSON.stringify(shellLeaseRegistry())} })
 process.stdout.write(JSON.stringify({ port: web.port }) + "\\n")
 await new Promise((resolve) => process.once("SIGTERM", resolve))
 await web.close()
@@ -49,7 +49,7 @@ await web.close()
     child.once("exit", (code) => reject(new Error(`peer exited ${code}: ${Buffer.concat(err).toString()}`)))
   })
   const peer = JSON.parse(line) as { port: number }
-  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
   const body = JSON.stringify({ code: "1111-1111", device_name: "A", platform: "web" })
   const hit = () => post(peer.port, "/api/pair/exchange", { host: `127.0.0.1:${peer.port}` }, body)
   try {
@@ -72,8 +72,8 @@ test("a filled source window adopts a rate epoch bumped before the rejecting att
   const xdg = mkdtempSync(join(TMP, "openboard-epoch-fresh-"))
   const stateDir = join(xdg, "instances")
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
-  const b = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
+  const b = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
   const body = JSON.stringify({ code: "1111-1111", device_name: "A", platform: "web" })
   const hit = () => post(b.port, "/api/pair/exchange", { host: `127.0.0.1:${b.port}` }, body)
   try {
@@ -139,8 +139,8 @@ test("repeated 429s reuse the cached device-store epoch until another listener s
   const xdg = mkdtempSync(join(TMP, "openboard-epoch-cache-"))
   const stateDir = join(xdg, "instances")
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
-  const b = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir })
+  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
+  const b = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
   const body = JSON.stringify({ code: "1111-1111", device_name: "A", platform: "web" })
   const hit = () => post(b.port, "/api/pair/exchange", { host: `127.0.0.1:${b.port}` }, body)
   resetRateEpochReads()

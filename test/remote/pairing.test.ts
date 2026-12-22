@@ -8,7 +8,7 @@ import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { built, tmpProject } from "../helpers.ts"
+import {  built, tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -91,7 +91,7 @@ async function setup(hosts?: string[]) {
   const xdg = freshState()
   const stateDir = join(xdg, "openboard", "instances")
   try {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir, ...(hosts ? { proxyToken: PROXY } : {}) })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir, ...(hosts ? { proxyToken: PROXY } : {}), registryParent: shellLeaseRegistry() })
     return { p, dir: p.dir, xdg, stateDir, ...web }
   } catch (error) {
     dropState(xdg)
@@ -362,7 +362,7 @@ test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code synt
 test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead-PID lock recovery, and listener auth", async () => {
   const { chmodSync } = await import("node:fs")
   const s1 = await setup(["mac.tail.ts.net"])
-  const s2 = await startWeb({ root: s1.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: s1.stateDir, proxyToken: PROXY })
+  const s2 = await startWeb({ root: s1.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: s1.stateDir, proxyToken: PROXY, registryParent: shellLeaseRegistry() })
   try {
     const r1 = JSON.parse((await post(s1.port, "/api/pair/start", { authorization: `Bearer ${s1.pairToken}` }, JSON.stringify({ access: "read" }))).body) as { code: string }
     chmodSync(s1.stateDir, 0o500)
@@ -379,7 +379,7 @@ test("S2 review hardening: closed-owner cancel-on-close, IPv6 loopback CLI, dead
   const p6 = tmpProject()
   assert.equal(p6.cli(["init"]).code, 0)
   const xdg6 = freshState()
-  const s6 = await startWeb({ root: p6.dir, host: "::1", port: 0, version: "0.13.0-s2", stateDir: join(xdg6, "openboard", "instances") })
+  const s6 = await startWeb({ root: p6.dir, host: "::1", port: 0, version: "0.13.0-s2", stateDir: join(xdg6, "openboard", "instances"), registryParent: shellLeaseRegistry() })
   try {
     const { stdout } = await execFileAsync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "pair", "--json"], {
       cwd: p6.dir,

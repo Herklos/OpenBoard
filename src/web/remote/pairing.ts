@@ -28,10 +28,14 @@ export type PairStartResult = {
 
 export type ConsumeError = {
   ok: false
-  status: 401 | 403 | 409 | 410 | 429
-  error: "invalid_code" | "tls_required" | "code_used" | "code_expired" | "rate_limited"
+  status: 401 | 403 | 409 | 410 | 429 | 503
+  error: "invalid_code" | "tls_required" | "code_used" | "code_expired" | "rate_limited" | "pair_socket_unavailable"
   retryAfterSec?: number
 }
+
+export class PairUnavailableError extends Error { constructor(message = "pair_socket_unavailable") { super(message); this.name = "PairUnavailableError" } }
+
+function blockCommit(gate?: () => boolean | "tls_required" | "pair_socket_unavailable"): ConsumeError | undefined { const v = gate?.(); if (v === undefined || v === true) return; return v === "pair_socket_unavailable" ? { ok: false, status: 503, error: "pair_socket_unavailable" } : { ok: false, status: 403, error: "tls_required" } }
 
 export type ConsumeResult = { ok: true; access: DeviceAccess } | ConsumeError
 
@@ -115,9 +119,7 @@ export function validateOrigin(raw: unknown): { ok: true; value?: string } | { o
   return { ok: true, value: parsed.origin }
 }
 
-function emptyPair(): PersistedPairState {
-  return { attempts: [], rate_epoch: 0 }
-}
+function emptyPair(): PersistedPairState { return { attempts: [], rate_epoch: 0 } }
 
 function parsePair(raw: unknown): PersistedPairState {
   if (!raw || typeof raw !== "object") return emptyPair()
@@ -132,9 +134,7 @@ function parsePair(raw: unknown): PersistedPairState {
 }
 
 function ownerLiveSync(session: ActiveSession, myOwnerId: string): boolean {
-  if (closedOwners.has(session.owner_id)) return false
-  if (session.owner_id !== myOwnerId && !session.owner_socket) return false
-  if (!processAlive(session.owner_pid)) return false
+  if (closedOwners.has(session.owner_id) || (session.owner_id !== myOwnerId && !session.owner_socket) || !processAlive(session.owner_pid)) return false
   const start = processStart(session.owner_pid)
   return Boolean(start && sameProcessStart(start, session.owner_start))
 }
@@ -160,13 +160,8 @@ export class PairingManager {
     return cachedRateEpoch(this.root, this.stateDir, this.mem.pairing.rate_epoch)
   }
 
-  setOwnerSocket(socketPath: string | undefined): void {
-    this.ownerSocket = socketPath
-  }
-
-  hasOwnerSocket(): boolean {
-    return Boolean(this.ownerSocket)
-  }
+  setOwnerSocket(socketPath: string | undefined): void { this.ownerSocket = socketPath }
+  hasOwnerSocket(): boolean { return Boolean(this.ownerSocket) }
 
   private mutateSync<T>(fn: (pairing: PersistedPairState, devices: DeviceRecord[]) => { result: T; save: boolean }): T {
     if (!this.root) return fn(this.mem.pairing, this.mem.devices).result
@@ -233,8 +228,11 @@ export class PairingManager {
     return this.mutateSync((state) => ({ result: this.applyStart(state, opts), save: true }))
   }
 
-  startAsync(opts: { access: DeviceAccess; host: string; fingerprint: string }): Promise<PairStartResult> {
-    return this.mutateAsync((state) => ({ result: this.applyStart(state, opts), save: true }))
+  startAsync(input: { access: DeviceAccess; host: string; fingerprint: string }, opts?: { beforeCommit?: () => boolean }): Promise<PairStartResult> {
+    return this.mutateAsync((state) => {
+      if (opts?.beforeCommit && !opts.beforeCommit()) throw new PairUnavailableError("pair_socket_unavailable")
+      return { result: this.applyStart(state, input), save: true }
+    })
   }
 
   cancel(sessionId?: string): boolean {
@@ -297,10 +295,10 @@ export class PairingManager {
     rawCode: unknown,
     input: { name: string; platform: string; origin?: string },
     probeOwner?: (socketPath: string) => Promise<boolean>,
-    opts?: { alreadyAdmitted?: boolean; admittedSessionId?: string; admittedRateEpoch?: number; beforeCommit?: () => boolean },
+    opts?: { alreadyAdmitted?: boolean; admittedSessionId?: string; admittedRateEpoch?: number; beforeCommit?: () => boolean | "tls_required" | "pair_socket_unavailable" },
   ): Promise<{ ok: true; token: string; device: PublicDevice } | ConsumeError> {
     return this.mutateAsync<{ ok: true; token: string; device: PublicDevice } | ConsumeError>(async (state, devices) => {
-      if (opts?.beforeCommit && !opts.beforeCommit()) return { result: { ok: false, status: 403, error: "tls_required" }, save: false }
+      const blocked = blockCommit(opts?.beforeCommit); if (blocked) return { result: blocked, save: false }
       const ts0 = this.now()
       const normalized = normalizePairCode(rawCode)
       const digest = normalized ? digestHex(normalized) : DUMMY_DIGEST
@@ -323,7 +321,7 @@ export class PairingManager {
         let live = ownerLiveSync(state.active, this.ownerId)
         if (live && state.active.owner_id !== this.ownerId && state.active.owner_socket && probeOwner) {
           live = (await probeOwner(state.active.owner_socket)) && ownerLiveSync(state.active, this.ownerId)
-          if (opts?.beforeCommit && !opts.beforeCommit()) return { result: { ok: false, status: 403, error: "tls_required" }, save: dirty }
+          const blockedAfterProbe = blockCommit(opts?.beforeCommit); if (blockedAfterProbe) return { result: blockedAfterProbe, save: false }
         }
         const ts = this.now()
         if (!live) {

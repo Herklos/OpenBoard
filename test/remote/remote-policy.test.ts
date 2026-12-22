@@ -15,7 +15,7 @@ import { Board } from "../../src/store.ts"
 import { loadRemoteHosts, parseRemote } from "../../src/web/remote/config.ts"
 import { isAllowedRequest, isLocalRequest } from "../../src/web/remote/host.ts"
 import { isTrustedAncestorUid, loadInstanceIdentity, resolveInstanceStateDir } from "../../src/web/remote/instance.ts"
-import { built, ROOT, tmpProject } from "../helpers.ts"
+import {  built, ROOT, tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -80,7 +80,7 @@ const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promi
 async function serve(root: string, warn?: (line: string) => void) {
   const stateDir = mkdtempSync(join(TMP, "openboard-state-"))
   try {
-    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, warn })
+    const web = await startWeb({ root, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, warn, registryParent: shellLeaseRegistry() })
     return { stateDir, ...web, async close() { try { await web.close() } finally { rmSync(stateDir, { recursive: true, force: true }) } } }
   } catch (error) {
     rmSync(stateDir, { recursive: true, force: true })
@@ -237,6 +237,7 @@ test("a paused opener still applies a config reload before it finishes", async (
         status = (await post(port, "/api/chat", { ...auth(token), origin }, JSON.stringify({ text: "hello" }))).status
       } finally { release() }
     },
+    registryParent: shellLeaseRegistry(),
   })
   try {
     const web = await pending

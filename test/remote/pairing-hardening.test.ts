@@ -8,7 +8,7 @@ import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { built, tmpProject } from "../helpers.ts"
+import {  built, tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -89,7 +89,7 @@ async function setup(hosts?: string[]) {
   const xdg = freshState()
   const stateDir = join(xdg, "openboard", "instances")
   try {
-    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir, ...(hosts ? { proxyToken: "test-proxy-secret" } : {}) })
+    const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir, ...(hosts ? { proxyToken: "test-proxy-secret" } : {}), registryParent: shellLeaseRegistry() })
     return { p, dir: p.dir, xdg, stateDir, ...web }
   } catch (error) {
     dropState(xdg)
@@ -148,7 +148,7 @@ test("S2 review hardening: separate admin token, proxied quota isolation + fresh
   assert.equal(pLong.cli(["init"]).code, 0)
   const baseLong = freshState()
   const deepXdg = join(baseLong, "very-long-segment-aaaaaaaa", "very-long-segment-bbbbbbbb", "very-long-segment-cccccccc")
-  const sLong = await startWeb({ root: pLong.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: join(deepXdg, "openboard", "instances") })
+  const sLong = await startWeb({ root: pLong.dir, host: "127.0.0.1", port: 0, version: "0.13.0-s2", stateDir: join(deepXdg, "openboard", "instances"), registryParent: shellLeaseRegistry() })
   try {
     const { stdout } = await execFileAsync(process.execPath, [join(process.cwd(), "dist", "cli.js"), "pair", "--json"], {
       cwd: pLong.dir,
@@ -177,10 +177,10 @@ test("S2 review hardening: sandbox protects fallback socket dir, PostRenameSyncE
   const webSrv = await setup()
   const pluginEnv = { ...process.env, HOME: TMP, XDG_STATE_HOME: join(TMP, "plugin-different-xdg") }
   try {
-    assert.ok(credentialReadPaths(pluginEnv).includes(webSrv.stateDir), "plugin sandbox must deny reading web server's custom XDG stateDir")
-    assert.ok(protectedPaths(webSrv.dir, pluginEnv).includes(webSrv.stateDir), "plugin sandbox must deny writing web server's custom XDG stateDir")
+    assert.ok(credentialReadPaths(pluginEnv, process.platform, { parent: shellLeaseRegistry() }).includes(webSrv.stateDir), "plugin sandbox must deny reading web server's custom XDG stateDir")
+    assert.ok(protectedPaths(webSrv.dir, pluginEnv, { parent: shellLeaseRegistry() }).includes(webSrv.stateDir), "plugin sandbox must deny writing web server's custom XDG stateDir")
     await webSrv.close()
-    assert.ok(credentialReadPaths(pluginEnv).includes(webSrv.stateDir), "plugin sandbox must keep protecting custom XDG stateDir after web server exits")
+    assert.ok(credentialReadPaths(pluginEnv, process.platform, { parent: shellLeaseRegistry() }).includes(webSrv.stateDir), "plugin sandbox must keep protecting custom XDG stateDir after web server exits")
   } finally {
     await webSrv.close().catch(() => {})
     dropState(webSrv.xdg)

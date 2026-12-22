@@ -7,7 +7,7 @@ import type { IncomingMessage, ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { tmpProject } from "../helpers.ts"
+import {  tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
 const TMP = realpathSync(tmpdir())
@@ -47,9 +47,9 @@ function fresh() {
 
 function hold(root: string, stateDir: string): { child: ChildProcess; port: Promise<number> } {
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-  const code = `import { startWeb } from ${JSON.stringify(SERVER)}\nconst web = await startWeb({ root: process.env.OB_ROOT, host: "127.0.0.1", port: 0, stateDir: process.env.OB_STATE })\nconsole.log(JSON.stringify({ port: web.port }))\nawait new Promise((resolve) => { process.once("SIGTERM", () => { void web.close().then(() => resolve(0)) }) })\n`
+  const code = `import { startWeb } from ${JSON.stringify(SERVER)}\nconst web = await startWeb({ root: process.env.OB_ROOT, host: "127.0.0.1", port: 0, stateDir: process.env.OB_STATE, registryParent: process.env.OB_REG })\nconsole.log(JSON.stringify({ port: web.port }))\nawait new Promise((resolve) => { process.once("SIGTERM", () => { void web.close().then(() => resolve(0)) }) })\n`
   const child = spawn(process.execPath, ["--experimental-strip-types", "--input-type=module", "-e", code], {
-    env: { ...process.env, OB_ROOT: root, OB_STATE: stateDir },
+    env: { ...process.env, OB_ROOT: root, OB_STATE: stateDir, OB_REG: shellLeaseRegistry() },
     stdio: ["ignore", "pipe", "pipe"],
   })
   const port = new Promise<number>((resolve, reject) => {
@@ -80,10 +80,10 @@ test("trailing space in a state directory stays on the write and read guards", a
   const xdg = fresh()
   const stateDir = join(xdg, "openboard-space ")
   mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir, registryParent: shellLeaseRegistry() })
   try {
-    assert.equal(protectedPaths(p.dir, process.env).includes(stateDir), true)
-    assert.equal(readDenies(process.env).active.includes(stateDir), true)
+    assert.equal(protectedPaths(p.dir, process.env, { parent: shellLeaseRegistry() }).includes(stateDir), true)
+    assert.equal(readDenies(process.env, [], [], process.platform, { parent: shellLeaseRegistry() }).active.includes(stateDir), true)
   } finally {
     await web.close()
     rmSync(xdg, { recursive: true, force: true })
@@ -97,13 +97,13 @@ test("a live listener rejects a second process bound to another state directory"
   try {
     await held.port
     await assert.rejects(
-      () => startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir: join(xdg, "state-b") }),
+      () => startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir: join(xdg, "state-b"), registryParent: shellLeaseRegistry() }),
       /conflicting state directory/,
     )
   } finally {
     await stop(held.child)
   }
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir: join(xdg, "state-b") })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir: join(xdg, "state-b"), registryParent: shellLeaseRegistry() })
   await web.close()
   rmSync(xdg, { recursive: true, force: true })
 })
@@ -113,7 +113,7 @@ test("malformed exchanges share the board rate limit across processes", async ()
   const xdg = fresh()
   const stateDir = join(xdg, "openboard", "instances")
   const held = hold(p.dir, stateDir)
-  const parent = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir })
+  const parent = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir, registryParent: shellLeaseRegistry() })
   const send = (port: number) => post({ port, path: "/api/pair/exchange", headers: { host: `127.0.0.1:${port}`, "content-type": "text/plain" }, body: "nope" })
   try {
     const childPort = await held.port
@@ -135,7 +135,7 @@ test("exchange follows a stripping proxy and the unix socket, and rejects a rewr
   writeFileSync(cfg, readFileSync(cfg, "utf8") + "\nremote:\n  hosts:\n    - mac.tail.ts.net\n")
   const xdg = fresh()
   const stateDir = join(xdg, "openboard", "instances")
-  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir, proxyToken: "test-proxy-secret" })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir, proxyToken: "test-proxy-secret", registryParent: shellLeaseRegistry() })
   const { readWebRuntime } = await import("../../src/web/remote/pair-runtime.ts")
   const relay = (mutate: (headers: Record<string, string | string[] | undefined>) => void) => http.createServer((req, res) => {
     const headers: Record<string, string | string[] | undefined> = { ...req.headers }
