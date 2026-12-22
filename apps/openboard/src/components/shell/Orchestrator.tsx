@@ -6,8 +6,8 @@ import { actionErrorMessage } from "../../board/card-model"
 import { useShellMeta } from "./shell-meta"
 import { Dialog } from "../ui"
 import {
-  LIMIT_TEXT, confirmBody, limitNotice, proposalCopy, replying, showSuggestions, targetLine, turnPending,
-  type ChatCard, type ChatTurnMessage,
+  LIMIT_TEXT, chatTurnState, composerState, confirmBody, elapsed, limitNotice, proposalCopy, replying, showSuggestions, targetLine, tickTurn, turnPending,
+  type ChatCard, type ChatTurnMessage, type TurnPhase,
 } from "./orchestrator-model"
 
 type ChatPayload = {
@@ -16,8 +16,6 @@ type ChatPayload = {
   proposals?: ChatCard[]
   write?: boolean
 }
-
-
 
 export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { client, token } = useInstances()
@@ -28,11 +26,16 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const [error, setError] = useState("")
   const [sending, setSending] = useState(false)
   const [acting, setActing] = useState(false)
-  const [now] = useState(Date.now)
+  const [now, setNow] = useState(Date.now)
+  const [cancelledAfter, setCancelledAfter] = useState<number | null>(null)
+  const [waitSince, setWaitSince] = useState<number | null>(null)
+  const [notSentText, setNotSentText] = useState("")
   const loadRef = useRef<() => void>(() => {})
+  const logRef = useRef<HTMLDivElement>(null)
   const reqSeq = useRef(0)
   const postInFlight = useRef(false)
   const sendGen = useRef(0)
+
   useEffect(() => {
     if (!open || !token) return
     let stop = false
@@ -53,24 +56,54 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     const off = subscribeBoardLive(() => { if (!stop) load() })
     return () => { stop = true; off(); loadRef.current = () => {} }
   }, [open, token])
+
   const messages = chat.messages ?? []
+  const serverTurn = chatTurnState(messages)
   const isReplying = replying(messages)
+
+  let turn: TurnPhase = { is: "idle" }
+  if (sending) turn = { is: "sending" }
+  else if (notSentText) turn = { is: "not_sent" }
+  else if (cancelledAfter !== null && isReplying) turn = { is: "cancelled", after: cancelledAfter }
+  else if (isReplying) turn = tickTurn({ is: "waiting", since: waitSince ?? now }, now)
+  else if (serverTurn.status === "failed") turn = { is: "failed", reason: serverTurn.error ?? "The primary turn failed.", details: "" }
+
   useEffect(() => {
-    if (postInFlight.current) return
-    if (!replying(chat.messages ?? [])) setSending(false)
-  }, [chat.messages])
+    if (isReplying) setWaitSince((prev) => prev ?? Date.now())
+    else {
+      setWaitSince(null)
+      if (!postInFlight.current) { setSending(false); setCancelledAfter(null) }
+    }
+  }, [isReplying])
+
+  useEffect(() => {
+    if (!open) return
+    const ms = turn.is === "waiting" || turn.is === "slow" ? 1000 : 60_000
+    const id = window.setInterval(() => setNow(Date.now()), ms)
+    return () => window.clearInterval(id)
+  }, [open, turn.is])
+
+  useEffect(() => {
+    const node = logRef.current
+    if (node) node.scrollTop = node.scrollHeight
+  }, [open, messages.length, chat.proposals?.length, turn.is, error])
+
   if (!open || Platform.OS !== "web") return null
   const proposals = chat.proposals ?? []
   const suggestions = chat.suggestions ?? []
   const canWrite = chat.write !== false && write
   const limited = limitNotice(turnPending(messages, proposals).length)
-  const blocked = sending || isReplying
-  const off = !canWrite || blocked
-  const ask = (text: string) => { setDraft(text); setSent("") }
-  const send = () => {
-    const text = draft.trim()
-    if (!text || !canWrite || blocked) return
-    setSending(true); setError(""); setSent("")
+  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
+  const composer = composerState({ draft, turn, health: "ready", canWrite, mac, showKeys: true })
+  const healthState = turn.is === "sending" || turn.is === "waiting" ? "busy" : turn.is === "slow" ? "slow" : turn.is === "failed" || turn.is === "not_sent" ? "failed" : "ready"
+  const lastUserText = notSentText || serverTurn.lastUserText || ""
+
+  const ask = (text: string) => { setDraft(text); setSent(""); setError("") }
+
+  const sendText = (raw: string, clearDraft: boolean) => {
+    const text = raw.trim()
+    if (!text || !canWrite || composer.locked) return
+    setSending(true); setError(""); setSent(""); setNotSentText(""); setCancelledAfter(null)
     postInFlight.current = true
     sendGen.current = reqSeq.current + 1
     void fetch("/api/chat", {
@@ -79,12 +112,22 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
       body: JSON.stringify({ text }),
     }).then((res) => {
       postInFlight.current = false
-      if (!res.ok) { setError(`Could not send (${res.status})`); setSending(false); return }
-      setDraft(""); setSent("Sent")
+      if (!res.ok) { setError(`Could not send (${res.status})`); setNotSentText(text); setSending(false); return }
+      if (clearDraft) setDraft("")
+      setSent("Sent")
       void client.getSnapshot().catch(() => {})
       loadRef.current()
-    }).catch(() => { postInFlight.current = false; setError("Could not send"); setSending(false) })
+    }).catch(() => { postInFlight.current = false; setError("Could not send"); setNotSentText(text); setSending(false) })
   }
+
+  const send = () => sendText(draft, true)
+  const retry = () => { if (lastUserText) sendText(lastUserText, false) }
+  const cancelWait = () => {
+    const since = turn.is === "waiting" || turn.is === "slow" ? turn.since : now
+    setCancelledAfter(Math.max(0, now - since))
+    setSending(false)
+  }
+
   const act = (proposal: ChatCard, reject: boolean) => {
     if (acting) return
     setActing(true); setError(""); setSent("")
@@ -97,17 +140,21 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     }).catch((reason) => setError(reason instanceof Error ? reason.message : "Action failed"))
       .finally(() => setActing(false))
   }
+
   return (
     <Dialog open={open} onClose={onClose} title="Orchestrator" className="drawer" testID="orchestrator" focusSelector="textarea">
-      <div data-orchestrator className="orch" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%" }}>
-        <div className="drawer-head" data-orchestrator>
+      <div data-orchestrator className="orch">
+        <div className="drawer-head orch-head" data-orchestrator>
           <div className="drawer-idrow">
-            <h2 className="drawer-title">Orchestrator</h2>
+            <div className="orch-title-row">
+              <span className="orch-health-dot" data-state={healthState} aria-hidden="true" />
+              <h2 className="drawer-title">Orchestrator</h2>
+            </div>
             <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>Close</button>
           </div>
           <p className="meta">Proposes changes. Nothing changes until you confirm.</p>
         </div>
-        <div className="drawer-body orch-log" role="log" aria-live="polite" tabIndex={0} aria-label="Conversation">
+        <div ref={logRef} className="drawer-body orch-log" role="log" aria-live="polite" tabIndex={0} aria-label="Conversation">
           {showSuggestions(messages) ? (
             <div className="orch-empty">
               <h3>Ask about the board or ask for a change</h3>
@@ -120,10 +167,64 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
               ))}
             </div>
           ) : null}
-          {messages.map((m) => (
-            <p key={`${m.at}${m.text}`} className={m.role === "user" ? "bubble bubble-user" : "bubble bubble-assistant"}>{m.text}</p>
-          ))}
-          {isReplying ? <p className="bubble bubble-assistant typing">Writing a reply…</p> : null}
+          {messages.map((m, idx) => {
+            if (m.role === "system") {
+              const isLast = idx === messages.length - 1
+              return (
+                <div key={`${m.at}${idx}`} className="orch-failed" role="alert">
+                  <p>{m.text}</p>
+                  {isLast && canWrite && lastUserText ? (
+                    <div className="orch-card-actions">
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>Retry</button>
+                    </div>
+                  ) : null}
+                </div>
+              )
+            }
+            return <p key={`${m.at}${idx}`} className={m.role === "user" ? "bubble bubble-user" : "bubble bubble-assistant"}>{m.text}</p>
+          })}
+          {turn.is === "waiting" ? (
+            <div className="orch-waiting">
+              <span className="typing-dots" aria-hidden="true"><i /><i /><i /></span>
+              <span>Writing a reply…</span>
+              <span className="orch-elapsed">{elapsed(now - turn.since)}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={cancelWait}>Cancel</button>
+            </div>
+          ) : null}
+          {turn.is === "slow" ? (
+            <div className="orch-slow" role="status">
+              <p>Still waiting for a reply ({elapsed(now - turn.since)}). You can cancel and try again.</p>
+              <div className="orch-card-actions">
+                <button type="button" className="btn btn-secondary btn-sm" onClick={cancelWait}>Cancel</button>
+              </div>
+            </div>
+          ) : null}
+          {turn.is === "failed" && messages.at(-1)?.role !== "system" ? (
+            <div className="orch-failed" role="alert">
+              <p>{turn.reason}</p>
+              {canWrite && lastUserText ? (
+                <div className="orch-card-actions">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>Retry</button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {turn.is === "not_sent" ? (
+            <div className="orch-failed" role="alert">
+              <p>{error || "Could not send your message."}</p>
+              {canWrite && lastUserText ? (
+                <div className="orch-card-actions">
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>Retry</button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {turn.is === "cancelled" ? (
+            <div className="orch-cancelled">
+              <span>Cancelled after {elapsed(turn.after)}.</span>
+              {canWrite && lastUserText ? <button type="button" className="btn btn-ghost btn-sm" onClick={retry}>Retry</button> : null}
+            </div>
+          ) : null}
           {limited ? <div className="callout callout-warn" role="status">{LIMIT_TEXT}</div> : null}
           {proposals.map((proposal, index) => {
             const face = proposalCopy(proposal, now)
@@ -149,13 +250,25 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
           })}
         </div>
         <div className="drawer-foot orch-foot">
-          {error ? <p role="alert">{error}</p> : null}
-          <p role="status">{sent}</p>
-          <div className="orch-compose">
-            <textarea rows={2} aria-label="Message" maxLength={2000} disabled={off} value={draft} onChange={(e) => { setDraft(e.target.value); setSent(""); setError("") }} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send() } }} />
-            <button type="button" className="btn btn-accent" disabled={off || !draft.trim()} onClick={send}>Send</button>
+          <span className="vh" role="status" aria-live="polite">{sent}</span>
+          {error && turn.is !== "not_sent" ? <p role="alert" className="hot">{error}</p> : null}
+          <div className="orch-field" data-locked={composer.locked ? "true" : undefined}>
+            <textarea
+              rows={1}
+              aria-label="Message"
+              placeholder="Ask about the board or request a change…"
+              maxLength={2000}
+              disabled={composer.locked}
+              value={draft}
+              onChange={(e) => { setDraft(e.target.value); setSent(""); setError("") }}
+              onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send() } }}
+            />
+            <button type="button" className="orch-send" disabled={!composer.canSend} onClick={send}>Send</button>
           </div>
-          <p className="meta orch-hint">⌘Enter to send · ⌘J opens this panel anywhere</p>
+          <div className="orch-meta-row">
+            <p className="meta orch-hint">{composer.hint}</p>
+            {composer.counter ? <span className="orch-counter">{composer.counter}</span> : null}
+          </div>
         </div>
       </div>
     </Dialog>

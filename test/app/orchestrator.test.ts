@@ -30,3 +30,12 @@ test("shell exposes a visible orchestrator opener and routes help through Dialog
   assert.match(dialog, /layers/)
   assert.match(board, /role="dialog"/)
 })
+
+test("orchestrator removes floating Sent label, has error/retry/cancel UX and auto-scroll", () => {
+  assert.doesNotMatch(orch, /<p role="status">{sent}<\/p>/)
+  assert.match(orch, /orch-failed/)
+  assert.match(orch, /Retry/)
+  assert.match(orch, /Cancel/)
+  assert.match(orch, /scrollTop/)
+  assert.match(orch, /orch-send/)
+})

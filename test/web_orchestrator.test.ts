@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { build } from "esbuild"
-import { confirmBody, isOrchestratorShortcut, limitNotice, proposalCopy, replying, showSuggestions, targetLine, turnPending } from "../src/web/app/orchestrator-model.ts"
+import { FAIL_AFTER_MS, SLOW_AFTER_MS, chatTurnState, composerState, confirmBody, elapsed, isOrchestratorShortcut, limitNotice, proposalCopy, replying, showSuggestions, targetLine, tickTurn, turnPending } from "../src/web/app/orchestrator-model.ts"
 
 const at = "2026-12-15T12:00:00.000Z"
 const user = { role: "user" as const, text: "File a spec", at, pending: false }
@@ -309,4 +309,33 @@ test("a proposal lists every step, including a fifth", async () => {
     const items = root.querySelectorAll("li").map((node) => node.textContent)
     assert.deepEqual(items, ["one", "two", "three", "four", "five"])
   } finally { ui.render(null, root) }
+})
+
+test("orchestrator turn phases, timeout, composer state, and chatTurnState", () => {
+  assert.equal(chatTurnState([user]).status, "pending")
+  assert.equal(chatTurnState([user, { role: "assistant", text: "Done", at }]).status, "idle")
+  const failed = chatTurnState([user, { role: "system", text: "The primary turn failed: 429", at }])
+  assert.equal(failed.status, "failed")
+  assert.match(failed.error ?? "", /429/)
+
+  const start = 1_000_000
+  assert.equal(tickTurn({ is: "waiting", since: start }, start + 5_000).is, "waiting")
+  assert.equal(tickTurn({ is: "waiting", since: start }, start + SLOW_AFTER_MS).is, "slow")
+  const timedOut = tickTurn({ is: "slow", since: start }, start + FAIL_AFTER_MS)
+  assert.equal(timedOut.is, "failed")
+  if (timedOut.is === "failed") assert.match(timedOut.reason, /10 minutes/)
+
+  assert.equal(elapsed(45_000), "45s")
+  assert.equal(elapsed(185_000), "3 m 05 s")
+
+  const locked = composerState({ draft: "Hello", turn: { is: "waiting", since: start }, health: "ready", canWrite: true, mac: true, showKeys: true })
+  assert.equal(locked.locked, true)
+  assert.equal(locked.canSend, false)
+  const empty = composerState({ draft: "   ", turn: { is: "idle" }, health: "ready", canWrite: true, mac: true, showKeys: true })
+  assert.equal(empty.canSend, false)
+  const ready = composerState({ draft: "Hi", turn: { is: "failed", reason: "err", details: "" }, health: "ready", canWrite: true, mac: true, showKeys: true })
+  assert.equal(ready.locked, false)
+  assert.equal(ready.canSend, true)
+  const long = composerState({ draft: "a".repeat(1800), turn: { is: "idle" }, health: "ready", canWrite: true, mac: true, showKeys: true })
+  assert.equal(long.counter, "1,800 of 2,000")
 })

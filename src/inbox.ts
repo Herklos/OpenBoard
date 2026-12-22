@@ -4,7 +4,7 @@ import { userInfo } from "node:os"
 import { dirname, join, resolve } from "node:path"
 import { applyBranchAction, isChatText } from "./actions.ts"
 import { cardVersion, conflictSentence } from "./card-version.ts"
-import type { Primary } from "./primary.ts"
+import { ensureChatSettled, primaryErrorDetail, type Primary } from "./primary.ts"
 import { canonical } from "./events.ts"
 import { processAlive, processStart, readLock, writerOwns } from "./lock.ts"
 import type { Runner } from "./runner.ts"
@@ -512,7 +512,7 @@ export async function applyItemAsync(board: Board, item: InboxItem, hooks: Drain
     if (item.action === "chat") {
       if (!hooks.primary) throw invalid("primary_unavailable", "The primary agent is unavailable.", "Start a writer with General installed.")
       if (!isChatText(item.args.text)) throw invalid("schema_invalid", "Invalid chat message.", "Send text of 1–2000 characters.")
-      await hooks.primary.turn(item.id, item.args.text)
+      await hooks.primary.turn(item.id, item.args.text); ensureChatSettled(hooks.boardDir, item.id, item.args.text)
       board.note("inbox_applied", { item: item.id, action: item.action })
       return
     }
@@ -641,9 +641,9 @@ async function drainInboxBody(board: Board, boardDir: string, hooks: DrainHooks 
       if (item.proposalId) hooks.resolveProposal?.(item.proposalId, "Applied")
     } catch (error) {
       if (item && appliedItemIds(board).has(item.id)) continue
-      const err = item?.action === "chat" && !(error instanceof BoardError)
-        ? { code: "primary_failed", message: "The primary turn failed." }
-        : refusal(error)
+      const chatCause = item?.action === "chat" && !(error instanceof BoardError) ? primaryErrorDetail(error) : ""
+      const err = item?.action === "chat" && !(error instanceof BoardError) ? { code: "primary_failed", message: chatCause ? `The primary turn failed: ${chatCause}` : "The primary turn failed." } : refusal(error)
+      if (item?.action === "chat") try { ensureChatSettled(boardDir, item.id, typeof item.args.text === "string" ? item.args.text : "", err.message) } catch {}
       const body = item ? { ...item, error: err } : { name, error: err }
       try {
         place(dir, name, body, "rejected")

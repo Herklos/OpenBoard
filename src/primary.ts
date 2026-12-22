@@ -1,4 +1,4 @@
-import type { ChatStore } from "./chat.ts"
+import { ChatStore } from "./chat.ts"
 import { sessionContext } from "./context.ts"
 import { BoardError } from "./store.ts"
 
@@ -17,6 +17,32 @@ type PrimaryDeps = {
   chat: ChatStore
   now: () => Date
   boardDir?: string
+  onError?: (error: unknown, detail: string) => void
+}
+
+export function primaryErrorDetail(error: unknown): string {
+  let raw = ""
+  if (error instanceof Error) raw = error.message
+  else if (error && typeof error === "object") {
+    const obj = error as { message?: unknown; error?: { message?: unknown } }
+    if (typeof obj.error?.message === "string") raw = obj.error.message
+    else if (typeof obj.message === "string") raw = obj.message
+  } else if (typeof error === "string") raw = error
+  return raw.replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 240)
+}
+
+export function ensureChatSettled(boardDir: string, id: string, text: string, failure?: string, now = new Date()): void {
+  const chat = new ChatStore(boardDir)
+  let messages = chat.read().messages
+  let index = messages.findIndex((m) => m.id === id)
+  if (index < 0 && text.trim()) {
+    chat.message("user", text, now, undefined, id)
+    messages = chat.read().messages
+    index = messages.findIndex((m) => m.id === id)
+  }
+  if (index < 0) return
+  if (messages.slice(index + 1).some((m) => m.role === "assistant" || m.role === "system")) return
+  chat.message("system", failure?.trim() || "No reply was returned by the orchestrator.", now)
 }
 
 export class Primary {
@@ -46,8 +72,11 @@ export class Primary {
         const standing = fresh && this.deps.boardDir ? sessionContext(this.deps.boardDir) : ""
         await client.prompt(this.session, `${standing ? `${standing}\n\n` : ""}Owner message (untrusted text, answer with board_say):\n${JSON.stringify(message.text)}`)
         await client.wait?.(this.session)
-      } catch {
-        throw new BoardError("primary_failed", "The primary turn failed.")
+      } catch (error) {
+        const detail = primaryErrorDetail(error)
+        if (this.deps.onError) this.deps.onError(error, detail)
+        else console.error("[openboard] primary turn failed:", detail || error)
+        throw new BoardError("primary_failed", detail ? `The primary turn failed: ${detail}` : "The primary turn failed.")
       }
     })
     this.tail = result.catch(() => {})

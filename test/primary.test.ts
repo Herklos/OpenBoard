@@ -6,7 +6,8 @@ import { test } from "node:test"
 import { Primary } from "../src/primary.ts"
 import { ChatStore } from "../src/chat.ts"
 import { CHAT_TOOLS, OWNER_TOOLS, READ_TOOLS, TOOLS, runTool } from "../src/tools.ts"
-import { deposit, pendingHash } from "../src/inbox.ts"
+import { deposit, drainInbox, pendingHash } from "../src/inbox.ts"
+import { replying } from "../src/web/app/orchestrator-model.ts"
 import { tmp, tmpBoard, tmpProject } from "./helpers.ts"
 
 test("Primary serializes prompts, reuses sessions, and recreates a missing session", async () => {
@@ -129,4 +130,63 @@ test("the writer handles chat queued before startup through its interactive tool
       await assert.rejects(execute({}, actor), /primary_read_only/)
     }
   } finally { await close() }
+})
+
+test("Primary preserves and logs underlying error cause on failure", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  const logged: string[] = []
+  const primary = new Primary({
+    available: () => true,
+    chat,
+    now: () => new Date("2026-01-01T00:00:00.000Z"),
+    onError: (_err, detail) => { logged.push(detail) },
+    storage: { get: async () => undefined, set: async () => {} },
+    client: {
+      create: async () => "s1",
+      get: async () => true,
+      prompt: async () => { throw new Error("provider rate limit 429") },
+    },
+  })
+  try {
+    await assert.rejects(
+      primary.turn("0000000000000010", "Delete T3"),
+      (err: any) => err.code === "primary_failed" && /provider rate limit 429/.test(err.message),
+    )
+    assert.equal(logged.length, 1)
+    assert.match(logged[0]!, /provider rate limit 429/)
+  } finally { t.board.close() }
+})
+
+test("drainInbox writes a system message on primary failure, no-reply, and missing primary so replying clears", async () => {
+  const t = tmpBoard()
+  const chat = new ChatStore(t.dir)
+  try {
+    deposit(t.dir, "chat", { text: "Delete T3 and T4" }, undefined, new Date("2026-01-01T00:00:00.000Z"), "web")
+    await drainInbox(t.board, t.dir, {
+      primary: { turn: async () => { throw new Error("opencode crashed") } },
+    })
+    let msgs = chat.read().messages
+    assert.equal(msgs.some((m) => m.role === "user" && m.text === "Delete T3 and T4"), true)
+    assert.equal(msgs.some((m) => m.role === "system" && /opencode crashed|failed/i.test(m.text)), true)
+    assert.equal(replying(msgs), false)
+
+    deposit(t.dir, "chat", { text: "Silent turn" }, undefined, new Date("2026-01-01T00:01:00.000Z"), "web")
+    await drainInbox(t.board, t.dir, {
+      primary: {
+        turn: async (id, text) => { chat.message("user", text, new Date("2026-01-01T00:01:01.000Z"), undefined, id) },
+      },
+    })
+    msgs = chat.read().messages
+    assert.equal(msgs.at(-1)?.role, "system")
+    assert.match(msgs.at(-1)?.text ?? "", /no reply/i)
+    assert.equal(replying(msgs), false)
+
+    deposit(t.dir, "chat", { text: "No primary attached" }, undefined, new Date("2026-01-01T00:02:00.000Z"), "web")
+    await drainInbox(t.board, t.dir, {})
+    msgs = chat.read().messages
+    assert.equal(msgs.at(-1)?.role, "system")
+    assert.match(msgs.at(-1)?.text ?? "", /unavailable/i)
+    assert.equal(replying(msgs), false)
+  } finally { t.board.close() }
 })

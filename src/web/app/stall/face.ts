@@ -130,7 +130,7 @@ export function stuckFace(item: NeedRow, blockers: StallBlocker[], now = new Dat
       actions: [{ id: "resume_runner", label: "Resume runner" }],
     }
   }
-  if (!role || role === "daily_limit") return null
+  if (!role || role === "daily_limit" || !suspended) return null
   const hm = when(suspended)
   const trigger = suspended?.triggerCard
   const times = trigger?.starts ? ` after ${trigger.id} failed ${trigger.starts} ${trigger.starts === 1 ? "time" : "times"} in a row` : ""

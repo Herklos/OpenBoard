@@ -80,3 +80,60 @@ export function confirmBody(proposal: ChatCard): Record<string, unknown> {
 export { readOnlyReason as READ_ONLY_REASON } from "../text.ts"
 export const LIMIT_TEXT = "Limit reached: 6 proposals this turn. Confirm or reject these before asking for more. The rest of the plan is in the reply text."
 export const OFFLINE_TEXT = "Board server offline: Your message was not sent. It stays in the box below."
+
+export type AgentHealth = "ready" | "busy" | "unavailable" | "offline"
+export type TurnPhase =
+  | { is: "idle" }
+  | { is: "sending" }
+  | { is: "not_sent" }
+  | { is: "queued" }
+  | { is: "waiting"; since: number }
+  | { is: "slow"; since: number }
+  | { is: "failed"; reason: string; details: string }
+  | { is: "cancelled"; after: number }
+
+export const SLOW_AFTER_MS = 180_000
+export const FAIL_AFTER_MS = 600_000
+
+export function tickTurn(turn: TurnPhase, now: number): TurnPhase {
+  if (turn.is !== "waiting" && turn.is !== "slow") return turn
+  const ms = now - turn.since
+  if (ms >= FAIL_AFTER_MS) return { is: "failed", reason: "No reply after 10 minutes", details: `waited ${Math.round(ms / 1000)}s` }
+  return ms >= SLOW_AFTER_MS ? { is: "slow", since: turn.since } : { is: "waiting", since: turn.since }
+}
+
+export type ComposerInput = { draft: string; turn: TurnPhase; health: AgentHealth; canWrite: boolean; mac: boolean; showKeys: boolean }
+
+export function composerState(c: ComposerInput): { locked: boolean; canSend: boolean; hint: string; counter: string | null } {
+  const busy = c.turn.is === "sending" || c.turn.is === "waiting" || c.turn.is === "slow"
+  const locked = !c.canWrite || busy || c.health === "offline" || c.health === "unavailable"
+  const length = [...c.draft].length
+  const mod = c.mac ? "⌘" : "Ctrl+"
+  const hint = !c.canWrite ? ""
+    : c.health === "offline" ? "Reconnecting…"
+    : c.health === "unavailable" ? "Start the agent to send a message"
+    : busy ? "Waiting for reply…"
+    : c.showKeys ? `${mod}Enter to send · ${mod}J to close` : ""
+  return { locked, canSend: !locked && c.draft.trim().length > 0 && length <= 2000, hint, counter: length >= 1800 ? `${length.toLocaleString("en-US")} of 2,000` : null }
+}
+
+export function elapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  return s < 60 ? `${s}s` : `${Math.floor(s / 60)} m ${String(s % 60).padStart(2, "0")} s`
+}
+
+export function chatTurnState(messages: ChatTurnMessage[]): { status: "idle" | "pending" | "failed"; error?: string; lastUserText?: string; since?: number } {
+  let lastUser = -1
+  messages.forEach((m, i) => { if (m.role === "user") lastUser = i })
+  if (lastUser < 0) return { status: "idle" }
+  const userMsg = messages[lastUser]!
+  const since = Date.parse(userMsg.at)
+  const after = messages.slice(lastUser + 1)
+  if (userMsg.pending || !after.some((m) => m.role === "assistant" || m.role === "system")) {
+    return { status: "pending", lastUserText: userMsg.text, ...(Number.isFinite(since) ? { since } : {}) }
+  }
+  const sys = [...after].reverse().find((m) => m.role === "system")
+  const hasReply = after.some((m) => m.role === "assistant")
+  if (sys && !hasReply) return { status: "failed", error: sys.text, lastUserText: userMsg.text }
+  return { status: "idle", lastUserText: userMsg.text }
+}
