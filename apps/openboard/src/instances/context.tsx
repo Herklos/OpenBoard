@@ -84,7 +84,10 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     let retryTimer: ReturnType<typeof setTimeout> | null = null
     const runHydrate = () => {
       void hydrateAndMigrateNativeTokens(loaded, tokenStore, () => {
-        saveRegistry(loaded, undefined, { persistTokens: false })
+        setRegistry((prev) => {
+          saveRegistry(prev, undefined, { persistTokens: false })
+          return prev
+        })
       }).then(({ tokens, failedIds }) => {
         if (cancelled) return
         if (failedIds.length > 0) {
@@ -186,6 +189,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }), [])
 
   useEffect(() => {
+    if (!tokensReady) return
     const targetId = active.id
     const targetKind = active.kind
     noteRecoveryToken(activeToken)
