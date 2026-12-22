@@ -209,8 +209,10 @@ export class Primary {
       if (cancelled) stop("cancelled", "Cancelled by you.")
       throw error
     }
-    if (result === "done" || result === "assistant") { finish(result); return }
-    if (turnSettled(chat.read().messages, id) === "assistant") { finish("assistant"); return }
+    const settled = turnSettled(chat.read().messages, id)
+    if (settled === "assistant") { finish(result === "done" ? "done" : "assistant"); return }
+    if (signal.aborted || settled === "system") stop("cancelled", "Cancelled by you.")
+    if (result === "done") { finish("done"); return }
     if (result === "timeout") stop("primary_failed", "No reply after 10 minutes")
     stop("cancelled", "Cancelled by you.")
   }

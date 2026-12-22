@@ -24,18 +24,23 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
   const [openExtra, setOpenExtra] = useState(0)
   const [now, setNow] = useState(Date.now())
   const load = () => getJson("/api/chat").then((body) => {
-    setChat(body as ChatPayload); setOffline(false); setHold("")
-  }).catch(() => setOffline(true))
-  const cancel = (id: string) => (setHold("cancel"), cancelQueued(id).then(load, () => (setSent("Failed"), setHold(""), load())))
-  useEffect(() => { load() }, [revision.value])
-  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 60_000); return () => clearInterval(id) }, [])
+    const next = body as ChatPayload
+    setChat(next); setOffline(false); return next
+  }, () => (setOffline(true), null))
+  const cancel = async (id: string) => {
+    setHold("cancel")
+    try { await cancelQueued(id); await load(); setHold(""); return true }
+    catch { setSent("Failed"); const next = await load(); setHold(""); return !!next && !replying(next.messages ?? []) }
+  }
+  useEffect(() => { void load() }, [revision.value])
   const raw = chat.messages ?? [], proposals = chat.proposals ?? []
   const canWrite = chat.write !== false && writeMode.value
   const user = raw.findLast((m) => m.role === "user")
   const timedOut = !!user && replying(raw) && now - Date.parse(user.at) >= 600_000
-  useEffect(() => { if (timedOut && user?.id && hold !== "cancel") void cancel(user.id) }, [timedOut, user?.id])
-  const messages = timedOut ? [...raw, { role: "system" as const, text: "No reply after 10 minutes", at: user!.at }] : raw
   const waiting = !!hold || replying(raw), pending = turnPending(raw, proposals), limited = limitNotice(pending.length)
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), waiting ? 1000 : 60_000); return () => clearInterval(id) }, [waiting])
+  useEffect(() => { if (timedOut && user?.id && hold !== "cancel") void cancel(user.id) }, [timedOut, user?.id])
+  const messages = timedOut && hold !== "cancel" ? [...raw, { role: "system" as const, text: "No reply after 10 minutes", at: user!.at }] : raw
   const model = agents.value.roles?.find((r) => r.role === "primary")?.model
   const modelName = model?.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : ""
   const locked = !canWrite || waiting || offline
@@ -44,14 +49,14 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
     if (!text || !canWrite || !force && waiting) return
     setHold("send"); setOffline(false)
     void getJson("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) }).then(() => {
-      setOffline(false); setHold(""); if (clear) setDraft(""); setSent("Sent"); load()
+      setOffline(false); setHold(""); if (clear) setDraft(""); setSent("Sent"); void load()
     }).catch(() => { setOffline(true); setSent(""); setHold("") })
   }
   const send = () => post(draft.trim(), true)
   const retry = () => {
     const text = user?.text?.trim() ?? ""
     if (!text || !canWrite) return
-    void (async () => { if (user?.id && replying(raw)) await cancel(user.id); post(text, false, true) })()
+    void (async () => { if (user?.id && replying(raw) && !await cancel(user.id)) return; post(text, false, true) })()
   }
   const cancelWait = () => { if (user?.id && hold !== "cancel") void cancel(user.id) }
   const act = (proposal: ChatCard, reject: boolean) => {

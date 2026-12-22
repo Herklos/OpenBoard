@@ -505,3 +505,31 @@ test("offline Retry resends a retained draft once connectivity returns", async (
     assert.equal(posts.some((row) => row.path === "/api/chat" && row.body.text === "keep the draft"), true)
   } finally { ui.render(null, root) }
 })
+
+test("timeout Retry does not force-send when cancel fails and server is still replying", async () => {
+  ui.writeMode.value = true
+  chatStatus = 200
+  deleteStatus = 500
+  const old = new Date(Date.now() - FAIL_AFTER_MS - 5_000).toISOString()
+  chat = {
+    session: "primary", write: true,
+    messages: [{ role: "user", text: "Still live on server", at: old, id: "00000000000000f3", pending: true }],
+    suggestions: [], proposals: [],
+  }
+  posts.length = 0
+  deletes.length = 0
+  const root = mount()
+  try {
+    await until(() => deletes.length >= 1)
+    await until(() => /Retry/.test(root.textContent))
+    deletes.length = 0
+    posts.length = 0
+    root.querySelectorAll("button").find((node) => node.textContent === "Retry")?.click()
+    await until(() => deletes.length >= 1)
+    await new Promise((r) => setTimeout(r, 30))
+    assert.equal(posts.length, 0)
+  } finally {
+    deleteStatus = 200
+    ui.render(null, root)
+  }
+})

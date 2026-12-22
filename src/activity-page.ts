@@ -260,7 +260,7 @@ function inboxRefusedSummary(data: Record<string, unknown>, card: string | undef
   const err = isObject(data.error) ? data.error : undefined
   const code = typeof err?.code === "string" ? err.code : ""
   const detail = typeof data.reason === "string" ? data.reason : typeof err?.message === "string" ? err.message : ""
-  const label = code === "primary_failed" ? "Orchestrator reply failed" : code === "primary_unavailable" ? "Orchestrator unavailable" : `rejected${card ? ` ${card}` : ""}${code ? `: ${code}` : ""}`
+  const label = code === "primary_failed" ? "Orchestrator reply failed" : code === "primary_unavailable" ? "Orchestrator unavailable" : code === "cancelled" ? "Orchestrator turn cancelled" : `rejected${card ? ` ${card}` : ""}${code ? `: ${code}` : ""}`
   return detail && !label.includes(detail) ? `${label} · ${clean(detail, DETAIL)}` : label
 }
 
