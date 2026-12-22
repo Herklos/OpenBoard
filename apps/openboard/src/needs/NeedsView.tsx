@@ -112,7 +112,7 @@ export function NeedsView() {
     for (const entry of batch) {
       if (boardEpochRef.current !== epoch) break
       const latest = scopedEntriesRef.current.find((row) => row.key === entry.key)
-      if (!latest?.decideMode || !isBulkApprovable(latest.item)) {
+      if (!latest || !data.decideModeOf(latest.instanceId) || !isBulkApprovable(latest.item)) {
         failed.push(entry.key)
         continue
       }

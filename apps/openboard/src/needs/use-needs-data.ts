@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
-import { showsData, type BoardInstance } from "../instances/store"
+import { canDecide, showsData, type BoardInstance } from "../instances/store"
 import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { shouldKeepClickId } from "./model"
 import {
@@ -9,6 +9,7 @@ import {
   mergeInstanceNeeds,
   mergedNeedKey,
   NEEDS_IDLE_REFRESH_MS,
+  resolveReadOnlyReason,
   syncNeedsSlice,
   type InstanceNeedsSlice,
   type MergedNeedsResult,
@@ -28,6 +29,7 @@ export type NeedsData = {
   dismissRejected: (instanceId: string, id: string) => Promise<void>
   cancelQueued: (instanceId: string, id: string) => Promise<void>
   actionsLocked: () => boolean
+  decideModeOf: (instanceId: string) => boolean
 }
 
 const boardKey = (instance: BoardInstance, token: string) =>
@@ -182,7 +184,7 @@ export function useNeedsData(): NeedsData {
           return false
         }
       }
-      loadAllRef.current?.()
+      await loadAllRef.current?.()
       refreshShellMeta()
       return true
     } catch (reason) {
@@ -196,6 +198,17 @@ export function useNeedsData(): NeedsData {
       setBusyKey((current) => current === composite ? null : current)
     }
   }, [reportInstanceError])
+
+  const decideModeOf = useCallback((instanceId: string) => {
+    const instance = instancesRef.current.find((row) => row.id === instanceId)
+    if (!instance) return false
+    const slice = syncNeedsSlice(instance, slicesRef.current.get(instanceId))
+    const board = slice.instance
+    const readOnlyReason = resolveReadOnlyReason(board, board.kind === "local" && slice.writeMode)
+    if (readOnlyReason) return false
+    if (board.kind === "local") return slice.writeMode
+    return canDecide(board.status)
+  }, [])
 
   const resolveClient = useCallback(async (instanceId: string) => {
     const expectedToken = tokensRef.current[instanceId] ?? ""
@@ -291,5 +304,6 @@ export function useNeedsData(): NeedsData {
     dismissRejected,
     cancelQueued,
     actionsLocked: () => guard.current.locked(),
+    decideModeOf,
   }
 }

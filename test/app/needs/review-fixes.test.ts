@@ -244,10 +244,14 @@ test("applyInstanceProbe keeps the paired fingerprint when probe metadata differ
 
 test("bulk approve rechecks decide eligibility before each submission", () => {
   const view = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
+  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
   const approve = view.slice(view.indexOf("approveSelected"), view.indexOf("const subtitle"))
   assert.match(approve, /for \(const entry of batch\)/)
   assert.match(approve, /scopedEntriesRef\.current\.find/)
-  assert.match(approve, /!latest\?\.decideMode \|\| !isBulkApprovable\(latest\.item\)/)
+  assert.match(approve, /decideModeOf\(latest\.instanceId\)/)
+  assert.match(approve, /isBulkApprovable\(latest\.item\)/)
+  const run = needs.slice(needs.indexOf("const run = "), needs.indexOf("const resolveClient"))
+  assert.match(run, /await loadAllRef\.current/)
 })
 
 test("capability changes do not abort peer board fetches via a shared effect teardown", () => {
@@ -275,4 +279,89 @@ test("Raise limit switches to the source board before opening settings", () => {
   assert.match(view, /openSourceRoute/)
   assert.match(view, /onNavigate=\{\(route\) => openSourceRoute\(entry\.instanceId, route\)\}/)
   assert.match(model, /runner:daily_limit[\s\S]*\/settings\?focus=daily-limit/)
+})
+
+test("cancelled refresh does not report ok after capability probe swallows abort", async () => {
+  const remote = makeInstance({ id: "hz", name: "Hetzner", tag: "HZ", kind: "remote", baseUrl: "https://hz.ts.net", host: "hz.ts.net" })
+  const oks: string[] = []
+  const ctl = new AbortController()
+  const clients: Record<string, ApiClient> = {
+    hz: {
+      getSnapshot: async () => snap([makeNeed("T-1")]),
+      getInbox: async () => emptyInbox,
+      getInstance: async ({ signal }: { signal?: AbortSignal }) => {
+        await new Promise((resolve) => setTimeout(resolve, 30))
+        if (signal?.aborted) throw new ApiError("aborted", false, "aborted")
+        return {
+          id: "hz",
+          name: "Hetzner",
+          version: "0.13.0",
+          fingerprint: "a".repeat(64),
+          capabilities: { write: false, decide: true, http_decisions: true, remote_hosts: true, pairing: true, device_tokens: true, notifications: false },
+        }
+      },
+    } as unknown as ApiClient,
+  }
+  const pending = fetchMergedNeeds({
+    instances: [remote],
+    clientFor: (id) => clients[id] ?? null,
+    signal: ctl.signal,
+    tokenFor: () => "live-token",
+    onInstanceOk: (id) => oks.push(id),
+  })
+  await new Promise((resolve) => setTimeout(resolve, 5))
+  ctl.abort()
+  await assert.rejects(() => pending)
+  assert.deepEqual(oks, [])
+})
+
+test("reportInstanceOk ignores ended pairings and mismatched request tokens", () => {
+  const access = readFileSync(new URL("../../../apps/openboard/src/instances/use-instance-access.ts", import.meta.url), "utf8")
+  const body = access.slice(access.indexOf("const reportInstanceOk"), access.indexOf("const reportInstanceError"))
+  assert.match(body, /ended/)
+  assert.match(body, /expectedToken/)
+  assert.match(body, /tokens\[id\].*!==|!==.*expectedToken/)
+  const merged = readFileSync(new URL("../../../apps/openboard/src/needs/merged.ts", import.meta.url), "utf8")
+  assert.match(merged, /onInstanceOk\?\.\(instance\.id,\s*info,\s*requestToken\)/)
+})
+
+test("missing client returns an error slice so recovery cannot clear the banner", async () => {
+  const remote = makeInstance({ id: "hz", name: "Hetzner", tag: "HZ", kind: "remote", baseUrl: "https://hz.ts.net", host: "hz.ts.net" })
+  const slices = await fetchMergedNeeds({
+    instances: [remote],
+    clientFor: async () => null,
+  })
+  assert.equal(slices[0]?.items.length, 0)
+  assert.ok(slices[0]?.error)
+  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
+  const loadOne = needs.slice(needs.indexOf("const loadOne = "), needs.indexOf("const loadAll = "))
+  assert.ok(loadOne.indexOf("slice?.error") < loadOne.indexOf("notifyRecovered"))
+})
+
+test("mergeInstanceNeeds orders by sinceUtc when ageSeconds come from different snapshot times", () => {
+  const local = makeInstance({ id: "local", name: "Mac mini", tag: "MM", status: "connected" })
+  const hz = makeInstance({ id: "hz", name: "Hetzner", tag: "HZ", kind: "remote", baseUrl: "https://hz.ts.net", host: "hz.ts.net", status: "connected" })
+  const merged = mergeInstanceNeeds([
+    {
+      instance: local,
+      writeMode: true,
+      items: [{ id: "OLD", title: "Older", gate: true, ageSeconds: 2, sinceUtc: "2024-06-01T12:00:00.000Z" }],
+      queued: [],
+      refused: [],
+      settled: null,
+      suggestions: null,
+      error: null,
+    },
+    {
+      instance: hz,
+      writeMode: false,
+      items: [{ id: "NEW", title: "Newer", gate: true, ageSeconds: 10, sinceUtc: "2024-06-01T12:00:08.000Z" }],
+      queued: [],
+      refused: [],
+      settled: null,
+      suggestions: null,
+      error: null,
+    },
+  ])
+  assert.deepEqual(merged.items.map((entry) => entry.item.id), ["NEW", "OLD"])
 })

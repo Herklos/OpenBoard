@@ -190,6 +190,10 @@ export function mergeInstanceNeeds(slices: InstanceNeedsSlice[]): MergedNeedsRes
   }
 
   sortable.sort((a, b) => {
+    const aSince = typeof a.entry.item.sinceUtc === "string" ? a.entry.item.sinceUtc : ""
+    const bSince = typeof b.entry.item.sinceUtc === "string" ? b.entry.item.sinceUtc : ""
+    if (aSince && bSince && aSince !== bSince) return bSince.localeCompare(aSince)
+    if (aSince !== bSince) return aSince ? -1 : 1
     const aAge = typeof a.entry.item.ageSeconds === "number" ? a.entry.item.ageSeconds : Number.POSITIVE_INFINITY
     const bAge = typeof b.entry.item.ageSeconds === "number" ? b.entry.item.ageSeconds : Number.POSITIVE_INFINITY
     if (aAge !== bAge) return aAge - bAge
@@ -252,7 +256,7 @@ export type FetchMergedNeedsOptions = {
   clientFor: (id: string, signal?: AbortSignal) => ApiClient | null | Promise<ApiClient | null>
   signal?: AbortSignal
   previousSlices?: ReadonlyMap<string, InstanceNeedsSlice>
-  onInstanceOk?: (id: string, info: InstanceInfo | null) => void
+  onInstanceOk?: (id: string, info: InstanceInfo | null, token?: string) => void
   onInstanceError?: (id: string, error: unknown, token?: string) => void
   onSlice?: (slice: InstanceNeedsSlice) => void
   tokenFor?: (id: string) => string | undefined
@@ -289,15 +293,16 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
     try {
       return publish(await withBoardTimeout(timeoutMs, signal, async (boardSignal) => {
         const client = await clientFor(instance.id, boardSignal)
-        if (!client) return emptySlice(instance)
+        if (!client) return emptySlice(instance, "Instance is not connected.")
         const needsProbe = instance.kind === "remote"
         const [snapshot, inbox, info] = await Promise.all([
           client.getSnapshot({ signal: boardSignal }),
           client.getInbox({ signal: boardSignal }),
           needsProbe && typeof client.getInstance === "function" ? client.getInstance({ signal: boardSignal }).catch(() => null) : Promise.resolve(null),
         ])
+        if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
         if (staleCred()) return previousSlices?.get(instance.id) ?? emptySlice(instance)
-        onInstanceOk?.(instance.id, info)
+        onInstanceOk?.(instance.id, info, requestToken)
         const view = extractNeedsView(snapshot)
         return {
           instance,

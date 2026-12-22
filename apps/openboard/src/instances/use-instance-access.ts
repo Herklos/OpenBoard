@@ -7,7 +7,7 @@ import { createLocalClient, createRemoteClient, mapStatusFromError, stateOf, typ
 
 export type InstanceAccess = {
   clientFor: (id: string, signal?: AbortSignal) => Promise<ApiClient | null>
-  reportInstanceOk: (id: string, info?: InstanceInfo | null) => void
+  reportInstanceOk: (id: string, info?: InstanceInfo | null, expectedToken?: string) => void
   reportInstanceError: (id: string, error: unknown, expectedToken?: string) => void
 }
 
@@ -68,10 +68,11 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
     return createRemoteClient(baseUrl, token)
   }, [registryRef, updateInstance, bootToken])
 
-  const reportInstanceOk = useCallback((id: string, info?: InstanceInfo | null) => {
+  const reportInstanceOk = useCallback((id: string, info?: InstanceInfo | null, expectedToken?: string) => {
     const cur = registryRef.current
     const item = cur.items.find((i) => i.id === id)
-    if (!item) return
+    if (!item || item.ended) return
+    if (expectedToken !== undefined && item.kind === "remote" && (cur.tokens[id] ?? "") !== expectedToken) return
     if (item.kind === "remote" && info && !identityMatches(info, id, normalizeFingerprint(item.fingerprint))) return
     const after = applyInstanceProbe(cur, id, item.kind, info ?? null, versionRef.current).items.find((i) => i.id === id)
     if (!after || unchanged(item, after)) return
