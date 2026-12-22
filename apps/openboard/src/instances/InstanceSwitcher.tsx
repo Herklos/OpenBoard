@@ -3,6 +3,7 @@ import { Platform, Pressable, Text, View } from "react-native"
 import { useTheme } from "../theme"
 import { Dialog, Pill } from "../components/ui"
 import { useInstances } from "./context"
+import { isNative } from "./kv-storage"
 import { statusBadge } from "./store"
 
 export function InstanceSwitcher({ compact = false, iconOnly = false }: { compact?: boolean; iconOnly?: boolean }) {
@@ -46,7 +47,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
       <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
       <Dialog open={open} onClose={() => { setOpen(false); setRemoveFail(null) }} title="Boards" testID="instance-menu">
         <View style={{ gap: 6 }}>
-          {instances.map((item) => {
+          {instances.filter((i) => !isNative || i.kind !== "local").map((item) => {
             const b = statusBadge(item.status)
             const selected = item.id === active.id
             return (

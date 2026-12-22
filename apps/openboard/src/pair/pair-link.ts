@@ -12,7 +12,7 @@ const firstParam = (value: string | string[] | undefined): string =>
 export function parsePairRouteParams(
   params: Record<string, string | string[] | undefined>,
 ): PairLink | null {
-  if (hasForbiddenPairParam(Object.keys(params))) return null
+  if ("#" in params || hasForbiddenPairParam(Object.keys(params))) return null
   const h = firstParam(params.h).trim()
   const c = firstParam(params.c).trim()
   const fp = firstParam(params.fp).trim()

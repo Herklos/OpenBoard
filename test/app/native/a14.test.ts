@@ -114,3 +114,18 @@ test("shell keeps /pair visible for expired or revoked instances", async () => {
   assert.equal(hidesContent("revoked", "/pair"), false)
   assert.equal(hidesContent("connected", "/board"), false)
 })
+
+test("native registry has no usable local board and pair routes refuse fragments", async () => {
+  const { forNative, createRegistry } = await import("../../../apps/openboard/src/instances/registry.ts")
+  const empty = createRegistry("")
+  assert.deepEqual(forNative(empty, false), empty)
+  assert.equal(forNative(empty, true).items[0]?.error, "Pair a board to get started")
+  const withRemote = { ...empty, items: [...empty.items, { ...empty.items[0]!, id: "r1", kind: "remote" as const }] }
+  assert.equal(forNative(withRemote, true).activeId, "r1")
+  assert.equal(forNative(withRemote, false).activeId, "local")
+  assert.equal(parsePairRouteParams({ h: "mac.tail.ts.net", c: "7KQM-4F2X", fp: FP, "#": "x" }), null)
+  const appJson = JSON.parse(readFileSync(join(ROOT, "apps/openboard/app.json"), "utf8")) as { expo: { plugins: unknown[] } }
+  const cam = appJson.expo.plugins.find((p) => Array.isArray(p) && p[0] === "expo-camera") as [string, Record<string, unknown>]
+  assert.equal(cam[1].microphonePermission, false)
+  assert.equal(cam[1].recordAudioAndroid, false)
+})

@@ -2,11 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { ApiError, subscribeLive, type ApiClient } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
 import { setRailStorage } from "../team/rail-pref"
-import { platformStorage, tokenStorage } from "./kv-storage"
+import { isNative, platformStorage, tokenStorage } from "./kv-storage"
 import { normalizeFingerprint } from "./pairing"
 import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isEndedError, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
-import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, removeRemoteInstance, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
+import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, forNative, removeRemoteInstance, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
 import { APP_VERSION, createLocalClient, createProbeClient, createRemoteClient, createUnverifiedClient, mapStatusFromError, nextTryMs, onFailure, stateOf, type BoardInstance, type InstanceMeta, type InstanceStatus } from "./store"
 
 export type InstancesValue = {
@@ -63,8 +63,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     const next = bootWebSession()
     setBoot(next)
     setBooted(true)
-    const loaded = loadRegistry("")
-    if (!next.token && loaded.activeId === "local") {
+    const loaded = forNative(loadRegistry(""), isNative)
+    if (!isNative && !next.token && loaded.activeId === "local") {
       loaded.items = loaded.items.map((item) => item.id === "local" ? { ...item, status: "expired", error: "This link has expired" } : item)
     }
     registryRef.current = loaded
