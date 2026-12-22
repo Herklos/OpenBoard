@@ -78,7 +78,7 @@ export function GlobalAgentsRail({
 
   const mini = rail.mode === "rail"
   const drawer = rail.mode === "drawer"
-  const width = drawer ? 320 : mini ? 64 : 256
+  const width = drawer ? Math.min(320, Math.max(240, viewport.width - 48)) : mini ? 64 : 256
   const sorted = [...team].sort((a, b) => byNeed(a.presence, b.presence))
 
   const pick = (agent: string) => {
@@ -112,7 +112,16 @@ export function GlobalAgentsRail({
         >
           <Text numberOfLines={1} style={{ color: c.ink, fontSize: 13, fontWeight: "700" }}>{mini ? "All" : "Agents"}</Text>
         </Pressable>
-        {!mini ? <Text style={{ color: c.ink3, fontSize: 12 }}>{team.length}</Text> : null}
+        {!mini ? (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <Text style={{ color: c.ink3, fontSize: 12 }}>{team.length}</Text>
+            {drawer ? (
+              <Pressable onPress={rail.closeDrawer} role="button" aria-label="Close Agents" testID="agents-rail-close" style={{ minWidth: 28, minHeight: 28, alignItems: "center", justifyContent: "center", borderRadius: 6 }}>
+                <Text style={{ color: c.ink2, fontSize: 16 }}>×</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
 
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: mini ? 8 : 10, gap: 4 }}>

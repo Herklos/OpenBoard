@@ -52,13 +52,13 @@ export function InstanceBanner() {
         {badge.action ? (
           <Pressable role="button" onPress={onAction} style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
             <Text style={{ color: colors.accent, fontSize: 12, fontWeight: "600" }}>
-              {status === "version_mismatch" && copied ? "Copied" : badge.action}
+              {status === "version_mismatch" ? (copied ? "Copied" : Platform.OS === "web" ? badge.action : (showHelp ? "Hide command" : "Show update command")) : badge.action}
             </Text>
           </Pressable>
         ) : null}
       </View>
       {showHelp && helpText ? (
-        <Text testID="instance-banner-help" style={{ color: colors.ink2, fontSize: 12 }}>{helpText}</Text>
+        <Text selectable testID="instance-banner-help" style={{ color: colors.ink2, fontSize: 12 }}>{helpText}</Text>
       ) : null}
     </View>
   )

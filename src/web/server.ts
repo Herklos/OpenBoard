@@ -21,7 +21,7 @@ import { Board, BoardError, selectWorkflow, stepLabel } from "../store.ts"
 import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
 import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
-import { projectionFacts } from "../status.ts"
+import { projectionFacts , openRunnerSessions } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
 import { specCite } from "../relations.ts"
 import { contextVersion } from "../context.ts"
@@ -248,7 +248,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const gate = runnerAvailability(board.config.runner, process.env, sandbox, false)
         facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
       }
-      const runner = { state: facts.runner.state, why: facts.runner.why, paused: Boolean(opts.stopFile), slots: { max: board.config.runner.max_concurrent } }
+      const runner = { state: facts.runner.state, why: facts.runner.why, paused: Boolean(opts.stopFile), slots: { used: openRunnerSessions(board.events).length, max: board.config.runner.max_concurrent } }
       if (filters?.view === "record") {
         try {
           const part = viewsFromBoard(board, { ...opts, view: "record" })

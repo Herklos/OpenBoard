@@ -21,9 +21,9 @@ export function NeedsView() { const { theme } = useTheme()
   const data = useNeedsData()
   const [filter, setFilter] = useState("all")
   const { active: activeInstance } = useInstances()
-  const boardIdRef = useRef(activeInstance.id)
+  const boardEpochRef = useRef(0)
   const [picked, setPicked] = useState<string[]>([])
-  useEffect(() => { boardIdRef.current = activeInstance.id; setPicked([]) }, [activeInstance.id])
+  useEffect(() => { boardEpochRef.current += 1; setPicked([]) }, [activeInstance.id])
   const { cardId, openCard } = useRouteCard("/needs")
   const settledCount = data.settled?.rows?.length ?? 0
   const filters = buildNeedFilters(data.items, settledCount)
@@ -44,13 +44,13 @@ export function NeedsView() { const { theme } = useTheme()
   const toggle = (id: string) => setPicked((prev) => prev.includes(id) ? prev.filter((row) => row !== id) : [...prev, id])
 
   const approveSelected = () => { if (data.actionsLocked()) return { failed: [] as string[] }
-    const boardId = activeInstance.id
+    const epoch = boardEpochRef.current
     const batch = selected
     return runBulkApprove(batch.map((item) => item.id), batch, (item) => {
-      if (boardIdRef.current !== boardId) return Promise.resolve(false)
+      if (boardEpochRef.current !== epoch) return Promise.resolve(false)
       return data.runAction(needActionKey("approve", item.id), buildApprovePayload(item))
     }).then(({ failed }) => {
-      if (boardIdRef.current === boardId) setPicked(failed)
+      if (boardEpochRef.current === epoch) setPicked(failed)
       return { failed }
     })
   }

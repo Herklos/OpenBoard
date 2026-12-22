@@ -91,7 +91,13 @@ export function AddInstanceDialog() {
     const link: PairLink = { host, code, fingerprint: "" }
     const runId = ++runIdRef.current
     setStep({ at: "pairing", link, board: host })
-    const res = await executePairFlow(link, { platform, deviceName, browserOrigin })
+    let res: Awaited<ReturnType<typeof executePairFlow>>
+    try {
+      res = await executePairFlow(link, { platform, deviceName, browserOrigin })
+    } catch {
+      if (runIdRef.current === runId) setStep({ at: "enter", error: "unreachable" })
+      return
+    }
     if (runIdRef.current !== runId) {
       if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
       return
@@ -134,7 +140,13 @@ export function AddInstanceDialog() {
     }
     const runId = ++runIdRef.current
     setStep({ at: "pairing", link, board })
-    const res = await executePairFlow(link, { platform, deviceName, browserOrigin })
+    let res: Awaited<ReturnType<typeof executePairFlow>>
+    try {
+      res = await executePairFlow(link, { platform, deviceName, browserOrigin })
+    } catch {
+      if (runIdRef.current === runId) setStep({ at: "enter", error: "unreachable" })
+      return
+    }
     if (runIdRef.current !== runId) {
       if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).revokeSelf().catch(() => {})
       return

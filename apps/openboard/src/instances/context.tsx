@@ -212,7 +212,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
             version: info?.version || item.version,
             fingerprint: info?.fingerprint || item.fingerprint,
             allowHttpDecisions: httpDecisions,
-            scope: info?.capabilities?.decide === false && (item.https || httpDecisions) ? "read" : item.scope,
+            scope: info?.capabilities?.decide === true ? "decide" : info?.capabilities?.decide === false && (item.https || httpDecisions) ? "read" : item.scope,
             misses: 0,
             ended: undefined,
           }
@@ -258,6 +258,9 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
         recoverLive()
         if (event.type === "reset") noteStreamReset()
         publishLive(event)
+      },
+      onState: (streamState) => {
+        if (streamState === "retry") recordFailure(new Error("Live stream closed"))
       },
       onPoll: () => {
         publishLive({ type: "poll" })
