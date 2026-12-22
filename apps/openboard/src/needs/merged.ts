@@ -104,13 +104,13 @@ export function resolveReadOnlyReason(instance: BoardInstance, writeMode: boolea
     case "reconnecting": return "reconnecting"
     case "unreachable": return "unreachable"
     case "version_mismatch": return "version_mismatch"
+    case "connecting": return "connecting"
     default: break
   }
   if (instance.kind === "remote") {
     if (instance.scope === "read" || instance.serverCanDecide === false) return "scope"
     if (!instance.https && !instance.allowHttpDecisions) return "http_read_only"
   }
-  if (instance.status === "connecting") return "connecting"
   if (instance.kind === "local" && !writeMode) return "local_read_only"
   return null
 }

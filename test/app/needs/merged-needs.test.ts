@@ -119,6 +119,8 @@ test("resolveReadOnlyReason and describeReadOnlyReason distinguish http_read_onl
     ["connecting", false, "remote", "connecting", /Connecting/i],
   ]
 
+  assert.equal(resolveReadOnlyReason(makeInstance({ id: "x", kind: "remote", status: "connecting", https: false, allowHttpDecisions: false, scope: "read" }), false), "connecting")
+
   for (const [status, writeMode, kind, expectedReason, expectedCopy] of cases) {
     const inst = makeInstance({ id: kind, kind, status })
     const reason = resolveReadOnlyReason(inst, writeMode)

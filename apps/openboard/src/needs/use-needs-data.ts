@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
+import { showsData } from "../instances/store"
 import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { shouldKeepClickId } from "./model"
 import {
@@ -222,7 +223,7 @@ export function useNeedsData(): NeedsData {
     error,
     busyKey,
     actionError,
-    multiInstance: instances.length > 1,
+    multiInstance: instances.filter((i) => showsData(i.status)).length > 1,
     slices: syncedSlices,
     merged,
     refresh,

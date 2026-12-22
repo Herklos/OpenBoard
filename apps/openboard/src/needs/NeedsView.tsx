@@ -5,6 +5,7 @@ import { CardDetailSheet } from "../board/CardDetailSheet"
 import { useRouteCard } from "../components/use-route-card"
 import { Button, Card, Pill } from "../components/ui"
 import { useInstances } from "../instances/context"
+import { showsData } from "../instances/store"
 import { useTheme, useViewport } from "../theme"
 import { InstanceNeedsBar } from "./InstanceNeedsBar"
 import { NeedCard } from "./NeedCard"
@@ -72,7 +73,7 @@ export function NeedsView() {
   const count = pending.length
   const includedInstanceCount = Math.max(0, chips.length - 1)
   const selectedInstance = activeInstFilter === "all"
-    ? (!data.multiInstance ? instances[0] ?? null : null)
+    ? (!data.multiInstance ? instances.find((i) => showsData(i.status)) ?? null : null)
     : instances.find((i) => i.id === activeInstFilter) ?? null
   const selectedSlice = selectedInstance ? data.slices.find((s) => s.instance.id === selectedInstance.id) : null
   const ink = { color: theme.colors.ink }
