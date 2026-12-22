@@ -58,12 +58,12 @@ export function parsePairLink(input: string): PairLink | null {
   const host = (p.get("h") ?? "").trim()
   const code = formatCode(p.get("c") ?? "").replace("-", "")
   const fingerprint = normalizeFingerprint(p.get("fp"))
-  if (!isValidPairHost(host) || code.length !== CODE_LENGTH || fingerprint.length < 16) return null
+  if (!isValidPairHost(host) || code.length !== CODE_LENGTH || fingerprint.length !== 64) return null
   return { host, code, fingerprint }
 }
 
 export const showFingerprint = (fp: string): string =>
-  normalizeFingerprint(fp).slice(0, 16).match(/.{1,4}/g)?.join(" ") ?? ""
+  normalizeFingerprint(fp).match(/.{1,4}/g)?.join(" ") ?? ""
 
 export type PairError =
   | "expired"

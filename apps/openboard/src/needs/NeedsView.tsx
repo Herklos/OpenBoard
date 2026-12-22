@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "expo-router"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import type { NeedItem } from "@openboard/api"
@@ -21,8 +21,9 @@ export function NeedsView() { const { theme } = useTheme()
   const data = useNeedsData()
   const [filter, setFilter] = useState("all")
   const { active: activeInstance } = useInstances()
+  const boardIdRef = useRef(activeInstance.id)
   const [picked, setPicked] = useState<string[]>([])
-  useEffect(() => { setPicked([]) }, [activeInstance.id])
+  useEffect(() => { boardIdRef.current = activeInstance.id; setPicked([]) }, [activeInstance.id])
   const { cardId, openCard } = useRouteCard("/needs")
   const settledCount = data.settled?.rows?.length ?? 0
   const filters = buildNeedFilters(data.items, settledCount)
@@ -43,11 +44,15 @@ export function NeedsView() { const { theme } = useTheme()
   const toggle = (id: string) => setPicked((prev) => prev.includes(id) ? prev.filter((row) => row !== id) : [...prev, id])
 
   const approveSelected = () => { if (data.actionsLocked()) return { failed: [] as string[] }
+    const boardId = activeInstance.id
     const batch = selected
-    return runBulkApprove(batch.map((item) => item.id), batch, (item) => data.runAction(needActionKey("approve", item.id), buildApprovePayload(item)))
-      .then(({ failed }) => { setPicked(failed)
-        return { failed }
-      })
+    return runBulkApprove(batch.map((item) => item.id), batch, (item) => {
+      if (boardIdRef.current !== boardId) return Promise.resolve(false)
+      return data.runAction(needActionKey("approve", item.id), buildApprovePayload(item))
+    }).then(({ failed }) => {
+      if (boardIdRef.current === boardId) setPicked(failed)
+      return { failed }
+    })
   }
 
   return (
@@ -65,7 +70,7 @@ export function NeedsView() { const { theme } = useTheme()
         {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
         {data.actionError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.actionError}</Text> : null}
         {data.loading && !data.items.length ? <Text style={muted}>Loading…</Text> : null}
-        {!data.writeMode && !data.loading ? <Text style={muted}>Read-only. Actions are unavailable.</Text> : null}
+        {!data.decideMode && !data.loading ? <Text style={muted}>Read-only. Actions are unavailable.</Text> : null}
         {filters.length > 1 ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
             {filters.map((row) => (
@@ -75,7 +80,7 @@ export function NeedsView() { const { theme } = useTheme()
             ))}
           </View>
         ) : null}
-        {selected.length && data.writeMode ? (
+        {selected.length && data.decideMode ? (
           <Card padding="compact">
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space[2] }}>
               <Text style={ink}>{selected.length} selected</Text>
@@ -129,6 +134,7 @@ function NeedRow({ item, data, picked, onPick, onOpen, onNavigate }: { item: Nee
       item={item}
       queued={queued}
       writeMode={data.writeMode}
+      decideMode={data.decideMode}
       picked={picked}
       busy={!!data.busyKey}
       onPick={onPick}

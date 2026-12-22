@@ -107,9 +107,9 @@ test("pairing helpers validate hostnames/IPv6, format codes, parse links, and fo
   assert.equal(isSameOrigin("https://a.ts.net", "https://b.ts.net"), false)
 
   const parsed = parsePairLink("openboard://pair?h=mac.tail.ts.net:3000&c=7kqm-4f2x&fp=a1b2c3d4e5f60718")
-  assert.deepEqual(parsed, { host: "mac.tail.ts.net:3000", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" })
+  assert.deepEqual(parsed, { host: "mac.tail.ts.net:3000", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233" })
   const ipv6 = parsePairLink("openboard://pair?h=%5B%3A%3A1%5D%3A4173&c=7kqm-4f2x&fp=a1b2c3d4e5f60718")
-  assert.deepEqual(ipv6, { host: "[::1]:4173", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" })
+  assert.deepEqual(ipv6, { host: "[::1]:4173", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233" })
   assert.equal(parsePairLink("https://example.com"), null)
   assert.equal(parsePairLink("openboard://pair?h=user@bad.host&c=7KQM4F2X&fp=a1b2c3d4e5f60718"), null)
   assert.ok(PAIR_ERROR.expired.copy.length > 0)
@@ -119,7 +119,7 @@ test("pairing helpers validate hostnames/IPv6, format codes, parse links, and fo
 test("executePairFlow enforces fail-closed fingerprint binding, revokes on mismatch, and blocks cross-origin web pair", async () => {
   const revoked: string[] = []
   const okRes = await executePairFlow(
-    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" },
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233" },
     {
       platform: "ios",
       deviceName: "Phone",
@@ -127,7 +127,7 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
         exchange: async () => ({
           token: "obd_tok1",
           device: { id: "d1", name: "Phone", platform: "ios", access: "decide" },
-          instance: { id: "b1", name: "Fiance", fingerprint: "a1b2c3d4e5f60718deadbeef" },
+          instance: { id: "b1", name: "Fiance", fingerprint: "a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233" },
         }),
         revokeSelf: async (_u, tok) => { revoked.push(tok) },
       },
@@ -141,7 +141,7 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
 
   // Empty remote fingerprint fails closed and revokes token
   const missingFp = await executePairFlow(
-    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" },
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233" },
     {
       platform: "ios",
       deviceName: "Phone",
@@ -179,7 +179,7 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
 
   // Full fingerprint mismatch after the first 16 chars fails closed and revokes
   const tailMismatch = await executePairFlow(
-    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "a1b2c3d4e5f60718deadbeef00000001" },
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233" },
     {
       platform: "ios",
       deviceName: "Phone",
@@ -187,7 +187,7 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
         exchange: async () => ({
           token: "obd_tok4",
           device: { id: "d4", name: "Phone", platform: "ios", access: "decide" },
-          instance: { id: "b1", name: "Fiance", fingerprint: "a1b2c3d4e5f60718deadbeef00000002" },
+          instance: { id: "b1", name: "Fiance", fingerprint: "a1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112234" },
         }),
         revokeSelf: async (_u, tok) => { revoked.push(tok) },
       },
@@ -198,7 +198,7 @@ test("executePairFlow enforces fail-closed fingerprint binding, revokes on misma
 
   // Cross-origin browser pairing returns explicit cross_origin error without calling exchange
   const crossOrigin = await executePairFlow(
-    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718" },
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: "A1B2C3D4E5F60718DEADBEEF00112233445566778899AABBCCDDEEFF00112233" },
     {
       platform: "web",
       deviceName: "OpenBoard Web",

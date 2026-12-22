@@ -3,6 +3,7 @@ import type { MinimalStorage } from "./registry"
 
 const STORE_FILE = "openboard-kv.json"
 let cache: Record<string, string> | null = null
+let writeQueue: Promise<void> = Promise.resolve()
 
 function file(): File | null {
   try {
@@ -36,9 +37,13 @@ export const platformStorage: MinimalStorage = {
   setItem(key: string, value: string): void {
     const map = load()
     map[key] = value
-    try {
-      const f = file()
-      if (f) void f.write(JSON.stringify(map))
-    } catch { /* ignore write failure */ }
+    const snapshot = JSON.stringify(map)
+    writeQueue = writeQueue
+      .then(() => {
+        const f = file()
+        if (!f) return
+        return f.write(snapshot)
+      })
+      .catch(() => { /* ignore write failure */ })
   },
 }

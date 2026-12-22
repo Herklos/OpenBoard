@@ -8,6 +8,7 @@ import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepCl
 
 export type NeedsData = {
   writeMode: boolean
+  decideMode: boolean
   loading: boolean
   error: string | null
   busyKey: string | null
@@ -28,6 +29,7 @@ export type NeedsData = {
 export function useNeedsData(): NeedsData {
   const { client, booted, active, status } = useInstances()
   const [writeMode, setWriteMode] = useState(false)
+  const [decideMode, setDecideMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -51,6 +53,7 @@ export function useNeedsData(): NeedsData {
     setBusyKey(null)
     setLoading(true)
     setWriteMode(false)
+    setDecideMode(false)
     setItems([])
     setSuggestions(null)
     setSettled(null)
@@ -72,7 +75,9 @@ export function useNeedsData(): NeedsData {
       ]).then(([snapshot, inbox]) => {
         if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const view = extractNeedsView(snapshot)
-        setWriteMode(snapshot.write === true || (active.kind === "remote" && canDecide(status)))
+        const fullWrite = snapshot.write === true
+        setWriteMode(fullWrite)
+        setDecideMode(fullWrite || (active.kind === "remote" && canDecide(status)))
         setItems(view.items ?? [])
         setSuggestions(view.suggestions ?? null)
         setSettled(view.settled ?? null)
@@ -174,7 +179,7 @@ export function useNeedsData(): NeedsData {
   const cancelQueued = useCallback(async (id: string) => { await run(`cancel:${id}`, () => client.cancelQueued(id)) }, [client, run])
 
   return {
-    writeMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
+    writeMode, decideMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
     refresh, runAction, retryRejected, dismissRejected, cancelQueued,
     actionsLocked: () => guard.current.locked(),
   }

@@ -6,11 +6,11 @@ export type RailStorage = { getItem: (key: string) => string | null; setItem: (k
 
 const listeners = new Set<() => void>()
 let defaultStorage: RailStorage | null = null
-let state: { pinned: boolean | null } = { pinned: null }
+let state: { pinned: boolean | null; dismissed: boolean } = { pinned: null, dismissed: false }
 
 export function setRailStorage(storage: RailStorage | null): void {
   defaultStorage = storage
-  state = { pinned: null }
+  state = { pinned: null, dismissed: false }
   emit()
 }
 
@@ -38,45 +38,51 @@ export function writeRailOpen(next: boolean, storage?: RailStorage | null): void
   try { s.setItem(RAIL_STORAGE_KEY, next ? "open" : "closed") } catch { /* private mode */ }
 }
 
-function snapshot(): { pinned: boolean } {
+function snapshot(): { pinned: boolean; dismissed: boolean } {
   const pinned = state.pinned ?? readRailOpen()
-  if (state.pinned === null) state = { pinned }
-  return { pinned }
+  if (state.pinned === null) state = { ...state, pinned }
+  return { pinned, dismissed: state.dismissed }
 }
 
-let cached = { pinned: false }
+let cached = { pinned: false, dismissed: false }
 function getSnapshot() {
   const next = snapshot()
-  if (next.pinned === cached.pinned) return cached
+  if (next.pinned === cached.pinned && next.dismissed === cached.dismissed) return cached
   cached = next
   return cached
 }
-const serverSnapshot = { pinned: false }
+const serverSnapshot = { pinned: false, dismissed: false }
 const subscribe = (run: () => void) => { listeners.add(run); return () => { listeners.delete(run) } }
 const emit = () => { listeners.forEach((run) => run()) }
 
 export function setAgentsRail(next: boolean): void {
-  state = { pinned: next }
+  state = { pinned: next, dismissed: false }
   writeRailOpen(next)
   emit()
 }
 
 export function setAgentsDrawer(next: boolean): void {
-  setAgentsRail(next)
+  if (next) {
+    setAgentsRail(true)
+    return
+  }
+  state = { ...snapshot(), dismissed: true }
+  emit()
 }
 
-export function toggleAgentsRailForWidth(_width: number): void {
+export function toggleAgentsRailForWidth(width: number): void {
   const cur = snapshot()
-  setAgentsRail(!cur.pinned)
+  const visible = width < 600 ? (cur.pinned && !cur.dismissed) : cur.pinned
+  setAgentsRail(!visible)
 }
 
 export function useAgentsRail(width = 1440, askOpen = false): { open: boolean; mode: RailMode; toggle: () => void; closeDrawer: () => void } {
   const s = useSyncExternalStore(subscribe, getSnapshot, () => serverSnapshot)
-  const open = s.pinned
+  const open = width < 600 ? (s.pinned && !s.dismissed) : s.pinned
   return {
     open,
     mode: resolveRailMode(open, width, askOpen),
     toggle: () => toggleAgentsRailForWidth(width),
-    closeDrawer: () => setAgentsRail(false),
+    closeDrawer: () => setAgentsDrawer(false),
   }
 }

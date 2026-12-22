@@ -166,7 +166,9 @@ export function GlobalAgentsRail({
             <Text style={{ color: c.ink2, fontSize: 12, fontWeight: "600" }}>Runner slots</Text>
             <Text style={{ color: c.ink3, fontSize: 12 }}>{runner.busy}/{runner.max}</Text>
           </View>
-        ) : null}
+        ) : (
+          <Text aria-label={`Runner slots ${runner.busy} of ${runner.max}`} style={{ color: c.ink3, fontSize: 11, fontWeight: "600" }}>{runner.busy}/{runner.max}</Text>
+        )}
         <Pressable
           onPress={onTogglePause}
           disabled={!canWrite || toggling}

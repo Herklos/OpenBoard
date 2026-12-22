@@ -56,7 +56,7 @@ export async function executePairFlow(
   }
   const expectedFp = normalizeFingerprint(link.fingerprint)
   const remoteFp = normalizeFingerprint(result.instance?.fingerprint)
-  if (remoteFp.length < 16 || (expectedFp && !remoteFp.startsWith(expectedFp))) {
+  if (remoteFp.length !== 64 || (expectedFp && remoteFp !== expectedFp)) {
     try { await transport.revokeSelf(baseUrl, result.token) } catch { /* best-effort revoke */ }
     return { ok: false, error: "fingerprint_mismatch" }
   }

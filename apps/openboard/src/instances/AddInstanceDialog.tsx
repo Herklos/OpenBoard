@@ -97,6 +97,7 @@ export function AddInstanceDialog() {
       return
     }
     if (!res.ok) { setStep({ at: "enter", error: res.error }); return }
+    pendingRef.current = { host: link.host, token: res.token }
     setStep({
       at: "fingerprint",
       link: { ...link, fingerprint: res.meta.fingerprint ?? "" },
