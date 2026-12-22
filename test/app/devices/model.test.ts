@@ -38,6 +38,10 @@ test("canManageDevices enforces localhost-only and capability checks", () => {
     canManageDevices({ kind: "local", baseUrl: "http://127.0.0.1:4711", instance: { ...inst, capabilities: { ...CAPS_OK, device_tokens: false } } }).mode,
     "unavailable",
   )
+  assert.equal(
+    canManageDevices({ kind: "local", baseUrl: "http://127.0.0.1:4711", instance: null }).mode,
+    "unavailable",
+  )
 })
 
 test("splitDevices separates active and revoked devices sorted newest first", () => {

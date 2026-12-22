@@ -31,7 +31,10 @@ export function canManageDevices(input: {
   if (input.isDeviceToken || input.kind !== "local" || !isLocalhostUrl(input.baseUrl, input.hostname)) {
     return { mode: "remote", reason: "Devices can only be managed from a browser on this board's computer (localhost)." }
   }
-  if (input.instance && (!input.instance.capabilities.pairing || !input.instance.capabilities.device_tokens)) {
+  if (!input.instance) {
+    return { mode: "unavailable", reason: "Could not verify board pairing capabilities." }
+  }
+  if (!input.instance.capabilities.pairing || !input.instance.capabilities.device_tokens) {
     return { mode: "unavailable", reason: "Pairing and device tokens are not enabled on this board." }
   }
   return { mode: "manage" }
