@@ -6,7 +6,6 @@ import { RoadmapView } from "../../board/RoadmapView"
 import { NeedsView } from "../../needs/NeedsView"
 import { ProductView } from "../../product/ProductView"
 import { StatsView } from "../../product/StatsView"
-import { FilesView } from "../../files/FilesView"
 import { SettingsView } from "../../settings/SettingsView"
 import { HomeDashboard } from "./HomeDashboard"
 
@@ -18,7 +17,6 @@ export const routeModules = {
   NeedsView,
   ProductView,
   StatsView,
-  FilesView,
   SettingsView,
   HomeDashboard,
 }

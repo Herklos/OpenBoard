@@ -95,7 +95,7 @@ test("board query parsing, stage labels, filter chips, and card jump", () => {
   assert.equal(cardStatusStage({ phase: "awaiting_approval" }), "needs_you")
 
   const parsed = parseBoardQuery({ scope: "features", q: "auth", epic: "E-1,none", blocked: "1", done: "30d" })
-  assert.deepEqual(parsed, { scope: "features", q: "auth", epic: "E-1,none", agent: "", type: "", blocked: true, done: "30d" })
+  assert.deepEqual(parsed, { scope: "features", q: "auth", epic: "E-1,none", agent: "", type: "", blocked: true, done: "30d", archived: false })
 
   const fallback = parseBoardQuery({ scope: "invalid", done: "nope" })
   assert.equal(fallback.scope, "all")
@@ -457,7 +457,7 @@ test("saved view norm keeps ampersands in q and persists roadmap as tab", () => 
   assert.match(board, /onOpen=\{openLinked\}/)
   assert.match(board, /router\.replace\(\{ pathname: "\/board"/)
   const detail = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
-  assert.match(detail, /write && record \? resolveCardActions/)
+  assert.match(detail, /write && record && !record\.archivedAt \? resolveCardActions/)
   const card = readFileSync(new URL("../../apps/openboard/src/board/card/BoardCardItem.tsx", import.meta.url), "utf8")
   assert.match(card, /rawAction && \(write \|\| rawAction\.verb === "open"\)/)
   assert.match(card, /write && cardTapMode\(action\) === "act"/)
