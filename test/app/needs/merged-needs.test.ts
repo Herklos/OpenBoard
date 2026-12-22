@@ -96,6 +96,16 @@ test("mergeInstanceNeeds hides items from revoked and expired instances and emit
   assert.equal(merged.excluded[1]!.actionLabel, "Pair again")
 })
 
+test("stale local slice and remote that cannot decide stay read-only", () => {
+  const local = makeInstance({ status: "reconnecting" })
+  const remote = makeInstance({ id: "hz", kind: "remote", status: "connected", https: true, serverCanDecide: false })
+  const merged = mergeInstanceNeeds([
+    { instance: local, writeMode: true, items: [makeNeed("T-1", 60)], queued: [], refused: [], settled: null, suggestions: null, error: null },
+    { instance: remote, writeMode: false, items: [makeNeed("K-1", 30)], queued: [], refused: [], settled: null, suggestions: null, error: null },
+  ])
+  assert.deepEqual(merged.items.map((e) => [e.instanceId, e.writeMode, e.decideMode, e.readOnlyReason]), [["hz", false, false, "scope"], ["local", false, false, "reconnecting"]])
+})
+
 test("resolveReadOnlyReason and describeReadOnlyReason distinguish http_read_only, scope, reconnecting, unreachable, version_mismatch, and local", () => {
   const cases: Array<[InstanceStatus, boolean, "local" | "remote", string | null, RegExp | null]> = [
     ["connected", true, "local", null, null],

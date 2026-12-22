@@ -149,8 +149,8 @@ export function mergeInstanceNeeds(slices: InstanceNeedsSlice[]): MergedNeedsRes
       excluded.push(excludedNotice(instance))
       continue
     }
-    const writeMode = instance.kind === "local" ? slice.writeMode : false
-    const readOnlyReason = resolveReadOnlyReason(instance, writeMode)
+    const readOnlyReason = resolveReadOnlyReason(instance, instance.kind === "local" && slice.writeMode)
+    const writeMode = instance.kind === "local" && slice.writeMode && readOnlyReason === null
     const decideMode = readOnlyReason === null && (writeMode || (instance.kind === "remote" && canDecide(instance.status)))
     const queuedByTarget = new Map<string, InboxItem>()
     for (const row of slice.queued) {
