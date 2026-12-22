@@ -542,6 +542,14 @@ test("linux sandbox chunks large OB_SB_ARGS past MAX_ARG_STRLEN without weakenin
       })
       assert.notEqual(fail.status, 0)
       assert.equal(fail.stdout, "")
+      for (const badN of ["0", "01", "999999999999999999999999"]) {
+        const bad = spawnSync("/bin/sh", ["-c", wrapShell("echo RAN", "/bin/sh", [special], "linux", masked)], {
+          encoding: "utf8",
+          env: { ...process.env, ...box, OB_SB_ARGS_N: badN },
+        })
+        assert.notEqual(bad.status, 0, badN)
+        assert.equal(bad.stdout, "")
+      }
     }
     const small = sandboxEnv([special], "linux")
     const stale = spawnSync("/bin/sh", ["-c", wrapShell("env | grep '^OB_SB_ARGS' || printf ok", "/bin/sh", [special], "linux", [], { env_allow: ["*"] })], {
