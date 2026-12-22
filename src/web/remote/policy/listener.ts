@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto"
-import { chmodSync, closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from "node:fs"
+import { chmodSync, closeSync, fstatSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync } from "node:fs"
 import { createConnection } from "node:net"
-import { dirname, resolve, sep } from "node:path"
+import { dirname, join, resolve, sep } from "node:path"
 import type { Server } from "node:http"
-import { openboardProtectedDirs } from "../pair-runtime.ts"
+import { liveShellLeases, openboardProtectedDirs, withRegistryLock } from "../pair-runtime.ts"
 
 export type BoundWebListener = {
   unixSocket: boolean
@@ -65,6 +65,19 @@ function assertProtectedDir(parent: string, registryParent?: string): void {
   throw new Error(`Unix socket parent must live inside a sandbox-protected OpenBoard state directory: ${parent}`)
 }
 
+function assertShellLeaseCovers(parent: string, registryParent?: string): void {
+  withRegistryLock(registryParent, (base) => {
+    try { lstatSync(join(base, "shells")) }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return
+      throw new Error("Refusing to bind a Unix socket: shell lease registry is unavailable.")
+    }
+    const covers = (list: readonly string[]) => list.some((dir) => parent === dir || parent.startsWith(dir + sep))
+    if (liveShellLeases(base).some((lease) => !covers(lease.protected) || !covers(lease.readDenied)))
+      throw new Error(`Refusing to bind a Unix socket outside an active shell lease: ${parent}`)
+  })
+}
+
 function resolveSocketPath(socketPath: string): string {
   if (!socketPath || socketPath.includes("\0") || socketPath.endsWith("/"))
     throw new Error("Unix socket path must be a non-empty absolute path without NUL or a trailing slash")
@@ -118,54 +131,77 @@ function lockIsStale(lockPath: string, st: { mtimeMs: number; size: number }): b
   return st.size === 0 && Date.now() - st.mtimeMs > 5000
 }
 
-function tryRecoverStaleLock(lockPath: string): boolean {
-  let st
-  try { st = lstatSync(lockPath) }
-  catch { return false }
-  if (st.isSymbolicLink() || !st.isFile()) return false
-  const stale = { dev: st.dev, ino: st.ino }
-  if (!lockIsStale(lockPath, st)) return false
-  const recover = `${lockPath}.recover`
-  let fd: number
-  try { fd = openSync(recover, "wx", 0o600) }
-  catch { return false }
-  try {
-    if (!sameLockFile(lockPath, stale)) return false
-    unlinkSync(lockPath)
-    return true
-  } catch { return false }
-  finally {
-    try { closeSync(fd) } catch { /* closed */ }
-    try { unlinkSync(recover) } catch { /* gone */ }
-  }
+function eexist(): NodeJS.ErrnoException {
+  const error = new Error("EEXIST") as NodeJS.ErrnoException
+  error.code = "EEXIST"
+  return error
 }
 
-/** Exclusive bind lock with ownership-aware release and race-free stale recovery. */
+/** Claim `slot`, chaining through a stale holder so a crashed taker cannot block the next one. */
+function claimTake(candidate: string, slot: string, depth: number): boolean {
+  if (depth > 8) return false
+  try { linkSync(candidate, slot); return true }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error }
+  let st
+  try { st = lstatSync(slot) }
+  catch (error) { return (error as NodeJS.ErrnoException).code === "ENOENT" && claimTake(candidate, slot, depth + 1) }
+  if (st.isSymbolicLink() || !st.isFile() || !lockIsStale(slot, st)) return false
+  const nested = `${slot}.take-${st.dev}-${st.ino}`
+  if (!claimTake(candidate, nested, depth + 1)) return false
+  if (!sameLockFile(slot, { dev: st.dev, ino: st.ino })) return false
+  try { renameSync(nested, slot); return true } catch { return false }
+}
+
+function claimLock(candidate: string, lockPath: string): boolean {
+  try { linkSync(candidate, lockPath); return true }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error }
+  let st
+  try { st = lstatSync(lockPath) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false
+    try { linkSync(candidate, lockPath); return true } catch (again) { if ((again as NodeJS.ErrnoException).code !== "EEXIST") throw again; return false }
+  }
+  if (st.isSymbolicLink() || !st.isFile() || !lockIsStale(lockPath, st)) return false
+  const stale = { dev: st.dev, ino: st.ino }
+  const slot = `${lockPath}.take-${stale.dev}-${stale.ino}`
+  if (!claimTake(candidate, slot, 0)) return false
+  if (!sameLockFile(lockPath, stale)) {
+    try {
+      const mine = lstatSync(candidate)
+      if (sameLockFile(slot, { dev: mine.dev, ino: mine.ino })) unlinkSync(slot)
+    } catch { /* gone */ }
+    return false
+  }
+  try {
+    renameSync(candidate, lockPath)
+    try { unlinkSync(slot) } catch { /* leftover name */ }
+    return true
+  } catch { return false }
+}
+
+/** Exclusive bind lock with ownership-aware release and crash-recoverable stale takeover. */
 export async function withSocketBindLock<T>(resolved: string, body: () => Promise<T>): Promise<T> {
   const lockPath = `${resolved}.lock`
   const deadline = Date.now() + 2000
   for (;;) {
+    const candidate = `${lockPath}.${process.pid}.${randomUUID()}`
     let fd: number | undefined
     let id: LockIdentity | undefined
     try {
-      fd = openSync(lockPath, "wx", 0o600)
+      fd = openSync(candidate, "wx", 0o600)
       const st = fstatSync(fd)
       id = { dev: st.dev, ino: st.ino }
       writeSync(fd, `${process.pid}\n${randomUUID()}\n`)
+      if (!claimLock(candidate, lockPath)) throw eexist()
       try { return await body() }
-      finally {
-        try { closeSync(fd) } catch { /* closed */ }
-        fd = undefined
-        if (id && sameLockFile(lockPath, id)) {
-          try { unlinkSync(lockPath) } catch { /* gone */ }
-        }
-      }
+      finally { if (id && sameLockFile(lockPath, id)) { try { unlinkSync(lockPath) } catch { /* gone */ } } }
     } catch (error) {
-      if (fd !== undefined) try { closeSync(fd) } catch { /* closed */ }
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error
-      tryRecoverStaleLock(lockPath)
       if (Date.now() > deadline) throw error
       await new Promise((r) => setTimeout(r, 5))
+    } finally {
+      if (fd !== undefined) try { closeSync(fd) } catch { /* closed */ }
+      try { unlinkSync(candidate) } catch { /* renamed or gone */ }
     }
   }
 }
@@ -223,6 +259,7 @@ export async function bindWebListener(server: Server, opts: { port: number; host
   const parent = dirname(resolved)
   assertPrivateParent(parent)
   assertProtectedDir(parent, opts.registryParent)
+  assertShellLeaseCovers(parent, opts.registryParent)
   return withSocketBindLock(resolved, async () => {
     await unlinkOwnedSocket(resolved)
     await new Promise<void>((resolveListen, reject) => {

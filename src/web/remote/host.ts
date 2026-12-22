@@ -227,12 +227,25 @@ function proxyAuthed(headers: IncomingMessage["headers"], proxyToken: string | u
   return timingSafeEqual(createHash("sha256").update(proxyToken).digest(), createHash("sha256").update(raw).digest())
 }
 
-/** Port-independent loopback authority: localhost, 127.0.0.0/8, or ::1. */
+/** Embedded IPv4 in a canonical ::ffff:hi:lo literal, or undefined. */
+function mappedIpv4(host: string): string | undefined {
+  const match = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host)
+  if (!match) return
+  const hi = Number.parseInt(match[1]!, 16)
+  const lo = Number.parseInt(match[2]!, 16)
+  return `${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`
+}
+
+/** Port-independent loopback authority: localhost, 127.0.0.0/8, ::1, or ::ffff:127.0.0.0/8. */
 export function isLoopbackAuthority(value: string): boolean {
   const parsed = parseHostToken(value, false)
   if (!parsed || parsed.wildcard) return false
   if (parsed.host === "localhost") return true
-  if (parsed.ipv6) return parsed.host === "::1"
+  if (parsed.ipv6) {
+    if (parsed.host === "::1") return true
+    const embedded = mappedIpv4(parsed.host)
+    return embedded !== undefined && isIpv4Loopback(embedded)
+  }
   return isIpv4Loopback(parsed.host)
 }
 

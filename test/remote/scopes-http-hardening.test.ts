@@ -17,7 +17,6 @@ import { withSocketBindLock } from "../../src/web/remote/policy/listener.ts"
 import { readPrivateFile, withStateLockAsync, writePrivateFileAtomic } from "../../src/web/remote/state.ts"
 import { startWeb } from "../../src/web/server.ts"
 import { ROOT, shellLeaseRegistry, tmpProject } from "../helpers.ts"
-
 const VERSION = "0.13.0-test"
 const TS_HOST = "mac.tail.ts.net"
 
@@ -155,7 +154,6 @@ test("Tailscale Serve over an isolated unix socket can decide with a proxy token
     await web.done()
   }
 })
-
 test("bindWebListener rejects a non-private parent and leaves a non-socket file alone", async () => {
   const wide = mkdtempSync(join(tmpdir(), "ob-wide-")); chmodSync(wide, 0o755)
   const open = join(wide, "web.sock")
@@ -367,8 +365,9 @@ test("revoking a device closes its open event stream", async () => {
     const closed = new Promise<void>((resolve, reject) => {
       const req = httpRequest({ host: "127.0.0.1", port: web.port, path: "/api/stream", headers: { Authorization: `Bearer ${dev.token}` } }, (res) => {
         let buf = ""
+        const finish = () => buf.includes("event: hello") ? resolve() : reject(new Error(buf || "reset"))
         res.on("data", (chunk: Buffer) => { buf += chunk.toString("utf8") })
-        res.on("end", () => buf.includes("event: hello") ? resolve() : reject(new Error(buf)))
+        res.on("end", finish); res.on("error", finish)
       })
       req.on("error", reject)
       req.end()
@@ -390,8 +389,9 @@ test("revocation on listener B closes an idle SSE stream on listener A", async (
     const closed = new Promise<string>((resolve, reject) => {
       const req = httpRequest({ host: "127.0.0.1", port: a.port, path: "/api/stream", headers: { Authorization: `Bearer ${dev.token}` } }, (res) => {
         let buf = ""
+        const finish = () => resolve(buf)
         res.on("data", (chunk: Buffer) => { buf += chunk.toString("utf8") })
-        res.on("end", () => resolve(buf))
+        res.on("end", finish); res.on("error", finish)
       })
       req.on("error", reject)
       req.end()

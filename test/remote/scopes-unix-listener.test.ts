@@ -12,7 +12,8 @@ import { acquireLock } from "../../src/lock.ts"
 import { openQuestions } from "../../src/routing/questions.ts"
 import { Board } from "../../src/store.ts"
 import { addDevice } from "../../src/web/remote/devices.ts"
-import { readWebRuntime, registerStateDir } from "../../src/web/remote/pair-runtime.ts"
+import { isLoopbackAuthority } from "../../src/web/remote/host.ts"
+import { readWebRuntime, recordActiveShell, registerStateDir } from "../../src/web/remote/pair-runtime.ts"
 import { bindWebListener } from "../../src/web/remote/policy/http.ts"
 import { withSocketBindLock } from "../../src/web/remote/policy/listener.ts"
 import { startWeb } from "../../src/web/server.ts"
@@ -75,8 +76,9 @@ test("owner pair socket lists and revokes devices while the public unix listener
   const closed = new Promise<string>((resolve, reject) => {
     const req = unixRequest({ socketPath, path: "/api/stream", method: "GET", headers: { ...host, Authorization: `Bearer ${dev.token}` } }, (res) => {
       let buf = ""
+      const finish = () => resolve(buf)
       res.on("data", (chunk: Buffer) => { buf += chunk.toString("utf8") })
-      res.on("end", () => resolve(buf))
+      res.on("end", finish); res.on("error", finish)
     })
     req.on("error", reject)
     req.end()
@@ -293,6 +295,81 @@ test("a live device SSE log event masks reasoning and output", async () => {
     assert.equal(text.includes("hidden-output"), false)
     assert.match(text, /"type":"reasoning"/)
     assert.match(text, /npm test/)
+  } finally {
+    await web.close()
+    rmSync(stateDir, { recursive: true, force: true })
+  }
+})
+
+test("bindWebListener and startWeb refuse a socket parent an active shell lease does not cover", async () => {
+  const registryParent = shellLeaseRegistry()
+  const state = ownDir("ob-lease-state-")
+  const sock = ownDir("ob-lease-sock-")
+  const release = recordActiveShell([state.dir], [state.dir], registryParent)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const socketPath = join(sock.dir, "web.sock")
+  try {
+    const server = createServer()
+    await assert.rejects(() => bindWebListener(server, { port: 0, host: "127.0.0.1", socketPath, registryParent }), /shell lease/)
+    server.close()
+    await assert.rejects(() => startWeb({
+      root: project.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir: state.dir, socketPath, registryParent,
+    }), /shell lease/)
+    assert.equal(existsSync(socketPath), false)
+  } finally {
+    release()
+    rmSync(state.dir, { recursive: true, force: true })
+    rmSync(sock.dir, { recursive: true, force: true })
+  }
+})
+
+test("restart acquires a bind lock left with a stale lock, recover file, and take slot", async () => {
+  const home = ownDir("ob-recover-")
+  const path = join(home.dir, "web.sock")
+  const lock = `${path}.lock`
+  writeFileSync(lock, "999999999\nstale\n", { mode: 0o600 })
+  writeFileSync(`${lock}.recover`, "999999999\nstale-recover\n", { mode: 0o600 })
+  const st = lstatSync(lock)
+  writeFileSync(`${lock}.take-${st.dev}-${st.ino}`, "999999999\nstale-take\n", { mode: 0o600 })
+  try {
+    assert.equal(await withSocketBindLock(path, async () => "recovered"), "recovered")
+    assert.equal(existsSync(lock), false)
+  } finally { rmSync(home.dir, { recursive: true, force: true }) }
+})
+
+test("IPv4-mapped IPv6 loopback is rejected and a mapped non-loopback host can decide", async () => {
+  const loop = "[::ffff:127.0.0.1]"
+  const loopHex = "[::ffff:7f00:1]"
+  const pub = "[::ffff:10.0.0.1]"
+  assert.equal(isLoopbackAuthority(loop), true)
+  assert.equal(isLoopbackAuthority(loopHex), true)
+  assert.equal(isLoopbackAuthority(pub), false)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const cfg = join(project.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts: ["${pub}", "${loop}", "${loopHex}"]\n`)
+  const stateDir = mkdtempSync(join(tmpdir(), "ob-map-"))
+  chmodSync(stateDir, 0o700)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, proxyToken: "map-secret", registryParent: shellLeaseRegistry() })
+  const dev = addDevice(project.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir })
+  const proof = (host: string, forwarded: string) => ({ Host: host, "X-Forwarded-Host": forwarded, "X-Forwarded-Proto": "https", "X-Forwarded-For": "100.64.0.2", "X-Openboard-Proxy-Token": "map-secret", Forwarded: `host="${forwarded}";proto=https` })
+  const caps = (headers: Record<string, string>) => new Promise<{ decide?: boolean }>((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port: web.port, path: "/api/instance", headers: { Authorization: `Bearer ${dev.token}`, ...headers } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk: Buffer) => chunks.push(chunk))
+      res.on("end", () => resolve((JSON.parse(Buffer.concat(chunks).toString("utf8")) as { capabilities?: { decide?: boolean } }).capabilities ?? {}))
+    })
+    req.on("error", reject)
+    req.end()
+  })
+  try {
+    assert.equal((await caps(proof(loop, pub))).decide, false)
+    assert.equal((await caps(proof(loopHex, pub))).decide, false)
+    assert.equal((await caps(proof(pub, loop))).decide, false)
+    assert.equal((await caps(proof(pub, loopHex))).decide, false)
+    assert.equal((await caps(proof(pub, pub))).decide, true)
+    assert.equal((await caps(proof("[::ffff:a00:1]", "[::ffff:a00:1]"))).decide, true)
   } finally {
     await web.close()
     rmSync(stateDir, { recursive: true, force: true })

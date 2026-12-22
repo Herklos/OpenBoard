@@ -52,6 +52,18 @@ export function canDecide(opts: { auth: AuthContext; write: boolean; remoteInval
   return opts.secureTransport || opts.allowHttpDecisions
 }
 
+function canonicalOrigin(raw: string): string | undefined {
+  try {
+    const url = new URL(raw)
+    if ((url.protocol === "http:" || url.protocol === "https:") && url.origin === raw) return url.origin
+  } catch { /* not a URL */ }
+  return
+}
+
+function authorityOrigin(scheme: "http:" | "https:", authority: string): string | undefined {
+  try { return new URL(`${scheme}//${authority}`).origin } catch { return }
+}
+
 function secure(req: IncomingMessage, ctx: { boundPort: number; listenHost: string; proxyToken?: string; unixSocket?: boolean }, remote: RemoteSnap): boolean {
   return isSecureDecisionTransport(req, remote.remoteHosts, ctx.boundPort, ctx.listenHost, ctx.proxyToken, ctx.unixSocket)
 }
@@ -90,10 +102,13 @@ export function authorizeWrite(req: IncomingMessage, res: ServerResponse, ctx: W
     const authority = requestAuthority(req.headers, remote.remoteHosts, ctx.boundPort, ctx.listenHost, ctx.unixSocket)
       ?? (typeof req.headers.host === "string" ? req.headers.host : undefined)
     if (typeof req.headers.origin !== "string" || !authority) { ctx.empty(res, 403, NO_STORE); return }
-    const httpsOrigin = `https://${authority}`
-    if (req.headers.origin === httpsOrigin) {
+    const origin = canonicalOrigin(req.headers.origin)
+    const httpsOrigin = authorityOrigin("https:", authority)
+    const httpOrigin = authorityOrigin("http:", authority)
+    if (!origin || !httpsOrigin || !httpOrigin) { ctx.empty(res, 403, NO_STORE); return }
+    if (origin === httpsOrigin) {
       if (!secure(req, ctx, remote) && remote.allowHttpDecisions && !remote.remoteInvalid) { ctx.empty(res, 403, NO_STORE); return }
-    } else if (req.headers.origin !== `http://${authority}` || secure(req, ctx, remote)) {
+    } else if (origin !== httpOrigin || secure(req, ctx, remote)) {
       ctx.empty(res, 403, NO_STORE); return
     }
   }

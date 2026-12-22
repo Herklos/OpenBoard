@@ -210,7 +210,7 @@ function shellDir(create: boolean, parent?: string): { ok: boolean; dir?: string
   }
 }
 
-function liveShellLeases(parent?: string): ShellLease[] {
+export function liveShellLeases(parent?: string): ShellLease[] {
   const placed = shellDir(false, parent)
   if (!placed.ok) throw new Error("Refusing to enable pairing: shell lease registry is unavailable.")
   if (!placed.dir) return []

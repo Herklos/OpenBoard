@@ -565,3 +565,17 @@ test("decide non-decision with bad metadata and https Origin through untrusted p
     assert.equal(cross.body, "")
   } finally { await web.done() }
 })
+
+test("HTTPS origin matches a proxy authority that spells port 443", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`]), { proxyToken: PROXY })
+  const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir: web.stateDir })
+  const body = { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }
+  const proof = { "X-Forwarded-Proto": "https", "X-Forwarded-For": "100.64.0.2", "X-Openboard-Proxy-Token": PROXY }
+  const posted = (host: string, origin: string) => send(web.port, "POST", "/api/action", dev.token, body, { Host: host, Origin: origin, ...proof })
+  try {
+    assertQueued(await posted(`${TS_HOST}:443`, `https://${TS_HOST}`))
+    assert.equal((await posted(`${TS_HOST}:443`, `http://${TS_HOST}`)).status, 403)
+    assert.equal((await posted(`${TS_HOST}:8443`, `https://${TS_HOST}`)).status, 403)
+    assert.equal((await posted(`${TS_HOST}:443`, `https://${TS_HOST}/extra`)).status, 403)
+  } finally { await web.done() }
+})
