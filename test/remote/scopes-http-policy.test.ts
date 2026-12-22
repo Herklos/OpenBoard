@@ -356,6 +356,29 @@ test("denied device actions do not consume the shared write quota", async () => 
     }
     const wrote = await send(web.port, "POST", "/api/chat", web.token, { text: "still open" }, headers)
     assert.equal(wrote.status, 202)
+    const cfg = join(web.dir, ".board", "config.yaml")
+    writeFileSync(cfg, `${readFileSync(cfg, "utf8")}\nremote:\n  allow_http_decisions: true\n`)
+    assertQueued(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, headers))
+  } finally { await web.done() }
+})
+
+test("localhost malformed remote config returns http_read_only JSON with no-store", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`]))
+  try {
+    const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    const cfg = join(web.dir, ".board", "config.yaml")
+    writeFileSync(cfg, `${readFileSync(cfg, "utf8")}\nobservability: []\n`)
+    const headers = { Origin: `http://127.0.0.1:${web.port}` }
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "file", kind: "task", title: "Nope" }, headers), "scope")
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, headers), "http_read_only")
+  } finally { await web.done() }
+})
+
+test("a device bearer on pair exchange over plain HTTP with remote hosts gets scope", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`]))
+  try {
+    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir: web.stateDir })
+    assertErr(await send(web.port, "POST", "/api/pair/exchange", dev.token, { code: "2222-2222", device_name: "Phone", platform: "ios" }, { Host: TS_HOST }), "scope")
   } finally { await web.done() }
 })
 

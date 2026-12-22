@@ -1,7 +1,11 @@
-import { chmodSync, unlinkSync } from "node:fs"
-import type { IncomingMessage, Server, ServerResponse } from "node:http"
+import type { IncomingMessage, ServerResponse } from "node:http"
+import { join } from "node:path"
 import { authenticateRequest, type AuthContext } from "../devices/auth.ts"
+import { parseDeviceStore, readDevices } from "../devices.ts"
+import { deviceState, matchToken } from "../devices/store.ts"
 import { isAllowedRequest, isLocalRequest, isSecureDecisionTransport } from "../host.ts"
+import { readPrivateFile, withStateLockAsync } from "../state.ts"
+export { bindWebListener, type BoundWebListener } from "./listener.ts"
 
 const NO_STORE = { "Cache-Control": "no-store" }
 const DEVICE_DECIDE_ACTIONS = new Set(["approve", "reject", "answer"])
@@ -81,14 +85,13 @@ export function authorizeWrite(req: IncomingMessage, res: ServerResponse, ctx: W
     return auth
   }
   if (!ctx.allowDeviceDecision) { ctx.json(res, 403, { error: "scope" }, NO_STORE); return }
-  if (remote.remoteInvalid) { ctx.empty(res, 403, NO_STORE); return }
+  if (auth.device.access !== "decide") { ctx.json(res, 403, { error: "scope" }, NO_STORE); return }
   if (req.headers.origin !== undefined) {
     const scheme = secure(req, ctx, remote) ? "https" : "http"
     if (typeof req.headers.origin !== "string" || req.headers.origin !== `${scheme}://${req.headers.host}`) { ctx.empty(res, 403, NO_STORE); return }
   }
   const site = req.headers["sec-fetch-site"]
   if (site !== undefined && site !== "same-origin" && site !== "none") { ctx.empty(res, 403, NO_STORE); return }
-  if (auth.device.access !== "decide") { ctx.json(res, 403, { error: "scope" }, NO_STORE); return }
   return auth
 }
 
@@ -97,9 +100,10 @@ export function checkDeviceActionPolicy(req: IncomingMessage, res: ServerRespons
   if (!hostStillAllowed(req, res, ctx, remote)) return false
   if (auth.kind === "web") return true
   if (auth.device.access !== "decide" || !isDeviceDecisionAction(payload)) { ctx.json(res, 403, { error: "scope" }, NO_STORE); return false }
-  if (remote.remoteInvalid) { ctx.empty(res, 403, NO_STORE); return false }
-  if (!secure(req, ctx, remote) && !remote.allowHttpDecisions) { ctx.json(res, 403, { error: "http_read_only" }, NO_STORE); return false }
-  if (!ctx.write) { ctx.json(res, 403, { error: "http_read_only" }, NO_STORE); return false }
+  if (remote.remoteInvalid || (!secure(req, ctx, remote) && !remote.allowHttpDecisions) || !ctx.write) {
+    ctx.json(res, 403, { error: "http_read_only" }, NO_STORE)
+    return false
+  }
   return true
 }
 
@@ -136,13 +140,16 @@ export function createWriteLimiter(limit: number, windowMs: number, maxDevices =
 
 export function createDeviceStreams() {
   const open = new Map<string, Set<ServerResponse>>()
+  const byRes = new WeakMap<ServerResponse, string>()
   return {
     add(id: string, res: ServerResponse) {
       let set = open.get(id)
       if (!set) open.set(id, set = new Set())
       set.add(res)
+      byRes.set(res, id)
       res.on("close", () => { set!.delete(res); if (!set!.size) open.delete(id) })
     },
+    id(res: ServerResponse): string | undefined { return byRes.get(res) },
     revoke(id: string) {
       const set = open.get(id)
       if (!set) return
@@ -152,15 +159,32 @@ export function createDeviceStreams() {
   }
 }
 
-export async function bindWebListener(server: Server, opts: { port: number; host: string; socketPath?: string }): Promise<boolean> {
-  const path = opts.socketPath
-  if (path) { try { unlinkSync(path) } catch { /* fresh */ } }
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject)
-    if (path) server.listen(path, () => resolve())
-    else server.listen(opts.port, opts.host, () => resolve())
+export function deviceStreamActive(root: string, stateDir: string | undefined, deviceId: string): boolean {
+  try {
+    const record = readDevices(root, { stateDir }).find((item) => item.id === deviceId)
+    return Boolean(record && deviceState(record, Date.now()).status === "active")
+  } catch { return false }
+}
+
+export async function commitDeviceDeposit(
+  root: string,
+  stateDir: string | undefined,
+  rawToken: string,
+  res: ServerResponse,
+  json: Json,
+  empty: Empty,
+  proceed: () => boolean,
+  publish: () => void,
+): Promise<void> {
+  await withStateLockAsync(root, { stateDir }, (lockCtx) => {
+    const store = parseDeviceStore(readPrivateFile(join(lockCtx.dir, `${lockCtx.key}.devices.json`)))
+    const record = matchToken(store.devices, rawToken)
+    if (!record) { empty(res, 401, NO_STORE); return }
+    const status = deviceState(record, Date.now()).status
+    if (status === "revoked") { json(res, 401, { error: "revoked" }, NO_STORE); return }
+    if (status === "expired") { json(res, 401, { error: "expired" }, NO_STORE); return }
+    if (record.access !== "decide") { json(res, 403, { error: "scope" }, NO_STORE); return }
+    if (!proceed()) return
+    publish()
   })
-  if (!path) return false
-  chmodSync(path, 0o600)
-  return true
 }

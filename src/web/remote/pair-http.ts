@@ -35,6 +35,7 @@ export type PairRouteCtx = {
   json: (res: ServerResponse, status: number, body: unknown, extra?: Record<string, string>) => void
   empty: (res: ServerResponse, status: number, extra?: Record<string, string>) => void
   unixSocket?: boolean
+  localPair?: boolean
   pairSocketError?: string | (() => string | undefined)
   proxyToken?: string
 }
@@ -92,10 +93,6 @@ function reserveAdmission(boardKey: string, source: string, getRateEpoch: () => 
 }
 
 const pairSocketErr = (ctx: PairRouteCtx): boolean => Boolean(typeof ctx.pairSocketError === "function" ? ctx.pairSocketError() : ctx.pairSocketError)
-function admissionKey(ctx: PairRouteCtx): string {
-  return ctx.root
-}
-
 function sameToken(a: string, b: string): boolean {
   const ah = createHash("sha256").update(a, "utf8").digest()
   const bh = createHash("sha256").update(b, "utf8").digest()
@@ -118,7 +115,7 @@ export async function startPairSocket(
     const url = req.url ?? ""
     const q = url.indexOf("?")
     const path = q === -1 ? url : url.slice(0, q)
-    const ctx = { ...ctxFactory(), unixSocket: true }
+    const ctx = { ...ctxFactory(), unixSocket: true, localPair: true }
     if (method === "POST" && path === "/api/pair/start") {
       void handleStart(req, res, ctx).catch((err) => handleRouteError(res, ctx, err))
       return
@@ -167,7 +164,7 @@ function tooManyHeaders(req: IncomingMessage): boolean { return req.rawHeaders.l
 
 function checkLocalAdmin(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): boolean {
   if (tooManyHeaders(req)) { ctx.empty(res, 431, NO_STORE); return false }
-  if (!ctx.unixSocket) {
+  if (!ctx.localPair) {
     if (!isLocalRequest(req.headers, ctx.boundPort, ctx.listenHost, req.socket?.remoteAddress) || Object.keys(req.headers).some((h) => h.startsWith("proxy-"))) {
       ctx.empty(res, 403, NO_STORE)
       return false
@@ -322,18 +319,18 @@ async function handleCancel(req: IncomingMessage, res: ServerResponse, ctx: Pair
 
 async function handleExchange(req: IncomingMessage, res: ServerResponse, ctx: PairRouteCtx): Promise<void> {
   if (tooManyHeaders(req)) return ctx.empty(res, 431, NO_STORE)
+  if (blockDeviceExchange(req, res, ctx)) return
   const peer = req.socket?.remoteAddress
   const transportOk = () => {
-    if (ctx.unixSocket) return true
+    if (ctx.localPair) return peer === undefined
     const live = ctx.getTransportState?.() ?? { remoteHosts: ctx.remoteHosts, remoteInvalid: Boolean(ctx.remoteInvalid) }
     if (live.remoteInvalid) return false
     return exchangeTransportOk(req.headers, ctx.boundPort, ctx.listenHost, live.remoteHosts, peer, ctx.unixSocket, ctx.proxyToken)
   }
   if (!transportOk()) return ctx.json(res, 403, { error: "tls_required" }, NO_STORE)
-  if (blockDeviceExchange(req, res, ctx)) return
   if (pairSocketErr(ctx)) return ctx.json(res, 503, { error: "pair_socket_unavailable" }, NO_STORE)
   const source = peer ?? "unknown"
-  const slot = reserveAdmission(admissionKey(ctx), source, () => ctx.pairing.currentRateEpoch())
+  const slot = reserveAdmission(ctx.root, source, () => ctx.pairing.currentRateEpoch())
   if (!slot.ok) {
     req.pause()
     ctx.json(res, 429, { error: "rate_limited" }, { ...NO_STORE, "Retry-After": String(slot.retryAfterSec), Connection: "close" })

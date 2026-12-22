@@ -227,6 +227,22 @@ function proxyAuthed(headers: IncomingMessage["headers"], proxyToken: string | u
   return timingSafeEqual(createHash("sha256").update(proxyToken).digest(), createHash("sha256").update(raw).digest())
 }
 
+function remoteProxyProof(
+  headers: IncomingMessage["headers"],
+  bound: number,
+  bindHost: string,
+  remoteHosts: readonly string[],
+  remoteAddress: string | undefined,
+): boolean {
+  if (remoteHosts.length === 0) return false
+  if (!isAllowedRequest(headers, bound, bindHost, remoteHosts, remoteAddress)) return false
+  const host = typeof headers.host === "string" ? headers.host : undefined
+  if (!host || !matchesRemoteHost(host, remoteHosts) || isLoopbackHost(host, bound, bindHost)) return false
+  const forwarded = forwardedAuthorities(headers)
+  if (!forwarded || !forwarded.every((value) => matchesRemoteHost(value, remoteHosts))) return false
+  return httpsProof(headers) && hasClientForward(headers)
+}
+
 export function exchangeTransportOk(
   headers: IncomingMessage["headers"],
   bound: number,
@@ -236,29 +252,20 @@ export function exchangeTransportOk(
   unixSocket?: boolean,
   proxyToken?: string,
 ): boolean {
-  if (unixSocket) return true
+  if (unixSocket) return remoteAddress === undefined && remoteProxyProof(headers, bound, bindHost, remoteHosts, remoteAddress)
   if (remoteHosts.length === 0) return isLocalRequest(headers, bound, bindHost, remoteAddress) && !proxyPrefixed(headers)
   if (!proxyAuthed(headers, proxyToken)) return false
   if (!remoteAddress || !isLoopbackAddr(remoteAddress)) return false
-  if (!isAllowedRequest(headers, bound, bindHost, remoteHosts, remoteAddress)) return false
-  const host = typeof headers.host === "string" ? headers.host : undefined
-  if (!matchesRemoteHost(host, remoteHosts)) return false
-  const forwarded = forwardedAuthorities(headers)
-  if (!forwarded || !forwarded.every((value) => matchesRemoteHost(value, remoteHosts))) return false
-  return httpsProof(headers) && hasClientForward(headers)
+  return remoteProxyProof(headers, bound, bindHost, remoteHosts, remoteAddress)
 }
 
 export function isSecureDecisionTransport(req: IncomingMessage, remoteHosts: readonly string[], bound = 0, bindHost = "127.0.0.1", proxyToken?: string, unixSocket = false): boolean {
   if ((req.socket as { encrypted?: boolean } | undefined)?.encrypted === true) return true
   if (remoteHosts.length === 0) return false
   const remoteAddress = req.socket?.remoteAddress
-  const proxied = unixSocket || (proxyAuthed(req.headers, proxyToken) && !!remoteAddress && isLoopbackAddr(remoteAddress))
-  if (!proxied) return false
-  const host = typeof req.headers.host === "string" ? req.headers.host : undefined
-  if (!host || !matchesRemoteHost(host, remoteHosts) || isLoopbackHost(host, bound, bindHost)) return false
-  const forwarded = forwardedAuthorities(req.headers)
-  if (!forwarded || !forwarded.every((value) => matchesRemoteHost(value, remoteHosts))) return false
-  return oneHttpsToken(req.headers["x-forwarded-proto"]) && httpsProof(req.headers) && hasClientForward(req.headers)
+  if (unixSocket) return remoteAddress === undefined && oneHttpsToken(req.headers["x-forwarded-proto"]) && remoteProxyProof(req.headers, bound, bindHost, remoteHosts, remoteAddress)
+  if (!proxyAuthed(req.headers, proxyToken) || !remoteAddress || !isLoopbackAddr(remoteAddress)) return false
+  return oneHttpsToken(req.headers["x-forwarded-proto"]) && remoteProxyProof(req.headers, bound, bindHost, remoteHosts, remoteAddress)
 }
 
 export function isAllowedRequest(headers: IncomingMessage["headers"], bound: number, bindHost: string, remoteHosts: readonly string[], remoteAddress?: string): boolean {

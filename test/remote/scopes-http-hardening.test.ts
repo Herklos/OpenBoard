@@ -1,18 +1,20 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
-import { request as httpRequest } from "node:http"
+import { execFileSync, spawn } from "node:child_process"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { createServer, request as httpRequest, request as unixRequest } from "node:http"
 import { createServer as createHttps, request as httpsRequest } from "node:https"
-import { request as unixRequest } from "node:http"
+import { createServer as createNetServer } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
 import { loadConfig } from "../../src/config.ts"
 import { pendingHash } from "../../src/inbox.ts"
 import { Board, stepLabel } from "../../src/store.ts"
-import { addDevice } from "../../src/web/remote/devices.ts"
+import { addDevice, parseDeviceStore } from "../../src/web/remote/devices.ts"
+import { bindWebListener } from "../../src/web/remote/policy/http.ts"
+import { readPrivateFile, withStateLockAsync, writePrivateFileAtomic } from "../../src/web/remote/state.ts"
 import { startWeb } from "../../src/web/server.ts"
-import { shellLeaseRegistry, tmpProject } from "../helpers.ts"
+import { ROOT, shellLeaseRegistry, tmpProject } from "../helpers.ts"
 
 const VERSION = "0.13.0-test"
 const TS_HOST = "mac.tail.ts.net"
@@ -111,8 +113,8 @@ function viaTls(port: number, method: string, path: string, token: string, body?
 }
 
 test("Tailscale Serve over an isolated unix socket can decide without a proxy token", async () => {
-  const socketPath = join(mkdtempSync(join(tmpdir(), "ob-sock-")), "web.sock")
-  writeFileSync(socketPath, "")
+  const dir = mkdtempSync(join(tmpdir(), "ob-sock-")); chmodSync(dir, 0o700)
+  const socketPath = join(dir, "web.sock")
   const web = await boot({ remote: `\nremote:\n  hosts: ["${TS_HOST}"]\n`, socketPath })
   const proxy = await tlsProxy(socketPath)
   try {
@@ -124,10 +126,53 @@ test("Tailscale Serve over an isolated unix socket can decide without a proxy to
     const queued = await viaTls(proxy.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen })
     assert.equal(queued.status, 202)
     assert.equal(typeof (JSON.parse(queued.body) as { queued?: unknown }).queued, "string")
+    const paired = await viaTls(proxy.port, "POST", "/api/pair/exchange", "unused", { code: "1111-1111", device_name: "X", platform: "ios" })
+    assert.notEqual(paired.status, 500)
   } finally {
     await proxy.close()
     await web.done()
-    rmSync(join(socketPath, ".."), { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("bindWebListener rejects a non-private parent and leaves a non-socket file alone", async () => {
+  const wide = mkdtempSync(join(tmpdir(), "ob-wide-")); chmodSync(wide, 0o755)
+  const open = join(wide, "web.sock")
+  const server = createServer()
+  await assert.rejects(() => bindWebListener(server, { port: 0, host: "127.0.0.1", socketPath: open }), /private/)
+  server.close()
+  const priv = mkdtempSync(join(tmpdir(), "ob-priv-")); chmodSync(priv, 0o700)
+  const file = join(priv, "not-a-sock"); writeFileSync(file, "keep")
+  const again = createServer()
+  await assert.rejects(() => bindWebListener(again, { port: 0, host: "127.0.0.1", socketPath: file }), /non-socket/)
+  assert.equal(readFileSync(file, "utf8"), "keep")
+  again.close()
+  rmSync(wide, { recursive: true, force: true })
+  rmSync(priv, { recursive: true, force: true })
+})
+
+test("bindWebListener cleanup does not unlink a replaced socket inode", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ob-clean-")); chmodSync(dir, 0o700)
+  const path = join(dir, "web.sock")
+  const server = createServer()
+  const bound = await bindWebListener(server, { port: 0, host: "127.0.0.1", socketPath: path })
+  assert.equal(bound.unixSocket, true)
+  // Hold the bound inode. On Linux, close() unlinks `path` and the next listen can reuse that inode number.
+  renameSync(path, join(dir, "old.sock"))
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  const replacement = createNetServer()
+  try {
+    await new Promise<void>((resolve, reject) => { replacement.once("error", reject); replacement.listen(path, () => resolve()) })
+    chmodSync(path, 0o600)
+    const before = lstatSync(path)
+    bound.cleanup()
+    assert.equal(existsSync(path), true)
+    const after = lstatSync(path)
+    assert.equal(after.ino, before.ino)
+  } finally {
+    await new Promise<void>((resolve) => replacement.close(() => resolve()))
+    try { rmSync(path, { force: true }) } catch { /* gone */ }
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 
@@ -213,4 +258,118 @@ test("revoking a device closes its open event stream", async () => {
     assert.equal(revoked.status, 200)
     await closed
   } finally { await web.done() }
+})
+
+test("revocation on listener B closes an SSE stream on listener A", async () => {
+  const project = tmpProject(); assert.equal(project.cli(["init"]).code, 0)
+  const stateDir = mkdtempSync(join(tmpdir(), "openboard-s4x-"))
+  const a = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, registryParent: shellLeaseRegistry() })
+  const b = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, registryParent: shellLeaseRegistry() })
+  try {
+    const dev = addDevice(project.dir, { name: "Phone", platform: "ios", access: "read" }, { stateDir })
+    let sawPost = false
+    const closed = new Promise<string>((resolve, reject) => {
+      const req = httpRequest({ host: "127.0.0.1", port: a.port, path: "/api/stream", headers: { Authorization: `Bearer ${dev.token}` } }, (res) => {
+        let buf = ""
+        res.on("data", (chunk: Buffer) => {
+          buf += chunk.toString("utf8")
+          if (buf.includes("After revoke")) sawPost = true
+        })
+        res.on("end", () => resolve(buf))
+      })
+      req.on("error", reject)
+      req.end()
+    })
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal((await send(b.port, "POST", "/api/devices/self/revoke", dev.token)).status, 200)
+    const board = Board.open(join(project.dir, ".board", "log", "events.ndjson"), loadConfig(join(project.dir, ".board")))
+    board.file({ kind: "task", title: "After revoke" }, "owner")
+    board.close()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    const text = await Promise.race([closed, new Promise<string>((_, reject) => setTimeout(() => reject(new Error("sse stayed open")), 4000))])
+    assert.match(text, /event: hello/)
+    assert.equal(sawPost, false)
+    assert.equal(text.includes("After revoke"), false)
+  } finally {
+    await a.close(); await b.close()
+    rmSync(stateDir, { recursive: true, force: true })
+  }
+})
+
+test("device-state lock serializes revocation ahead of deposit", async () => {
+  const web = await boot({ remote: "\nremote:\n  allow_http_decisions: true\n" })
+  try {
+    const card = gate(web.dir)
+    const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const locking = withStateLockAsync(web.dir, { stateDir: web.stateDir }, async (ctx) => {
+      await held
+      const file = join(ctx.dir, `${ctx.key}.devices.json`)
+      const store = parseDeviceStore(readPrivateFile(file))
+      const record = store.devices.find((item) => item.id === dev.device.id)
+      assert.ok(record)
+      record!.revoked_at = new Date().toISOString()
+      writePrivateFileAtomic(ctx, file, JSON.stringify(store, null, 2) + "\n")
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    const pending = send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    release()
+    await locking
+    const res = await pending
+    assert.equal(res.status, 401)
+    assert.equal(res.headers["cache-control"], "no-store")
+    assert.deepEqual(JSON.parse(res.body), { error: "revoked" })
+    assert.deepEqual(readdirSync(join(web.dir, ".board", "inbox")).filter((name) => name.endsWith(".json")), [])
+  } finally { await web.done() }
+})
+
+test("openboard web --socket serves Tailscale HTTPS decisions", async () => {
+  const project = tmpProject(); assert.equal(project.cli(["init"]).code, 0)
+  const home = mkdtempSync(join(tmpdir(), "ob-cli-home-"))
+  const cfg = join(project.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts: ["${TS_HOST}"]\n`)
+  const dir = mkdtempSync(join(tmpdir(), "ob-cli-sock-")); chmodSync(dir, 0o700)
+  const socketPath = join(dir, "web.sock")
+  let out = ""
+  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "web", "--socket", socketPath], {
+    cwd: project.dir,
+    env: { ...process.env, HOME: home, XDG_STATE_HOME: join(home, "state"), TMPDIR: process.env.TMPDIR || tmpdir() },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  child.stdout?.on("data", (chunk) => { out += chunk })
+  child.stderr?.on("data", (chunk) => { out += chunk })
+  try {
+    const deadline = Date.now() + 12_000
+    while (!out.includes("unix://") && child.exitCode === null && Date.now() < deadline) await new Promise((r) => setTimeout(r, 40))
+    assert.match(out, /unix:\/\//, out)
+    assert.equal(statSync(socketPath).mode & 0o777, 0o600)
+    const proxy = await tlsProxy(socketPath)
+    try {
+      const card = gate(project.dir)
+      const dev = addDevice(project.dir, { name: "Phone", platform: "ios", access: "decide" }, { env: { HOME: home, XDG_STATE_HOME: join(home, "state") } })
+      const queued = await viaTls(proxy.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen })
+      assert.equal(queued.status, 202)
+      const env = { ...process.env, HOME: home, XDG_STATE_HOME: join(home, "state"), TMPDIR: process.env.TMPDIR || tmpdir() }
+      const pairOut = execFileSync(process.execPath, [join(ROOT, "src/main.ts"), "pair", "--access", "decide", "--address", TS_HOST, "--json", "--no-wait"], {
+        cwd: project.dir, env, encoding: "utf8",
+      })
+      const started = JSON.parse(pairOut) as { code: string }
+      const exchanged = await viaTls(proxy.port, "POST", "/api/pair/exchange", "unused", { code: started.code, device_name: "Phone", platform: "ios" })
+      assert.equal(exchanged.status, 200, exchanged.body)
+      const bearer = (JSON.parse(exchanged.body) as { token?: string }).token
+      assert.equal(typeof bearer, "string")
+      const pairedCard = gate(project.dir)
+      const approved = await viaTls(proxy.port, "POST", "/api/action", bearer!, { action: "approve", id: pairedCard.id, seen: pairedCard.seen })
+      assert.equal(approved.status, 202)
+    } finally { await proxy.close() }
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM")
+      await new Promise((resolve) => child.once("exit", resolve))
+    }
+    rmSync(dir, { recursive: true, force: true })
+    rmSync(home, { recursive: true, force: true })
+  }
 })

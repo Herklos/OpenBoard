@@ -217,7 +217,7 @@ test("pair start is refused when the private socket failed to bind", async () =>
     listenHost: "127.0.0.1",
     remoteHosts: [],
     pairing: mgr,
-    unixSocket: true,
+    unixSocket: true, localPair: true,
     pairSocketError: "bind failed",
     getIdentity: () => ({ id: "id", fingerprint: "a".repeat(64) }),
     json: (_res, code, payload, headers) => { status = code; body = JSON.stringify(payload); extra = headers ?? {} },
