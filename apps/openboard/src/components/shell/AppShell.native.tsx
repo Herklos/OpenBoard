@@ -16,10 +16,12 @@ import { InstanceSwitcher } from "../../instances/InstanceSwitcher"
 import { AgentsToggle, GlobalAgentsRail } from "../../team/AgentsRail"
 import { useAgentsRail } from "../../team/rail-pref"
 import { useRailAgents } from "../../team/use-rail-agents"
+import { triggerHaptic } from "../../native/haptics"
+import { useNotificationPolling } from "../../notifications"
 import { useTheme, useViewport } from "../../theme"
 import { Dialog } from "../ui"
-import { hidesContent } from "./content-gate"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
+import { hidesContent } from "./content-gate"
 
 type ShellPanel = "" | "search" | "new" | "help" | "orchestrator"
 
@@ -50,6 +52,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const router = useRouter()
   const { status , generation } = useInstances()
   const { needs, write } = useShellMeta()
+  useNotificationPolling()
   const [panel, setPanel] = useState<ShellPanel>("")
   const [hydrated, setHydrated] = useState(false)
   const rail = useAgentsRail(viewport.width, panel === "orchestrator")
@@ -59,7 +62,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const tab = resolveActiveTab(pathname)
   const items = getNavItems(viewport.navMode, Platform.OS)
   const phone = viewport.navMode === "tabs"
-  const go = (href: NavItem["href"]) => router.replace(href)
+  const go = (href: NavItem["href"]) => { void triggerHaptic("selection"); router.replace(href) }
   const touch = theme.layout.controlHTouch
   const { colors, space, radius, layout } = theme
   const row = theme.typography.row
@@ -92,7 +95,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       })}
     </View>
   )
-  const barStyle: ViewStyle = { paddingTop: insets.top, paddingHorizontal: phone ? space[2] : layout.pagePadX, minHeight: layout.barH + insets.top, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface1, flexDirection: "row", flexWrap: phone ? "wrap" : "nowrap", alignItems: "center", rowGap: space[1], columnGap: phone ? space[2] : space[3] }
+  const barStyle: ViewStyle = { paddingTop: insets.top, paddingLeft: Math.max(insets.left, phone ? space[2] : layout.pagePadX), paddingRight: Math.max(insets.right, phone ? space[2] : layout.pagePadX), minHeight: layout.barH + insets.top, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface1, flexDirection: "row", flexWrap: phone ? "wrap" : "nowrap", alignItems: "center", rowGap: space[1], columnGap: phone ? space[2] : space[3] }
   const endRow: ViewStyle = { flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: "row", flexWrap: phone ? "wrap" : "nowrap", alignItems: "center", justifyContent: "flex-end", gap: phone ? space[1] : space[2] }
   const productOn = tab === null && pathname.includes("/product")
   return (
@@ -115,7 +118,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         )}
       </View>
       <InstanceBanner />
-      <View style={{ flex: 1, flexDirection: "row" }}><GlobalAgentsRail seed={railData.seed} team={railData.team} runner={railData.runner} canWrite={write && canDecide(status)} toggling={railData.toggling} askOpen={panel === "orchestrator"} onOpen={(agent) => router.push({ pathname: "/agents", params: { agent } })} onHub={() => router.replace("/agents")} onTogglePause={() => { void railData.togglePause() }} /><View style={{ flex: 1 }}>{hidesContent(status, pathname) ? null : <><RestartStrip />{children}</>}</View></View>
+      <View style={{ flex: 1, flexDirection: "row", paddingLeft: insets.left, paddingRight: insets.right, paddingBottom: phone ? 0 : insets.bottom }}><GlobalAgentsRail seed={railData.seed} team={railData.team} runner={railData.runner} canWrite={write && canDecide(status)} toggling={railData.toggling} askOpen={panel === "orchestrator"} onOpen={(agent) => router.push({ pathname: "/agents", params: { agent } })} onHub={() => router.replace("/agents")} onTogglePause={() => { void railData.togglePause() }} /><View style={{ flex: 1 }}>{hidesContent(status, pathname) ? null : <><RestartStrip />{children}</>}</View></View>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help">
         <Text>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</Text>
       </Dialog>
@@ -123,7 +126,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <NewCardDialog key={generation} open={panel === "new"} onClose={() => setPanel("")} />
       <Orchestrator key={generation} open={panel === "orchestrator"} onClose={() => setPanel("")} />
       <AddInstanceDialog />
-      {phone ? <View style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingHorizontal: space[2], borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface1 }}>{tabRow(true)}</View> : null}
+      {phone ? <View style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingLeft: Math.max(insets.left, space[2]), paddingRight: Math.max(insets.right, space[2]), borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface1 }}>{tabRow(true)}</View> : null}
     </View>
   )
 }

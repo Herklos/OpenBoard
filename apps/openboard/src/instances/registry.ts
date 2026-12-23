@@ -30,6 +30,27 @@ let defaultTokenStore: MinimalStorage | null = null
 export function setRegistryStorage(storage: MinimalStorage | null): void { defaultStore = storage }
 export function setTokenStorage(storage: MinimalStorage | null): void { defaultTokenStore = storage }
 
+export function readInstanceToken(id: string): string {
+  const store = resolveTokenStorage()
+  if (!store || !id) return ""
+  try {
+    const raw = store.getItem(TOKEN_STORAGE_KEY)
+    if (!raw) return ""
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== "object") return ""
+    const token = (parsed as Record<string, unknown>)[id]
+    if (typeof token === "string") return token
+    return readCredentials(store)[id]?.token ?? ""
+  } catch {
+    return ""
+  }
+}
+
+export function readInstanceCredential(id: string): StoredCredential | null {
+  if (!id) return null
+  return readCredentials(resolveTokenStorage())[id] ?? null
+}
+
 function resolveStorage(storage?: MinimalStorage | null): MinimalStorage | null {
   try { return storage === undefined ? (defaultStore ?? (typeof window !== "undefined" ? window.localStorage : null)) : storage } catch { return null }
 }
@@ -283,4 +304,12 @@ export function saveRegistry(
       }
     }
   }
+}
+
+export function forNative(reg: InstanceRegistry, native: boolean): InstanceRegistry {
+  if (!native) return reg
+  const items = reg.items.map((i) => i.kind === "local" ? { ...i, status: "expired" as const, error: "Pair a board to get started" } : i)
+  const remote = items.find((i) => i.kind === "remote")
+  if (reg.activeId === "local" && remote) return { ...reg, activeId: remote.id, items }
+  return { ...reg, items }
 }

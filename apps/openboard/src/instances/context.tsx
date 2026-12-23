@@ -2,12 +2,12 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { ApiError, subscribeLive, type ApiClient } from "@openboard/api"
 import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/hash-boot"
 import { setRailStorage } from "../team/rail-pref"
-import { platformStorage, tokenStorage } from "./kv-storage"
+import { isNative, platformStorage, tokenStorage } from "./kv-storage"
 import { normalizeFingerprint } from "./pairing"
 import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isEndedError, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
 import { useInstanceAccess, type InstanceAccess } from "./use-instance-access"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
-import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, removeRemoteInstance, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
+import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, forNative, removeRemoteInstance, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
 import { APP_VERSION, createLocalClient, createProbeClient, createRemoteClient, createUnverifiedClient, mapStatusFromError, nextTryMs, onFailure, stateOf, type BoardInstance, type InstanceMeta, type InstanceStatus } from "./store"
 
 export type InstancesValue = {
@@ -55,7 +55,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const commitRegistry = useCallback((updater: (cur: InstanceRegistry) => InstanceRegistry, persistOpts?: Parameters<typeof saveRegistry>[3]): InstanceRegistry => {
-    const next = updater(registryRef.current)
+    const next = forNative(updater(registryRef.current), isNative)
     if (persistOpts) saveRegistry(next, undefined, undefined, persistOpts)
     registryRef.current = next
     setRegistry(next)
@@ -66,8 +66,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     const next = bootWebSession()
     setBoot(next)
     setBooted(true)
-    const loaded = loadRegistry("")
-    if (!next.token) {
+    const loaded = forNative(loadRegistry(""), isNative)
+    if (!isNative && !next.token) {
       loaded.items = loaded.items.map((item) => item.id === "local" ? { ...item, status: "expired", error: "This link has expired" } : item)
     }
     registryRef.current = loaded
@@ -75,7 +75,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (typeof window === "undefined") return
+    if (typeof window?.addEventListener !== "function") return
     const onStorage = (e: StorageEvent) => {
       if (e.key === REGISTRY_STORAGE_KEY) commitRegistry((prev) => reconcileSharedRemotes(prev))
     }
@@ -204,7 +204,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     const authedProbe = createProbeClient(active.baseUrl, activeToken)
     noteRecoveryToken(targetKind === "local" ? activeToken : (verifiedConnKey === probeKey ? activeToken : ""))
     if (!activeToken) {
-      updateInstance(targetId, { status: "expired", error: targetKind === "local" ? "This link has expired" : undefined })
+      updateInstance(targetId, { status: "expired", error: targetKind !== "local" ? undefined : isNative ? "Pair a board to get started" : "This link has expired" })
       return
     }
     if (targetKind === "remote" && active.ended) {

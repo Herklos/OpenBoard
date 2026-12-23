@@ -19,8 +19,8 @@ import { useRailAgents } from "../../team/use-rail-agents"
 import { useTheme, useViewport } from "../../theme"
 import { Dialog, Pill } from "../ui"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
-import { hidesContent } from "./content-gate"
 import { routeModules } from "./route-modules"
+import { hidesContent } from "./content-gate"
 
 type ShellPanel = "" | "search" | "new" | "help" | "orchestrator"
 type ShellKeys = { setPanel: (panel: ShellPanel | ((value: ShellPanel) => ShellPanel)) => void; panel: () => ShellPanel; write: () => boolean; live: boolean }

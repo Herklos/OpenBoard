@@ -32,12 +32,21 @@ export function NeedsView() {
   const { isPhone } = useViewport()
   const router = useRouter()
   const data = useNeedsData()
-  const { instances, active: activeInstance, switchInstance, setAddOpen } = useInstances()
+  const { instances, active: activeInstance, generation, switchInstance, setAddOpen } = useInstances()
   const [instanceFilter, setInstanceFilter] = useState("all")
   const [filter, setFilter] = useState("all")
   const boardEpochRef = useRef(0)
+  const pendingRouteRef = useRef<string | null>(null)
+  const routeGenRef = useRef(generation)
   const [picked, setPicked] = useState<string[]>([])
   useEffect(() => { boardEpochRef.current += 1; setPicked([]); return () => { boardEpochRef.current += 1 } }, [activeInstance.id, instanceFilter])
+  useEffect(() => {
+    if (routeGenRef.current === generation) return
+    routeGenRef.current = generation
+    const route = pendingRouteRef.current
+    pendingRouteRef.current = null
+    if (route) router.push(route as never)
+  }, [generation, router])
   const { cardId, openCard, openCardAfterSwitch } = useRouteCard("/needs")
 
   const chips = useMemo(() => buildInstanceChips(instances, data.merged.items), [instances, data.merged.items])
@@ -103,8 +112,12 @@ export function NeedsView() {
   }
 
   const openSourceRoute = (instanceId: string, route: string) => {
-    if (instanceId !== activeInstance.id) switchInstance(instanceId)
-    router.push(route)
+    if (instanceId === activeInstance.id) {
+      router.push(route as never)
+      return
+    }
+    pendingRouteRef.current = route
+    switchInstance(instanceId)
   }
 
   const approveSelected = async () => {

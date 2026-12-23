@@ -47,3 +47,4 @@ export const tokenStorage: MinimalStorage = {
     SecureStore.setItem(key, value)
   },
 }
+export const isNative = true

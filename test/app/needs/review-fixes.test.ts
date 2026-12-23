@@ -278,7 +278,7 @@ test("failed active-board refresh does not clear the restart banner", () => {
   const loadOne = needs.slice(start, end)
   assert.match(loadOne, /slice\?\.error/)
   assert.match(loadOne, /id === activeIdRef\.current && asRecovery/)
-  assert.match(loadOne, /!asRecovery && id === activeIdRef\.current\) notifyRecovered/)
+  assert.match(loadOne, /id === activeIdRef\.current\) notifyRecovered/)
   assert.ok(loadOne.indexOf("slice?.error") < loadOne.indexOf("notifyRecovered"))
 })
 
@@ -506,7 +506,8 @@ test("selected-board banner uses the synchronized slice instance and writeMode",
 test("tokenless local expires on boot even when a remote board is active", () => {
   const ctx = readFileSync(new URL("../../../apps/openboard/src/instances/context.tsx", import.meta.url), "utf8")
   const boot = ctx.slice(ctx.indexOf("useLayoutEffect(() => {"), ctx.indexOf("useEffect(() => {"))
-  assert.match(boot, /if \(!next\.token\)/)
+  assert.match(boot, /forNative\(loadRegistry\(""\),\s*isNative\)/)
+  assert.match(boot, /!isNative && !next\.token/)
   assert.match(boot, /status: "expired"/)
   assert.doesNotMatch(boot, /activeId === "local"/)
 })

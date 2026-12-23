@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react"
 import { Platform, Pressable, Text, View } from "react-native"
+import { ensureTouchTargetSize, computeHitSlop } from "../native/touch-target"
 import { useTheme } from "../theme"
 import { Dialog, Pill } from "../components/ui"
 import { useInstances } from "./context"
+import { isNative } from "./kv-storage"
 import { statusBadge } from "./store"
 
 export function InstanceSwitcher({ compact = false, iconOnly = false }: { compact?: boolean; iconOnly?: boolean }) {
@@ -12,6 +14,9 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
   const [open, setOpen] = useState(false)
   const [removeFail, setRemoveFail] = useState<{ id: string; msg: string; failedToken?: string } | null>(null)
   const badge = statusBadge(status)
+  const touch = Platform.OS !== "web"
+  const side = ensureTouchTargetSize(34, touch)
+  const slop = touch ? computeHitSlop(34, 34) : undefined
 
   useEffect(() => {
     if (!open || Platform.OS !== "web" || typeof window === "undefined") return
@@ -29,14 +34,15 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
         aria-expanded={open}
         aria-label={`Board: ${active.name}, ${badge.label}`}
         onPress={() => setOpen(true)}
+        hitSlop={slop}
         style={{
           flexDirection: "row",
           alignItems: "center",
           gap: 6,
           paddingHorizontal: compact ? 6 : 8,
-          minHeight: 34,
+          minHeight: side,
           borderRadius: 8,
-          minWidth: 0,
+          minWidth: side,
           maxWidth: iconOnly ? 120 : compact ? 150 : 220,
         }}
       >
@@ -46,7 +52,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
       <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
       <Dialog open={open} onClose={() => { setOpen(false); setRemoveFail(null) }} title="Boards" testID="instance-menu">
         <View style={{ gap: 6 }}>
-          {instances.map((item) => {
+          {instances.filter((i) => !isNative || i.kind !== "local").map((item) => {
             const b = statusBadge(item.status)
             const selected = item.id === active.id
             return (
@@ -77,8 +83,9 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
                   <Pressable
                     role="button"
                     aria-label={`Remove ${item.name}`}
+                    hitSlop={slop}
                     onPress={() => { setRemoveFail(null); void removeInstance(item.id).then((r) => { if (!r.ok && r.error) setRemoveFail({ id: item.id, msg: r.error, failedToken: r.failedToken }) }) }}
-                    style={{ minWidth: 34, minHeight: 34, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
+                    style={{ minWidth: side, minHeight: side, alignItems: "center", justifyContent: "center", borderRadius: 8 }}
                   >
                     <Text style={{ color: colors.ink3, fontSize: 16 }}>×</Text>
                   </Pressable>

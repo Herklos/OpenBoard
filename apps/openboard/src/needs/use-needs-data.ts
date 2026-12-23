@@ -124,7 +124,7 @@ export function useNeedsData(): NeedsData {
           if (id === activeIdRef.current && asRecovery) throw Object.assign(new Error(slice.error), { kind: "needs_refresh" })
           return
         }
-        if (!asRecovery && id === activeIdRef.current) notifyRecovered(jobIdRef.current)
+        if (id === activeIdRef.current) notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!liveRef.current || boardReq.current.get(id) !== req || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
@@ -133,10 +133,16 @@ export function useNeedsData(): NeedsData {
         if (asRecovery) throw reason
       })
     }
-    const loadAll = (asRecovery = false) =>
-      Promise.all(instancesRef.current.map((inst) => loadOne(inst, asRecovery))).then(() => {
-        if (liveRef.current && asRecovery) notifyRecovered(jobIdRef.current)
+    const loadAll = (asRecovery = false) => {
+      const list = instancesRef.current
+      const loads = list.map((inst) => loadOne(inst, asRecovery))
+      if (!asRecovery) return Promise.all(loads)
+      const activeLoad = loads[list.findIndex((inst) => inst.id === activeIdRef.current)] ?? Promise.resolve()
+      void Promise.all(loads.map((p) => p.catch(() => undefined)))
+      return activeLoad.then(() => {
+        if (liveRef.current) notifyRecovered(jobIdRef.current)
       })
+    }
     loadOneRef.current = loadOne
     loadAllRef.current = loadAll
     boardKeys.current = new Map(instancesRef.current.map((inst) => [inst.id, boardKey(inst, tokensRef.current[inst.id] ?? "")]))

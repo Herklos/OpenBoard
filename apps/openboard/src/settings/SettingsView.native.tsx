@@ -4,15 +4,24 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import { Card, Pill } from "../components/ui"
 import { statusBadge } from "../instances/store"
 import { useInstances } from "../instances/context"
+import { triggerHaptic } from "../native/haptics"
+import { MIN_TOUCH_TARGET } from "../native/touch-target"
+import { useInstanceNotificationTier, type NotificationTier } from "../notifications"
 import { useTheme, type SchemePreference } from "../theme"
 import { parseSettingsFocus } from "./model"
 import { useSettingsData } from "./use-settings-data"
 
 const THEMES: SchemePreference[] = ["system", "light", "dark"]
+const NOTIF_TIERS: { tier: NotificationTier; label: string }[] = [
+  { tier: 0, label: "Off" },
+  { tier: 1, label: "Decisions" },
+  { tier: 2, label: "All alerts" },
+]
 
 export function SettingsView() {
   const { theme, preference, setPreference } = useTheme()
   const { active } = useInstances()
+  const notif = useInstanceNotificationTier(active.id)
   const router = useRouter()
   const rawFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
   const rawFocusKey = `${rawFocus.focus ?? ""}:${rawFocus.role ?? ""}`
@@ -43,11 +52,11 @@ export function SettingsView() {
   const badge = statusBadge(active.status)
   const go = (href: "/agents" | "/product/signals" | "/product/decisions" | "/product/context" | "/stats") => router.push(href)
   const choice = (selected: boolean, label: string, onPress: () => void) => (
-    <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }} onPress={onPress}><Pill tone={selected ? "accent" : "neutral"}>{label}</Pill></Pressable>
+    <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected }} onPress={() => { void triggerHaptic("selection"); onPress() }} style={{ minHeight: MIN_TOUCH_TARGET, minWidth: MIN_TOUCH_TARGET, justifyContent: "center" }}><Pill tone={selected ? "accent" : "neutral"}>{label}</Pill></Pressable>
   )
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
-      <ScrollView ref={scrollRef} contentContainerStyle={{ padding: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
+      <ScrollView ref={scrollRef} contentContainerStyle={{ paddingTop: theme.space[4], paddingBottom: theme.space[4], paddingLeft: theme.space[4], paddingRight: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
         <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Settings</Text>
         {data.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
 
@@ -61,6 +70,11 @@ export function SettingsView() {
           <Text style={{ ...ink, fontWeight: "700" }}>Instance</Text>
           <Text style={ink}>{active.name}</Text>
           <Pill tone={badge.tone}>{badge.label}</Pill>
+        </Card>
+        <Card testID="settings-notifications">
+          <Text style={{ ...ink, fontWeight: "700" }}>Notifications</Text>
+          <Text style={muted}>Local polling only · Push relay off · No card text in alerts</Text>
+          <View accessibilityLabel="Notification tier" style={{ flexDirection: "row", gap: theme.space[2] }}>{NOTIF_TIERS.map(({ tier, label }) => choice(notif.tier === tier, label, () => notif.setTier(tier)))}</View>
         </Card>
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Question routing</Text>
@@ -98,7 +112,7 @@ export function SettingsView() {
         <Card>
           <Text style={{ ...ink, fontWeight: "700" }}>Links</Text>
           {([["Agents", "/agents"], ["Signals", "/product/signals"], ["Decisions", "/product/decisions"], ["Context", "/product/context"], ["Stats", "/stats"]] as const).map(([label, href]) => (
-            <Pressable key={href} accessibilityRole="link" onPress={() => go(href)}><Text style={{ color: theme.colors.accent, fontFamily: theme.fonts.sans }}>{label}</Text></Pressable>
+            <Pressable key={href} accessibilityRole="link" onPress={() => go(href)} style={{ minHeight: MIN_TOUCH_TARGET, justifyContent: "center" }}><Text style={{ color: theme.colors.accent, fontFamily: theme.fonts.sans }}>{label}</Text></Pressable>
           ))}
         </Card>
       </ScrollView>

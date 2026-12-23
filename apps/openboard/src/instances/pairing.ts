@@ -46,16 +46,33 @@ const safeDecode = (s: string) => {
   try { return decodeURIComponent(s) } catch { return "" }
 }
 
+const FORBIDDEN_PAIR_PARAMS = new Set(["t", "token", "access_token", "auth", "bearer"])
+
+export function hasForbiddenPairParam(keys: Iterable<string>): boolean {
+  for (const key of keys) {
+    if (FORBIDDEN_PAIR_PARAMS.has(key.trim().toLowerCase())) return true
+  }
+  return false
+}
+
 export function parsePairLink(input: string): PairLink | null {
-  const q = /^openboard:\/\/pair\/?\?(.+)$/i.exec(input.trim())?.[1]
+  const raw = input.trim()
+  if (raw.includes("#")) return null
+  const q = /^openboard:\/\/pair\/?\?(.+)$/i.exec(raw)?.[1]
   if (!q) return null
-  const p = new Map(q.split("&").map((kv) => {
+  const pairs = q.split("&").map((kv) => {
     const at = kv.indexOf("=")
-    return at < 0 ? [kv, ""] as const : [kv.slice(0, at), safeDecode(kv.slice(at + 1))] as const
-  }))
+    return at < 0 ? [safeDecode(kv), ""] as const : [safeDecode(kv.slice(0, at)), safeDecode(kv.slice(at + 1))] as const
+  })
+  const p = new Map(pairs)
+  if (p.size !== pairs.length || hasForbiddenPairParam(p.keys())) return null
   const host = (p.get("h") ?? "").trim()
-  const code = formatCode(p.get("c") ?? "").replace("-", "")
-  const fingerprint = normalizeFingerprint(p.get("fp"))
+  const dashed = /^([0-9a-z]{4})-?([0-9a-z]{4})$/i.exec((p.get("c") ?? "").trim())
+  const rawCode = dashed ? (dashed[1]! + dashed[2]!).toUpperCase() : ""
+  const rawFp = (p.get("fp") ?? "").trim()
+  if (rawCode.length !== CODE_LENGTH || ![...rawCode].every((ch) => ALPHABET.includes(ch)) || !/^[0-9a-f]{64}$/i.test(rawFp)) return null
+  const code = formatCode(rawCode).replace("-", "")
+  const fingerprint = normalizeFingerprint(rawFp)
   if (!isValidPairHost(host) || code.length !== CODE_LENGTH || fingerprint.length !== 64) return null
   return { host, code, fingerprint }
 }
@@ -74,6 +91,7 @@ export type PairError =
   | "host_not_allowed"
   | "fingerprint_mismatch"
   | "not_a_link"
+  | "storage_failed"
 
 export type PairStep =
   | { at: "enter"; error?: PairError }
@@ -89,5 +107,6 @@ export const PAIR_ERROR: Record<PairError, { copy: string; field: "code" | "host
   unreachable: { copy: "No answer. Check that it's awake and you're on its network.", field: "host" },
   host_not_allowed: { copy: "The board doesn't accept this address.", field: "host" },
   not_a_link: { copy: "This isn't an OpenBoard pairing link.", field: "link" },
+  storage_failed: { copy: "Could not save credentials securely on this device.", field: "screen" },
   fingerprint_mismatch: { copy: "This isn't the board you scanned.", field: "screen" },
 }

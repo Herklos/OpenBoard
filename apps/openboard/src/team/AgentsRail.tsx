@@ -1,5 +1,8 @@
 import { useEffect, useRef, type ComponentRef } from "react"
 import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
+import { mergeSafeAreaPadding } from "../native/safe-area"
+import { computeHitSlop, ensureTouchTargetSize } from "../native/touch-target"
 import { useTheme, useViewport } from "../theme"
 import { PresenceAvatar } from "./PresenceAvatar"
 import { byNeed, presenceTone } from "./presence"
@@ -18,9 +21,13 @@ export function AgentsToggle({ open, onPress, dot, compact = false }: {
   const { theme } = useTheme()
   const c = theme.colors
   const dotColor = dot === "danger" ? c.danger : dot === "warn" ? c.warn : dot === "ok" ? c.ok : null
+  const touch = Platform.OS !== "web"
+  const side = ensureTouchTargetSize(compact ? 34 : 36, touch)
+  const slop = touch ? computeHitSlop(compact ? 34 : 36, compact ? 34 : 36) : undefined
   return (
     <Pressable
       onPress={onPress}
+      hitSlop={slop}
       testID="agents-rail-toggle"
       role="button"
       aria-label="Agents sidebar"
@@ -28,8 +35,8 @@ export function AgentsToggle({ open, onPress, dot, compact = false }: {
       aria-controls="agents-rail"
       style={{
         position: "relative",
-        minWidth: compact ? 34 : 36,
-        height: compact ? 34 : 36,
+        minWidth: side,
+        height: side,
         paddingHorizontal: 6,
         borderRadius: 8,
         borderWidth: 1,
@@ -73,6 +80,13 @@ export function GlobalAgentsRail({
 }) {
   const { theme } = useTheme()
   const c = theme.colors
+  const insets = useSafeAreaInsets()
+  const touch = Platform.OS !== "web"
+  const closeSide = ensureTouchTargetSize(28, touch)
+  const linkSide = ensureTouchTargetSize(28, touch)
+  const runnerSide = ensureTouchTargetSize(32, touch)
+  const linkSlop = touch ? computeHitSlop(28, 28) : undefined
+  const runnerSlop = touch ? computeHitSlop(32, 32) : undefined
   const viewport = useViewport()
   const rail = useAgentsRail(viewport.width, askOpen)
   const mini = rail.mode === "rail"
@@ -121,6 +135,7 @@ export function GlobalAgentsRail({
         display: "flex",
         flexDirection: "column",
         ...(drawer ? { height: "100%", shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 16 } : {}),
+        ...(drawer && Platform.OS !== "web" ? mergeSafeAreaPadding(insets) : {}),
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: mini ? "center" : "space-between", paddingHorizontal: mini ? 6 : 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
@@ -128,7 +143,8 @@ export function GlobalAgentsRail({
           onPress={openHub}
           role="link"
           aria-label="Agents"
-          style={{ minHeight: 28, justifyContent: "center" }}
+          hitSlop={linkSlop}
+          style={{ minHeight: linkSide, minWidth: linkSide, justifyContent: "center" }}
         >
           <Text numberOfLines={1} style={{ color: c.ink, fontSize: 13, fontWeight: "700" }}>{mini ? "All" : "Agents"}</Text>
         </Pressable>
@@ -136,7 +152,7 @@ export function GlobalAgentsRail({
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <Text style={{ color: c.ink3, fontSize: 12 }}>{team.length}</Text>
             {drawer ? (
-              <Pressable onPress={rail.closeDrawer} role="button" aria-label="Close Agents" testID="agents-rail-close" style={{ minWidth: 28, minHeight: 28, alignItems: "center", justifyContent: "center", borderRadius: 6 }}>
+              <Pressable onPress={rail.closeDrawer} role="button" aria-label="Close Agents" testID="agents-rail-close" style={{ minWidth: closeSide, minHeight: closeSide, alignItems: "center", justifyContent: "center", borderRadius: 6 }}>
                 <Text style={{ color: c.ink2, fontSize: 16 }}>×</Text>
               </Pressable>
             ) : null}
@@ -204,8 +220,9 @@ export function GlobalAgentsRail({
           testID="agents-rail-pause"
           role="button"
           aria-label={runner.paused ? "Resume runner" : "Pause runner"}
+          hitSlop={runnerSlop}
           style={{
-            minHeight: 32,
+            minHeight: runnerSide,
             paddingHorizontal: mini ? 6 : 10,
             borderRadius: 8,
             borderWidth: 1,
