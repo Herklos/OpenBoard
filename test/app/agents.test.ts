@@ -140,3 +140,21 @@ test("api client exposes typed getAgents, getSettings, getModels, and getAttachm
     "http://127.0.0.1:4311/api/attachments/storage",
   ])
 })
+
+test("agents view model builds clean titles, rows, and view state", async () => {
+  const vm = await import("../../apps/openboard/src/agents/view-model.ts")
+  assert.equal(vm.agentTitle({ role: "roadmapper" }), "roadmapper")
+  assert.equal(vm.agentTitle({ role: "builder", card: { id: "TASK-1", title: "A8" } }), "builder · TASK-1 A8")
+  assert.deepEqual(vm.agentMetaParts({ model: "grok-4.7" }, "", "1m"), ["grok-4.7", "1m"])
+  assert.equal(vm.showLease(formatLeaseView(undefined, undefined, Date.now())), false)
+  const rows = vm.agentEventRows({ startedAt: "2026-12-20T06:00:00Z", recentEvents: [{ t: "2026-12-20T06:01:30Z", verb: "Ran", target: "npm test" }, { verb: "Stopped" }] })
+  assert.deepEqual(rows.map((r) => [r.time, r.verb, r.target]), [["+1m 30s", "Ran", "npm test"], ["", "Stopped", ""]])
+  assert.equal(vm.runnerEventRows([{ verb: "runner_stopped", text: "Session ended" }])[0]?.target, "Session ended")
+  assert.equal(vm.showIdleCard(true, 1), false)
+  assert.equal(vm.showIdleCard(false, 0), false)
+  assert.equal(vm.showIdleCard(false, 3), true)
+  assert.equal(vm.agentsViewState({ loading: true, error: null, agents: [] }), "loading")
+  assert.equal(vm.agentsViewState({ loading: false, error: "Failed to fetch", agents: [] }), "error")
+  assert.equal(vm.agentsViewState({ loading: false, error: "x", agents: [{}] }), "ready")
+})
+
