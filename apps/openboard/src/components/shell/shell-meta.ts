@@ -61,11 +61,16 @@ function needsBreakdown(snapshot: Snapshot, inbox: Inbox): NeedsBreakdown {
 }
 
 export function useShellMeta(): NeedsBreakdown & { needs: number; write: boolean } {
-  const { client, booted, token } = useInstances()
+  const { client, booted, token, active, generation } = useInstances()
   const [meta, setMeta] = useState<NeedsBreakdown>(emptyNeeds)
+  const [dataGen, setDataGen] = useState(-1)
   const [write, setWrite] = useState(() => readShellWrite() === true)
   useEffect(() => subscribeShellWrite(setWrite), [])
   useEffect(() => {
+    skippedNeeds.clear()
+  }, [active.id, generation])
+  useEffect(() => {
+    setDataGen(-1)
     if (!booted || !token) {
       setMeta(emptyNeeds)
       noteShellWrite(false)
@@ -85,6 +90,7 @@ export function useShellMeta(): NeedsBreakdown & { needs: number; write: boolean
         return client.getInbox({ signal: request.signal }).then((inbox) => {
           if (!live || id !== reqId) return
           setMeta(needsBreakdown(snapshot, inbox))
+          setDataGen(generation)
         })
       }).catch(() => {
         if (!live || id !== reqId) return
@@ -109,6 +115,8 @@ export function useShellMeta(): NeedsBreakdown & { needs: number; write: boolean
       offLocal()
       skipEars.delete(onSkip)
     }
-  }, [booted, client, token])
-  return { ...meta, needs: meta.badgeCount, write }
+  }, [booted, client, token, generation])
+  const stale = dataGen !== generation || !booted || !token
+  const shown = stale ? emptyNeeds : meta
+  return { ...shown, needs: shown.badgeCount, write }
 }

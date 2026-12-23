@@ -9,6 +9,7 @@ import { parseBoardQuery, serializeBoardParams } from "../board/model"
 import { SetupCard } from "../board/SetupCard"
 import { ViewsMenu } from "../board/ViewsMenu"
 import { useShellMeta } from "../components/shell/shell-meta"
+import { useInstances } from "../instances/context"
 import { useTheme } from "../theme"
 
 function one(value: string | string[] | undefined): string { return Array.isArray(value) ? value[0] ?? "" : value ?? ""
@@ -18,6 +19,7 @@ export default function BoardScreen() { const params = useLocalSearchParams()
   const router = useRouter()
   const { theme } = useTheme()
   const { write } = useShellMeta()
+  const { generation } = useInstances()
   const paramQuery = parseBoardQuery({ scope: one(params.scope),
     q: one(params.q),
     epic: one(params.epic),
@@ -59,6 +61,14 @@ export default function BoardScreen() { const params = useLocalSearchParams()
 
   useEffect(() => { setCardId(paramCard || null)
   }, [paramCard])
+
+  const prevGenRef = useRef(generation)
+  useEffect(() => {
+    if (prevGenRef.current === generation) return
+    prevGenRef.current = generation
+    setCardId(null)
+    if (paramCard) router.setParams({ card: undefined, "#": undefined })
+  }, [generation, paramCard, router])
 
   const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query, nextRoadmap: typeof roadmap = roadmap) => { router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard, nextRoadmap) })
   }

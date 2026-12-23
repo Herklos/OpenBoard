@@ -464,7 +464,7 @@ export type Config = {
   observability: ObservabilityConfig
   usage?: { warn: UsageWarn; stop?: UsageWarn }
   lockRetrySeconds: number
-  leaseMinutes: number
+  leaseMinutes: number; avatarSeed?: string // avatar_seed, "v1-<16 hex>"; undefined when missing or malformed
   roles: Record<string, Role>
   families: { contains: string; family: string }[]
   workflows: Record<string, Workflow>
@@ -803,7 +803,7 @@ export function loadConfig(boardDir: string, opts?: { onRemoteError?: (error: Er
   const observability = parseObservability(raw.observability)
   const warnings = domainRoles.flatMap((source) => ignoredRoleFields(source.file, source.roles, raw.roles))
   const rules = loadRules(boardDir)
-  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, roles, families, workflows, domains, runner, lockRetrySeconds, remote: parseRemoteSafe(raw.remote, opts?.onRemoteError), ...(warnings.length ? { warnings } : {}), ...(rules ? { rules } : {}) }
+  return { providers: validProviders(raw.providers) ? raw.providers : undefined, push: { enabled }, decisions: parseDecisions(raw.decisions), sandbox: sandboxConfig, approvals, observability, usage: parseUsage(raw.usage), leaseMinutes, ...(typeof raw.avatar_seed === "string" && /^v1-[0-9a-f]{16}$/.test(raw.avatar_seed) ? { avatarSeed: raw.avatar_seed } : {}), roles, families, workflows, domains, runner, lockRetrySeconds, remote: parseRemoteSafe(raw.remote, opts?.onRemoteError), ...(warnings.length ? { warnings } : {}), ...(rules ? { rules } : {}) }
 }
 
 /** "provider/model" -> family. The family is what the independence rule compares, not the model name. */

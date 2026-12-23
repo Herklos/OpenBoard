@@ -68,3 +68,29 @@ export type SelfRevokeResult = {
   revoked: true
   id: string
 }
+
+export type PairExchangeBody = {
+  code: string
+  device_name: string
+  platform: "web" | "ios" | "android"
+  origin?: string
+  expected_fingerprint?: string
+}
+
+export type PairExchangeResult = {
+  token: string
+  device: { id: string; name: string; platform: string; access: DeviceAccess; origin?: string }
+  instance: { id: string; name: string; fingerprint: string }
+}
+
+export type PairIdentity = {
+  id: string
+  name: string
+  fingerprint: string
+}
+
+export type SelfStatusResult = {
+  status: "active"
+  id: string
+  access: DeviceAccess
+}

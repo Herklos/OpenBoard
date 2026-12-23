@@ -136,13 +136,12 @@ test("the expo shell holds at 1440, 820 and 390", async (t) => {
       assert.equal(probe.overflow, false, String(width))
       assert.equal(probe.brand, true, String(width))
       assert.equal(probe.bottom, width < 600, String(width))
-      if (width < 600) assert.deepEqual(probe.tabs, ["Needs me", "Board", "Activity", "Settings"])
-      else {
-        assert.deepEqual(probe.tabs, ["Board", "Needs me", "Activity", "Agents", "Settings"])
-        assert.equal(probe.product, true)
-      }
+      assert.deepEqual(probe.tabs, ["Needs me", "Board"])
+      if (width >= 600) assert.equal(probe.product, true)
     }
-    await browser.read(`[...document.querySelectorAll("[role='tab']")].find((el) => (el.textContent || "").trim() === "Settings")?.click()`)
+    await browser.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    await browser.read(`(document.querySelector("[data-testid='util-settings']") || [...document.querySelectorAll("[role='tab'], [role='link'], button")].find((el) => (el.textContent || "").trim() === "Settings"))?.click()`)
     const settingsAt = Date.now()
     while (Date.now() - settingsAt < STATE_CEILING_MS && !await browser.read(`[...document.querySelectorAll("[role='heading']")].some((el) => (el.textContent || "").trim() === "Settings")`)) {
       await new Promise((resolve) => setTimeout(resolve, 40))
@@ -272,12 +271,17 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
     assert.equal(themeAfter.stored, "light")
     assert.equal(themeAfter.theme, "light")
     assert.equal(await browser.read(`document.querySelector("[data-slot='theme']")`), null)
-    await browser.read(`location.reload()`)
+    await browser.read(`window.__obReloadGuard = 1; location.reload(); true`)
     const keptAt = Date.now()
     let kept = ""
     while (Date.now() - keptAt < STATE_CEILING_MS) {
-      kept = String(await browser.read(`document.querySelector("[data-settings] [aria-label='Theme'] [aria-pressed='true']")?.textContent || ""`) ?? "")
-      if (kept === "Light") break
+      try {
+        const reloaded = await browser.read(`!window.__obReloadGuard`)
+        if (reloaded) {
+          kept = String(await browser.read(`document.querySelector("[data-settings] [aria-label='Theme'] [aria-pressed='true']")?.textContent || ""`) ?? "")
+          if (kept === "Light") break
+        }
+      } catch { /* reload in flight */ }
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(kept, "Light")

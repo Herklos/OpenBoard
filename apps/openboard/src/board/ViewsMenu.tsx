@@ -34,7 +34,7 @@ function storedQuery(): string {
 }
 
 export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query: string) => void }) {
-  const { client, token } = useInstances()
+  const { client, token, active, generation } = useInstances()
   const [open, setOpen] = useState(false)
   const [saved, setSaved] = useState<Row[]>([])
   const [loaded, setLoaded] = useState(false)
@@ -55,6 +55,9 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const selectedWhileLoading = useRef(false)
   const onApplyRef = useRef(onApply)
   onApplyRef.current = onApply
+  const genRef = useRef(generation)
+  genRef.current = generation
+  const loadCtrlRef = useRef<AbortController | null>(null)
   const hdr = () => ({ headers: { Authorization: `Bearer ${token}` } })
   const here = () => (web() && typeof location !== "undefined" ? norm(location.search.slice(1)) : "")
   const putMine = (next: Row[]) => {
@@ -69,13 +72,20 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   }
   const load = (want?: string, gone?: string, wantQuery?: string, afterRev?: string) => {
     if (!token) return Promise.resolve({ rev: "", list: [] as Row[], ok: false })
+    loadCtrlRef.current?.abort()
+    const ctrl = new AbortController()
+    loadCtrlRef.current = ctrl
+    const gen = genRef.current
+    const stale = () => ctrl.signal.aborted || genRef.current !== gen
     return (async () => {
       for (let i = 0, n = want || gone ? 100 : 40; i < n; i++) {
+        if (stale()) return { rev: "", list: [] as Row[], ok: false }
         try {
-          const body = await fetch("/api/views", hdr()).then((r) => {
+          const body = await fetch(`${active.baseUrl}/api/views`, { ...hdr(), signal: ctrl.signal }).then((r) => {
             if (!r.ok) throw new Error()
             return r.json()
           }) as { saved?: Row[]; rev?: string }
+          if (stale()) return { rev: "", list: [] as Row[], ok: false }
           const list = body.saved ?? []
           const nextRev = body.rev ?? ""
           const ready = want
@@ -87,10 +97,10 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
             setSaved(list); setRev(nextRev); setLoaded(true)
             return { rev: nextRev, list, ok: true }
           }
-        } catch { /* retry */ }
+        } catch { if (stale()) return { rev: "", list: [] as Row[], ok: false } }
         await new Promise((r) => setTimeout(r, 50))
       }
-      setLoaded(true)
+      if (!stale()) setLoaded(true)
       return { rev: "", list: [] as Row[], ok: false }
     })()
   }
@@ -103,13 +113,15 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   useEffect(() => { setMounted(true) }, [])
   useEffect(() => { setCanWrite(write) }, [write])
   useEffect(() => {
+    loadCtrlRef.current?.abort()
+    setSaved([]); setRev(""); setLoaded(false); setOpen(false); setAsk(false); setMore(""); setViewError(null); setToast(null); bootDefaultOnce.current = false
     if (!token || !web()) return
-    let stop = false
-    fetch("/api/snapshot", hdr()).then((r) => r.json()).then((body: { write?: boolean }) => {
-      if (!stop && body.write !== true) setCanWrite(false)
-    }).catch(() => { if (!stop) setCanWrite(false) })
-    return () => { stop = true }
-  }, [token])
+    const ctrl = new AbortController()
+    fetch(`${active.baseUrl}/api/snapshot`, { ...hdr(), signal: ctrl.signal }).then((r) => r.json()).then((body: { write?: boolean }) => {
+      if (!ctrl.signal.aborted && body.write !== true) setCanWrite(false)
+    }).catch(() => { if (!ctrl.signal.aborted) setCanWrite(false) })
+    return () => { ctrl.abort(); loadCtrlRef.current?.abort() }
+  }, [token, active.baseUrl, active.id, generation])
   const shareLocal = (row: Row) => {
     if (!write) return
     setViewError(null)
@@ -166,7 +178,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
       if (local) { reveal(local.query); return }
       if (key.startsWith("board:")) {
         if (!token) return
-        fetch("/api/views", hdr()).then((r) => r.json()).then((body: { saved?: Row[] }) => {
+        fetch(`${active.baseUrl}/api/views`, hdr()).then((r) => r.json()).then((body: { saved?: Row[] }) => {
           if (stop || bootDefaultOnce.current) return
           if (filtersOn() || selectedWhileLoading.current) { bootDefaultOnce.current = true; return }
           const row = (body.saved ?? []).find((x) => `board:${x.name}` === key)

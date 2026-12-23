@@ -22,7 +22,7 @@ import { EventLog } from "./events.ts"
 import { formatProcessStart, processCommand, processStart, readLock } from "./lock.ts"
 import { loginCommand } from "./login.ts"
 import { foreignOpencodeHold, holderMessage, stopBoard } from "./stop.ts"
-import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, commitFlags, desktopPluginStatus, devPluginEntry, devPluginWarning, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus } from "./install.ts"
+import { InitError, applyPlan, assertNotLinkedWorktree, checkInstall, commitFlags, desktopPluginStatus, devPluginEntry, devPluginWarning, fishClientInit, init, installClient, journalCommit, missingIgnoreLines, PLUGIN_PATH, pluginDrift, RUNTIME_DIRS, tuiPluginStatus, withConfigLock } from "./install.ts"
 import { embeddedPmRoles, planFix } from "./fix.ts"
 import { readConfinementLine, readDenies, readToolAllow, sandboxReadsCheck, sandboxStatus, opencodeDirs } from "./sandbox.ts"
 import { doctorStall } from "./stall/doctor.ts"
@@ -560,12 +560,12 @@ Next:
           if (!existsSync(configPath)) throw new InitError("no_project", projectError)
           const holder = flag("--dry-run") ? undefined : holderMessage(boardDir)
           if (holder) throw new InitError("server_running", `the journal is held by ${holder}. Run \`openboard stop\` to stop it.`)
-          const fix = planFix(root, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, dryRun: flag("--dry-run") })
-          for (const line of fix.lines) out(line)
-          if (!flag("--dry-run")) {
-            applyPlan(realpathSync(root), fix.plan)
-            if (fix.plan.length) out("start opencode to load the updated files")
+          const runFix = () => {
+            const fix = planFix(root, { templates: here("../templates"), plugin: here("../dist/plugin.js"), version, dryRun: flag("--dry-run") })
+            for (const line of fix.lines) out(line)
+            if (!flag("--dry-run")) { applyPlan(realpathSync(root), fix.plan); if (fix.plan.length) out("start opencode to load the updated files") }
           }
+          if (flag("--dry-run")) runFix(); else withConfigLock(root, runFix)
         }
         return await doctor(root, out)
       }

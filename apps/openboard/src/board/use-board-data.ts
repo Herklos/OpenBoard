@@ -81,19 +81,20 @@ function useTokenResource<T>(
     return () => job.stop()
   }, [])
 
-  return { data, loading, error, refresh }
+  const stale = resetKey !== undefined && lastKeyRef.current !== resetKey
+  return { data: stale ? null : data, loading: stale || loading, error: stale ? null : error, refresh }
 }
 
 export function useBoardData(query: Required<BoardQuery>): Resource<BoardPayload> {
-  const { client, token, booted } = useInstances()
+  const { client, token, booted, active } = useInstances()
   const { scope, q, epic, agent, type, blocked, done, archived } = query
-  const key = `${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}|${archived ? 1 : 0}`
-  return useTokenResource(booted, token, (signal) => client.getBoard({ scope, q, epic, agent, type, blocked, done, archived, signal }), [client, scope, q, epic, agent, type, blocked, done, archived, key], key)
+  const key = `${active.id}|${scope}|${q}|${epic}|${agent}|${type}|${blocked ? 1 : 0}|${done}|${archived ? 1 : 0}`
+  return useTokenResource(booted, token, (signal) => client.getBoard({ scope, q, epic, agent, type, blocked, done, archived, signal }), [client, active.id, scope, q, epic, agent, type, blocked, done, archived, key], key)
 }
 
 export function useRoadmapData(): Resource<RoadmapPayload> {
-  const { client, token, booted } = useInstances()
-  return useTokenResource(booted, token, (signal) => client.getRoadmap({ signal }), [client])
+  const { client, token, booted, active } = useInstances()
+  return useTokenResource(booted, token, (signal) => client.getRoadmap({ signal }), [client, active.id], active.id)
 }
 
 export type CardDetailModel = {
@@ -110,7 +111,8 @@ export type CardDetailModel = {
 }
 
 export function useCardDetail(cardId: string | null): CardDetailModel {
-  const { client, token } = useInstances()
+  const { client, token, generation } = useInstances()
+  const scopedCardKey = cardId ? `${generation}:${cardId}` : null
   const [status, setStatus] = useState<CardDetailModel["status"]>(cardId ? "loading" : "idle")
   const [record, setRecord] = useState<Record<string, unknown> | null>(null)
   const [events, setEvents] = useState<CardEvent[]>([])
@@ -124,18 +126,18 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
   const eventsRef = useRef(events)
   const truncatedRef = useRef(truncated)
   const errorRef = useRef(error)
-  const actionGuard = useRef(createActionGuard(cardId))
-  const activeCardRef = useRef(cardId)
+  const actionGuard = useRef(createActionGuard(scopedCardKey))
+  const activeCardRef = useRef(scopedCardKey)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const jobIdRef = useRef(0)
-  const seenCardRef = useRef(cardId)
+  const seenCardRef = useRef(scopedCardKey)
   eventsRef.current = events
   truncatedRef.current = truncated
   errorRef.current = error
-  activeCardRef.current = cardId
-  if (seenCardRef.current !== cardId) {
-    seenCardRef.current = cardId
-    actionGuard.current.align(cardId)
+  activeCardRef.current = scopedCardKey
+  if (seenCardRef.current !== scopedCardKey) {
+    seenCardRef.current = scopedCardKey
+    actionGuard.current.align(scopedCardKey)
     setStatus(cardId ? "loading" : "idle")
     setRecord(null)
     setEvents([])
@@ -150,7 +152,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderCtrlRef.current = null
     olderAfterRef.current = 0
     olderMinRef.current = null
-    if (actionGuard.current.align(cardId)) {
+    if (actionGuard.current.align(scopedCardKey)) {
       setBusy(null)
       setActionError(null)
     }
@@ -279,16 +281,17 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
     olderCtrlRef.current?.abort()
     const ctrl = new AbortController()
     olderCtrlRef.current = ctrl
+    const wantKey = scopedCardKey
     void fetchOlderCardEvents((after) => client.getCardEvents(cardId, { after, signal: ctrl.signal }), minSeq, 20, olderAfterRef.current).then((result) => {
-      if (ctrl.signal.aborted || activeCardRef.current !== cardId) return
+      if (ctrl.signal.aborted || activeCardRef.current !== wantKey) return
       setEvents((prev) => mergeCardEvents(prev, result.events))
       setTruncated(result.hasMore)
       olderAfterRef.current = result.nextAfter ?? 0
     }).catch((reason: unknown) => {
-      if (ctrl.signal.aborted || activeCardRef.current !== cardId || aborted(reason)) return
+      if (ctrl.signal.aborted || activeCardRef.current !== wantKey || aborted(reason)) return
       setActionError(errMsg(reason))
     })
-  }, [client, cardId, truncated])
+  }, [client, cardId, scopedCardKey, truncated])
 
   const runAction = useCallback(async (payload: Record<string, unknown>) => {
     const startedFor = actionGuard.current.start(activeCardRef.current)

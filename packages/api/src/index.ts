@@ -90,6 +90,10 @@ export type {
   PairStartResult,
   PairCancelBody,
   PairCancelResult,
+  PairExchangeBody,
+  PairExchangeResult,
+  PairIdentity,
+  SelfStatusResult,
   DeviceRevokeResult,
   SelfRevokeResult,
 } from "./contract/types.ts"

@@ -27,7 +27,7 @@ function authHeaders(token: TokenSource | undefined, json: boolean): Headers {
   return headers
 }
 
-type CallInit = { json?: unknown; signal?: AbortSignal; action?: boolean }
+type CallInit = { json?: unknown; signal?: AbortSignal; action?: boolean; redirect?: RequestRedirect }
 
 export type Transport = {
   baseUrl: string
@@ -101,6 +101,7 @@ export function createTransport(options: ClientOptions): Transport {
             headers: authHeaders(options.token, hasBody),
             body: hasBody ? JSON.stringify(init.json) : undefined,
             signal: controller.signal,
+            ...(init?.redirect ? { redirect: init.redirect } : {}),
           })
         } catch (error) {
           throw transportFailure(error, init?.signal, timedOut)

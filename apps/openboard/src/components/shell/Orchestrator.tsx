@@ -18,7 +18,7 @@ type ChatPayload = {
 }
 
 export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { client, token } = useInstances()
+  const { client, token, active } = useInstances()
   const { write } = useShellMeta()
   const [chat, setChat] = useState<ChatPayload>({})
   const [draft, setDraft] = useState("")
@@ -45,7 +45,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     let stop = false
     const load = (): Promise<ChatPayload | null> => {
       const seq = ++reqSeq.current
-      return fetch("/api/chat", { headers: { Authorization: `Bearer ${token}` } })
+      return fetch(`${active.baseUrl}/api/chat`, { headers: { Authorization: `Bearer ${token}` } })
         .then((res) => res.ok ? res.json() : null)
         .then((body) => {
           if (stop || !body || seq !== reqSeq.current) return null
@@ -61,7 +61,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     void load()
     const off = subscribeBoardLive(() => { if (!stop) void load() })
     return () => { stop = true; off(); loadRef.current = () => Promise.resolve(null) }
-  }, [open, token])
+  }, [open, token, active.baseUrl])
 
   const messages = chat.messages ?? []
   const serverTurn = chatTurnState(messages)
@@ -104,9 +104,11 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   }, [open, messages.length, chat.proposals?.length, turn.is, error])
 
   const pendingId = [...messages].reverse().find((m) => m.role === "user")?.id
-  const cancelInbox = (id: string) => fetch(`/api/inbox/${encodeURIComponent(id)}`, {
+  const originBase = active.baseUrl
+  const originToken = token
+  const cancelInbox = (id: string, base = originBase, tok = originToken) => fetch(`${base}/api/inbox/${encodeURIComponent(id)}`, {
     method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${tok}` },
   })
   useEffect(() => {
     if (!isReplying) { timedOutCancel.current = false; setCancelKind(null) }
@@ -130,7 +132,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
       setCancelFailed(true)
       loadRef.current()
     })
-  }, [open, token, pendingId, turn.is, isReplying, overdue, cancelPending, cancelFailed])
+  }, [open, token, originBase, pendingId, turn.is, isReplying, overdue, cancelPending, cancelFailed])
 
   if (!open || Platform.OS !== "web") return null
   const proposals = chat.proposals ?? []
@@ -150,7 +152,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
     setSending(true); setError(""); setSent(""); setNotSentText(""); setCancelledAfter(null); setCancelKind(null); setCancelFailed(false)
     postInFlight.current = true
     sendGen.current = reqSeq.current + 1
-    void fetch("/api/chat", {
+    void fetch(`${active.baseUrl}/api/chat`, {
       method: "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify({ text }),

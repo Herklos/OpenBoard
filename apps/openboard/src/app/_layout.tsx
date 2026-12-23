@@ -25,9 +25,10 @@ function BootRedirect() {
       router.replace(next)
       if (query) {
         const restore = () => {
-          if (location.pathname === url.pathname && location.search !== `?${query}`) {
-            try { history.replaceState(history.state, "", `${next}${location.hash}`) } catch { /* restricted */ }
-          }
+          if (location.pathname !== url.pathname || location.search === `?${query}`) return
+          const merged = new URLSearchParams(location.search)
+          url.searchParams.forEach((value, key) => { if (!merged.has(key)) merged.set(key, value) })
+          try { history.replaceState(history.state, "", `${url.pathname}?${merged}${location.hash}`) } catch { /* restricted */ }
         }
         queueMicrotask(restore)
         window.setTimeout(restore, 0)
@@ -78,8 +79,8 @@ export default function Layout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <InstanceProvider>
+          <BootRedirect />
           <AppShell>
-            <BootRedirect />
             <Slot />
           </AppShell>
         </InstanceProvider>

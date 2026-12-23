@@ -1,3 +1,5 @@
+import { buildExpoCsp } from "../../src/web/expo/csp.ts"
+import { baseUrlForHost } from "../../apps/openboard/src/instances/pairing.ts"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
@@ -55,17 +57,10 @@ test("a second pointer click on More closes the menu and Shift+Tab still closes 
   assert.doesNotMatch(menu, /shiftKey/)
 })
 
-test("getNavItems returns 5 desktop topbar tabs and 4 phone bottom tabs", () => {
-  const desktop = getNavItems("topbar", "web")
-  assert.deepEqual(desktop.map((item) => item.key), ["board", "needs", "activity", "agents", "settings"])
-
-  const phoneWeb = getNavItems("tabs", "web")
-  assert.deepEqual(phoneWeb.map((item) => item.key), ["needs", "board", "activity", "settings"])
-  assert.equal(phoneWeb[3]!.label, "Settings")
-
-  const phoneNative = getNavItems("tabs", "ios")
-  assert.deepEqual(phoneNative.map((item) => item.key), ["needs", "board", "activity", "settings"])
-  assert.equal(phoneNative[3]!.label, "Instances")
+test("getNavItems keeps Needs me and Board as the only main tabs across web and native", () => {
+  assert.deepEqual(getNavItems("topbar", "web").map((item) => item.key), ["needs", "board"])
+  assert.deepEqual(getNavItems("tabs", "web").map((item) => item.key), ["needs", "board"])
+  assert.deepEqual(getNavItems("tabs", "ios").map((item) => item.key), ["needs", "board"])
 })
 
 test("resolveActiveTab matches the active tab from root paths", () => {
@@ -100,7 +95,7 @@ test("search dialog lets Tab move focus and needs actions stay write-gated", () 
   assert.match(shell, /ask-bar/)
   assert.match(shell, /<Dialog open=\{panel === "help"/)
   const need = readFileSync(new URL("../../apps/openboard/src/needs/NeedCard.tsx", import.meta.url), "utf8")
-  assert.match(need, /writeMode && writes\.length && !queued/)
+  assert.match(need, /canDecideAction && writes\.length && !queued/)
   assert.match(need, /ok && action\.verb === "approve"/)
   const board = readFileSync(new URL("../../apps/openboard/src/board/BoardView.tsx", import.meta.url), "utf8")
   assert.doesNotMatch(board, /dataSet: \{ doneMenu: "1" \}[\s\S]{0,80}width: 1, height: 1/)
@@ -425,4 +420,12 @@ test("stats reloads on board live events after a recovery failure", async () => 
   assert.ok(loads >= 2)
   off()
   job.stop()
+})
+
+test("IPv6 loopback pairing normalizes to CSP-valid localhost origin", () => {
+  const csp = buildExpoCsp({ scriptHashes: [], styleHashes: [] })
+  assert.doesNotMatch(csp, /\[::1\]/)
+  assert.match(csp, /http:\/\/localhost:\*/)
+  assert.match(csp, /http:\/\/127\.0\.0\.1:\*/)
+  assert.deepEqual(baseUrlForHost("[::1]:4173"), { baseUrl: "http://localhost:4173", https: false })
 })

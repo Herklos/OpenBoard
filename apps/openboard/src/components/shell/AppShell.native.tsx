@@ -9,9 +9,15 @@ import { useShellMeta } from "./shell-meta"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
 import { useInstances } from "../../instances/context"
-import { statusBadge } from "../../instances/store"
+import { canDecide } from "../../instances/store"
+import { AddInstanceDialog } from "../../instances/AddInstanceDialog"
+import { InstanceBanner } from "../../instances/InstanceBanner"
+import { InstanceSwitcher } from "../../instances/InstanceSwitcher"
+import { AgentsToggle, GlobalAgentsRail } from "../../team/AgentsRail"
+import { useAgentsRail } from "../../team/rail-pref"
+import { useRailAgents } from "../../team/use-rail-agents"
 import { useTheme, useViewport } from "../../theme"
-import { Dialog, Pill } from "../ui"
+import { Dialog } from "../ui"
 import { getNavItems, resolveActiveTab, type NavItem } from "./nav"
 
 type ShellPanel = "" | "search" | "new" | "help" | "orchestrator"
@@ -41,13 +47,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets()
   const pathname = usePathname()
   const router = useRouter()
-  const { active, status } = useInstances()
+  const { status , generation } = useInstances()
   const { needs, write } = useShellMeta()
   const [panel, setPanel] = useState<ShellPanel>("")
   const [hydrated, setHydrated] = useState(false)
+  const rail = useAgentsRail(viewport.width, panel === "orchestrator")
+  const railData = useRailAgents()
   useLayoutEffect(() => { setHydrated(true) }, [])
   useEffect(() => bindNewOpen(() => setPanel("new")), [])
-  const badge = statusBadge(status)
   const tab = resolveActiveTab(pathname)
   const items = getNavItems(viewport.navMode, Platform.OS)
   const phone = viewport.navMode === "tabs"
@@ -62,7 +69,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       <Text style={{ color: colors.ink, fontSize: card.fontSize, lineHeight: card.lineHeight, fontWeight: "700" }}>OpenBoard</Text>
     </Pressable>
   )
-  const statusPill = <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
   const tools = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space[1] }}>
       <GhostBtn label="Search" onPress={() => setPanel("search")} />
@@ -85,35 +91,37 @@ export function AppShell({ children }: { children: ReactNode }) {
       })}
     </View>
   )
-  const barStyle: ViewStyle = { paddingTop: insets.top, paddingHorizontal: phone ? space[4] : layout.pagePadX, minHeight: layout.barH + insets.top, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface1, flexDirection: "row", alignItems: "center", gap: space[3] }
-  const endRow: ViewStyle = { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: phone ? space[1] : space[2] }
+  const barStyle: ViewStyle = { paddingTop: insets.top, paddingHorizontal: phone ? space[2] : layout.pagePadX, minHeight: layout.barH + insets.top, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface1, flexDirection: "row", flexWrap: phone ? "wrap" : "nowrap", alignItems: "center", rowGap: space[1], columnGap: phone ? space[2] : space[3] }
+  const endRow: ViewStyle = { flexGrow: 1, flexShrink: 1, minWidth: 0, flexDirection: "row", flexWrap: phone ? "wrap" : "nowrap", alignItems: "center", justifyContent: "flex-end", gap: phone ? space[1] : space[2] }
   const productOn = tab === null && pathname.includes("/product")
   return (
     <View testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={barStyle}>
+        <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={phone} />
         {brand}
-        {phone ? <View style={endRow}>{tools}{statusPill}</View> : (
+        {phone ? <View style={endRow}>{tools}<GhostBtn label="Activity" role="link" testID="util-activity" color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => router.replace("/activity")} /><GhostBtn label="Settings" role="link" testID="util-settings" color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => router.replace("/settings")} /><InstanceSwitcher compact iconOnly /></View> : (
           <>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: space[2], flexShrink: 1 }}>
-              <Text numberOfLines={1} style={{ color: colors.ink2, fontSize: meta.fontSize }}>{active.name}</Text>
-              {statusPill}
-            </View>
+            <InstanceSwitcher />
+            {tabRow(false)}
             <View style={endRow}>
               {tools}
-              {tabRow(false)}
               <GhostBtn label="Home" role="link" color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
               <GhostBtn label="Product" role="link" color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
+              <GhostBtn label="Activity" role="link" color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => router.replace("/activity")} />
+              <GhostBtn label="Settings" role="link" color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => router.replace("/settings")} />
             </View>
           </>
         )}
       </View>
-      <View style={{ flex: 1 }}><RestartStrip />{children}</View>
+      <InstanceBanner />
+      <View style={{ flex: 1, flexDirection: "row" }}><GlobalAgentsRail seed={railData.seed} team={railData.team} runner={railData.runner} canWrite={write && canDecide(status)} toggling={railData.toggling} askOpen={panel === "orchestrator"} onOpen={(agent) => router.push({ pathname: "/agents", params: { agent } })} onHub={() => router.replace("/agents")} onTogglePause={() => { void railData.togglePause() }} /><View style={{ flex: 1 }}>{status === "revoked" || status === "expired" ? null : <><RestartStrip />{children}</>}</View></View>
       <Dialog open={panel === "help"} onClose={() => setPanel("")} title="Keyboard shortcuts" testID="help">
         <Text>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</Text>
       </Dialog>
-      <SearchDialog open={panel === "search"} onClose={() => setPanel("")} />
-      <NewCardDialog open={panel === "new"} onClose={() => setPanel("")} />
-      <Orchestrator open={panel === "orchestrator"} onClose={() => setPanel("")} />
+      <SearchDialog key={generation} open={panel === "search"} onClose={() => setPanel("")} />
+      <NewCardDialog key={generation} open={panel === "new"} onClose={() => setPanel("")} />
+      <Orchestrator key={generation} open={panel === "orchestrator"} onClose={() => setPanel("")} />
+      <AddInstanceDialog />
       {phone ? <View style={{ paddingBottom: Math.max(insets.bottom, space[2]), paddingTop: space[1], paddingHorizontal: space[2], borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.surface1 }}>{tabRow(true)}</View> : null}
     </View>
   )

@@ -16,7 +16,7 @@ export type ActivityData = {
 }
 
 export function useActivityData(query: ActivityQueryState): ActivityData {
-  const { client, booted } = useInstances()
+  const { client, booted, active } = useInstances()
   const [page, setPage] = useState<ActivityPayload | null>(null)
   const [rows, setRows] = useState<ActivityRow[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
@@ -45,12 +45,13 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
       inFlight?.abort()
       const request = new AbortController()
       inFlight = request
-      const key = `${range}|${filter}|${q}`
+      const key = `${active.id}|${range}|${filter}|${q}`
       if (lastKeyRef.current !== key) {
         lastKeyRef.current = key
         setRows([])
         setPage(null)
         setCursor(null)
+        setError(null)
       }
       setLoading(true)
       return client.getActivity({ range, filter, q: q || undefined, signal: request.signal }).then((next) => {
@@ -71,7 +72,7 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
     loadRef.current = load
     void load()
     return () => { live = false; loadRef.current = null; inFlight?.abort() }
-  }, [client, booted, range, filter, q])
+  }, [active.id, client, booted, range, filter, q])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
@@ -108,7 +109,18 @@ export function useActivityData(query: ActivityQueryState): ActivityData {
     })
   }, [client, cursor, filter, loading, loadingMore, q, range])
 
-  return { page, rows, cursor, loading, loadingMore, error, refresh, loadMore }
+  const currentKey = `${active.id}|${range}|${filter}|${q}`
+  const stale = lastKeyRef.current !== currentKey
+  return {
+    page: stale ? null : page,
+    rows: stale ? [] : rows,
+    cursor: stale ? null : cursor,
+    loading: stale || loading,
+    loadingMore: stale ? false : loadingMore,
+    error: stale ? null : error,
+    refresh,
+    loadMore,
+  }
 }
 
 export type SessionLogData = {
@@ -124,7 +136,7 @@ export type SessionLogData = {
 }
 
 export function useSessionLog(sessionId: string | null): SessionLogData {
-  const { client, token } = useInstances()
+  const { client, token, active } = useInstances()
   const [page, setPage] = useState<SessionLogPage | null>(null)
   const [lines, setLines] = useState<SessionLogLine[]>([])
   const [status, setStatus] = useState<SessionLogData["status"]>(sessionId ? "loading" : "idle")
@@ -142,9 +154,10 @@ export function useSessionLog(sessionId: string | null): SessionLogData {
   const abortRef = useRef<AbortController | null>(null)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const jobIdRef = useRef(0)
-  const seenRef = useRef(sessionId)
-  if (seenRef.current !== sessionId) {
-    seenRef.current = sessionId
+  const seenKey = `${active.id}:${sessionId ?? ""}`
+  const seenRef = useRef(seenKey)
+  if (seenRef.current !== seenKey) {
+    seenRef.current = seenKey
     reqRef.current += 1
     abortRef.current?.abort()
     abortRef.current = null

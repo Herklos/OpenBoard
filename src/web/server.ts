@@ -1,3 +1,4 @@
+import { ensureAvatarSeed, fallbackAvatarSeed } from "./avatar-seed.ts"
 import { randomBytes } from "node:crypto"
 import { chatTurnState } from "./app/orchestrator-model.ts"
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, watch, writeFileSync, type FSWatcher } from "node:fs"
@@ -21,7 +22,7 @@ import { Board, BoardError, selectWorkflow, stepLabel } from "../store.ts"
 import { boardStats, usageWarnings, verifierRoles } from "../stats.ts"
 import { runnerAvailability } from "../runner.ts"
 import { sandboxStatus } from "../sandbox.ts"
-import { projectionFacts } from "../status.ts"
+import { projectionFacts , openRunnerSessions } from "../status.ts"
 import { bareTaskWarning } from "../guards.ts"
 import { specCite } from "../relations.ts"
 import { contextVersion } from "../context.ts"
@@ -203,7 +204,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const boardDir = join(root, ".board")
   const logDir = join(boardDir, "log")
   const logPath = join(logDir, "events.ndjson")
-  const opened = openBoardConfig(boardDir, options.warn); let config = opened.config
+  if (options.write) ensureAvatarSeed(root); const opened = openBoardConfig(boardDir, options.warn); let config = opened.config
   const sandbox = sandboxStatus(config.sandbox)
   const chat = new ChatStore(boardDir)
   const token = loadToken(root, options.tokenFile)
@@ -211,7 +212,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
   const pairing = new PairingManager({ root, stateDir: options.stateDir }); let pairSockError: string | undefined; let pairSock: { close: () => Promise<void>; error?: string; socketPath?: string } | undefined; try { ensurePairingStateDir(root, { stateDir: options.stateDir, registryParent: options.registryParent }) } catch (err) { pairSockError = err instanceof Error ? err.message : String(err); options.warn?.(pairSockError) } if (!pairSockError) bindBoardStateDir(root, { stateDir: options.stateDir, runtimeId: pairing.ownerId })
   const pingMs = options.pingMs ?? PING_MS; let pairingWatch = false; const checkSandbox = (): string | undefined => { if (!options.plugin || !pairingWatch) return pairSockError; if (pairSockError) return pairSockError; const err = pairingSandboxError(root, boardDir, { version: options.version, plugin: options.plugin, listOpencodePids: options.listOpencodePids }); if (!err) return; pairSockError = err; options.warn?.(err); removeWebRuntime(root, pairing.ownerId, { stateDir: options.stateDir }); void pairing.cancelAsync(); const sock = pairSock; pairSock = { close: async () => {} }; void sock?.close(); return err }
   let streams = 0
-  let previous = ""
+  let previous = "", avatarFallback: string | undefined
   let workTitles: Record<string, string> = {}
   let workWaiting: WorkWaiting[] = []
   let lastSeq = 0
@@ -248,7 +249,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         const gate = runnerAvailability(board.config.runner, process.env, sandbox, false)
         facts.runner = gate.refused ? { state: "refused", why: gate.why } : { state: gate.runner, why: gate.why }
       }
-      const runner = { state: facts.runner.state, why: facts.runner.why }
+      const runner = { state: facts.runner.state, why: facts.runner.why, paused: Boolean(opts.stopFile), slots: { used: openRunnerSessions(board.events).length, max: board.config.runner.max_concurrent } }
       if (filters?.view === "record") {
         try {
           const part = viewsFromBoard(board, { ...opts, view: "record" })
@@ -855,7 +856,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
       const bound = server.address()
       boundPort = typeof bound === "object" && bound ? bound.port : port; refreshRemoteConfig(boardDir, yamlStamp, () => configWatch?.reload())
       const method = req.method ?? "GET"; const url = req.url ?? ""; const q = url.indexOf("?"); const path = q === -1 ? url : url.slice(0, q)
-      const isPairPath = path === "/api/pair/start" || path === "/api/pair/cancel" || path === "/api/pair/exchange"; const isDevicePath = path === "/api/devices" || path.startsWith("/api/devices/"); const nostore = isPairPath || isDevicePath ? { "Cache-Control": "no-store" } : undefined
+      const isPairPath = path === "/api/pair/start" || path === "/api/pair/cancel" || path === "/api/pair/exchange" || path === "/api/pair/identity"; const isDevicePath = path === "/api/devices" || path.startsWith("/api/devices/"); const nostore = isPairPath || isDevicePath ? { "Cache-Control": "no-store" } : undefined
       const search = new URLSearchParams(q === -1 ? "" : url.slice(q + 1)); const localReq = isLocalRequest(req.headers, boundPort, host, req.socket?.remoteAddress); const canWrite = write && !remoteInvalid && config.remote.hosts.length === 0 && localReq
       if (!isPairPath && !isAllowedRequest(req.headers, boundPort, host, config.remote.hosts, req.socket?.remoteAddress, unixSocket)) return fail(403)
       if (url.length > URL_MAX) return fail(414, nostore)
@@ -1023,7 +1024,7 @@ export async function startWeb(options: WebOptions): Promise<WebHandle> {
         if ("broken" in snap) return send(res, 200, JSON.stringify({ version: 1, error: "journal" }), "application/json; charset=utf-8")
         if ("missing" in snap) return send(res, 404, JSON.stringify({ error: "not_found" }), "application/json; charset=utf-8")
         const agentsView = snap.views.agents as { live?: unknown; usageToday?: string }
-        return json(res, 200, { agents: agentsView.live ?? [], ...(agentsView.usageToday ? { usageToday: agentsView.usageToday } : {}) })
+        return json(res, 200, { agents: agentsView.live ?? [], avatarSeed: config.avatarSeed ?? (avatarFallback ??= fallbackAvatarSeed(root)), ...(agentsView.usageToday ? { usageToday: agentsView.usageToday } : {}) })
       }
       const cardPath = /^\/api\/cards\/([A-Za-z0-9._-]{1,64})\/events$/.exec(decoded)
       if (cardPath) {

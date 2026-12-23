@@ -1,3 +1,4 @@
+import rootPkg from "../../../../package.json" with { type: "json" }
 import { ApiError, createApiClient, type ApiClient } from "@openboard/api"
 import type { PillTone } from "../components/ui/styles"
 
@@ -12,26 +13,72 @@ export type InstanceStatus =
   | "expired"
   | "version_mismatch"
 
-export type BoardInstance = {
+export type InstanceMeta = {
   id: string
   name: string
-  kind: "local"
+  tag: string
+  kind: "local" | "remote"
   baseUrl: string
-  status: InstanceStatus
-  version?: string
-  error?: string
+  host: string
+  https: boolean
+  scope: "read" | "decide"
+  allowHttpDecisions: boolean
+  version: string
+  fingerprint?: string
+  misses: number
+  ended?: "revoked" | "expired"
 }
 
-const BADGES: Record<InstanceStatus, { label: string; glyph: string; tone: PillTone }> = {
+export type BoardInstance = InstanceMeta & {
+  status: InstanceStatus
+  error?: string
+  serverCanDecide?: boolean
+}
+
+const RETRIES = [2_000, 8_000, 20_000]
+const minor = (v: string) => v.split(".").slice(0, 2).join(".")
+
+export function tagForName(name: string): string {
+  const words = name.trim().split(/[^A-Za-z0-9]+/).filter(Boolean)
+  if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase()
+  return (words[0]?.slice(0, 2) || "OB").toUpperCase()
+}
+
+export function stateOf(i: InstanceMeta, appVersion: string): InstanceStatus {
+  if (i.ended) return i.ended
+  if (i.misses > RETRIES.length) return "unreachable"
+  if (i.misses > 0) return "reconnecting"
+  if (i.version && appVersion && minor(i.version) !== minor(appVersion)) return "version_mismatch"
+  if (i.kind !== "local" && i.scope === "read") return "read_only_scope"
+  if (i.kind !== "local" && !i.https && !i.allowHttpDecisions) return "read_only_http"
+  return "connected"
+}
+
+export const canDecide = (s: InstanceStatus): boolean => s === "connected"
+export const showsData = (s: InstanceStatus): boolean => s !== "revoked" && s !== "expired"
+
+export function nextTryMs(i: InstanceMeta): number | null {
+  if (i.ended) return null
+  return i.misses === 0 ? 30_000 : RETRIES[i.misses - 1] ?? 60_000
+}
+
+export function onFailure(i: InstanceMeta, status: number, code?: string): InstanceMeta {
+  if (code === "expired" || code === "device_expired") return { ...i, ended: "expired" }
+  if (code === "revoked" || code === "device_revoked") return { ...i, ended: "revoked" }
+  if (status === 403 && (code === "scope_read" || code === "scope")) return { ...i, scope: "read" }
+  return { ...i, misses: i.misses + 1 }
+}
+
+const BADGES: Record<InstanceStatus, { label: string; glyph: string; tone: PillTone; action?: string }> = {
   connecting: { label: "Connecting", glyph: "…", tone: "info" },
   connected: { label: "Connected", glyph: "●", tone: "ok" },
-  reconnecting: { label: "Reconnecting", glyph: "↻", tone: "warn" },
-  unreachable: { label: "Unreachable", glyph: "!", tone: "danger" },
-  read_only_http: { label: "Read-only", glyph: "◐", tone: "warn" },
-  read_only_scope: { label: "Limited", glyph: "◐", tone: "warn" },
-  revoked: { label: "Revoked", glyph: "×", tone: "danger" },
-  expired: { label: "Expired", glyph: "×", tone: "danger" },
-  version_mismatch: { label: "Version", glyph: "!", tone: "warn" },
+  reconnecting: { label: "Reconnecting", glyph: "↻", tone: "warn", action: "Retry now" },
+  unreachable: { label: "Unreachable", glyph: "!", tone: "danger", action: "Retry now" },
+  read_only_http: { label: "Read-only over HTTP", glyph: "◐", tone: "info", action: "How to connect securely" },
+  read_only_scope: { label: "Read-only access", glyph: "◐", tone: "neutral", action: "Pair again to decide" },
+  revoked: { label: "Revoked", glyph: "×", tone: "danger", action: "Pair again" },
+  expired: { label: "Expired", glyph: "×", tone: "warn", action: "Pair again" },
+  version_mismatch: { label: "Version mismatch", glyph: "!", tone: "warn", action: "Copy update command" },
 }
 
 const KIND_STATUS: Record<string, InstanceStatus> = {
@@ -41,14 +88,27 @@ const KIND_STATUS: Record<string, InstanceStatus> = {
   http_read_only: "read_only_http",
   http_decisions_disabled: "read_only_http",
   scope: "read_only_scope",
-  forbidden: "read_only_scope",
   network: "unreachable",
   timeout: "unreachable",
   version_mismatch: "version_mismatch",
 }
 
 export function createLocalInstance(baseUrl: string): BoardInstance {
-  return { id: "local", name: "This board", kind: "local", baseUrl, status: "connecting" }
+  const host = baseUrl ? baseUrl.replace(/^https?:\/\//, "") : "localhost"
+  return {
+    id: "local",
+    name: "This board",
+    tag: "TB",
+    kind: "local",
+    baseUrl,
+    host,
+    https: baseUrl.startsWith("https://"),
+    scope: "decide",
+    allowHttpDecisions: true,
+    version: "",
+    misses: 0,
+    status: "connecting",
+  }
 }
 
 export function createLocalClient(baseUrl: string, token: string): ApiClient {
@@ -61,6 +121,23 @@ export function createLocalClient(baseUrl: string, token: string): ApiClient {
     })
   }
   return createApiClient({ baseUrl, token })
+}
+
+export const PROBE_TIMEOUT_MS = 10_000
+
+export function createRemoteClient(baseUrl: string, token: string): ApiClient {
+  return createLocalClient(baseUrl, token)
+}
+
+export function createProbeClient(baseUrl: string, token?: string, timeoutMs = PROBE_TIMEOUT_MS): ApiClient {
+  return createApiClient({ baseUrl, ...(token ? { token } : {}), timeoutMs })
+}
+
+export function createUnverifiedClient(baseUrl: string): ApiClient {
+  return createApiClient({
+    baseUrl,
+    fetch: async () => { throw new ApiError("network", true, "Instance identity not verified") },
+  })
 }
 
 const readKind = (error: unknown): string => {
@@ -78,6 +155,8 @@ export function mapStatusFromError(error: unknown): InstanceStatus {
   return "unreachable"
 }
 
-export function statusBadge(status: InstanceStatus): { label: string; glyph: string; tone: PillTone } {
+export function statusBadge(status: InstanceStatus): { label: string; glyph: string; tone: PillTone; action?: string } {
   return BADGES[status]
 }
+
+export const APP_VERSION: string = typeof rootPkg.version === "string" && rootPkg.version ? rootPkg.version : "dev"

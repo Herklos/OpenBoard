@@ -27,6 +27,8 @@ export type LiveAgent = {
 export type AgentsPayload = {
   agents: LiveAgent[]
   usageToday?: string
+  /** Seed for the generated avatars: avatar_seed in .board/config.yaml. Absent on servers before 0.13. */
+  avatarSeed?: string
   version?: number
   error?: string
 }

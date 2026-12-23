@@ -1,7 +1,8 @@
+import { acquireLock, LockHeld } from "./lock.ts"
 // `openboard init`: copies the plugin bundle and the templates into a project. Nothing here imports opencode.
-import { createHash } from "node:crypto"
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
-import { dirname, isAbsolute, join, resolve, sep } from "node:path"
+import { createHash, randomBytes } from "node:crypto"
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, writeSync } from "node:fs"
+import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { parse } from "yaml"
 import { planDomain } from "./domain.ts"
 import { boardRoot, isLinkedWorktree } from "./root.ts"
@@ -133,20 +134,26 @@ export const sha = (b: string | Buffer) => createHash("sha256").update(b).digest
 
 /** Temp file in the same directory, fsync, rename, fsync of the directory: the target is whole or absent. */
 export function writeAtomic(path: string, data: string | Buffer) {
-  const tmp = `${path}.${process.pid}.tmp`
-  const fd = openSync(tmp, "w")
+  const dir = dirname(path), dirStat = lstatSync(dir)
+  if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) throw new Error(`refusing unsafe parent dir: ${dir}`)
+  const realDir = realpathSync(dir), anchored = join(realDir, basename(path))
+  const existing = lstatSync(anchored, { throwIfNoEntry: false })
+  if (existing && (existing.isSymbolicLink() || !existing.isFile())) throw new Error(`refusing to replace non-regular file: ${anchored}`)
+  const tmp = `${anchored}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
+  const fd = openSync(tmp, "wx", existing ? (existing.mode & 0o7777) : 0o666)
   try {
-    if (typeof data === "string") writeSync(fd, data)
-    else writeSync(fd, data)
+    if (existing) fchmodSync(fd, existing.mode & 0o7777)
+    if (typeof data === "string") writeSync(fd, data); else writeSync(fd, data)
     fsyncSync(fd)
-  } catch (e) {
-    closeSync(fd)
-    rmSync(tmp, { force: true })
-    throw e
-  }
+  } catch (e) { closeSync(fd); rmSync(tmp, { force: true }); throw e }
   closeSync(fd)
-  try { renameSync(tmp, path) } catch (e) { rmSync(tmp, { force: true }); throw e }
-  const d = openSync(dirname(path), "r")
+  const curDir = lstatSync(dir), check = lstatSync(anchored, { throwIfNoEntry: false })
+  if (curDir.isSymbolicLink() || realpathSync(dir) !== realDir || (check && (check.isSymbolicLink() || !check.isFile()))) {
+    rmSync(tmp, { force: true })
+    throw new Error(`target changed during write: ${path}`)
+  }
+  try { renameSync(tmp, anchored) } catch (e) { rmSync(tmp, { force: true }); throw e }
+  const d = openSync(realDir, "r")
   try { fsyncSync(d) } finally { closeSync(d) }
 }
 
@@ -243,9 +250,7 @@ export function init(target: string, o: InitOptions): InitReport {
   const rooted = boardRoot(resolve(target))
   if (existsSync(rooted) && !statSync(rooted).isDirectory()) throw new InitError("not_a_directory", `${rooted} exists and is not a directory.`)
   if (!existsSync(rooted)) mkdirSync(rooted, { recursive: true })
-  const { plan, report } = planInit(rooted, o)
-  applyPlan(realpathSync(rooted), plan, o.write)
-  return report
+  return withConfigLock(rooted, () => { const { plan, report } = planInit(rooted, o); applyPlan(realpathSync(rooted), plan, o.write); return report })
 }
 
 export function planFiles(dir: string, wanted: Record<string, Buffer>, previous: Record<string, string> = {}, force = false,
@@ -333,4 +338,36 @@ export function pluginDrift(root: string, current: { version: string; plugin: Bu
     : versionDiff ? "version differs"
     : "plugin hash differs"
   return { installed: inst.version, current: current.version, reason }
+}
+
+const CONFIG_SLEEP = new Int32Array(new SharedArrayBuffer(4))
+const heldConfigLocks = new Set<string>()
+export function withConfigLock<T>(root: string, fn: () => T): T {
+  const boardDir = join(root, ".board"), hadBoard = existsSync(boardDir)
+  if (!hadBoard) mkdirSync(boardDir, { recursive: true })
+  if (lstatSync(boardDir).isSymbolicLink()) throw new Error("refusing to lock symlinked .board")
+  const realBoard = realpathSync(boardDir), lockPath = join(realBoard, ".config.lock")
+  if (heldConfigLocks.has(lockPath)) return fn()
+  const deadline = Date.now() + 5_000
+  let lock: ReturnType<typeof acquireLock> | undefined
+  while (!lock) {
+    try { lock = acquireLock(realBoard, undefined, ".config.lock") }
+    catch (err) {
+      if (!(err instanceof LockHeld)) throw err
+      if (Date.now() >= deadline) throw new Error("config lock timed out")
+      Atomics.wait(CONFIG_SLEEP, 0, 0, 15)
+    }
+  }
+  heldConfigLocks.add(lockPath)
+  let failed = false
+  try { return fn() }
+  catch (err) { failed = true; throw err }
+  finally {
+    heldConfigLocks.delete(lockPath)
+    let cleaned = false
+    if (failed && !hadBoard) {
+      try { if (readdirSync(realBoard).every((e) => e === ".config.lock")) { rmSync(lockPath, { force: true }); rmdirSync(realBoard); cleaned = true } } catch {}
+    }
+    if (!cleaned) lock.release()
+  }
 }

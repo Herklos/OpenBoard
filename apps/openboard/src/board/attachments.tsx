@@ -22,8 +22,8 @@ const lbBtn = (label: string, onClick: () => void, extra?: Record<string, string
   <button type="button" style={lbBtnStyle} onClick={onClick} {...extra}>{label}</button>
 )
 
-async function saveAttachment(sha: string, name: string, token: string): Promise<void> {
-  const res = await attGet(sha, token)
+async function saveAttachment(sha: string, name: string, token: string, base: string): Promise<void> {
+  const res = await attGet(sha, token, base)
   if (!res.ok) return
   const link = document.createElement("a")
   link.href = URL.createObjectURL(await res.blob())
@@ -51,7 +51,7 @@ const xBtn = (name: string, onClick: () => void) => (
 )
 
 export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) {
-  const { client, token } = useInstances()
+  const { client, token, active } = useInstances()
   const { write } = useShellMeta()
   const [gone, setGone] = useState<Set<string>>(() => new Set())
   const [pendingTick, setPendingTick] = useState(0)
@@ -62,10 +62,12 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const [heic, setHeic] = useState<Record<string, HeicView>>({})
   const [error, setError] = useState<string | null>(null)
   const pendingRef = useRef<Map<string, PendingDetach>>(new Map())
+  const pendingMetaRef = useRef<Map<string, { id: string; token: string; baseUrl: string }>>(new Map())
   const liveRef = useRef(true)
   const hostRef = useRef<HTMLDivElement | null>(null)
   const idRef = useRef(id); idRef.current = id
   const tokenRef = useRef(token); tokenRef.current = token
+  const baseRef = useRef(active.baseUrl); baseRef.current = active.baseUrl
   const goneRef = useRef(gone); goneRef.current = gone
   const undoRef = useRef<(sha?: string) => void>(() => {})
   const rows = mergeFiles(files, added, gone)
@@ -80,7 +82,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
     liveRef.current = true
     return () => {
       liveRef.current = false
-      flushPendingDetaches(pendingRef.current, (sha) => postDetach(idRef.current, sha, tokenRef.current))
+      flushPendingDetaches(pendingRef.current, (sha) => { const m = pendingMetaRef.current.get(sha); pendingMetaRef.current.delete(sha); return postDetach(m?.id ?? idRef.current, sha, m?.token ?? tokenRef.current, m?.baseUrl ?? baseRef.current) })
     }
   }, [])
   useEffect(() => {
@@ -90,8 +92,8 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
       const file = shots.find((row) => row.sha256 === sha)
       if (!file) continue
       if (isHeicName(file.name)) {
-        if (heicCached(sha)?.state === "loading") continue
-        void loadHeicView(sha, token).then((view) => {
+        if (heicCached(sha, active.baseUrl)?.state === "loading") continue
+        void loadHeicView(sha, token, active.baseUrl).then((view) => {
           if (stop) return
           setHeic((prev) => prev[sha]?.state === view.state && prev[sha]?.url === view.url ? prev : { ...prev, [sha]: view })
           if (view.url) setPreviews((prev) => prev[sha] ? prev : { ...prev, [sha]: view.url! })
@@ -99,7 +101,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
         continue
       }
       if (previewRef.current[sha]) continue
-      void attGet(sha, token)
+      void attGet(sha, token, active.baseUrl)
         .then((res) => res.ok ? res.blob() : null)
         .then((blob) => {
           if (!blob || stop) return
@@ -110,7 +112,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
         .catch(() => {})
     }
     return () => { stop = true }
-  }, [shotKey, token])
+  }, [shotKey, token, active.baseUrl])
   useEffect(() => () => { for (const url of localUrlsRef.current) URL.revokeObjectURL(url) }, [])
   useEffect(() => {
     setAttachmentLightboxOpen(light !== null)
@@ -152,9 +154,9 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
       if (bytes + file.size > MAX_RECORD_BYTES) { setError(ATT_ERR_OVER_RECORD); break }
       n += 1; bytes += file.size; upRef.current.n += 1; upRef.current.bytes += file.size
       setError(null)
-      putFile(file, token).then((body) => {
+      putFile(file, token, active.baseUrl).then((body) => {
         upRef.current.n -= 1; upRef.current.bytes -= file.size
-        cancelDetach(pendingRef.current, body.sha256)
+        cancelDetach(pendingRef.current, body.sha256); pendingMetaRef.current.delete(body.sha256)
         dropGone(body.sha256)
         setAdded((prev) => prev.some((row) => row.sha256 === body.sha256) ? prev : prev.concat([{ sha256: body.sha256, name: file.name, type: file.type, bytes: file.size }]))
         const drop = () => setAdded((prev) => prev.filter((row) => row.sha256 !== body.sha256))
@@ -187,13 +189,13 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   }, [write, id, rows, token, client])
   if (!WEB) return null
   const undo = (sha?: string) => {
-    if (sha) { cancelDetach(pendingRef.current, sha); dropGone(sha) }
-    else { clearPendingDetaches(pendingRef.current); setGone(new Set()) }
+    if (sha) { cancelDetach(pendingRef.current, sha); pendingMetaRef.current.delete(sha); dropGone(sha) }
+    else { clearPendingDetaches(pendingRef.current); pendingMetaRef.current.clear(); setGone(new Set()) }
     tick(); setError(null)
   }
   undoRef.current = undo
   const fireDetach = (target: string) => {
-    if (!liveRef.current) { postDetach(id, target, token); return }
+    if (!liveRef.current) { postDetach(id, target, token, active.baseUrl); return }
     tick()
     const fail = (msg: string) => { dropGone(target); could("remove", msg); tick() }
     void client.postAction({ action: "detach", id, sha256: target }).then((result) => {
@@ -206,7 +208,8 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
     if (!write) return
     setError(null)
     setGone((prev) => new Set(prev).add(sha))
-    scheduleDetach(pendingRef.current, sha, 8000, fireDetach)
+    pendingMetaRef.current.set(sha, { id, token, baseUrl: active.baseUrl })
+    scheduleDetach(pendingRef.current, sha, 8000, (s) => { pendingMetaRef.current.delete(s); return fireDetach(s) })
     tick()
   }
   const undoKey = (event: { key: string; ctrlKey?: boolean; metaKey?: boolean; preventDefault: () => void }) => {
@@ -218,7 +221,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const current = light !== null ? shots[light] : null
   const currentHeic = current && isHeicName(current.name) ? heic[current.sha256] : undefined
   const currentCopy = current && currentHeic ? lightboxCaption(current.name, current.bytes ?? 0, currentHeic.state) : undefined
-  const download = () => { if (current) void saveAttachment(current.sha256, current.name, token) }
+  const download = () => { if (current) void saveAttachment(current.sha256, current.name, token, active.baseUrl) }
   const rm = (file: FileRow) => write ? xBtn(file.name, () => remove(file.sha256)) : null
   void pendingTick
   return (
@@ -232,8 +235,8 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
         return (
           <div key={file.sha256} className="att-c">
             <button type="button" className={nopv ? "att-th att-nopv" : "att-th"} onClick={() => {
-              if (heicFile && !heicCached(file.sha256)) {
-                void loadHeicView(file.sha256, token).then((view) => {
+              if (heicFile && !heicCached(file.sha256, active.baseUrl)) {
+                void loadHeicView(file.sha256, token, active.baseUrl).then((view) => {
                   if (!liveRef.current) return
                   setHeic((prev) => ({ ...prev, [file.sha256]: view }))
                   if (view.url) setPreviews((prev) => prev[file.sha256] ? prev : { ...prev, [file.sha256]: view.url! })
@@ -252,7 +255,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
       })}
       {others.map((file) => (
         <div key={file.sha256} className="att-i">
-          <a href={attUrl(file.sha256)} download={file.name} onClick={(event) => { event.preventDefault(); void saveAttachment(file.sha256, file.name, token) }}>{file.name}</a>
+          <a href={attUrl(file.sha256, active.baseUrl)} download={file.name} onClick={(event) => { event.preventDefault(); void saveAttachment(file.sha256, file.name, token, active.baseUrl) }}>{file.name}</a>
           {rm(file)}
         </div>
       ))}

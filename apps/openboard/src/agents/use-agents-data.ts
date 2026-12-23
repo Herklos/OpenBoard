@@ -7,10 +7,12 @@ import { extractAgentsSummary, fallbackCountsFor, formatRunnerEvents, type Agent
 const EMPTY: AgentsSummary = { runningCount: 0, waitingCount: 0, failedToday: null, runnerOn: false, capText: "n/a", failureNote: "", runningRoles: [], waitingRoles: [] }
 
 export function useAgentsData() {
-  const { client, booted } = useInstances()
+  const { client, booted, generation } = useInstances()
+  const [dataGen, setDataGen] = useState(-1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [agents, setAgents] = useState<LiveAgent[]>([])
+  const [avatarSeed, setAvatarSeed] = useState("v1-0000000000000000")
   const [summary, setSummary] = useState<AgentsSummary>(EMPTY)
   const [fallbacks, setFallbacks] = useState<Record<string, number> | null>(null)
   const [overrides, setOverrides] = useState<{ role: string; until?: string }[]>([])
@@ -20,6 +22,15 @@ export function useAgentsData() {
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
+    setAvatarSeed("v1-0000000000000000")
+    setAgents([])
+    setSummary(EMPTY)
+    setFallbacks(null)
+    setOverrides([])
+    setRunnerEvents([])
+    setError(null)
+    setLoading(true)
+    setDataGen(-1)
     if (!booted) return
     let live = true
     let reqId = 0
@@ -41,6 +52,7 @@ export function useAgentsData() {
         const rows = agentsBody.agents ?? []
         const facts = snap.views.todayFacts
         setAgents(rows)
+        setAvatarSeed(agentsBody.avatarSeed || "v1-0000000000000000")
         setSummary(extractAgentsSummary({
           live: rows,
           runner: snap.runner,
@@ -54,18 +66,20 @@ export function useAgentsData() {
         setRunnerEvents(formatRunnerEvents(activity.map((row) => ({ verb: row.verb, t: row.t || row.ts, sentence: row.sentence, detail: row.detail }))))
         setError(null)
         setLoading(false)
+        setDataGen(generation)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
+        setDataGen(generation)
         if (asRecovery) throw reason
       })
     }
     loadRef.current = load
     void load()
     return () => { live = false; loadRef.current = null; inFlight?.abort() }
-  }, [client, booted])
+  }, [client, booted, generation])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
@@ -76,5 +90,6 @@ export function useAgentsData() {
     return () => { off(); job.stop() }
   }, [])
 
-  return { loading, error, agents, summary, fallbacks, overrides, runnerEvents, refresh }
+  const stale = dataGen !== generation || !booted
+  return stale ? { loading: true, error: null, agents: [], avatarSeed: "v1-0000000000000000", summary: EMPTY, fallbacks: null, overrides: [], runnerEvents: [], refresh } : { loading, error, agents, avatarSeed, summary, fallbacks, overrides, runnerEvents, refresh }
 }

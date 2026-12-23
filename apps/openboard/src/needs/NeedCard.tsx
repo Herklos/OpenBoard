@@ -8,10 +8,11 @@ import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoos
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
-export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen, onAction, onCancel, onNavigate }: {
+export function NeedCard({ item, queued, writeMode, decideMode, picked, busy, onPick, onOpen, onAction, onCancel, onNavigate }: {
   item: NeedItem
   queued: InboxItem | null
   writeMode: boolean
+  decideMode?: boolean
   picked: boolean
   busy: boolean
   onPick: (id: string) => void
@@ -29,7 +30,8 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   const [localError, setLocalError] = useState("")
   const section = classifyNeedSection(item)
   const actions = resolveNeedActions(item)
-  const writes = actions.filter((a) => a.verb !== "navigate")
+  const canDecideAction = decideMode ?? writeMode
+  const writes = actions.filter((a) => a.verb !== "navigate" && (writeMode || (canDecideAction && (a.verb === "approve" || a.verb === "reject"))))
   const jumps = actions.filter((a) => a.verb === "navigate" && a.route)
   const meta = needMeta(item)
   const ink = { color: c.ink }
@@ -58,7 +60,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
   return (
     <Card testID={`need-${item.id}`}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", ...gap2 }}>
-        {writeMode && isBulkApprovable(item) ? (
+        {canDecideAction && isBulkApprovable(item) ? (
           <Pressable accessibilityRole="checkbox" accessibilityLabel={`Select ${item.id}`} accessibilityState={{ checked: picked }} onPress={() => onPick(item.id)}
             style={{ width: 22, height: 22, borderRadius: 4, borderWidth: 1, borderColor: c.borderStrong, backgroundColor: picked ? c.accent : c.surface1, alignItems: "center", justifyContent: "center" }}>
             {picked ? <Text style={{ color: c.accentInk, fontSize: 14 }}>✓</Text> : null}
@@ -94,8 +96,8 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
         <View style={{ ...mt3, ...gap2 }}>
           <Text style={ink}>{item.question.text}</Text>
           {item.question.why ? <Text style={muted}>{item.question.why}</Text> : null}
-          {writeMode ? <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" accessibilityLabel={`Answer ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
-          {writeMode ? <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(needActionKey("answer", item.id), buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button> : null}
+          {canDecideAction ? <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" accessibilityLabel={`Answer ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
+          {canDecideAction ? <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(needActionKey("answer", item.id), buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button> : null}
         </View>
       ) : null}
       {jumps.length ? (
@@ -106,7 +108,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
         </View>
       ) : null}
       {localError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: c.danger, ...mt2 }}>{localError}</Text> : null}
-      {writeMode && writes.length && !queued ? (
+      {canDecideAction && writes.length && !queued ? (
         <View style={{ ...mt3, ...gap2 }}>
           {noteFor ? <TextInput value={note} onChangeText={setNote} placeholder="Note" accessibilityLabel={`Note for ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
           {grouped ? <Text style={{ color: c.warn }}>Applies to {groupSize} cards</Text> : null}
@@ -117,7 +119,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
               const key = needActionKey(action.verb, item.id, action.option)
               const reject = action.verb === "reject", accent = action.verb === "approve" || action.verb === "choose"
               const run = () => {
-                if (!writeMode) return
+                if (!canDecideAction) return
                 if ((action.needsNote || action.optionalNote === true) && noteFor !== key) { setNoteFor(key); setLocalError(""); return }
                 if (grouped && (action.verb === "approve" || action.verb === "reject" || action.verb === "choose") && confirmFor !== key) {
                   setConfirmFor(key); setLocalError(""); return
@@ -140,7 +142,7 @@ export function NeedCard({ item, queued, writeMode, picked, busy, onPick, onOpen
           </View>
         </View>
       ) : null}
-      {!writeMode ? <Text style={{ ...muted, ...mt2 }}>Read-only. Actions are unavailable.</Text> : null}
+      {!canDecideAction ? <Text style={{ ...muted, ...mt2 }}>Read-only. Actions are unavailable.</Text> : null}
       {writeMode && queued?.requestId ? (
         <View style={{ ...mt2, flexDirection: "row", alignItems: "center", ...gap2 }}>
           <Pill tone="warn">Pending</Pill>

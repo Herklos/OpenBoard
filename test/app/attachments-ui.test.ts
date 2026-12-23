@@ -122,7 +122,7 @@ test("HEIC load clears the loading cache entry after a transient fetch failure",
     heic.clearHeicCache()
   }
   const source = readFileSync(new URL("../../apps/openboard/src/board/attach/heic.ts", import.meta.url), "utf8")
-  assert.match(source, /cache\.delete\(sha\)/)
+  assert.match(source, /cache\.delete\(key\)/)
 })
 
 test("HEIC load retries after two 503 responses instead of caching none", async () => {

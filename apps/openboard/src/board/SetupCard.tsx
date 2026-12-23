@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Platform, Pressable, Text, View } from "react-native"
 import { openComposer } from "../components/shell/NewCardDialog"
 import { useInstances } from "../instances/context"
@@ -16,23 +16,39 @@ const ROWS = [
 type Payload = { steps?: { id?: string; done?: boolean }[]; done?: boolean; dismissed?: boolean }
 
 export function SetupCard({ write }: { write: boolean }) { const { theme } = useTheme()
-  const { client, token } = useInstances()
+  const { client, token, active, generation } = useInstances()
   const [payload, setPayload] = useState<Payload | null>(null)
   const [hide, setHide] = useState(false)
-  const load = () => { if (!token) return
-    fetch("/api/setup", { headers: { Authorization: `Bearer ${token}` } }).then((res) => res.json()).then((body: Payload) => setPayload(body)).catch(() => setPayload(null))
+  const ctrlRef = useRef<AbortController | null>(null)
+  const reqRef = useRef(0)
+  const genRef = useRef(generation)
+  genRef.current = generation
+  const load = () => {
+    ctrlRef.current?.abort()
+    if (!token) { setPayload(null); return }
+    const id = ++reqRef.current, gen = genRef.current
+    const ctrl = new AbortController()
+    ctrlRef.current = ctrl
+    fetch(`${active.baseUrl}/api/setup`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal })
+      .then((res) => res.json())
+      .then((body: Payload) => { if (reqRef.current === id && genRef.current === gen && !ctrl.signal.aborted) setPayload(body) })
+      .catch(() => { if (reqRef.current === id && genRef.current === gen && !ctrl.signal.aborted) setPayload(null) })
   }
-  useEffect(() => { load()
-    return subscribeBoardLive((event) => { if (event.type === "changed" || event.type === "reset" || event.type === "poll") load()
-    })
-  }, [token])
+  useEffect(() => {
+    setPayload(null)
+    setHide(false)
+    load()
+    const off = subscribeBoardLive((event) => { if (event.type === "changed" || event.type === "reset" || event.type === "poll") load() })
+    return () => { off(); ctrlRef.current?.abort(); reqRef.current += 1 }
+  }, [token, active.baseUrl, active.id, generation])
   const doneOf = new Map((payload?.steps ?? []).map((step) => [step.id, step.done === true]))
   const count = ROWS.filter((row) => doneOf.get(row.id)).length
   if (hide || !payload || payload.dismissed) return null
   const mode = payload.done || count === ROWS.length ? "done" : "steps"
   const dismiss = () => { if (!write) return
+    const gen = genRef.current
     void client.postAction({ action: "setup_dismiss" }).then((result) => {
-      if (result.status !== 202 && result.status !== 200) return
+      if (genRef.current !== gen || (result.status !== 202 && result.status !== 200)) return
       setHide(true)
       load()
     })

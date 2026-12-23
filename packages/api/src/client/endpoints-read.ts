@@ -1,4 +1,4 @@
-import type { ActivityPayload, DevicesPayload, InstanceInfo, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, FilesPayload, Health, Inbox, ModelsPayload, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
+import type { ActivityPayload, ActivityQuery, Agents, BoardPayload, BoardQuery, CardEvents, ContextPayload, DecisionsPayload, DevicesPayload, FilesPayload, Health, Inbox, InstanceInfo, ModelsPayload, PairIdentity, SelfStatusResult, Pulse, Query, RoadmapPayload, RulesPayload, SessionLogPage, SessionLogQuery, SettingsPayload, SignalsPayload, Snapshot, StatsPayload, StoragePayload } from "../contract/types.ts"
 import type { Transport } from "./request.ts"
 
 function query(params: Record<string, string | number | undefined>): string {
@@ -108,6 +108,12 @@ export function readEndpoints(transport: Transport) {
     },
     getDevices(init?: Query): Promise<DevicesPayload> {
       return transport.request("GET", "/api/devices", init)
+    },
+    getPairIdentity(init?: Query): Promise<PairIdentity> {
+      return transport.request("GET", "/api/pair/identity", { signal: init?.signal, redirect: "error" })
+    },
+    getSelfStatus(init?: Query): Promise<SelfStatusResult> {
+      return transport.request("GET", "/api/devices/self/status", { signal: init?.signal, redirect: "error" })
     },
   }
 }

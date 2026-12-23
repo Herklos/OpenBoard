@@ -2,11 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { InboxItem, NeedItem, NeedsSuggestions, SettledView } from "@openboard/api"
 import { actionErrorMessage, createActionGuard } from "../board/card-model"
 import { useInstances } from "../instances/context"
+import { canDecide } from "../instances/store"
 import { aborted, errMsg, notifyRecovered, refreshShellMeta, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../instances/recovery"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, shouldKeepClickId, type RefusedItem } from "./model"
 
 export type NeedsData = {
   writeMode: boolean
+  decideMode: boolean
   loading: boolean
   error: string | null
   busyKey: string | null
@@ -25,7 +27,8 @@ export type NeedsData = {
 }
 
 export function useNeedsData(): NeedsData {
-  const { client, booted } = useInstances()
+  const { client, booted, active, status, generation } = useInstances()
+  const [dataGen, setDataGen] = useState(-1)
   const [writeMode, setWriteMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -40,10 +43,28 @@ export function useNeedsData(): NeedsData {
   const jobIdRef = useRef(0)
   const clickIds = useRef<Map<string, string>>(new Map())
   const guard = useRef(createActionGuard())
+  const epochRef = useRef(0)
+  const genRef = useRef(generation)
+  const dataGenRef = useRef(dataGen)
+  genRef.current = generation
+  dataGenRef.current = dataGen
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
-    if (!booted) return
+    epochRef.current += 1
+    clickIds.current.clear()
+    setBusyKey(null)
+    setWriteMode(false)
+    setItems([])
+    setSuggestions(null)
+    setSettled(null)
+    setQueued([])
+    setRefused([])
+    setError(null)
+    setActionError(null)
+    setDataGen(-1)
+    if (!booted) { loadRef.current = null; setLoading(false); return }
+    setLoading(true)
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
@@ -58,7 +79,8 @@ export function useNeedsData(): NeedsData {
       ]).then(([snapshot, inbox]) => {
         if (!live || id !== reqId) { staleRecovery(asRecovery); return }
         const view = extractNeedsView(snapshot)
-        setWriteMode(snapshot.write === true)
+        const fullWrite = snapshot.write === true
+        setWriteMode(fullWrite)
         setItems(view.items ?? [])
         setSuggestions(view.suggestions ?? null)
         setSettled(view.settled ?? null)
@@ -66,11 +88,13 @@ export function useNeedsData(): NeedsData {
         setRefused(extractRefusedItems(inbox))
         setError(null)
         setLoading(false)
+        setDataGen(generation)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
+        setDataGen(generation)
         if (asRecovery) throw reason
       })
     }
@@ -81,7 +105,7 @@ export function useNeedsData(): NeedsData {
       loadRef.current = null
       inFlight?.abort()
     }
-  }, [client, booted])
+  }, [client, booted, active.id, active.kind, generation])
 
   useEffect(() => {
     const off = subscribeBoardLive((event) => {
@@ -95,10 +119,12 @@ export function useNeedsData(): NeedsData {
   const run = useCallback(async (key: string, work: () => Promise<unknown>): Promise<boolean> => {
     const started = guard.current.start(key)
     if (!started) return false
+    const epoch = epochRef.current
     setBusyKey(key)
     setActionError(null)
     try {
       const result = await work()
+      if (epochRef.current !== epoch) return false
       if (result && typeof result === "object" && "status" in result) {
         const failed = actionErrorMessage(result as { status: number; sentence?: string; outcome: string })
         if (failed) {
@@ -110,15 +136,16 @@ export function useNeedsData(): NeedsData {
       refreshShellMeta()
       return true
     } catch (reason) {
-      if (!aborted(reason)) setActionError(errMsg(reason))
+      if (epochRef.current === epoch && !aborted(reason)) setActionError(errMsg(reason))
       return false
     } finally {
       guard.current.finish(started, key)
-      setBusyKey(null)
+      if (epochRef.current === epoch) setBusyKey(null)
     }
   }, [])
 
   const runAction = useCallback((key: string, payload: Record<string, unknown>, channel?: "pause") => {
+    if (dataGenRef.current !== genRef.current) return Promise.resolve(false)
     if (channel === "pause") {
       return run(key, async () => {
         const pause = await client.postSettingsPause({ paused: false })
@@ -135,6 +162,7 @@ export function useNeedsData(): NeedsData {
     const action = typeof payload.action === "string" ? payload.action : ""
     const idempotent = action === "approve" || action === "reject" || action === "choose"
     return run(key, async () => {
+      const epoch = epochRef.current
       let body = payload
       if (idempotent) {
         const given = typeof payload.clickId === "string" && payload.clickId ? payload.clickId : ""
@@ -144,10 +172,10 @@ export function useNeedsData(): NeedsData {
       }
       try {
         const result = await client.postAction(body)
-        if (idempotent && !shouldKeepClickId(result.status)) clickIds.current.delete(key)
+        if (epochRef.current === epoch && idempotent && !shouldKeepClickId(result.status)) clickIds.current.delete(key)
         return result
       } catch (error) {
-        if (idempotent && !shouldKeepClickId(error)) clickIds.current.delete(key)
+        if (epochRef.current === epoch && idempotent && !shouldKeepClickId(error)) clickIds.current.delete(key)
         throw error
       }
     })
@@ -156,9 +184,10 @@ export function useNeedsData(): NeedsData {
   const dismissRejected = useCallback(async (id: string) => { await run(`dismiss:${id}`, () => client.dismissRejected(id)) }, [client, run])
   const cancelQueued = useCallback(async (id: string) => { await run(`cancel:${id}`, () => client.cancelQueued(id)) }, [client, run])
 
-  return {
-    writeMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
-    refresh, runAction, retryRejected, dismissRejected, cancelQueued,
-    actionsLocked: () => guard.current.locked(),
-  }
+  const decideMode = writeMode || (active.kind === "remote" && canDecide(status) && active.serverCanDecide !== false)
+  const stale = dataGen !== generation || !booted
+  const locked = () => guard.current.locked()
+  return stale
+    ? { writeMode: false, decideMode: false, loading: true, error: null, busyKey: null, actionError: null, items: [], suggestions: null, settled: null, queued: [], refused: [], refresh, runAction, retryRejected, dismissRejected, cancelQueued, actionsLocked: locked }
+    : { writeMode, decideMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused, refresh, runAction, retryRejected, dismissRejected, cancelQueued, actionsLocked: locked }
 }
