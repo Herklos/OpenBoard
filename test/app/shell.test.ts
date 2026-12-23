@@ -19,7 +19,7 @@ import { bootWebSession, consumeBootSearch, hashToAppPath } from "../../apps/ope
 
 test("phone More menu keys stay inside the menu", () => {
   const source = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
-  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const badge = statusBadge"))
+  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const needsSummary"))
   assert.match(source, /onKeyDown=\{onMoreKey\}/)
   assert.match(source, /moreMenuRef\.current\?\.contains\(e\.relatedTarget as Node\)/)
   assert.match(source, /panel === "search" \|\| panel === "new" \|\| panel === "orchestrator"/)
@@ -35,7 +35,7 @@ test("phone More menu keys stay inside the menu", () => {
 
 test("a second pointer click on More closes the menu and Shift+Tab still closes it", () => {
   const source = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
-  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const badge = statusBadge"))
+  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const needsSummary"))
   const moreRef = { id: "more" }
   const menuNode = { id: "menu" }
   const contains = (box: { id: string }, node: unknown) => box === menuNode && node === menuNode

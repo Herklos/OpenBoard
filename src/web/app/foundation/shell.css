@@ -127,7 +127,9 @@ mark.ob-mark { background: var(--warn-soft); color: var(--ink); border-radius: 3
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 14px;
   padding: 8px 16px; border-bottom: 1px solid var(--border); border-left: 3px solid var(--warn);
   background: var(--warn-soft); color: var(--ink); font-size: 13px; line-height: 18px;
+  margin: 0; box-shadow: none;
 }
+.stall[data-stall] { box-shadow: none; }
 .stall.banner-info { border-left-color: var(--accent); background: var(--surface-2); }
 .stall-icon {
   display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: var(--r-pill);
@@ -201,6 +203,12 @@ mark.ob-mark { background: var(--warn-soft); color: var(--ink); border-radius: 3
 .orch .suggest span { font-size: 12px; color: var(--ink-2); }
 .orch .bubble { margin: 0; align-self: flex-start; max-width: 88%; padding: 10px 12px; border-radius: var(--r-card); background: var(--surface-2); color: var(--ink); font-size: 13px; line-height: 20px; white-space: pre-wrap; }
 .orch .bubble-user { align-self: flex-end; background: var(--accent-soft); }
+.typing-dots { display: inline-flex; gap: 4px; margin-right: 8px; }
+.typing-dots i { width: 6px; height: 6px; border-radius: 99px; background: var(--ink-2); animation: typing-dot 1s infinite; }
+.typing-dots i:nth-child(2) { animation-delay: 0.15s; }
+.typing-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes typing-dot { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .typing-dots i { animation: none; } }
 .orch-waiting { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
 .orch-waiting .btn, .orch-cancelled .btn { margin-left: auto; }
 .orch-cancelled { display: flex; align-items: center; gap: 8px; }

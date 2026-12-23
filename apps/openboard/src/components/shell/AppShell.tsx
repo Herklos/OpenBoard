@@ -182,6 +182,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const productOn = tab === null && pathname.includes("/product")
   return (
     <div {...(hydrated ? { "data-testid": "app-shell" } : {})} className="shell">
+      <title>OpenBoard</title>
       <header className="shell bar" data-phone={phone ? "true" : undefined} data-compact={compact ? "true" : undefined} style={insets.top ? { paddingTop: insets.top, height: 56 + insets.top, minHeight: 56 + insets.top } : undefined} {...(rail.mode === "drawer" ? { inert: true } : {})}>
         <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={compact || phone} />
         <button
