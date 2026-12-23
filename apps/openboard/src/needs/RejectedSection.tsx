@@ -4,9 +4,10 @@ import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { formatAge, type RefusedItem } from "./model"
 
-export function RejectedSection({ items, writeMode, busy, onOpen, onRetry, onDismiss }: { items: RefusedItem[]
+export function RejectedSection({ items, writeMode, busy, sourceLabel, onOpen, onRetry, onDismiss }: { items: RefusedItem[]
   writeMode: boolean
   busy: boolean
+  sourceLabel?: string
   onOpen: (id: string) => void
   onRetry: (id: string) => void
   onDismiss: (id: string) => void
@@ -15,9 +16,10 @@ export function RejectedSection({ items, writeMode, busy, onOpen, onRetry, onDis
   const ink = { color: theme.colors.ink }
   const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
   if (!items.length) return null
+  const title = sourceLabel ? `${sourceLabel} · Rejected inbox files` : "Rejected inbox files"
   return (
     <View style={{ gap: theme.space[2] }}>
-      <Text style={{ ...ink, fontSize: theme.typography.section.fontSize, lineHeight: theme.typography.section.lineHeight, fontWeight: "700" }}>Rejected inbox files</Text>
+      <Text style={{ ...ink, fontSize: theme.typography.section.fontSize, lineHeight: theme.typography.section.lineHeight, fontWeight: "700" }}>{title}</Text>
       {items.map((item) => { const shown = open === item.id
         return (
           <Card key={item.id} tone="danger" padding="compact">

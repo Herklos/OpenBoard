@@ -239,9 +239,12 @@ test("remote decide shows only approve and reject; choose and local verbs need w
 })
 
 test("board switch keeps the pending card in the route query", async () => {
-  const { cardQueryAfterSwitch } = await import("../../../apps/openboard/src/components/route-card-query.ts")
+  const { cardQueryAfterSwitch, takePendingForActive } = await import("../../../apps/openboard/src/components/route-card-query.ts")
   assert.equal(cardQueryAfterSwitch("?card=T-1&x=1", "T-9"), "card=T-9&x=1")
   assert.equal(cardQueryAfterSwitch("?card=T-1&x=1", null), "x=1")
+  const intent = { value: "T-9", instanceId: "hz" }
+  assert.deepEqual(takePendingForActive(intent, "nuc"), { keep: intent, value: null })
+  assert.deepEqual(takePendingForActive(intent, "hz"), { keep: null, value: "T-9" })
 })
 
 test("fetchMergedNeeds publishes each board as it settles and bounds a stalled peer", async () => {

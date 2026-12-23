@@ -253,6 +253,10 @@ export function syncNeedsSlice(instance: BoardInstance, existing?: InstanceNeeds
 export const NEEDS_FETCH_TIMEOUT_MS = 10_000
 export const NEEDS_IDLE_REFRESH_MS = 15_000
 
+export function includedBoardsPending(includedIds: readonly string[], ready: ReadonlySet<string>): boolean {
+  return includedIds.some((id) => !ready.has(id))
+}
+
 export type FetchMergedNeedsOptions = {
   instances: BoardInstance[]
   clientFor: (id: string, signal?: AbortSignal) => ApiClient | null | Promise<ApiClient | null>

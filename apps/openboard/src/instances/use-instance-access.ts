@@ -90,10 +90,11 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
       withdraw(id)
       return
     }
+    if (item.kind === "remote" && id === cur.activeId && verifiedConnKeyRef.current == null) return
     const after = applyInstanceProbe(cur, id, item.kind, info ?? null, versionRef.current).items.find((i) => i.id === id)
     if (!after || unchanged(item, after)) return
     commitRegistry((prev) => applyInstanceProbe(prev, id, item.kind, info ?? null, versionRef.current), item.kind === "remote" ? { upsertId: id, onlyIfPresent: true } : undefined)
-  }, [registryRef, versionRef, commitRegistry, updateInstance, withdraw])
+  }, [registryRef, versionRef, commitRegistry, updateInstance, withdraw, verifiedConnKeyRef])
 
   const reportInstanceError = useCallback((id: string, error: unknown, expectedToken?: string) => {
     const cur = registryRef.current

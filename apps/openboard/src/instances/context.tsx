@@ -22,6 +22,7 @@ export type InstancesValue = {
   tokens: Record<string, string>
   booted: boolean
   sessionBooted: boolean
+  activeVerified: boolean
   redirectPath: string | null
   addOpen: boolean
   setAddOpen: (open: boolean) => void
@@ -355,9 +356,9 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const value = useMemo<InstancesValue>(() => ({
     instances: registry.items, active, status: active.status, generation, client, token: effectiveToken,
     tokens: { ...registry.tokens, ...(boot.token ? { local: boot.token } : {}) },
-    booted: effectiveBooted, sessionBooted: booted, redirectPath: boot.redirectPath, addOpen, setAddOpen,
+    booted: effectiveBooted, sessionBooted: booted, activeVerified: remoteVerified, redirectPath: boot.redirectPath, addOpen, setAddOpen,
     switchInstance, addInstance, removeInstance, retry, ...access,
-  }), [registry.items, active, generation, client, effectiveToken, registry.tokens, boot.token, effectiveBooted, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry, booted, access])
+  }), [registry.items, active, generation, client, effectiveToken, registry.tokens, boot.token, effectiveBooted, remoteVerified, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry, booted, access])
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>
 }
 

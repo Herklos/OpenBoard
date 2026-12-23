@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "expo-router"
 import { Pressable, ScrollView, Text, View } from "react-native"
 import { CardDetailSheet } from "../board/CardDetailSheet"
+import { takePendingForActive, type PendingInstanceIntent } from "../components/route-card-query"
 import { useRouteCard } from "../components/use-route-card"
 import { Button, Card, Pill } from "../components/ui"
 import { useInstances } from "../instances/context"
@@ -36,17 +37,15 @@ export function NeedsView() {
   const [instanceFilter, setInstanceFilter] = useState("all")
   const [filter, setFilter] = useState("all")
   const boardEpochRef = useRef(0)
-  const pendingRouteRef = useRef<string | null>(null)
-  const routeGenRef = useRef(generation)
+  const pendingRouteRef = useRef<PendingInstanceIntent<string> | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   useEffect(() => { boardEpochRef.current += 1; setPicked([]); return () => { boardEpochRef.current += 1 } }, [activeInstance.id, instanceFilter])
   useEffect(() => {
-    if (routeGenRef.current === generation) return
-    routeGenRef.current = generation
-    const route = pendingRouteRef.current
+    const taken = takePendingForActive(pendingRouteRef.current, activeInstance.id)
+    if (taken.keep || !taken.value) return
     pendingRouteRef.current = null
-    if (route) router.push(route as never)
-  }, [generation, router])
+    router.push(taken.value as never)
+  }, [activeInstance.id, generation, router])
   const { cardId, openCard, openCardAfterSwitch } = useRouteCard("/needs")
 
   const chips = useMemo(() => buildInstanceChips(instances, data.merged.items), [instances, data.merged.items])
@@ -101,13 +100,13 @@ export function NeedsView() {
 
   const openEntryCard = (entry: MergedNeedEntry) => {
     if (entry.instanceId === activeInstance.id) return openCard(entry.item.id)
-    openCardAfterSwitch(entry.item.id)
+    openCardAfterSwitch(entry.item.id, entry.instanceId)
     switchInstance(entry.instanceId)
   }
 
   const openInstanceCard = (instanceId: string, id: string) => {
     if (instanceId === activeInstance.id) return openCard(id)
-    openCardAfterSwitch(id)
+    openCardAfterSwitch(id, instanceId)
     switchInstance(instanceId)
   }
 
@@ -116,7 +115,7 @@ export function NeedsView() {
       router.push(route as never)
       return
     }
-    pendingRouteRef.current = route
+    pendingRouteRef.current = { value: route, instanceId }
     switchInstance(instanceId)
   }
 
@@ -250,6 +249,7 @@ export function NeedsView() {
             view={entry.view}
             writeMode={entry.writeMode}
             busy={!!data.busyKey}
+            sourceLabel={data.multiInstance ? entry.instanceTag : undefined}
             onOpen={(id) => openInstanceCard(entry.instanceId, id)}
             onAction={(key, body) => data.runAction(entry.instanceId, key, body)}
           />
@@ -260,6 +260,7 @@ export function NeedsView() {
             items={rows.map((r) => r.item)}
             writeMode={rows[0]!.writeMode}
             busy={!!data.busyKey}
+            sourceLabel={data.multiInstance ? rows[0]!.instanceTag : undefined}
             onOpen={(id) => openInstanceCard(instId, id)}
             onRetry={(id) => { void data.retryRejected(instId, id) }}
             onDismiss={(id) => { void data.dismissRejected(instId, id) }}
