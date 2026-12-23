@@ -131,7 +131,7 @@ export default function BoardScreen() {
   const titleStyle = { color: theme.colors.ink, fontSize: theme.pageTitle.fontSize, lineHeight: `${theme.pageTitle.lineHeight}px`, fontWeight: 700, margin: 0 }
 
   return (
-    <Page width="full" scrollable={false}>
+    <Page width="full">
       <View ref={domClass("surface")} style={{ flex: 1, backgroundColor: theme.colors.bg, gap: theme.space[3] }}>
         {Platform.OS === "web" ? (
           <header {...webAttrs({ className: "page-head" })} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingLeft: padX, paddingRight: padX }}>

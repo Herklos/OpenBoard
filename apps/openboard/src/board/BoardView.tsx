@@ -290,12 +290,12 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
         ) : null}
         {loading && !data ? <SkeletonBoard columns={isPhone ? 1 : 4} cards={3} /> : null}
         {error ? <ErrorState title="Could not load board" message={error} onRetry={refresh} /> : null}
-        {!error && query.archived && data ? <ArchivedCardsStrip cards={data.archived ?? []} write={write} busyId={busyCard} onSelect={onSelect} onRestore={(id) => { setBusyCard(id); void client.postAction({ action: "unarchive_card", id }).then((res) => { if (res.status >= 400) setActionError(actionErrorMessage(res)); else refresh() }, (e: unknown) => setActionError(e instanceof Error ? e.message : "Could not restore card.")).finally(() => setBusyCard(null)) }} /> : null}
-        {!error && !loading && boardEmpty && !query.archived ? (
+        {query.archived && data ? <ArchivedCardsStrip cards={data.archived ?? []} write={write} busyId={busyCard} onSelect={onSelect} onRestore={(id) => { setBusyCard(id); void client.postAction({ action: "unarchive_card", id }).then((res) => { if (res.status >= 400) setActionError(actionErrorMessage(res)); else refresh() }, (e: unknown) => setActionError(e instanceof Error ? e.message : "Could not restore card.")).finally(() => setBusyCard(null)) }} /> : null}
+        {!loading && boardEmpty && !query.archived ? (
           <EmptyState title="No cards match these filters" body="Try clearing a filter or broadening your search." />
         ) : null}
       </View>
-      {!error && data && !isPhone && !boardEmpty ? (
+      {data && !isPhone && !boardEmpty ? (
         <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1 }} contentContainerStyle={{ ...gap3, paddingHorizontal: padX, paddingBottom: sp[4], alignItems: "flex-start" }}>
           {columns.map((column) => (
             <View
@@ -314,7 +314,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           ))}
         </ScrollView>
       ) : null}
-      {!error && data && isPhone && active && !boardEmpty ? (
+      {data && isPhone && active && !boardEmpty ? (
         <View style={{ ...gap2, flex: 1, paddingHorizontal: padX }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ ...gap2, alignItems: "center", paddingVertical: 2 }} {...{ dataSet: { colSwitch: "1" } }}>
             <View accessibilityRole="tablist" style={{ flexDirection: "row", ...gap2 }}>
