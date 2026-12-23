@@ -1,6 +1,16 @@
 @import "../styles/primitives.css";
 @import "../styles/stall.css";
 @import "../styles/fallback.css";
+@import "../styles/screens.css";
+@import "../styles/card.css";
+@import "../styles/work.css";
+@import "../styles/attachments.css";
+@import "../styles/storage.css";
+@import "../styles/rejected.css";
+@import "../styles/links.css";
+@import "../styles/suggestions.css";
+@import "../settled/questions.css";
+@import "../styles/shell.css";
 .dialog-back { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.48); backdrop-filter: blur(2px); }
 .dialog, .drawer {
   position: fixed; z-index: 41; background: var(--surface-1); color: var(--ink);
@@ -276,7 +286,7 @@ mark.ob-mark { background: var(--warn-soft); color: var(--ink); border-radius: 3
 @media (max-width: 1023px) { :root { --page-pad-x: 16px; } }
 @media (max-width: 479px) { :root { --page-pad-x: 12px; } }
 .stall, [data-testid="instance-banner"], .ob-restart { padding-inline: var(--page-pad-x) !important; }
-.surface, .ob-page-pad, .ob-page-pad > div { padding-inline: var(--page-pad-x) !important; }
+.ob-page-pad, .ob-page-pad > div { padding-inline: var(--page-pad-x) !important; }
 .agents-pill { border-radius: var(--r-pill) !important; border-color: var(--border-strong) !important; height: 36px !important; }
 .agents-pill[aria-expanded="true"] { border-color: var(--accent) !important; }
 .shell.bar[data-phone="true"] .agents-pill { height: 44px !important; }
@@ -288,3 +298,5 @@ mark.ob-mark { background: var(--warn-soft); color: var(--ink); border-radius: 3
 .bottom .ob-tabs[data-phone="true"] { flex: 4 1 0; min-width: 0; }
 .bottom .ob-tab[data-phone="true"] { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; padding: 6px 2px; font-size: 12px; }
 .bottom > .ob-tab[data-phone="true"] { flex: 1 1 0; }
+.dialog:not([data-place="sheet"]):not(:has([data-composer])) { width: min(600px, calc(100vw - 32px)); }
+.dialog[data-place="top"]:has([data-search]) { top: 80px; }

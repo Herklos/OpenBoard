@@ -185,7 +185,7 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
           <button
             type="button"
             disabled={!write}
-            onClick={() => setPicking(true)} className="ob-btn ob-btn-chip"
+            onClick={() => setPicking(true)} className="composer-add ob-btn ob-btn-chip"
           >
             {`+ Add ${parentWord}`}
           </button>

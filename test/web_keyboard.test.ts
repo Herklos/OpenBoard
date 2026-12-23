@@ -113,7 +113,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
       return { text, groups, lists, width, close: Boolean(close), above }
     })()`) as { text: string; groups: string[]; lists: number; width: number; close: boolean; above: boolean }
     assert.equal(sheet.lists, 3)
-    assert.deepEqual(sheet.groups, ["ANYWHERE", "LISTS", "DIALOGS AND DRAWERS"])
+    assert.deepEqual(sheet.groups, ["Anywhere", "Lists", "Dialogs and drawers"])
     assert.match(sheet.text, /Keyboard shortcuts/)
     assert.match(sheet.text, /New card/)
     assert.match(sheet.text, /⌘\s*K\s*or\s*\//)
