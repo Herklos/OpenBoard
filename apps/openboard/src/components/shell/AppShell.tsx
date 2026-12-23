@@ -191,11 +191,11 @@ export function AppShell({ children }: { children: ReactNode }) {
         >
           {phone ? pageTitle : "OpenBoard"}
         </button>
-        {phone ? <div className="ob-end" data-phone={phone ? "true" : undefined}>{tools}<span aria-hidden="true" className="ob-divider" /><InstanceSwitcher compact iconOnly /></div> : (
+        {phone ? <div className="ob-bar-end" data-phone={phone ? "true" : undefined}>{tools}<span aria-hidden="true" className="ob-divider" /><InstanceSwitcher compact iconOnly /></div> : (
           <>
             <InstanceSwitcher compact={compact} />
             {tabRow(false)}
-            <div className="ob-end" data-phone={phone ? "true" : undefined}>
+            <div className="ob-bar-end" data-phone={phone ? "true" : undefined}>
               {tools}
               <span aria-hidden="true" className="ob-divider" />
               <NavButton label="Home" role="link" compact={compact} active={homeOn} onPress={() => router.push("/home")} />
@@ -238,7 +238,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             onClick={() => setMore((value) => !value)}
             onKeyDown={(event) => { if (!more || event.key !== "Escape") return; event.preventDefault(); event.stopPropagation(); setMore(false) }} className="ob-tab"
             data-phone="true"
-            aria-selected={more}
           >
             <span aria-hidden="true" className="ob-tab-icon">⋯</span>
             <span>More</span>

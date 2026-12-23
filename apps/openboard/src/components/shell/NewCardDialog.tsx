@@ -125,7 +125,7 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
   }
   const field = (id: string, label: string) => web ? (
     <Field key={id} label={label}>
-      <textarea id={`composer-${id}`} value={value(id)} onChange={(event) => setValue(id, event.target.value)} disabled={!write} className="ob-field ob-area" />
+      <textarea id={`composer-${id}`} aria-label={label} value={value(id)} onChange={(event) => setValue(id, event.target.value)} disabled={!write} className="ob-field ob-area" />
     </Field>
   ) : <TextInput key={id} value={value(id)} onChangeText={(next) => setValue(id, next)} accessibilityLabel={label} editable={write} />
   const pickParent = (id: string) => { if (!write) return; setParent(id); setPicking(false); setNote("") }

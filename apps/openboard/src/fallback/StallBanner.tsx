@@ -26,11 +26,11 @@ function PlannedActs(props: {
   }
   return <>{labels.map((label) => label.startsWith("Switch model") ? (
     <span className="sw-anchor" key={label}>
-      <button id="switch-model" data-switch-trigger="" type="button" className={label === plan.primary ? "btn btn-accent" : "btn btn-secondary"} aria-haspopup="dialog" aria-expanded={open ? "true" : "false"} aria-controls="switch-model-pop" disabled={pending} onClick={() => setOpen(!open)}>Switch model ▾</button>
+      <button id="switch-model" data-switch-trigger="" type="button" className={label === plan.primary ? "btn btn-accent ob-btn ob-btn-accent" : "btn btn-secondary ob-btn ob-btn-secondary"} aria-haspopup="dialog" aria-expanded={open ? "true" : "false"} aria-controls="switch-model-pop" disabled={pending} onClick={() => setOpen(!open)}>Switch model ▾</button>
       {open && request ? <SwitchDialog client={client} request={request} onClose={onClose} onDone={onDone} /> : null}
     </span>
   ) : (
-    <button type="button" key={label} className={label === plan.primary ? "btn btn-accent" : "btn btn-ghost"} disabled={pending} onClick={() => onPress(label.startsWith("Inspect") ? "inspect_card" : "resume_role", label)}>{face(label)}</button>
+    <button type="button" key={label} className={label === plan.primary ? "btn btn-accent ob-btn ob-btn-accent" : "btn btn-ghost ob-btn ob-btn-ghost"} disabled={pending} onClick={() => onPress(label.startsWith("Inspect") ? "inspect_card" : "resume_role", label)}>{face(label)}</button>
   ))}</>
 }
 
@@ -170,7 +170,7 @@ export function StallBanner() {
         {planned && phase !== "resolved" ? <PlannedActs plan={planned} pending={phase === "pending"} onPress={press} open={switchOpen} setOpen={setSwitchOpen} request={request} onClose={closeSwitch} onDone={(text, queued) => { setSwitchOpen(false); if (queued) { setSwitched(""); setPhase("queued"); return } setSwitched(text); setPhase("resolved") }} /> : (
           <>
             {model?.primary ? <button type="button" aria-label={phase === "pending" ? pending : model.primary.aria ?? model.primary.label} disabled={phase === "pending"} onClick={() => press(model.primary!.id, model.primary!.label)} className="btn btn-accent ob-btn ob-btn-accent">{labelOf(model.primary.id, model.primary.label)}</button> : null}
-            {model?.secondary ? <button type="button" aria-label={model.secondary.aria ?? model.secondary.label} disabled={phase === "pending"} onClick={() => press(model.secondary!.id, model.secondary!.label)} className="btn btn-ghost ob-btn">{labelOf(model.secondary.id, model.secondary.label)}</button> : null}
+            {model?.secondary ? <button type="button" aria-label={model.secondary.aria ?? model.secondary.label} disabled={phase === "pending"} onClick={() => press(model.secondary!.id, model.secondary!.label)} className="btn btn-ghost ob-btn ob-btn-ghost">{labelOf(model.secondary.id, model.secondary.label)}</button> : null}
           </>
         )}
         {phase === "idle" ? (
