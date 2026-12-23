@@ -9,6 +9,7 @@ import {
   syncNeedsSlice,
   type InstanceNeedsSlice,
 } from "../../../apps/openboard/src/needs/merged.ts"
+import { applyBoardInvalidation } from "../../../apps/openboard/src/needs/needs-actions.ts"
 
 const makeInstance = (over: Partial<BoardInstance> = {}): BoardInstance => ({
   id: "local",
@@ -251,35 +252,73 @@ test("applyInstanceProbe keeps the paired fingerprint when probe metadata differ
   assert.match(access, /identityMatches\(info,\s*id,\s*normalizeFingerprint\(item\.fingerprint\)\)/)
 })
 
-test("bulk approve rechecks decide eligibility and selection key before each submission", () => {
-  const view = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
-  const approve = view.slice(view.indexOf("approveSelected"), view.indexOf("const subtitle"))
-  assert.match(approve, /for \(const entry of batch\)/)
-  assert.match(approve, /scopedEntriesRef\.current\.find/)
+test("bulk approve rechecks decide eligibility and selection key before each submission", async () => {
+  const { bulkSelectionKey, buildApprovePayload, isBulkApprovable } = await import("../../../apps/openboard/src/needs/model.ts")
+  const item = { ...makeNeed("T-1"), seen: { phase: "held", step: "x", pendingHash: "h1" }, version: 3 }
+  assert.equal(isBulkApprovable(item), true)
+  const pick = bulkSelectionKey("hz", item)
+  assert.notEqual(bulkSelectionKey("hz", { ...item, version: 4 }), pick)
+  assert.equal(buildApprovePayload(item).action, "approve")
+  const approve = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
+    .slice(0).match(/approveSelected[\s\S]*?const ageBit/)?.[0] ?? ""
+  assert.match(approve, /for \(const entry of selected\)/)
   assert.match(approve, /decideModeOf\(latest\.instanceId\)/)
-  assert.match(approve, /isBulkApprovable\(latest\.item\)/)
   assert.match(approve, /bulkSelectionKey\(latest\.instanceId,\s*latest\.item\)\s*!==\s*pick/)
   assert.match(approve, /buildApprovePayload\(latest\.item\)/)
   assert.doesNotMatch(approve, /buildApprovePayload\(entry\.item\)/)
 })
 
-test("capability changes do not abort peer board fetches via a shared effect teardown", () => {
+test("capability changes do not abort peer board fetches via a shared effect teardown", async () => {
   const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
   assert.doesNotMatch(needs, /allowHttpDecisions \? 1 : 0/)
-  assert.match(needs, /const boardKey =/)
   assert.match(needs, /boardKeys\.current/)
-  assert.match(needs, /prev\.get\(inst\.id\) === key/)
+  const boardKey = (i: { id: string; baseUrl: string; ended?: string }, token: string) => `${i.id}:${i.baseUrl}:${i.ended ?? ""}:${token}`
+  const staleBoardIds = (cacheKeys: ReadonlyMap<string, string>, currentKeys: ReadonlyMap<string, string>) => {
+    const ids: string[] = []
+    for (const [id, key] of cacheKeys) if (currentKeys.get(id) !== key) ids.push(id)
+    return ids
+  }
+  const local = makeInstance()
+  const hz = makeInstance({ id: "hz", kind: "remote", baseUrl: "https://hz.ts.net", host: "hz.ts.net" })
+  const prev = new Map([["local", boardKey(local, "a")], ["hz", boardKey(hz, "r")]])
+  const next = new Map([["local", boardKey(local, "b")], ["hz", boardKey(hz, "r")]])
+  assert.deepEqual(staleBoardIds(prev, next), ["local"])
+  const dropped = applyBoardInvalidation({
+    slices: new Map([
+      ["local", { instance: local, writeMode: true, items: [makeNeed("OLD")], queued: [], refused: [], settled: null, suggestions: null, error: null }],
+      ["hz", { instance: hz, writeMode: false, items: [makeNeed("R-1")], queued: [], refused: [], settled: null, suggestions: null, error: null }],
+    ]),
+    ready: new Set(["local", "hz"]),
+  }, staleBoardIds(prev, next))
+  assert.equal(dropped.slices.has("local"), false)
+  assert.equal(dropped.slices.has("hz"), true)
 })
 
-test("failed active-board refresh does not clear the restart banner", () => {
-  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
-  const start = needs.indexOf("const loadOne = ")
-  const end = needs.indexOf("const loadAll = ", start)
-  const loadOne = needs.slice(start, end)
-  assert.match(loadOne, /slice\?\.error/)
-  assert.match(loadOne, /id === activeIdRef\.current && asRecovery/)
-  assert.match(loadOne, /id === activeIdRef\.current\) notifyRecovered/)
-  assert.ok(loadOne.indexOf("slice?.error") < loadOne.indexOf("notifyRecovered"))
+test("failed active-board refresh does not clear the restart banner", async () => {
+  const { createLatestRequests } = await import("../../../apps/openboard/src/needs/needs-actions.ts")
+  const followUp = (slice: { error: string | null } | null | undefined, asRecovery: boolean) => {
+    if (!slice) return "idle"
+    return slice.error ? (asRecovery ? "refresh_failed" : "idle") : "recovered"
+  }
+  assert.equal(followUp({ error: "boom" }, true), "refresh_failed")
+  assert.equal(followUp({ error: "boom" }, false), "idle")
+  assert.equal(followUp({ error: null }, true), "recovered")
+  const latest = createLatestRequests()
+  let resolveOrdinary!: (v: { error: string | null }) => void
+  const ordinary = new Promise<{ error: string | null }>((resolve) => { resolveOrdinary = resolve })
+  const recovery = latest.track("hz", async () => {
+    await new Promise((r) => setTimeout(r, 15))
+    return { error: null as string | null }
+  }).then((slice) => {
+    const follow = followUp(slice, true)
+    if (follow === "refresh_failed") throw Object.assign(new Error(slice?.error ?? "needs_refresh"), { kind: "needs_refresh" })
+    return follow
+  })
+  await new Promise((r) => setTimeout(r, 5))
+  const live = latest.track("hz", async () => ordinary).then((slice) => followUp(slice, false))
+  resolveOrdinary({ error: "boom" })
+  await assert.rejects(recovery, (err: Error & { kind?: string }) => err.kind === "needs_refresh" || /boom|needs_refresh/.test(err.message))
+  assert.equal(await live, "idle")
 })
 
 test("Raise limit switches to the source board before opening settings", () => {

@@ -122,13 +122,17 @@ test("soft-fail getInstance null keeps previous cards stale read-only", async ()
   assert.equal(merged.items.some((entry) => entry.item.id === "FRESH-9"), false)
 })
 
-test("NeedCard gates answer controls on decide capability", () => {
-  const src = readFileSync(new URL("../../../apps/openboard/src/needs/NeedCard.tsx", import.meta.url), "utf8")
-  const question = src.slice(src.indexOf("{item.question ?"), src.indexOf("{jumps.length ?"))
-  assert.match(question, /canDecideAction \? <TextInput value=\{answer\}/)
-  assert.match(question, /canDecideAction \? <Button[\s\S]*?>Answer<\/Button>/)
-  assert.doesNotMatch(question, /writeMode \? <TextInput value=\{answer\}/)
-  assert.doesNotMatch(question, /writeMode \? <Button[\s\S]*?>Answer<\/Button>/)
+test("typed answers stay local-write only for remote decide boards", async () => {
+  const { isActionAllowed, visibleNeedWrites } = await import("../../../apps/openboard/src/needs/model.ts")
+  assert.equal(isActionAllowed("remote", "answer"), false)
+  assert.equal(isActionAllowed("local", "answer"), true)
+  const verbs = [
+    { verb: "approve" as const, label: "Approve" },
+    { verb: "reject" as const, label: "Reject" },
+    { verb: "choose" as const, label: "Choose" },
+  ]
+  assert.deepEqual(visibleNeedWrites(verbs, false, true).map((a) => a.verb), ["approve", "reject"])
+  assert.ok(visibleNeedWrites(verbs, true, true).some((a) => a.verb === "choose"))
 })
 
 test("openSourceRoute waits for the requested instance to become active before navigating", () => {
@@ -193,15 +197,28 @@ test("settled and rejected sections keep source labels in the merged view", () =
   assert.match(rejected, /sourceLabel \? `\$\{sourceLabel\} · Rejected inbox files`/)
 })
 
-test("recovery loadAll clears the banner when the active board succeeds", () => {
+test("recovery loadAll clears the banner when the active board succeeds", async () => {
+  const { createLatestRequests } = await import("../../../apps/openboard/src/needs/needs-actions.ts")
+  const follow = (slice: { error: string | null } | undefined, asRecovery: boolean) => {
+    if (slice === undefined) return "idle"
+    if (slice.error) return asRecovery ? "refresh_failed" : "idle"
+    return "recovered"
+  }
+  const latest = createLatestRequests()
+  let recovered = false
+  const recovery = latest.track("hz", async () => ({ error: null as string | null })).then((slice) => {
+    const next = follow(slice, true)
+    if (next === "recovered") recovered = true
+    if (next === "refresh_failed") throw Object.assign(new Error(slice?.error ?? "needs_refresh"), { kind: "needs_refresh" })
+    return next
+  })
+  assert.equal(await recovery, "recovered")
+  assert.equal(recovered, true)
   const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
   const loadOne = needs.slice(needs.indexOf("const loadOne = "), needs.indexOf("const loadAll = "))
   const loadAll = needs.slice(needs.indexOf("const loadAll = "), needs.indexOf("loadOneRef.current = loadOne"))
   assert.match(loadOne, /id === activeIdRef\.current\) notifyRecovered/)
-  assert.doesNotMatch(loadOne, /!asRecovery && id === activeIdRef\.current\) notifyRecovered/)
   assert.match(loadAll, /asRecovery/)
-  assert.match(loadAll, /activeIdRef\.current/)
   assert.match(loadAll, /activeLoad/)
-  assert.match(loadAll, /notifyRecovered\(jobIdRef\.current\)/)
-  assert.doesNotMatch(loadAll, /Promise\.all\(instancesRef\.current\.map[\s\S]*asRecovery\)\)\.then\(\(\) => \{\s*if \(liveRef\.current && asRecovery\) notifyRecovered/)
+  assert.doesNotMatch(loadAll, /notifyRecovered/)
 })

@@ -51,22 +51,10 @@ export function NeedsView() {
   const chips = useMemo(() => buildInstanceChips(instances, data.merged.items), [instances, data.merged.items])
   const activeInstFilter = chips.some((c) => c.id === instanceFilter) ? instanceFilter : "all"
   const scopedEntries = useMemo(() => filterMergedNeeds(data.merged.items, activeInstFilter), [data.merged.items, activeInstFilter])
-  const scopedSettled = useMemo(
-    () => activeInstFilter === "all" ? data.merged.settled : data.merged.settled.filter((s) => s.instanceId === activeInstFilter),
-    [data.merged.settled, activeInstFilter],
-  )
-  const scopedRefused = useMemo(
-    () => activeInstFilter === "all" ? data.merged.refused : data.merged.refused.filter((r) => r.instanceId === activeInstFilter),
-    [data.merged.refused, activeInstFilter],
-  )
-  const scopedSuggestions = useMemo(
-    () => activeInstFilter === "all" ? data.merged.suggestions : data.merged.suggestions.filter((s) => s.instanceId === activeInstFilter),
-    [data.merged.suggestions, activeInstFilter],
-  )
-  const scopedErrors = useMemo(
-    () => activeInstFilter === "all" ? data.merged.errors : data.merged.errors.filter((e) => e.instanceId === activeInstFilter),
-    [data.merged.errors, activeInstFilter],
-  )
+  const scopedSettled = useMemo(() => filterMergedNeeds(data.merged.settled, activeInstFilter), [data.merged.settled, activeInstFilter])
+  const scopedRefused = useMemo(() => filterMergedNeeds(data.merged.refused, activeInstFilter), [data.merged.refused, activeInstFilter])
+  const scopedSuggestions = useMemo(() => filterMergedNeeds(data.merged.suggestions, activeInstFilter), [data.merged.suggestions, activeInstFilter])
+  const scopedErrors = useMemo(() => filterMergedNeeds(data.merged.errors, activeInstFilter), [data.merged.errors, activeInstFilter])
 
   const settledCount = scopedSettled.reduce((sum, entry) => sum + (entry.view.rows?.length ?? 0), 0)
   const filters = buildNeedFilters(scopedEntries.map((entry) => entry.item), settledCount)
@@ -98,23 +86,14 @@ export function NeedsView() {
 
   const toggle = (key: string) => setPicked((prev) => prev.includes(key) ? prev.filter((row) => row !== key) : [...prev, key])
 
-  const openEntryCard = (entry: MergedNeedEntry) => {
-    if (entry.instanceId === activeInstance.id) return openCard(entry.item.id)
-    openCardAfterSwitch(entry.item.id, entry.instanceId)
-    switchInstance(entry.instanceId)
-  }
-
   const openInstanceCard = (instanceId: string, id: string) => {
     if (instanceId === activeInstance.id) return openCard(id)
     openCardAfterSwitch(id, instanceId)
     switchInstance(instanceId)
   }
-
+  const openEntryCard = (entry: MergedNeedEntry) => openInstanceCard(entry.instanceId, entry.item.id)
   const openSourceRoute = (instanceId: string, route: string) => {
-    if (instanceId === activeInstance.id) {
-      router.push(route as never)
-      return
-    }
+    if (instanceId === activeInstance.id) { router.push(route as never); return }
     pendingRouteRef.current = { value: route, instanceId }
     switchInstance(instanceId)
   }
@@ -122,30 +101,37 @@ export function NeedsView() {
   const approveSelected = async () => {
     if (data.actionsLocked()) return { failed: [] as string[] }
     const epoch = boardEpochRef.current
-    const batch = selected
     const failed: string[] = []
-    for (const entry of batch) {
+    for (const entry of selected) {
       if (boardEpochRef.current !== epoch) break
       const pick = bulkSelectionKey(entry.instanceId, entry.item)
       const latest = scopedEntriesRef.current.find((row) => row.key === entry.key)
-      if (!latest || !data.decideModeOf(latest.instanceId) || !isBulkApprovable(latest.item)) {
+      if (!latest || !data.decideModeOf(latest.instanceId) || !isBulkApprovable(latest.item)
+        || bulkSelectionKey(latest.instanceId, latest.item) !== pick
+        || !(await data.runAction(latest.instanceId, needActionKey("approve", latest.item.id), buildApprovePayload(latest.item)))) {
         failed.push(pick)
-        continue
       }
-      if (bulkSelectionKey(latest.instanceId, latest.item) !== pick) {
-        failed.push(pick)
-        continue
-      }
-      const ok = await data.runAction(latest.instanceId, needActionKey("approve", latest.item.id), buildApprovePayload(latest.item))
-      if (!ok) failed.push(pick)
     }
     if (boardEpochRef.current === epoch) setPicked(failed)
     return { failed }
   }
-
+  const ageBit = oldest !== null ? ` · oldest ${formatAge(oldest)}` : ""
   const subtitle = data.multiInstance && activeInstFilter === "all" && includedInstanceCount > 1
-    ? `${count} waiting across ${includedInstanceCount} instances · newest first${oldest !== null ? ` · oldest ${formatAge(oldest)}` : ""}`
-    : `${count} waiting${oldest !== null ? ` · oldest ${formatAge(oldest)}` : ""}`
+    ? `${count} waiting across ${includedInstanceCount} instances · newest first${ageBit}`
+    : `${count} waiting${ageBit}`
+  const row = (entry: MergedNeedEntry, showInstance: boolean) => (
+    <NeedRow
+      key={entry.key}
+      entry={entry}
+      data={data}
+      showInstance={showInstance}
+      isActiveInstance={entry.instanceId === activeInstance.id}
+      picked={picked.includes(bulkSelectionKey(entry.instanceId, entry.item))}
+      onPick={toggle}
+      onOpen={openEntryCard}
+      onNavigate={(route) => openSourceRoute(entry.instanceId, route)}
+    />
+  )
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
@@ -195,19 +181,7 @@ export function NeedsView() {
         ) : null}
         {showNeeds && data.multiInstance ? (
           <View style={{ gap: theme.space[2] }}>
-            {visible.map((entry) => (
-              <NeedRow
-                key={entry.key}
-                entry={entry}
-                data={data}
-                showInstance
-                isActiveInstance={entry.instanceId === activeInstance.id}
-                picked={picked.includes(bulkSelectionKey(entry.instanceId, entry.item))}
-                onPick={toggle}
-                onOpen={openEntryCard}
-                onNavigate={(route) => openSourceRoute(entry.instanceId, route)}
-              />
-            ))}
+            {visible.map((entry) => row(entry, true))}
           </View>
         ) : null}
         {showNeeds && !data.multiInstance ? SECTIONS.map((section) => {
@@ -216,19 +190,7 @@ export function NeedsView() {
           return (
             <View key={section} style={{ gap: theme.space[2] }}>
               <Text style={{ ...ink, fontWeight: "700" }}>{sectionLabel(section)} {rows.length}</Text>
-              {rows.map((entry) => (
-                <NeedRow
-                  key={entry.key}
-                  entry={entry}
-                  data={data}
-                  showInstance={false}
-                  isActiveInstance={entry.instanceId === activeInstance.id}
-                  picked={picked.includes(bulkSelectionKey(entry.instanceId, entry.item))}
-                  onPick={toggle}
-                  onOpen={openEntryCard}
-                  onNavigate={(route) => openSourceRoute(entry.instanceId, route)}
-                />
-              ))}
+              {rows.map((entry) => row(entry, false))}
             </View>
           )
         }) : null}

@@ -6,6 +6,12 @@ import { createProbeClient, type BoardInstance, type InstanceMeta } from "./stor
 
 type Commit = (updater: (cur: InstanceRegistry) => InstanceRegistry, persist?: Parameters<typeof saveRegistry>[3]) => InstanceRegistry
 
+const revokeSelf = (baseUrl: string, token: string) =>
+  createProbeClient(baseUrl, token).postRevokeSelf().catch(() => undefined)
+
+const verifyId = (baseUrl: string, id: string, fingerprint?: string) =>
+  verifyRemoteIdentity(baseUrl, id, normalizeFingerprint(fingerprint)).catch(() => false)
+
 export async function pairRemoteInstance(
   registryRef: MutableRefObject<InstanceRegistry>,
   commitRegistry: Commit,
@@ -21,20 +27,20 @@ export async function pairRemoteInstance(
   if (existing) {
     const oldFp = normalizeFingerprint(existing.fingerprint), newFp = normalizeFingerprint(meta.fingerprint)
     if (oldFp && newFp && oldFp !== newFp) {
-      try { await createProbeClient(meta.baseUrl, token).postRevokeSelf() } catch { /* best-effort */ }
+      await revokeSelf(meta.baseUrl, token)
       return { ok: false, error: "Board fingerprint does not match the saved instance." }
     }
   }
   try { commitRegistry((prev) => addRemoteInstance(prev, meta, token), { upsertId: meta.id, strictTokens: true }) }
   catch {
-    try { await createProbeClient(meta.baseUrl, token).postRevokeSelf() } catch { /* best-effort */ }
+    await revokeSelf(meta.baseUrl, token)
     return { ok: false, error: "Could not securely store device credential." }
   }
   let warning: string | undefined
   if (existing && oldToken && oldToken !== token && !force) {
-    const oldOk = await verifyRemoteIdentity(existing.baseUrl, existing.id, normalizeFingerprint(existing.fingerprint)).catch(() => false)
-    if (!oldOk) warning = "Paired new device, but could not verify the previous endpoint to revoke the old credential."
-    else {
+    if (!(await verifyId(existing.baseUrl, existing.id, existing.fingerprint))) {
+      warning = "Paired new device, but could not verify the previous endpoint to revoke the old credential."
+    } else {
       try { await createProbeClient(existing.baseUrl, oldToken).postRevokeSelf() }
       catch (err) { if (!isEndedError(err)) warning = "Paired new device, but could not revoke the previous device credential on the server." }
     }
@@ -61,8 +67,9 @@ export async function forgetRemoteInstance(
     if (!tok) {
       return { ok: false, error: "No active session credential for this board. Confirm local-only removal to forget it here.", failedToken: "" }
     }
-    const idOk = await verifyRemoteIdentity(target.baseUrl, target.id, normalizeFingerprint(target.fingerprint)).catch(() => false)
-    if (!idOk) return { ok: false, error: "Could not verify board identity before revoking device. Confirm local-only removal to forget it here.", failedToken: tok }
+    if (!(await verifyId(target.baseUrl, target.id, target.fingerprint))) {
+      return { ok: false, error: "Could not verify board identity before revoking device. Confirm local-only removal to forget it here.", failedToken: tok }
+    }
     try { await createProbeClient(target.baseUrl, tok).postRevokeSelf() }
     catch (error) { if (!isEndedError(error)) return { ok: false, error: "Could not revoke device on server. Retry or remove locally.", failedToken: tok } }
   }

@@ -5,7 +5,7 @@ import { setRailStorage } from "../team/rail-pref"
 import { isNative, platformStorage, tokenStorage } from "./kv-storage"
 import { normalizeFingerprint } from "./pairing"
 import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
-import { clearIdentityCache, invalidateActiveConnection } from "./identity-cache"
+import { clearIdentityCache, IDENTITY_TTL_MS, invalidateActiveConnection } from "./identity-cache"
 import { forgetRemoteInstance, pairRemoteInstance } from "./instance-actions"
 import { useInstanceAccess, type InstanceAccess } from "./use-instance-access"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
@@ -209,6 +209,16 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       if (!live) return
       updateInstance(targetId, { status, ...(misses !== undefined ? { misses } : {}), ...(error ? { error } : { error: undefined }) })
     }
+    const dropVerify = (status: InstanceStatus, error: string, opts: { authFail?: boolean; abort?: boolean; idFail?: boolean; note?: boolean } = {}) => {
+      if (opts.idFail) identityOk = false
+      verified = false
+      if (opts.authFail) authFailed = true
+      clearRetry()
+      if (opts.note !== false) noteRecoveryToken("")
+      setVerifiedConnKey((k) => k === probeKey ? null : k)
+      if (opts.abort) ctrl.abort()
+      apply(status, error)
+    }
     const recordFailure = (error: unknown) => {
       if (!live) return
       const errStatus = error instanceof ApiError ? (error.status ?? 0) : 0
@@ -221,7 +231,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           apply(mapStatusFromError(error), errMsg, localMisses)
           scheduleRetry(nextTryMs({ ...active, misses: localMisses }) ?? 2000)
         } else {
-          apply(mapStatusFromError(error), errMsg)
+          apply(mapped, errMsg)
         }
         return
       }
@@ -261,7 +271,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       if (!live || authFailed || ctrl.signal.aborted) return
       if (targetKind === "remote") {
         if (!identityMatches(info, targetId, expectedFp)) {
-          verified = false; authFailed = true; clearRetry(); ctrl.abort(); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
+          dropVerify("unreachable", "Instance identity mismatch", { authFail: true, abort: true, note: false })
+          return
         }
         verified = true
         noteRecoveryToken(activeToken)
@@ -294,13 +305,15 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           if (!identityOk || Date.now() >= nextIdentityAfter) {
             try {
               if (!(await verifyRemoteIdentity(active.baseUrl, targetId, expectedFp, ctrl.signal))) {
-                identityOk = false; verified = false; authFailed = true; clearRetry(); ctrl.abort(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
+                dropVerify("unreachable", "Instance identity mismatch", { authFail: true, abort: true, idFail: true })
+                return
               }
-              identityOk = true; nextIdentityAfter = Date.now() + 60_000
+              identityOk = true; nextIdentityAfter = Date.now() + IDENTITY_TTL_MS
             } catch (idErr) {
-              if (identityOk && idErr instanceof ApiError && idErr.status === 429) nextIdentityAfter = Date.now() + 60_000
+              if (identityOk && idErr instanceof ApiError && idErr.status === 429) nextIdentityAfter = Date.now() + IDENTITY_TTL_MS
               else if (isMissingEndpointError(idErr)) {
-                identityOk = false; verified = false; clearRetry(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("version_mismatch", "Board needs an update to connect"); return
+                dropVerify("version_mismatch", "Board needs an update to connect", { idFail: true })
+                return
               } else {
                 if (!(idErr instanceof ApiError && idErr.kind === "aborted")) {
                   identityOk = false; verified = false; noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k)
@@ -315,7 +328,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
               selfAccess = st.access
             } catch (stErr) {
               if (isMissingEndpointError(stErr)) {
-                verified = false; clearRetry(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("version_mismatch", "Board needs an update to connect"); return
+                dropVerify("version_mismatch", "Board needs an update to connect")
+                return
               }
               throw stErr
             }

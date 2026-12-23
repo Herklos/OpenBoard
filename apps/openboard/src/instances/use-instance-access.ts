@@ -1,10 +1,9 @@
 import { useCallback, useMemo, type MutableRefObject } from "react"
 import { ApiError, type ApiClient, type InstanceInfo } from "@openboard/api"
-import { clearIdentityCache, invalidateActiveConnection, readIdentityCache, writeIdentityCache } from "./identity-cache"
+import { clearIdentityCache, readIdentityCache, refuseUnverifiedActiveClient, writeIdentityCache } from "./identity-cache"
 import { normalizeFingerprint } from "./pairing"
 import { applyInstanceProbe, applyRemoteFailure, identityMatches, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
 import { saveRegistry, type InstanceRegistry } from "./registry"
-import { refuseUnverifiedActiveClient } from "./identity-cache"
 import { createLocalClient, createRemoteClient, mapStatusFromError, stateOf, type BoardInstance } from "./store"
 
 export type InstanceAccess = {
@@ -130,5 +129,3 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
 
   return useMemo(() => ({ clientFor, reportInstanceOk, reportInstanceError }), [clientFor, reportInstanceOk, reportInstanceError])
 }
-
-export { invalidateActiveConnection, clearIdentityCache }

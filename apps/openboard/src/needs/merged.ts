@@ -97,18 +97,20 @@ const READ_ONLY_COPY: Record<ReadOnlyReason, string> = {
   local_read_only: "Read-only. Actions are unavailable.",
 }
 
+const STATUS_READ_ONLY: Partial<Record<InstanceStatus, ReadOnlyReason>> = {
+  read_only_http: "http_read_only",
+  read_only_scope: "scope",
+  reconnecting: "reconnecting",
+  unreachable: "unreachable",
+  version_mismatch: "version_mismatch",
+  connecting: "connecting",
+}
+
 export const mergedNeedKey = (instanceId: string, itemId: string): string => `${instanceId}:${itemId}`
 
 export function resolveReadOnlyReason(instance: BoardInstance, writeMode: boolean): ReadOnlyReason | null {
-  switch (instance.status) {
-    case "read_only_http": return "http_read_only"
-    case "read_only_scope": return "scope"
-    case "reconnecting": return "reconnecting"
-    case "unreachable": return "unreachable"
-    case "version_mismatch": return "version_mismatch"
-    case "connecting": return "connecting"
-    default: break
-  }
+  const fromStatus = STATUS_READ_ONLY[instance.status]
+  if (fromStatus) return fromStatus
   if (instance.kind === "remote") {
     if (instance.scope === "read" || instance.serverCanDecide === false) return "scope"
     if (!instance.https && !instance.allowHttpDecisions) return "http_read_only"
@@ -117,9 +119,10 @@ export function resolveReadOnlyReason(instance: BoardInstance, writeMode: boolea
   return null
 }
 
-export function describeReadOnlyReason(reason: ReadOnlyReason): string {
-  return READ_ONLY_COPY[reason]
-}
+export const describeReadOnlyReason = (reason: ReadOnlyReason): string => READ_ONLY_COPY[reason]
+
+export const isWarnReadOnly = (reason: ReadOnlyReason | null | undefined): boolean =>
+  reason === "reconnecting" || reason === "unreachable" || reason === "version_mismatch"
 
 function excludedNotice(instance: BoardInstance): ExcludedInstanceNotice {
   const status = instance.status === "expired" ? "expired" : "revoked"
@@ -158,59 +161,41 @@ export function mergeInstanceNeeds(slices: InstanceNeedsSlice[]): MergedNeedsRes
     for (const row of slice.queued) {
       if (row.targetId && !queuedByTarget.has(row.targetId)) queuedByTarget.set(row.targetId, row)
     }
+    const base = { instanceId: instance.id, instanceName: instance.name, instanceTag: instance.tag, writeMode }
     for (let itemIdx = 0; itemIdx < slice.items.length; itemIdx += 1) {
       const item = slice.items[itemIdx]!
       sortable.push({
         sliceIdx,
         itemIdx,
         entry: {
+          ...base,
           key: mergedNeedKey(instance.id, item.id),
-          instanceId: instance.id,
-          instanceName: instance.name,
-          instanceTag: instance.tag,
           instanceStatus: instance.status,
           item,
-          writeMode,
           decideMode,
           readOnlyReason,
           queued: queuedByTarget.get(item.id) ?? null,
         },
       })
     }
-    for (const row of slice.refused) {
-      refused.push({ instanceId: instance.id, instanceName: instance.name, instanceTag: instance.tag, writeMode, item: row })
-    }
-    if (slice.settled && (slice.settled.rows?.length ?? 0) > 0) {
-      settled.push({ instanceId: instance.id, instanceName: instance.name, instanceTag: instance.tag, writeMode, view: slice.settled })
-    }
+    for (const row of slice.refused) refused.push({ ...base, item: row })
+    if (slice.settled && (slice.settled.rows?.length ?? 0) > 0) settled.push({ ...base, view: slice.settled })
     if (slice.suggestions && (slice.suggestions.count ?? 0) > 0) {
       suggestions.push({ instanceId: instance.id, instanceName: instance.name, instanceTag: instance.tag, view: slice.suggestions })
     }
-    if (slice.error) {
-      errors.push({ instanceId: instance.id, instanceName: instance.name, message: slice.error })
-    }
+    if (slice.error) errors.push({ instanceId: instance.id, instanceName: instance.name, message: slice.error })
   }
 
+  const sinceOf = (item: NeedItem) => typeof item.sinceUtc === "string" ? item.sinceUtc : ""
+  const ageOf = (item: NeedItem) => typeof item.ageSeconds === "number" ? item.ageSeconds : Number.POSITIVE_INFINITY
   sortable.sort((a, b) => {
-    const aSince = typeof a.entry.item.sinceUtc === "string" ? a.entry.item.sinceUtc : ""
-    const bSince = typeof b.entry.item.sinceUtc === "string" ? b.entry.item.sinceUtc : ""
-    if (aSince && bSince && aSince !== bSince) return bSince.localeCompare(aSince)
-    if (aSince !== bSince) return aSince ? -1 : 1
-    const aAge = typeof a.entry.item.ageSeconds === "number" ? a.entry.item.ageSeconds : Number.POSITIVE_INFINITY
-    const bAge = typeof b.entry.item.ageSeconds === "number" ? b.entry.item.ageSeconds : Number.POSITIVE_INFINITY
-    if (aAge !== bAge) return aAge - bAge
-    if (a.sliceIdx !== b.sliceIdx) return a.sliceIdx - b.sliceIdx
-    return a.itemIdx - b.itemIdx
+    const as = sinceOf(a.entry.item), bs = sinceOf(b.entry.item)
+    if (as !== bs) return as && bs ? bs.localeCompare(as) : as ? -1 : 1
+    const aa = ageOf(a.entry.item), ba = ageOf(b.entry.item)
+    return aa !== ba ? aa - ba : a.sliceIdx - b.sliceIdx || a.itemIdx - b.itemIdx
   })
 
-  return {
-    items: sortable.map((row) => row.entry),
-    excluded,
-    refused,
-    settled,
-    suggestions,
-    errors,
-  }
+  return { items: sortable.map((row) => row.entry), excluded, refused, settled, suggestions, errors }
 }
 
 export function buildInstanceChips(instances: BoardInstance[], mergedItems: MergedNeedEntry[]): InstanceFilterChip[] {
@@ -221,22 +206,18 @@ export function buildInstanceChips(instances: BoardInstance[], mergedItems: Merg
   return [
     { id: "all", label: "All", tag: "", count: mergedItems.length },
     ...included.map((instance) => ({
-      id: instance.id,
-      label: instance.name,
-      tag: instance.tag,
-      status: instance.status,
-      count: counts.get(instance.id) ?? 0,
+      id: instance.id, label: instance.name, tag: instance.tag, status: instance.status, count: counts.get(instance.id) ?? 0,
     })),
   ]
 }
 
-export function filterMergedNeeds(items: MergedNeedEntry[], instanceFilter: string): MergedNeedEntry[] {
+export function filterMergedNeeds<T extends { instanceId: string }>(items: T[], instanceFilter: string): T[] {
   if (!instanceFilter || instanceFilter === "all") return items
   return items.filter((entry) => entry.instanceId === instanceFilter)
 }
 
 export function syncNeedsSlice(instance: BoardInstance, existing?: InstanceNeedsSlice | null): InstanceNeedsSlice {
-  if (!existing) return { instance, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error: null }
+  if (!existing) return emptySlice(instance)
   if (!existing.error || !showsData(instance.status) || !canDecide(instance.status) || existing.instance.status === instance.status) {
     return { ...existing, instance }
   }
@@ -272,8 +253,9 @@ export type FetchMergedNeedsOptions = {
 const DISCONNECTED = "Instance is not connected."
 const NEEDS_UPDATE = "Board needs an update to connect"
 const IDENTITY_MISMATCH = "Instance identity mismatch"
+const abortErr = (kind = "aborted") => Object.assign(new Error(kind), { kind })
 
-function emptySlice(instance: BoardInstance, error: string | null = null): InstanceNeedsSlice {
+export function emptySlice(instance: BoardInstance, error: string | null = null): InstanceNeedsSlice {
   return { instance, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error }
 }
 
@@ -288,7 +270,7 @@ function withBoardTimeout<T>(ms: number, parent: AbortSignal | undefined, run: (
     parent?.removeEventListener("abort", onParent)
   }).catch((reason: unknown) => {
     if (parent?.aborted) throw reason
-    if (aborted(reason) || local.signal.aborted) throw Object.assign(new Error("timeout"), { kind: "timeout" })
+    if (aborted(reason) || local.signal.aborted) throw abortErr("timeout")
     throw reason
   })
 }
@@ -321,7 +303,7 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
               if (reason instanceof ApiError && reason.retryable) throw reason
               info = null
             }
-            if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
+            if (boardSignal.aborted) throw abortErr()
             if (!identityMatches(info, instance.id, normalizeFingerprint(instance.fingerprint))) {
               if (info) {
                 onInstanceOk?.(instance.id, info, requestToken)
@@ -348,7 +330,7 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
           }
           throw reason
         }
-        if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
+        if (boardSignal.aborted) throw abortErr()
         if (staleCred()) return previousSlices?.get(instance.id) ?? emptySlice(instance)
         onInstanceOk?.(instance.id, info, requestToken)
         const view = extractNeedsView(snapshot)
@@ -364,7 +346,7 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         }
       }))
     } catch (reason: unknown) {
-      if (aborted(reason) || signal?.aborted) throw aborted(reason) ? reason : Object.assign(new Error("aborted"), { kind: "aborted" })
+      if (aborted(reason) || signal?.aborted) throw aborted(reason) ? reason : abortErr()
       if (staleCred()) return publish(previousSlices?.get(instance.id) ?? emptySlice(instance))
       onInstanceError?.(instance.id, reason, requestToken)
       const mapped = mapStatusFromError(reason)

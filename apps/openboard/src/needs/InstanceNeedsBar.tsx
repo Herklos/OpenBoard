@@ -3,7 +3,7 @@ import { Button, Card, Pill } from "../components/ui"
 import type { BoardInstance } from "../instances/store"
 import { computeHitSlop, ensureTouchTargetSize } from "../native/touch-target"
 import { useTheme } from "../theme"
-import { describeReadOnlyReason, resolveReadOnlyReason, type ExcludedInstanceNotice, type InstanceFilterChip } from "./merged"
+import { describeReadOnlyReason, isWarnReadOnly, resolveReadOnlyReason, type ExcludedInstanceNotice, type InstanceFilterChip } from "./merged"
 
 export function InstanceNeedsBar({
   chips,
@@ -55,19 +55,9 @@ export function InstanceNeedsBar({
         </View>
       ) : null}
       {selectedInstance && selectedReason ? (
-        <View
-          testID="instance-readonly-banner"
-          role="status"
-          style={{
-            paddingHorizontal: sp[3],
-            paddingVertical: sp[2],
-            borderRadius: theme.radius.control,
-            borderWidth: 1,
-            borderColor: c.border,
-            backgroundColor: c.surface2,
-          }}
-        >
-          <Text style={{ color: selectedReason === "reconnecting" || selectedReason === "unreachable" || selectedReason === "version_mismatch" ? c.warn : c.ink2, fontSize: ty.meta.fontSize }}>
+        <View testID="instance-readonly-banner" role="status"
+          style={{ paddingHorizontal: sp[3], paddingVertical: sp[2], borderRadius: theme.radius.control, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface2 }}>
+          <Text style={{ color: isWarnReadOnly(selectedReason) ? c.warn : c.ink2, fontSize: ty.meta.fontSize }}>
             {selectedInstance.name}: {describeReadOnlyReason(selectedReason)}
           </Text>
         </View>

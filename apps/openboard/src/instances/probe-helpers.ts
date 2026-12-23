@@ -4,13 +4,10 @@ import { createProbeClient, onFailure, stateOf, type BoardInstance, type Instanc
 import type { InstanceRegistry } from "./registry.ts"
 
 export function isAuthStop(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return false
-  return error.kind === "expired" || error.kind === "revoked"
+  return error instanceof ApiError && (error.kind === "expired" || error.kind === "revoked")
 }
 
-export function isEndedError(error: unknown): boolean {
-  return error instanceof ApiError && (error.kind === "revoked" || error.kind === "expired")
-}
+export const isEndedError = isAuthStop
 
 export function isMissingEndpointError(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 404 || error.status === 405 || error.status === 501)

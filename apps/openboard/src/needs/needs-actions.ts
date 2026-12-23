@@ -34,8 +34,8 @@ export function createLatestRequests() {
     track<T>(id: string, work: () => Promise<T>): Promise<T> {
       const run = work()
       const wrapped: Promise<T> = run.then(
-        async (v): Promise<T> => { const c = latest.get(id); return c && c !== wrapped ? await c as T : v },
-        async (e: unknown): Promise<T> => { const c = latest.get(id); if (!c || c === wrapped) throw e; return await c as T },
+        (v) => { const c = latest.get(id); return (c && c !== wrapped ? c : v) as T },
+        (e: unknown) => { const c = latest.get(id); if (!c || c === wrapped) throw e; return c as T },
       )
       latest.set(id, wrapped)
       return wrapped
@@ -54,6 +54,9 @@ export function applyBoardInvalidation(cache: SliceCache, dropIds: readonly stri
   return { slices, ready }
 }
 
+const newClickId = () =>
+  globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
+
 export type NeedsActionClient = Pick<ApiClient, "postAction" | "postSettingsPause" | "getSettings" | "putSettings" | "retryRejected" | "dismissRejected" | "cancelQueued">
 
 export type NeedsActionHost = {
@@ -62,6 +65,7 @@ export type NeedsActionHost = {
   setActionError: (message: string | null) => void
   resolveClient: (instanceId: string) => Promise<{ client: NeedsActionClient; token: string } | null>
   tokenOf: (instanceId: string) => string
+  canAct: (instanceId: string, action: string) => boolean
   isStillCurrent: (instanceId: string, epoch: number, token: string) => boolean
   refreshAfter: (instanceId: string) => Promise<unknown>
   refreshShellMeta: () => void
@@ -78,8 +82,7 @@ async function runWork(host: NeedsActionHost, instanceId: string, expectedToken:
       const action = result as { status: number; sentence?: string; outcome: string; code?: string }
       const failed = actionErrorMessage(action)
       if (failed) {
-        const kind = action.code === "expired" || action.outcome === "expired" ? "expired"
-          : action.code === "revoked" || action.outcome === "revoked" ? "revoked" : null
+        const kind = (["expired", "revoked"] as const).find((k) => action.code === k || action.outcome === k)
         if (action.status === 401 && kind) host.reportInstanceError(instanceId, new ApiError(kind, false, failed, 401), expectedToken)
         if (host.epochRef.current !== epoch) return false
         host.setActionError(failed)
@@ -106,6 +109,7 @@ async function withGuard(
   host: NeedsActionHost,
   instanceId: string,
   key: string,
+  action: string,
   execute: (client: NeedsActionClient, token: string) => Promise<boolean>,
 ): Promise<boolean> {
   const composite = mergedNeedKey(instanceId, key)
@@ -121,7 +125,7 @@ async function withGuard(
         return host.resolveClient(instanceId)
       },
       isCurrent: () => host.isStillCurrent(instanceId, epoch, tokenAtStart),
-      execute: ({ client, token }) => execute(client, token),
+      execute: async ({ client, token }) => host.canAct(instanceId, action) ? execute(client, token) : false,
     })
   } finally {
     host.setBusyKey((current) => current === composite ? null : current)
@@ -135,7 +139,8 @@ export function runNeedsAction(
   payload: Record<string, unknown>,
   channel?: "pause",
 ): Promise<boolean> {
-  return withGuard(host, instanceId, key, async (client, token) => {
+  const action = channel === "pause" ? "resume" : typeof payload.action === "string" ? payload.action : ""
+  return withGuard(host, instanceId, key, action, async (client, token) => {
     if (channel === "pause") {
       return runWork(host, instanceId, token, async () => {
         const pause = await client.postSettingsPause({ paused: false })
@@ -146,7 +151,6 @@ export function runNeedsAction(
         return pause
       })
     }
-    const action = typeof payload.action === "string" ? payload.action : ""
     const idempotent = action === "approve" || action === "reject" || action === "choose"
     const clickKey = mergedNeedKey(instanceId, key)
     return runWork(host, instanceId, token, async () => {
@@ -154,7 +158,7 @@ export function runNeedsAction(
       let body = payload
       if (idempotent) {
         const given = typeof payload.clickId === "string" && payload.clickId ? payload.clickId : ""
-        const clickId = given || host.clickIds.get(clickKey) || crypto.randomUUID()
+        const clickId = given || host.clickIds.get(clickKey) || newClickId()
         host.clickIds.set(clickKey, clickId)
         if (!given) body = { ...payload, clickId }
       }
@@ -176,5 +180,5 @@ export function runNeedsInboxAction(
   key: string,
   work: (client: NeedsActionClient) => Promise<unknown>,
 ): Promise<boolean> {
-  return withGuard(host, instanceId, key, (client, token) => runWork(host, instanceId, token, () => work(client)))
+  return withGuard(host, instanceId, key, key.split(":")[0] || "retry", (client, token) => runWork(host, instanceId, token, () => work(client)))
 }
