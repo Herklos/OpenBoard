@@ -53,7 +53,7 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
 
           {data.error && !keepContent ? (
             <ErrorState message={data.error} onRetry={data.refresh} />
-          ) : data.loading && !keepContent ? (
+          ) : data.loading && !keepContent && screen !== "context" ? (
             <SkeletonCard lines={4} />
           ) : (
             <>

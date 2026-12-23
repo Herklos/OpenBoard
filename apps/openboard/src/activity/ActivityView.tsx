@@ -151,7 +151,8 @@ export function ActivityView() {
               onChange={(range) => setQuery((prev) => ({ ...prev, range }))}
               options={ACTIVITY_RANGES.map((r) => ({ value: r.id, label: r.label }))}
             />
-            <View style={{ flex: 1, minWidth: 0, maxWidth: isPhone ? undefined : 340 }}>
+            <View ref={(node) => domClass("search")((node as unknown as HTMLElement | null)?.querySelector("input"))}
+              style={{ flex: 1, minWidth: 0, maxWidth: isPhone ? undefined : 340 }}>
               <Input
                 value={text}
                 onChangeText={setText}

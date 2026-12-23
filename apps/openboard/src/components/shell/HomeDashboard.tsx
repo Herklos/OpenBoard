@@ -122,7 +122,7 @@ export function HomeDashboard() {
           ) : (
             <>
               {shownError ? <ErrorState message={shownError} onRetry={() => { void loadRef.current?.() }} /> : null}
-              <section><Card onPress={() => r.push("/stats")} accessibilityLabel="Today stats">
+              <section><Card onPress={() => r.push("/stats")}>
                 <View style={{ gap: g[3] }}>
                   <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
                     <Text accessibilityRole="header" aria-level={2} style={secTitle}>Today</Text>

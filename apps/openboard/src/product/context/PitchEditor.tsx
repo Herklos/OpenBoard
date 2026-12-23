@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import type { ContextPayload } from "@openboard/api"
 import { waitForAction } from "../../board/card-model"
 import { Button, Icon, Pill, SegmentedControl, SkeletonCard } from "../../components/ui"
+import { domClass } from "../../web-attrs"
 import { useTheme } from "../../theme"
 import { useInstances } from "../../instances/context"
 import { STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
@@ -167,7 +168,7 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
       setError(reason instanceof Error ? reason.message : FAIL)
     }
   }
-  const footer = error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: context?.updatedAt ?? null, now }) : "")
+  const footer = error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: context?.updatedAt ?? null, now }) : "Loading…")
   const c = theme.colors, g = theme.space
   const readLine = (id: DraftId) => (
     <div style={{ display: "grid", gap: 4 }}>
@@ -182,21 +183,12 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
     writeMode ? <PitchField id={id} value={fields[id]} multiline={multiline} disabled={!loaded} onChange={set(id)} /> : readLine(id)
   const scan = scanAction
 
-  if (!loaded) {
-    return (
-      <div className="card context-form" style={{ padding: g[4], borderRadius: theme.radius.card, border: `1px solid ${c.border}`, background: c.surface1, display: "grid", gap: g[3] }}>
-        <h2 id="context-title" style={{ margin: 0, fontSize: theme.typography.card.fontSize, fontWeight: 600, color: c.ink }}>Product context</h2>
-        <SkeletonCard lines={4} />
-      </div>
-    )
-  }
-
   return (
     <div className="card context-form" style={{ padding: g[4], borderRadius: theme.radius.card, border: `1px solid ${c.border}`, background: c.surface1, display: "grid", gap: g[4] }}>
       <header className="card-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: g[2], flexWrap: "wrap" }}>
         <h2 id="context-title" style={{ margin: 0, fontSize: theme.typography.card.fontSize, fontWeight: 600, color: c.ink }}>Product context</h2>
         {writeMode && scan ? (
-          <div className="card-actions">
+          <div className="card-actions" ref={(node) => domClass("btn btn-secondary btn-sm")(node?.querySelector("button, [role=button]"))}>
             <Button variant="secondary" size="sm" accessibilityLabel={scan.label} disabled={!loaded || scan.disabled} onPress={scan.onStart}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name={scan.icon} /><span>{scan.label}</span></span>
             </Button>
@@ -204,6 +196,7 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
         ) : null}
         <ScanStatus id="context-scan-status" text={scan?.status?.text} tone={scan?.status?.tone} onCancel={scan?.showCancel ? scan.onCancel : undefined} />
       </header>
+      {!loaded ? <SkeletonCard lines={4} /> : null}
       {edit("pitch")}
       <div className="field" style={{ display: "grid", gap: g[1] }}>
         <span style={{ fontSize: theme.typography.meta.fontSize, fontWeight: 600, color: c.ink2 }}>Stage</span>
