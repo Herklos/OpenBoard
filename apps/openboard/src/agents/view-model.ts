@@ -35,10 +35,6 @@ export function runnerEventRows(lines: RunnerEventLine[]): EventRow[] {
   return lines.map((line, i) => ({ key: `${i}:${line.t ?? ""}`, time: clock(line.t), verb: "", target: line.text }))
 }
 
-export function showIdleCard(focused: boolean, filteredCount: number): boolean {
-  return !focused && filteredCount > 0
-}
-
 export function agentsViewState(data: { loading: boolean; error: string | null; agents: unknown[] }): AgentsViewState {
   if (data.agents.length) return "ready"
   if (data.error) return "error"

@@ -12,7 +12,7 @@ import { agentStateLabel, formatAgentElapsed, formatFallbackLink, formatLeaseVie
 import { useInstances } from "../instances/context"
 import { useAgentsData } from "./use-agents-data"
 import { EventRows } from "./EventRows"
-import { agentEventRows, agentMetaParts, agentsViewState, agentTitle, runnerEventRows, showIdleCard, showLease } from "./view-model"
+import { agentEventRows, agentMetaParts, agentsViewState, agentTitle, runnerEventRows, showLease } from "./view-model"
 
 const param = (v: string | string[] | undefined) => Array.isArray(v) ? v[0] ?? "" : v ?? ""
 
@@ -60,7 +60,7 @@ export function AgentsView() {
   const metrics = [
     ["Running", summary.runningCount, summary.runningRoles.join(" · ") || "none"],
     ["Waiting for you", summary.waitingCount, summary.waitingRoles.join(" · ") || "none"],
-    ["Failed today", summary.failedToday ?? 0, summary.failureNote],
+    ["Failed today", summary.failedToday ?? "n/a", summary.failureNote],
     ["Runner", summary.runnerOn ? "On" : "Off", summary.capText],
   ] as const
   const sectionTitle = { ...ink, fontWeight: "700" as const, marginBottom: theme.space[2] }
@@ -96,9 +96,9 @@ export function AgentsView() {
               </View>
               {focused && !filteredAgents.length ? <EmptyState title={`No ${focusAgent} agent`} body="This role is not configured on this board." action={<Button size="sm" variant="secondary" onPress={() => router.setParams({ agent: "" })}>Show all agents</Button>} /> : null}
               {active.map((agent) => <AgentCard key={agent.role} seed={data.avatarSeed} agent={agent} now={now} count={data.fallbacks ? data.fallbacks[agent.role] ?? 0 : null} until={resolveOverrideUntil(data.overrides, agent.role)} onActivity={() => go(agent.role)} onFallback={() => router.push({ pathname: "/settings", params: { focus: "fallbacks", role: agent.role } })} onCard={() => agent.card?.id && openCard(agent.card.id)} onLog={() => agent.session ? openSession(agent.session) : go(agent.role)} />)}
-              {showIdleCard(focused, filteredAgents.length) && idle.length ? (
+              {idle.length ? (
                 <Card>
-                  <Text style={sectionTitle}>Not running</Text>
+                  {focused ? null : <Text style={sectionTitle}>Not running</Text>}
                   {idle.map((agent, i) => {
                     const until = resolveOverrideUntil(data.overrides, agent.role)
                     const ago = agent.lastEventAt ? formatAgentElapsed(Math.max(0, now - Date.parse(agent.lastEventAt))) : ""
@@ -164,7 +164,7 @@ function AgentCard(props: { seed: string; agent: LiveAgent; now: number; count: 
         <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: theme.space[2] }}>
           <Button size="sm" variant="secondary" onPress={props.onLog}>View log</Button>
           {agent.card?.id ? <Button size="sm" variant="secondary" onPress={props.onCard}>Open card</Button> : null}
-          <Pressable accessibilityRole="link" accessibilityLabel={`Open ${agent.role} activity`} onPress={props.onActivity} style={{ paddingHorizontal: theme.space[1] }}>
+          <Pressable accessibilityRole="link" accessibilityLabel={`Open ${agent.role} activity`} onPress={props.onActivity} style={{ paddingHorizontal: theme.space[1], paddingVertical: theme.space[2], minHeight: 32, justifyContent: "center" }}>
             <Text style={{ color: c.accent, fontSize: theme.typography.meta.fontSize }}>Open activity</Text>
           </Pressable>
           {count !== null ? <View style={{ marginLeft: "auto" }}><FallbackLink role={agent.role} count={count} color={c.accent} onNative={props.onFallback} /></View> : null}
