@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.13.0 - 2026-12-23
+
+### Added
+- A new web app is served at `/`: Needs me, Board, Roadmap, card detail, Activity, Agents, Settings, Product, Context and Stats run in the Expo app, with shared UI primitives, theme tokens and a responsive shell. The previous web UI stays at `/legacy` for one release window.
+- Remote access: `openboard pair` and `Settings > Devices` pair a phone or another computer with an 8-character code, an `openboard://pair` link and a QR code that shows the instance fingerprint. Paired devices use a `read` or `decide` token. `decide` can approve, reject and answer only, and over plain HTTP only when `remote.allow_http_decisions` is on. `remote.hosts` allows named hosts, CORS is limited to the origins of paired devices, and a revoked or unused-for-30-days token is refused. `GET /api/instance` returns the instance identity and fingerprint.
+- Multi-instance app shell: an instance switcher, Add instance with pairing link or host plus code and fingerprint confirmation, a persistent Agents sidebar with deterministic SVG avatars (`avatar_seed` in `.board/config.yaml`) and a runner Pause and Resume, with Needs me and Board as the only main tabs.
+- Merged Needs me across paired instances, with filter chips and a reason when an item can only be read from a remote instance.
+- Planner-first question routing: agent questions go to the planner first, which can answer or escalate to you. Needs me shows the route (builder, planner, you), an inline Answer form and a Settled without you section with trust stats, Fine and Overrule (optionally sending the card back to Ready). `openboard answer <id> "<text>" [--question <ref>]` answers a question; `routing.questions` (`owner` or `planner_first`) and `routing.timeout_minutes` are in `.board/config.yaml` and Settings.
+- Provider fallback: Switch model on the stall banner (until the reset time, or as the role's new default) and a Fallback models card in Settings.
+- Claude-style agent session logs with secret redaction, and a lazily loaded log drawer.
+- Archive, restore and permanently delete for cards, tasks, specs, epics, milestones and workspace files, with confirmation, reference cleanup and protected-file guards.
+- Native app: pairing screen with QR scan, secure token storage, bottom sheets, safe areas, 44 px touch targets, haptics and notification polling tiers.
+- `openboard up` reuses the same port and token for a repo across restarts; they are stored outside the repo.
+
+### Changed
+- `routing.questions` defaults to `planner_first`. Set it to `owner` in Settings or `.board/config.yaml` to keep every question on you.
+- `/x/<route>` and `/next` redirect to `/<route>` and `/`.
+- The Orchestrator drawer and sidebar are redesigned. A failed, unavailable or silent turn now settles with an error and Retry instead of staying on Writing a reply, Cancel stops a hung turn, and Activity names the refused-inbox reason.
+
+### Fixed
+- Linux sandboxed shells no longer fail with `spawn E2BIG` when many board state directories exist.
+- The board no longer loses its cards on a transient fetch failure, and several Needs me and headless-Chrome browser tests no longer flake.
+- The gate no longer hangs when the web server shuts down or Chrome's page target is not ready.
+
+### Migration
+- Question routing is planner-first by default. Set `routing.questions: owner` to keep the previous behaviour.
+- Bookmarks to `/x/...` keep working through the redirect; the legacy UI is at `/legacy` and is planned to go after this release window.
+
+### Known limitations
+- Not verified on a real phone or with a screen reader; the web app was checked in headless Chrome.
+- Not yet dogfooded end to end on a live board; fixes will follow in 0.13.x.
+
 ## 0.12.6 - 2026-12-18
 
 ### Added
