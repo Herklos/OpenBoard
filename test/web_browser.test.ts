@@ -328,3 +328,40 @@ test("an agent card opens filtered activity and its timeline link opens the draw
   }
 })
 
+test("styles ready waits until finite animations and transitions finish", { skip: chromeBrowserSkip(findChrome(), process.env) }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: "about:blank" })
+    assert.equal(await page.until(`document.body`), true)
+    await page.read(`(() => {
+      const style = document.createElement("style")
+      style.textContent = "@keyframes fade { from { opacity: 0 } to { opacity: 1 } } #fade { animation: fade 500ms linear forwards } #spin { animation: fade 500ms linear infinite }"
+      document.head.append(style)
+      const fade = document.createElement("p")
+      fade.id = "fade"
+      fade.textContent = "fade"
+      const spin = document.createElement("p")
+      spin.id = "spin"
+      spin.textContent = "spin"
+      document.body.append(fade, spin)
+      fade.style.transition = "color 400ms linear"
+      fade.style.color = "rgb(0, 0, 0)"
+      return true
+    })()`)
+    assert.equal(await page.until(`document.getAnimations().some((anim) => anim.playState === "running" && anim.effect && anim.effect.getTiming && anim.effect.getTiming().iterations !== Infinity)`), true)
+    const started = Date.now()
+    await page.read(stylesReadySource)
+    const elapsed = Date.now() - started
+    const state = await page.read(`(() => {
+      const finite = document.getAnimations().filter((anim) => !(anim.effect && anim.effect.getTiming && anim.effect.getTiming().iterations === Infinity))
+      return { finiteRunning: finite.some((anim) => anim.playState === "running"), infinite: document.getAnimations().some((anim) => anim.playState === "running") }
+    })()`) as { finiteRunning: boolean; infinite: boolean }
+    assert.equal(state.finiteRunning, false)
+    assert.equal(state.infinite, true)
+    assert.ok(elapsed >= 300 && elapsed < 1500, `elapsed ${elapsed}`)
+  } finally {
+    await page.close()
+  }
+})

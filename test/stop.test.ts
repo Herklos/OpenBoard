@@ -230,3 +230,55 @@ test("doctor --fix points at openboard stop when a holder is live, and ignores a
   await run(["doctor", "--fix"], b.dir, (s) => lines.push(s), (s) => lines.push(s))
   assert.doesNotMatch(lines.join("\n"), /server_running/)
 })
+
+test("stop --force does not deliver a signal after the holder pid is reused", async (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const script = join(dir, "race.mts")
+  writeFileSync(script, `
+    import { spawn } from "node:child_process";
+    import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+    import { join } from "node:path";
+    import { processStart } from ${JSON.stringify(fileURLToPath(new URL("../src/lock.ts", import.meta.url)))};
+    import { stopBoard } from ${JSON.stringify(fileURLToPath(new URL("../src/stop.ts", import.meta.url)))};
+    const board = join(${JSON.stringify(dir)}, "board");
+    const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", detached: true });
+    holder.unref();
+    if (!holder.pid) process.exit(2);
+    const start = processStart(holder.pid);
+    if (!start) process.exit(3);
+    mkdirSync(join(board, "log"), { recursive: true });
+    writeFileSync(join(board, "log", ".lock"), JSON.stringify({ pid: holder.pid, start, id: "holder" }));
+    let probes = 0;
+    const orig = process.kill;
+    process.kill = ((pid, sig) => {
+      if (pid === holder.pid && sig === 0) {
+        probes++;
+        if (probes >= 3) {
+          try { orig.call(process, pid, "SIGKILL"); } catch { /* already gone */ }
+          const deadline = Date.now() + 2000;
+          while (Date.now() < deadline) {
+            try { readFileSync("/proc/" + pid + "/stat"); } catch { break; }
+          }
+        }
+      }
+      if (pid === holder.pid && (sig === "SIGTERM" || sig === "SIGKILL")) {
+        console.log("SIGNALLED");
+        return true;
+      }
+      return orig.call(process, pid, sig);
+    });
+    const code = await stopBoard(board, true, () => {}, (s) => console.error(s));
+    console.log("code", code, "probes", probes);
+    try { orig.call(process, holder.pid, "SIGKILL"); } catch { /* gone */ }
+  `)
+  const runRace = spawn(process.execPath, ["--experimental-strip-types", script], { stdio: ["ignore", "pipe", "pipe"] })
+  let out = ""
+  runRace.stdout?.setEncoding("utf8")
+  runRace.stderr?.setEncoding("utf8")
+  runRace.stdout?.on("data", (c) => { out += c })
+  runRace.stderr?.on("data", (c) => { out += c })
+  const exit = await new Promise<number | null>((resolve) => runRace.once("exit", resolve))
+  assert.equal(exit, 0, out)
+  assert.doesNotMatch(out, /SIGNALLED/)
+})

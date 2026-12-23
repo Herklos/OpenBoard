@@ -420,7 +420,6 @@ test("save keeps the context version in step with the server", { skip: chromeBro
         const res = await orig(input, init)
         const url = typeof input === "string" ? input : input.url
         if (url.includes("/api/action") && init && init.body) window.__saves.push({ body: JSON.parse(String(init.body)), status: res.status })
-        else if (url.includes("/api/context")) res.clone().json().then((body) => { window.__seen = body.version })
         return res
       }
       return true
@@ -432,8 +431,7 @@ test("save keeps the context version in step with the server", { skip: chromeBro
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
     assert.equal(await waitFor(async () => contextVersion(boardDir).version === 1, { timeout: 10_000, interval: 50 }), true)
-    assert.equal(await waitFor(async () => (await page.read(`window.__seen`)) === 1, { timeout: 10_000, interval: 50 }), true)
-    await page.read(`new Promise((resolve) => setTimeout(() => resolve(true), 150))`)
+    assert.equal(await waitFor(async () => (await page.read(`!document.querySelector("[data-save-receipt] svg")`)) === true, { timeout: 10_000, interval: 50 }), true)
     assert.equal(await waitFor(async () => (await page.read(`document.querySelector('[aria-label="Save"]').disabled`)) === false, { timeout: 10_000, interval: 50 }), true)
     await type("#pitch", "Second pitch")
     await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)

@@ -35,7 +35,7 @@ const DRAWER = `(() => {
   }
 })()`
 
-test("board and task lists open the styled card drawer", async (t) => {
+test("board cards open the styled card drawer", async (t) => {
   const chrome = findChrome()
   if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
   if (!chrome || !existsSync(chrome)) { t.skip("no Chrome"); return }
