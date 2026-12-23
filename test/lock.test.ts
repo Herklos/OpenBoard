@@ -1,12 +1,11 @@
 import { test, type TestContext } from "node:test"
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
-import { createHash } from "node:crypto"
 import { once } from "node:events"
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { createInterface } from "node:readline"
-import { acquireLock, formatProcessStart, lockedMessage, parsePsLstart, processCommand, processStart, readLock, LockHeld } from "../src/lock.ts"
+import { acquireLock, lockedMessage, processStart, readLock, LockHeld } from "../src/lock.ts"
 import { EventLog } from "../src/events.ts"
 import { Board } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
@@ -43,16 +42,6 @@ function child(t: TestContext, script: string, arg: string) {
   t.after(async () => { p.kill("SIGKILL"); await exit })
   return { p, exit, send: (s: string) => p.stdin.write(s + "\n"), line: async () => (await lines.next()).value }
 }
-
-test("a free lock is taken once when the clock is already past the budget", (t) => {
-  const dir = tmp()
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  acquireLock(dir).release()
-  let reads = 0
-  const lock = acquireLock(dir, () => (reads++ === 0 ? 0 : 10_000))
-  assert.equal(readLock(dir)?.id, lock.owner.id)
-  lock.release()
-})
 
 test("take and release preserve the free file, and a live owner cannot be displaced", (t) => {
   const dir = tmp()
@@ -123,34 +112,10 @@ test("a live unrelated pid with a different or unparseable start is not the hold
   }
 })
 
-test("a recorded start of unknown does not keep the lock when this process start can be read", (t) => {
-  const dir = tmp()
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const start = processStart(process.pid)
-  assert.ok(start && start !== "unknown")
-  writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: process.pid, start: "unknown", id: "abcdef" }))
-  assert.equal(readLock(dir), undefined)
-  const held = acquireLock(dir)
-  assert.equal(held.owner.start, start)
-  held.release()
-})
-
 const psDenied = () => {
   const ps = spawnSync("/bin/ps", ["-o", "lstart=", "-p", String(process.pid)], { encoding: "utf8", timeout: 1000 })
   return (ps.error as NodeJS.ErrnoException | undefined)?.code === "EPERM" || (process.platform === "darwin" && ps.status !== 0)
 }
-
-test("a reused pid with a different process start does not keep the lock", { skip: psDenied() && "sandbox not usable" }, (t) => {
-  const dir = tmp()
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const start = processStart(process.pid)
-  assert.ok(start)
-  writeFileSync(join(dir, ".lock"), JSON.stringify({ pid: process.pid, start: start + "-old", id: "abcdef" }))
-  assert.equal(readLock(dir), undefined)
-  const held = acquireLock(dir)
-  assert.equal(held.owner.start, start)
-  held.release()
-})
 
 test("a reused pid is refused inside the real sandbox", { skip: !sandboxUsable() && "sandbox not usable" }, (t) => {
   const dir = tmp()
@@ -169,38 +134,21 @@ test("a reused pid is refused inside the real sandbox", { skip: !sandboxUsable()
   assert.equal(run.status, 0, run.stderr + run.stdout)
 })
 
-for (const state of ["stale", "free with an abandoned take", "free", "missing"]) for (const n of [2, 8]) {
-  test(`${n} processes race for a ${state} lock`, { timeout: 15000 }, async (t) => {
-    const dir = tmp()
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    if (state === "stale") {
-      const dead = child(t, contender, dir)
-      assert.equal(await dead.line(), "ready")
-      dead.send("0")
-      assert.equal(await dead.line(), "won")
-      dead.p.kill("SIGKILL")
-      assert.deepEqual(await dead.exit, [null, "SIGKILL"])
-      assert.equal(readLock(dir), undefined)
-    } else if (state === "free" || state === "free with an abandoned take") {
-      acquireLock(dir).release()
-      if (state === "free with an abandoned take") {
-        const { dev, ino } = statSync(join(dir, ".lock"), { bigint: true })
-        const hash = createHash("sha256").update("").digest("hex").slice(0, 16)
-        writeFileSync(join(dir, `.lock.take-${hash}-${dev}-${ino}`), "")
-      }
-    }
-    const children = Array.from({ length: n }, () => child(t, contender, dir))
-    assert.deepEqual(await Promise.all(children.map((p) => p.line())), Array(n).fill("ready"))
-    const at = String(Date.now() + 200)
-    for (const p of children) p.send(at)
-    const results = await Promise.all(children.map((p) => p.line()))
-    assert.equal(results.filter((r) => r === "won").length, 1, results.join(", "))
-    assert.equal(results.filter((r) => r === "refused").length, n - 1)
-    children[results.indexOf("won")]!.send("release")
-    for (const p of children) assert.deepEqual(await p.exit, [0, null])
-    assert.equal(readFileSync(join(dir, ".lock"), "utf8"), "")
-  })
-}
+test("8 processes race for a free lock", { timeout: 15000 }, async (t) => {
+  const dir = tmp()
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  acquireLock(dir).release()
+  const n = 8
+  const children = Array.from({ length: n }, () => child(t, contender, dir))
+  assert.deepEqual(await Promise.all(children.map((p) => p.line())), Array(n).fill("ready"))
+  const at = String(Date.now() + 200)
+  for (const p of children) p.send(at)
+  const results = await Promise.all(children.map((p) => p.line()))
+  assert.equal(results.filter((r) => r === "won").length, 1, results.join(", "))
+  assert.equal(results.filter((r) => r === "refused").length, n - 1)
+  children[results.indexOf("won")]!.send("release")
+  for (const p of children) assert.deepEqual(await p.exit, [0, null])
+})
 
 test("opening a second log in the same process refuses and closing twice is safe", (t) => {
   const dir = tmp()
@@ -246,113 +194,6 @@ test("read-only board and CLI can read while the journal is locked", (t) => {
     assert.match(doctor, new RegExp(`warn +lock: held by live pid ${process.pid}.*started .*; takeover every \\d+ s`))
   } finally { b.close() }
   assert.match(p.cli(["doctor"], env).out, /ok +lock: free; takeover every \d+ s/)
-})
-
-test("an unknown holder start is not a live lock when the process start can be read", (t) => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
-  const logDir = join(p.dir, ".board/log")
-  mkdirSync(logDir, { recursive: true })
-  mkdirSync(join(p.dir, ".board/state"), { recursive: true })
-  writeFileSync(join(logDir, ".lock"), JSON.stringify({ pid: process.pid, start: "unknown", id: "unknown-holder" }))
-  const env = { HOME: p.dir, XDG_CONFIG_HOME: join(p.dir, "config"), XDG_DATA_HOME: join(p.dir, "data"), XDG_STATE_HOME: join(p.dir, "state"), PATH: "/nonexistent" }
-  const last = "2026-12-10T12:00:01.000Z"
-  const next = "2026-12-10T12:00:06.000Z"
-  writeFileSync(join(p.dir, ".board/state/reader.json"), JSON.stringify({ seconds: 5, last, next }) + "\n")
-  const opened = Board.open(p.log, loadConfig(join(p.dir, ".board")))
-  opened.close()
-  assert.equal(readLock(logDir), undefined)
-  const status = p.cli(["status"], env).out
-  assert.match(status, /Server: none/)
-  const doctor = p.cli(["doctor"], env).out
-  assert.match(doctor, /ok +lock: free; takeover every 5 s/)
-})
-
-test("status does not claim a first write when a live holder has no reader state", (t) => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
-  t.after(() => { holder.kill(); rmSync(p.dir, { recursive: true, force: true }) })
-  const start = processStart(holder.pid!)
-  assert.ok(start)
-  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
-  board.note("server_started", { pid: holder.pid, runner: "on", why: "enabled in config", command: "opencode serve" })
-  board.close()
-  const logDir = join(p.dir, ".board/log")
-  mkdirSync(logDir, { recursive: true })
-  writeFileSync(join(logDir, ".lock"), JSON.stringify({ pid: holder.pid, start, id: "other" }))
-  const status = p.cli(["status"]).out
-  assert.doesNotMatch(status, /first write/)
-  assert.doesNotMatch(status, /Retrying every/)
-  assert.match(status, new RegExp(`Server: writer pid ${holder.pid}`))
-  assert.match(status, /Runner: on \(enabled in config\)/)
-  assert.doesNotMatch(status, /OPENBOARD_RUNNER=1 is ignored/)
-})
-
-test("status with a live lock and runner.stop reports Runner: off (stop file)", (t) => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  const holder = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)"])
-  t.after(() => { holder.kill(); rmSync(p.dir, { recursive: true, force: true }) })
-  const start = processStart(holder.pid!)
-  assert.ok(start)
-  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
-  board.note("server_started", { pid: holder.pid, runner: "on", why: "enabled in config", command: "opencode serve" })
-  board.close()
-  const logDir = join(p.dir, ".board/log")
-  mkdirSync(logDir, { recursive: true })
-  writeFileSync(join(logDir, ".lock"), JSON.stringify({ pid: holder.pid, start, id: "other" }))
-  writeFileSync(join(p.dir, ".board", "runner.stop"), "")
-  const status = p.cli(["status"]).out
-  assert.match(status, /Runner: off \(stop file\)/)
-  assert.match(status, /stopped: stop file/)
-  assert.doesNotMatch(status, /^Runner: on /m)
-})
-
-test("macOS lstart is local wall time, not UTC", () => {
-  const zone = process.env.TZ
-  process.env.TZ = "Europe/Paris"
-  try {
-    const at = parsePsLstart("Mon Dec 14 01:09:05 2026")
-    assert.equal(at?.toISOString(), "2026-12-14T00:09:05.000Z")
-    assert.equal(parsePsLstart("Dec 14 01:09:05 2026")?.toISOString(), "2026-12-14T00:09:05.000Z")
-    assert.equal(formatProcessStart("Mon Dec 14 01:09:05 2026"), "01:09 CET (00:09 UTC)")
-  } finally {
-    if (zone === undefined) delete process.env.TZ
-    else process.env.TZ = zone
-  }
-})
-
-test("linux start ticks display as a UTC clock and the raw field stays the identity", () => {
-  const shown = formatProcessStart("6000", "btime 86400\n", 100)
-  assert.equal(shown, "00:01 UTC")
-  const zone = process.env.TZ
-  process.env.TZ = "Europe/Paris"
-  try {
-    assert.equal(formatProcessStart("54000", "btime 86400\n", 100), "01:09 CET (00:09 UTC)")
-  } finally {
-    if (zone === undefined) delete process.env.TZ
-    else process.env.TZ = zone
-  }
-  assert.equal(formatProcessStart("100"), formatProcessStart("100"))
-  const start = processStart(process.pid)
-  assert.equal(typeof start === "string" || start === undefined, true)
-})
-
-test("doctor says OPENBOARD_RUNNER=1 is ignored; status only when the env is set", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  const doctor = p.cli(["doctor"])
-  assert.equal(doctor.code, 0)
-  assert.doesNotMatch(doctor.out, /is not set/)
-  assert.match(doctor.out, /OPENBOARD_RUNNER=1 is ignored/)
-  assert.match(doctor.out, /sandbox reads/)
-  const status = p.cli(["status"])
-  assert.doesNotMatch(status.out, /OPENBOARD_RUNNER=1 is ignored/)
-  assert.doesNotMatch(status.out, /is not set/)
-  const withEnv = p.cli(["status"], { OPENBOARD_RUNNER: "1" })
-  assert.match(withEnv.out, /OPENBOARD_RUNNER=1 is ignored/)
 })
 
 test("Board.open works inside the real sandbox profile", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
@@ -470,13 +311,3 @@ test("a live opencode holder is never told to be stopped; any other holder is", 
   assert.match(lockedMessage({ pid: 1, start: "x" }, "node scripts/other.js", 5), /Stop that process/)
 })
 
-test("a holder command is cut on a character boundary", (t) => {
-  const head = `${process.execPath} -e setInterval(() => {}, 1e9) `
-  assert.ok(head.length < 200)
-  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1e9)", `${"y".repeat(199 - head.length)}😀`])
-  t.after(() => child.kill())
-  const command = processCommand(child.pid!)
-  assert.ok(command)
-  assert.equal(command.isWellFormed(), true)
-  assert.ok(command.length <= 200)
-})

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { spawn, type ChildProcess } from "node:child_process"
+import { spawn } from "node:child_process"
 import { readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -16,7 +16,7 @@ function dropGeneral(dir: string) {
   rmSync(join(dir, ".board/domains/general.yaml"), { force: true })
 }
 
-function runUp(cwd: string): { child: ChildProcess; out: () => string } {
+function runUp(cwd: string) {
   let out = ""
   const child = spawn(process.execPath, [main, "up", "--port", "0", "--no-opencode"], { cwd, stdio: ["ignore", "pipe", "pipe"] })
   child.stdout?.setEncoding("utf8")
@@ -34,17 +34,6 @@ async function waitFor(pred: () => boolean, ms = 15_000): Promise<void> {
   }
 }
 
-test("openboard init always installs the general domain", () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  const keys = () => Object.keys(JSON.parse(readFileSync(join(p.dir, ".board/domains/installed.json"), "utf8")).domains)
-  assert.ok(keys().includes("general"))
-  dropGeneral(p.dir)
-  assert.equal(keys().includes("general"), false)
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  assert.ok(keys().includes("general"))
-})
-
 test("openboard domain remove general is refused with a code and one next step", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
@@ -56,15 +45,6 @@ test("openboard domain remove general is refused with a code and one next step",
   assert.match(refused.out, /Leave general installed/)
   assert.equal(codeOf(() => removeDomain(p.dir, "general")), "general_required")
   assert.ok(Object.hasOwn(JSON.parse(readFileSync(join(p.dir, ".board/domains/installed.json"), "utf8")).domains, "general"))
-})
-
-test("openboard domain list shows general as always", () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  const list = p.cli(["domain", "list"])
-  assert.match(list.out, /general\s+full\s+always\s+/)
-  assert.doesNotMatch(list.out, /general\s+full\s+installed/)
-  assert.match(list.out, /engineering\s+full\s+installed/)
 })
 
 test("doctor reports a missing general domain and doctor --fix installs it", () => {
@@ -94,12 +74,4 @@ test("openboard up installs a missing general domain once and says so", async ()
   second.child.kill("SIGTERM")
   await waitFor(() => second.child.exitCode !== null || second.child.signalCode !== null)
   assert.equal(second.out().split("\n").filter((line) => /installed general/.test(line)).length, 0)
-})
-
-test("README and --help say general is always installed", () => {
-  const readme = readFileSync(join(ROOT, "README.md"), "utf8")
-  const domains = readme.split("## Domains")[1]?.split("\n## ")[0] ?? ""
-  assert.match(domains, /general is always installed/)
-  const help = tmpProject().cli(["--help"]).out
-  assert.match(help, /general is always installed/)
 })

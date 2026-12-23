@@ -5,7 +5,7 @@ import { formatReset } from "../src/web/app/stall/time.ts"
 
 const live = { connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0 }
 
-test("agent pill states come from the status inputs", () => {
+test("agent pill, limit time and agents popover follow status inputs", () => {
   const running = agentPill({ ...live, running: 2 })
   assert.equal(running.kind, "running")
   assert.equal(running.label, "2 running")
@@ -44,15 +44,11 @@ test("agent pill states come from the status inputs", () => {
   const still = agentPill({ ...live, running: 2, failures: 1 })
   assert.equal(still.kind, "running")
   assert.match(agentPill({ ...live, journalLive: false }).label, /No board server/)
-})
 
-test("limit time is taken from the pause sentence, else midnight for a usage stop", () => {
   assert.equal(limitBack("Paused: openai quota reached. Wait until 14:00, or switch.", false), "14:00")
   assert.equal(limitBack(undefined, true), formatReset(undefined))
   assert.equal(limitBack(undefined, false), undefined)
-})
 
-test("agents popover lists live sessions, All agents and Pause all", () => {
   const pop = agentsPopover({
     running: [
       { role: "builder", card: "K-3", title: "pnpm overrides", elapsed: "12 min" },

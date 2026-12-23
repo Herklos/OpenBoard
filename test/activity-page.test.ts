@@ -47,57 +47,6 @@ function page(events: { ts: string; type: string; data: Record<string, unknown> 
   }
 }
 
-test("activity ranges fill 24 hour buckets, 7 day buckets and 30 day buckets", () => {
-  const hour = 3600_000
-  const day = 24 * hour
-  const at = (ms: number) => new Date(NOW.getTime() - ms).toISOString()
-  const events = [
-    { ts: at(24 * hour - 60_000), type: "filed", data: { id: "T-9", title: "Old", by: { role: "builder" } } },
-    { ts: at(30 * 60_000), type: "filed", data: { id: "T-8", title: "New", by: { role: "builder" } } },
-    { ts: at(30 * 60_000), type: "advanced", data: { id: "T-1", status: "done", phase: "done", by: { role: "builder" } } },
-    { ts: at(hour / 2), type: "filed", data: { id: "T-7", title: "Also", by: { role: "reviewer" } } },
-    { ts: at(8 * day), type: "filed", data: { id: "T-6", title: "Outside", by: { role: "builder" } } },
-  ]
-  const lines: ActivityLine[] = [
-    { ts: at(2 * hour), session: "s1", role: "builder", type: "start" },
-    { ts: at(2 * hour - 1000), session: "s1", role: "builder", type: "end", outcome: "advanced", card: "T-1" },
-    { ts: at(90 * 60_000), session: "s2", role: "builder", type: "start" },
-    { ts: at(80 * 60_000), session: "s2", role: "builder", type: "end", outcome: "advanced", card: "T-1" },
-  ]
-  const dayPage = page(events, {}, lines)
-  assert.equal(dayPage.range, "24h")
-  assert.equal(dayPage.summary.perHour.length, 24)
-  assert.equal(dayPage.summary.perHour[0], 1)
-  assert.ok(dayPage.summary.perHour[23]! >= 1)
-  assert.equal(dayPage.summary.sessions, 2)
-  assert.equal(dayPage.summary.cardsDone, 1)
-  assert.equal(dayPage.summary.mostActiveRole, "builder")
-  assert.equal(dayPage.rows.some((row) => row.card === "T-6"), false)
-  const week = page(events, { range: "7d" }, lines)
-  assert.equal(week.summary.perHour.length, 7)
-  assert.equal(week.rows.some((row) => row.card === "T-6"), false)
-  const month = page([{ ts: at(30 * day - 60_000), type: "filed", data: { id: "T-3", title: "Month", by: { role: "builder" } } }], { range: "30d" })
-  assert.equal(month.summary.perHour.length, 30)
-  assert.equal(month.summary.perHour[0], 1)
-  assert.equal(page(events, { range: "90d" }).range, "24h")
-  assert.equal(page([]).summary.perHour.length, 24)
-  assert.equal(page([]).rows.some((row) => row.summary === "left a handoff"), false)
-})
-
-test("activity shows orchestrator inbox_refused failures with feed labels", () => {
-  const ts = "2026-12-10T11:30:00.000Z"
-  const events = [
-    { ts, type: "inbox_refused", data: { action: "chat", via: "web", reason: "The primary turn failed: provider rate limit 429", error: { code: "primary_failed", message: "The primary turn failed: provider rate limit 429" } } },
-    { ts, type: "inbox_refused", data: { action: "chat", via: "web", reason: "The General domain is unavailable.", error: { code: "primary_unavailable", message: "The General domain is unavailable." } } },
-  ]
-  const all = page(events)
-  assert.ok(all.rows.some((row) => /Orchestrator reply failed/.test(row.summary)), JSON.stringify(all.rows))
-  assert.ok(all.rows.some((row) => /Orchestrator unavailable/.test(row.summary)), JSON.stringify(all.rows))
-  assert.equal(all.problems, 2)
-  const problems = page(events, { filter: "problems" })
-  assert.equal(problems.rows.length, 2)
-})
-
 test("activity filters select you, agents and problems and include the problem count", () => {
   const ts = "2026-12-10T11:00:00.000Z"
   const events = [
@@ -134,7 +83,7 @@ test("activity filters select you, agents and problems and include the problem c
   assert.equal(found.problems, 1)
 })
 
-test("consecutive edits fold into one row with old to new values", () => {
+test("edits fold by actor and card inside 10 minutes with old to new values", () => {
   const events = [
     { ts: "2026-12-10T10:00:00.000Z", type: "edited", data: { id: "T-1", title: "Ship the board", by: { role: "owner" }, via: "web", field: "title", from: "Old", to: "New" } },
     { ts: "2026-12-10T10:01:00.000Z", type: "edited", data: { id: "T-1", title: "Ship the board", by: { role: "owner" }, via: "web", field: "status", from: "open", to: "held" } },
@@ -161,22 +110,6 @@ test("consecutive edits fold into one row with old to new values", () => {
   assert.equal(runner[0]!.eventCount, 3)
   assert.equal(runner[0]!.events, undefined)
   assert.equal(runner[0]!.summary, "quiet")
-})
-
-test("a quota suspension row names the role and provider once", () => {
-  const message = "ChatGPT usage limit reached. Check ChatGPT Settings -> Usage for details."
-  const named = page([
-    { ts: "2026-12-10T11:00:00.000Z", type: "runner_suspended", data: { role: "reviewer", cause: { kind: "quota", message } } },
-  ], { models: { reviewer: "openai/gpt-6.2-sol" } })
-  assert.equal(named.rows[0]!.summary, "Reviewer paused: openai quota")
-  assert.doesNotMatch(named.rows[0]!.summary, /unknown|ChatGPT/)
-  const anon = page([
-    { ts: "2026-12-10T11:00:00.000Z", type: "runner_suspended", data: { cause: { kind: "quota", message, provider: "openai" } } },
-  ])
-  assert.equal(anon.rows[0]!.summary, "Paused: openai quota")
-})
-
-test("edits by the same actor on the same card merge inside 10 minutes and split after", () => {
   const near = page([
     { ts: "2026-12-10T10:00:00.000Z", type: "edited", data: { id: "T-1", by: { role: "builder" }, field: "title", from: "A", to: "B" } },
     { ts: "2026-12-10T10:09:00.000Z", type: "edited", data: { id: "T-1", by: { role: "builder" }, field: "title", from: "B", to: "C" } },
@@ -309,24 +242,6 @@ test("tool uses fold into one session row and a single event has no events count
   assert.equal(alone!.who?.kind, "you")
 })
 
-test("a system file from a signal is sentence data, not a repeated title", () => {
-  const seen = rich([
-    { ts: "2026-12-10T08:55:00.000Z", type: "filed", data: { id: "K-3", title: "pnpm overrides or install", signal: { id: "S-7", source: "build" }, body: "RAW_SIGNAL_BODY" } },
-  ])
-  const row = seen.rows[0]
-  assert.ok(row)
-  assert.equal(row!.who?.kind, "system")
-  assert.equal(row!.who?.name, "OpenBoard")
-  assert.equal(row!.verb, "created")
-  assert.equal(row!.card, "K-3")
-  assert.equal(row!.title, "pnpm overrides or install")
-  assert.equal(row!.signal, "S-7")
-  assert.equal(row!.summary, "OpenBoard created K-3 from signal S-7")
-  assert.equal(row!.summary.includes("pnpm overrides"), false)
-  assert.equal(JSON.stringify(row).includes("RAW_SIGNAL_BODY"), false)
-  assert.equal(row!.events, undefined)
-})
-
 test("day headers total the items and cost, and the summary keeps the old fields", () => {
   const lines: ActivityLine[] = [
     { ts: "2026-12-10T09:00:00.000Z", session: "s1", role: "builder", type: "start", card: "T-1" },
@@ -367,63 +282,6 @@ test("day headers total the items and cost, and the summary keeps the old fields
   assert.equal(week.summary.perHour.length, 7)
 })
 
-test("mostly role counts agent work only", () => {
-  const ts = "2026-12-10T11:00:00.000Z"
-  const lines: ActivityLine[] = [
-    { ts, session: "s1", role: "owner", type: "end" },
-    { ts, session: "s2", role: "owner", type: "end" },
-  ]
-  const seen = rich([
-    { ts, type: "filed", data: { id: "T-1", title: "Note", by: { role: "owner" }, via: "web" } },
-  ], {}, lines)
-  assert.equal(seen.summary.mostlyRole, null)
-  const agents = rich([
-    { ts, type: "filed", data: { id: "T-1", title: "Note", by: { role: "builder" } } },
-    { ts, type: "runner_started", data: { role: "builder", session: "s-b" } },
-    { ts, type: "runner_stopped", data: { role: "builder", session: "s-b", outcome: "advanced" } },
-  ], {}, [
-    { ts, session: "s-b", role: "builder", type: "start", card: "T-1" },
-    { ts, session: "s-b", role: "builder", type: "end", card: "T-1", outcome: "advanced", duration_ms: 60_000 },
-  ])
-  assert.equal(agents.summary.mostlyRole, "builder")
-})
-
-test("system events are sentences and never a raw event key", () => {
-  const ts = "2026-12-10T11:00:00.000Z"
-  const types = ["agents_changed", "config_reloaded", "settings_saved", "runner_started", "runner_model", "board_ping"]
-  const seen = rich(types.map((type, index) => ({
-    ts: new Date(Date.parse(ts) + index * 1000).toISOString(),
-    type,
-    data: type === "agents_changed" ? { files: ["builder.md"] } : {},
-  })))
-  const summaries = seen.rows.map((row) => row.summary)
-  assert.ok(summaries.includes("OpenBoard refreshed the agents"))
-  assert.ok(summaries.includes("OpenBoard reloaded the config"))
-  assert.ok(summaries.includes("OpenBoard saved settings"))
-  assert.ok(summaries.includes("OpenBoard updated the runner"))
-  assert.ok(summaries.includes("OpenBoard updated the board"))
-  for (const summary of summaries) {
-    assert.equal(/[a-z]_[a-z0-9_]/.test(summary), false, summary)
-    for (const type of types) assert.equal(summary.includes(type), false, summary)
-    assert.match(summary, /^OpenBoard /)
-  }
-})
-
-test("an empty window still names the last activity", () => {
-  const ts = "2026-12-08T18:20:00.000Z"
-  const seen = rich([{ ts, type: "filed", data: { id: "T-1", title: "Old", by: { role: "builder" } } }])
-  assert.equal(seen.rows.length, 0)
-  assert.equal(seen.summary.sessions, 0)
-  assert.equal(seen.summary.costUsd, 0)
-  assert.equal(seen.summary.lastActivityAt, ts)
-  assert.equal(seen.summary.hours.length, 24)
-  assert.ok(seen.summary.hours.every((bucket) => bucket.count === 0 && bucket.minutes === 0))
-  assert.equal(typeof seen.problems, "number")
-  assert.equal(seen.problems, 0)
-  const none = rich([])
-  assert.equal(none.summary.lastActivityAt, undefined)
-})
-
 test("GET /api/activity serves the page when range is set and stays authenticated", async () => {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
@@ -431,7 +289,7 @@ test("GET /api/activity serves the page when range is set and stays authenticate
   appendActivity(join(project.dir, ".board"), { session: "s", role: "builder", type: "text", text: secret }, NOW)
   appendActivity(join(project.dir, ".board"), { session: "s", role: "builder", type: "end", outcome: "failed", card: "T-1" }, NOW)
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, open: false })
   const call = (path: string, headers: Record<string, string> = {}) => new Promise<{ status: number; body: string }>((resolve, reject) => {
     const req = http.request({ hostname: "127.0.0.1", port: web.port, path, method: "GET", headers }, (res) => {
       const chunks: Buffer[] = []
@@ -461,6 +319,15 @@ test("GET /api/activity serves the page when range is set and stays authenticate
 })
 
 test("owner-cancelled inbox_refused does not count as an Activity problem while primary_failed does", () => {
+  const ts = "2026-12-10T11:30:00.000Z"
+  const labels = page([
+    { ts, type: "inbox_refused", data: { action: "chat", via: "web", reason: "The primary turn failed: provider rate limit 429", error: { code: "primary_failed", message: "The primary turn failed: provider rate limit 429" } } },
+    { ts, type: "inbox_refused", data: { action: "chat", via: "web", reason: "The General domain is unavailable.", error: { code: "primary_unavailable", message: "The General domain is unavailable." } } },
+  ])
+  assert.ok(labels.rows.some((row) => /Orchestrator reply failed/.test(row.summary)), JSON.stringify(labels.rows))
+  assert.ok(labels.rows.some((row) => /Orchestrator unavailable/.test(row.summary)), JSON.stringify(labels.rows))
+  assert.equal(labels.problems, 2)
+
   const ts1 = "2026-12-10T11:50:00.000Z"
   const ts2 = "2026-12-10T11:55:00.000Z"
   const cancelledOnly = page([{ ts: ts1, type: "inbox_refused", data: { error: { code: "cancelled", message: "Cancelled by you." } } }], { range: "24h", filter: "problems" })

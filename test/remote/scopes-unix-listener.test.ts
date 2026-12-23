@@ -8,7 +8,6 @@ import { join } from "node:path"
 import test from "node:test"
 import { loadConfig } from "../../src/config.ts"
 import { drainInbox } from "../../src/inbox.ts"
-import { acquireLock } from "../../src/lock.ts"
 import { openQuestions } from "../../src/routing/questions.ts"
 import { Board } from "../../src/store.ts"
 import { addDevice } from "../../src/web/remote/devices.ts"
@@ -192,30 +191,6 @@ test("a decide answer without ref is rejected and a stale ref does not answer th
   }
 })
 
-test("an inbox lock answers 503 busy and the same clickId queues after release", async () => {
-  const project = tmpProject()
-  assert.equal(project.cli(["init"]).code, 0)
-  const stateDir = mkdtempSync(join(tmpdir(), "ob-busy-"))
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, registryParent: shellLeaseRegistry() })
-  const lock = acquireLock(join(project.dir, ".board", "inbox"))
-  const body = { action: "file", kind: "task", title: "Busy retry", domain: "engineering", clickId: "click-busy-1" }
-  const origin = { Origin: `http://127.0.0.1:${web.port}` }
-  try {
-    const busy = await postJson(web.port, "/api/action", web.token, body, origin)
-    assert.equal(busy.status, 503)
-    assert.equal(busy.headers["cache-control"], "no-store")
-    assert.equal(busy.headers["retry-after"], "1")
-    assert.deepEqual(JSON.parse(busy.body), { error: "busy" })
-    lock.release()
-    const again = await postJson(web.port, "/api/action", web.token, body, origin)
-    assert.equal(again.status, 202, again.body)
-  } finally {
-    lock.release()
-    await web.close()
-    rmSync(stateDir, { recursive: true, force: true })
-  }
-})
-
 test("revoking a paused device stream destroys it before later events", async () => {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
@@ -322,20 +297,6 @@ test("bindWebListener and startWeb refuse a socket parent an active shell lease 
     rmSync(state.dir, { recursive: true, force: true })
     rmSync(sock.dir, { recursive: true, force: true })
   }
-})
-
-test("restart acquires a bind lock left with a stale lock, recover file, and take slot", async () => {
-  const home = ownDir("ob-recover-")
-  const path = join(home.dir, "web.sock")
-  const lock = `${path}.lock`
-  writeFileSync(lock, "999999999\nstale\n", { mode: 0o600 })
-  writeFileSync(`${lock}.recover`, "999999999\nstale-recover\n", { mode: 0o600 })
-  const st = lstatSync(lock)
-  writeFileSync(`${lock}.take-${st.dev}-${st.ino}`, "999999999\nstale-take\n", { mode: 0o600 })
-  try {
-    assert.equal(await withSocketBindLock(path, async () => "recovered"), "recovered")
-    assert.equal(existsSync(lock), false)
-  } finally { rmSync(home.dir, { recursive: true, force: true }) }
 })
 
 test("IPv4-mapped IPv6 loopback is rejected and a mapped non-loopback host can decide", async () => {

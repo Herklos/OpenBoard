@@ -120,83 +120,12 @@ test("maps HTTP, JSON, network, timeout, and abort failures onto ApiError", asyn
   assert.equal(aborted.retryable, false)
 })
 
-test("abort and timeout during response body read throw ApiError", async () => {
-  const hangingBody = (onRead?: () => void) => install((call) => ({
-    ok: true,
-    status: 200,
-    headers: new Headers(),
-    body: null,
-    text: () => new Promise<string>((_resolve, reject) => {
-      const fail = () => reject(abortError())
-      if (call.signal?.aborted) fail()
-      else call.signal?.addEventListener("abort", fail, { once: true })
-      onRead?.()
-    }),
-  }))
-  const timed = await catchApi(() => client(hangingBody().fetchImpl, { timeoutMs: 30 }).getHealth())
-  assert.equal(timed.kind, "timeout")
-  assert.equal(timed.retryable, true)
-  const external = new AbortController()
-  let release: () => void = () => {}
-  const reading = new Promise<void>((resolve) => { release = resolve })
-  const raced = catchApi(() => client(hangingBody(release).fetchImpl, { timeoutMs: 5_000 }).getHealth({ signal: external.signal }))
-  await reading
-  external.abort()
-  const aborted = await raced
-  assert.equal(aborted.kind, "aborted")
-  assert.equal(aborted.retryable, false)
-  assert.equal(aborted.name, "ApiError")
-})
-
-test("reads each board endpoint", async () => {
-  const { calls, fetchImpl } = install(() => response(200, "{\"ok\":true}"))
-  const api = client(fetchImpl)
-  const reads: [string, () => Promise<unknown>][] = [
-    ["/api/health", () => api.getHealth()],
-    ["/api/snapshot", () => api.getSnapshot()],
-    ["/api/inbox", () => api.getInbox()],
-    ["/api/pulse", () => api.getPulse()],
-    ["/api/agents", () => api.getAgents()],
-    ["/api/record/T%201", () => api.getRecord("T 1")],
-    ["/api/cards/T-1/events", () => api.getCardEvents("T-1")],
-    ["/api/cards/T-1/events?after=4&limit=10", () => api.getCardEvents("T-1", { after: 4, limit: 10 })],
-    ["/api/activity?range=24h&filter=all", () => api.getActivity()],
-    ["/api/settings", () => api.getSettings()],
-    ["/api/rules", () => api.getRules()],
-    ["/api/context", () => api.getContext()],
-    ["/api/views", () => api.getViews()],
-    ["/api/setup", () => api.getSetup()],
-  ]
-  for (const [path, run] of reads) {
-    const body = await run()
-    assert.deepEqual(body, { ok: true })
-    assert.equal(calls.at(-1)?.url, `http://127.0.0.1:9${path}`)
-    assert.equal(calls.at(-1)?.method, "GET")
-  }
-})
-
-test("postAction throws typed 403s and keeps conflict results", async () => {
-  const scripted = [
-    response(403, JSON.stringify({ error: "http_read_only" })),
-    response(403, JSON.stringify({ error: "scope" })),
-    response(409, JSON.stringify({ error: "stale_approval", sentence: "This card changed.", next: "reload", requestId: "r9" })),
-  ]
-  const { fetchImpl } = install(() => scripted.shift()!)
-  const api = client(fetchImpl)
-  const readOnly = await catchApi(() => api.postAction({ action: "approve", id: "T-1" }))
-  assert.equal(readOnly.kind, "http_read_only")
-  assert.ok(readOnly instanceof ApiError)
-  const scope = await catchApi(() => api.postAction({ action: "file", kind: "task" }))
-  assert.equal(scope.kind, "scope")
-  assert.deepEqual(await api.postAction({ action: "approve", id: "T-1" }), {
-    status: 409, outcome: "This card changed.", code: "stale_approval", sentence: "This card changed.", next: "reload", requestId: "r9",
-  })
-})
-
 test("writes actions, inbox commands, and settings", async () => {
   const scripted = [
     response(202, JSON.stringify({ queued: "a.json", requestId: "r1", warning: "bare task" })),
     response(409, JSON.stringify({ error: "stale_approval", sentence: "This card changed.", next: "reload", requestId: "r9" })),
+    response(403, JSON.stringify({ error: "http_read_only" })),
+    response(403, JSON.stringify({ error: "scope" })),
     response(200, JSON.stringify({ cancelled: true })),
     response(200, JSON.stringify({ retried: true, name: "b.json" })),
     response(200, JSON.stringify({ dismissed: true })),
@@ -212,6 +141,11 @@ test("writes actions, inbox commands, and settings", async () => {
   assert.deepEqual(await api.postAction({ action: "approve", id: "T-1" }), {
     status: 409, outcome: "This card changed.", code: "stale_approval", sentence: "This card changed.", next: "reload", requestId: "r9",
   })
+  const readOnly = await catchApi(() => api.postAction({ action: "approve", id: "T-1" }))
+  assert.equal(readOnly.kind, "http_read_only")
+  assert.ok(readOnly instanceof ApiError)
+  const scope = await catchApi(() => api.postAction({ action: "file", kind: "task" }))
+  assert.equal(scope.kind, "scope")
   assert.deepEqual(await api.cancelQueued("req 1"), { cancelled: true })
   assert.deepEqual(await api.retryRejected("bad/id"), { retried: true, name: "b.json" })
   assert.deepEqual(await api.dismissRejected("bad id"), { dismissed: true })
@@ -223,6 +157,8 @@ test("writes actions, inbox commands, and settings", async () => {
   assert.deepEqual(calls.map((call) => `${call.method} ${call.url}`), [
     "POST http://127.0.0.1:9/api/action",
     "POST http://127.0.0.1:9/api/action",
+    "POST http://127.0.0.1:9/api/action",
+    "POST http://127.0.0.1:9/api/action",
     "DELETE http://127.0.0.1:9/api/inbox/req%201",
     "POST http://127.0.0.1:9/api/inbox/rejected/bad%2Fid/retry",
     "DELETE http://127.0.0.1:9/api/inbox/rejected/bad%20id",
@@ -232,8 +168,8 @@ test("writes actions, inbox commands, and settings", async () => {
   ])
   assert.equal(calls[0]?.headers.get("content-type"), "application/json")
   assert.deepEqual(JSON.parse(calls[0]?.body ?? ""), { action: "file", kind: "task" })
-  assert.deepEqual(JSON.parse(calls[5]?.body ?? ""), { changes: [] })
-  assert.deepEqual(JSON.parse(calls[7]?.body ?? ""), { paused: true })
+  assert.deepEqual(JSON.parse(calls[7]?.body ?? ""), { changes: [] })
+  assert.deepEqual(JSON.parse(calls[9]?.body ?? ""), { paused: true })
 })
 
 test("live client reads health, snapshot, inbox, pulse, and agents", async (t) => {

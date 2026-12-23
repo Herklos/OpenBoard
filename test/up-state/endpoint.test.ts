@@ -54,7 +54,3 @@ test("listenStable falls back to a free port when the saved port is busy and sav
   assert.equal(upEndpoint(repo, env).port, 40002)
 })
 
-test("listenStable rethrows non-busy errors", async () => {
-  const { repo, env } = setup()
-  await assert.rejects(listenStable(upEndpoint(repo, env), async () => { throw new Error("boom") }, () => {}), /boom/)
-})

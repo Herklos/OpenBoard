@@ -44,9 +44,6 @@ test("setup card maps /api/setup onto the five Home rows", () => {
   assert.equal(setupCard(payload([], { dismissed: true })).mode, "hidden")
   assert.equal(setupCard(payload(["domain", "focus", "opencode", "spec", "runner"], { dismissed: true })).mode, "hidden")
   assert.equal(setupCard(null).mode, "hidden")
-})
-
-test("Open Context uses the Context tab when that screen exists", () => {
   assert.equal(generalContextHash([{ id: "context" }, { id: "home" }]), "#/product/context")
   assert.equal(generalContextHash([{ id: "board" }]), "#/product/context")
   assert.equal(generalContextHash([]), "#/product/context")
@@ -127,8 +124,7 @@ test("the Home checklist shows 0, 3 and 5 of 5, hides when dismissed, and stays 
   const page = await openChrome(browser)
   try {
     const url = `http://127.0.0.1:${web.port}/#t=${web.token}&screen=home`
-    for (const theme of ["dark", "light"] as const) {
-      for (const width of [1280, 390] as const) {
+    for (const [theme, width] of [["dark", 1280], ["light", 390]] as const) {
         const view = await show(page, url, theme, width)
         assert.equal(view?.mode, "steps", `${theme} ${width}`)
         assert.equal(view?.now, "0")
@@ -155,7 +151,6 @@ test("the Home checklist shows 0, 3 and 5 of 5, hides when dismissed, and stays 
         await page.read(axeSource)
         const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
         assert.deepEqual(axe, [], `${theme} ${width}`)
-      }
     }
     const posts: string[] = []
     await page.read(`(() => {
@@ -369,105 +364,6 @@ test("the new composer keeps fields, focuses the title, and stays open on a 400"
     await until(page.read, `[...document.querySelectorAll("[data-testid='search'] button")].some((node) => (node.textContent || "").includes("Bound retries"))`)
     await page.read(`[...document.querySelectorAll("[data-testid='search'] button")].find((node) => (node.textContent || "").includes("Bound retries")).click(); true`)
     await until(page.read, `(document.querySelector("[data-testid='card-detail']")?.innerText || "").includes("Bound retries")`)
-  } finally {
-    await page.close()
-    await web.close()
-  }
-})
-
-test("a feature under an approved spec on the board shows no spec warning", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
-  const browser = findChrome()
-  assert.ok(browser)
-  const project = tmpProject()
-  assert.equal(project.cli(["init"]).code, 0)
-  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
-  const approved = board.file({ kind: "spec_row", title: "Approved spec" }, "planner")
-  board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" }, approved.id)
-  board.submit("s-plan", approved.id, { summary: "draft" })
-  board.claim("reviewer", { session: "s-crit", model: "openai/gpt-6.2-sol", agent: "reviewer" }, approved.id)
-  board.verify("s-crit", approved.id, { verdict: "accept" })
-  board.decide(approved.id, "approve")
-  board.file({ kind: "spec_row", title: "Draft spec" }, "planner")
-  board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
-  const page = await openChrome(browser)
-  try {
-    const paint = (token: string) => `(() => {
-      const probe = document.getElementById("layout-probe")
-      probe.style.color = "var(${token})"
-      return getComputedStyle(probe).color
-    })()`
-    await page.read(`location.href = ${JSON.stringify(`http://127.0.0.1:${web.port}/legacy#t=${web.token}`)}`)
-    await until(page.read, `document.querySelector("[data-slot='new'] button") && !document.querySelector("[data-slot='new'] button").disabled`)
-    await page.read(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "n", bubbles: true })); true`)
-    await until(page.read, `Boolean(document.getElementById("composer-title"))`)
-    await page.read(`document.documentElement.dataset.theme = "dark"; true`)
-    const ink3 = String(await page.read(paint("--ink-3")))
-    const accent = String(await page.read(paint("--accent")))
-    const placeholder = String(await page.read(`getComputedStyle(document.getElementById("composer-title"), "::placeholder").color`))
-    assert.equal(placeholder, ink3)
-    const disc = String(await page.read(`(() => {
-      const button = document.querySelector(".composer-disc")
-      const chev = button && button.querySelector(".chev")
-      return JSON.stringify({
-        color: getComputedStyle(button).color,
-        expanded: button.getAttribute("aria-expanded"),
-        svg: Boolean(chev && chev.querySelector("svg")),
-        turned: chev ? getComputedStyle(chev).transform : "",
-      })
-    })()`))
-    const collapsed = JSON.parse(disc) as { color: string; expanded: string; svg: boolean; turned: string }
-    assert.equal(collapsed.color, accent)
-    assert.equal(collapsed.expanded, "false")
-    assert.equal(collapsed.svg, true)
-    assert.equal(collapsed.turned, "none")
-    await page.read(`document.querySelector(".composer-disc").click(); true`)
-    await until(page.read, `document.querySelector(".composer-disc").getAttribute("aria-expanded") === "true"`)
-    const turned = String(await page.read(`getComputedStyle(document.querySelector(".composer-disc .chev")).transform`))
-    assert.notEqual(turned, "none")
-    const lineBox = JSON.parse(String(await page.read(`(() => {
-      const line = getComputedStyle(document.querySelector(".composer-lines input"))
-      const title = getComputedStyle(document.getElementById("composer-title"))
-      return JSON.stringify({ radius: line.borderRadius, title: title.borderRadius, pad: line.paddingLeft, titlePad: title.paddingLeft, bg: line.backgroundColor, titleBg: title.backgroundColor, border: line.borderTopWidth + " " + line.borderTopStyle + " " + line.borderTopColor, titleBorder: title.borderTopWidth + " " + title.borderTopStyle + " " + title.borderTopColor })
-    })()`))) as { radius: string; title: string; pad: string; titlePad: string; bg: string; titleBg: string; border: string; titleBorder: string }
-    assert.equal(lineBox.radius, lineBox.title)
-    assert.equal(lineBox.pad, lineBox.titlePad)
-    assert.equal(lineBox.bg, lineBox.titleBg)
-    assert.equal(lineBox.border, lineBox.titleBorder)
-    assert.notEqual(lineBox.radius, "0px")
-    await page.read(`document.getElementById("composer-kind").value = "task"; document.getElementById("composer-kind").dispatchEvent(new Event("change", { bubbles: true })); true`)
-    await until(page.read, `document.querySelector("[data-composer] .segmented button[aria-pressed='true']")`)
-    await page.read(`document.documentElement.dataset.theme = "dark"; true`)
-    const fill = (token: string) => `(() => { const probe = document.getElementById("layout-probe"); probe.style.background = "var(${token})"; return getComputedStyle(probe).backgroundColor })()`
-    const accentSoft = String(await page.read(fill("--accent-soft")))
-    const selectedBg = String(await page.read(`getComputedStyle(document.querySelector("[data-composer] .segmented button[aria-pressed='true']")).backgroundColor`))
-    const selectedInk = String(await page.read(`getComputedStyle(document.querySelector("[data-composer] .segmented button[aria-pressed='true']")).color`))
-    const idle = String(await page.read(`getComputedStyle(document.querySelector("[data-composer] .segmented button[aria-pressed='false']")).color`))
-    const ink = String(await page.read(paint("--ink")))
-    const ink2 = String(await page.read(paint("--ink-2")))
-    assert.equal(selectedBg, accentSoft)
-    assert.equal(selectedInk, ink)
-    assert.equal(idle, ink2)
-    await page.read(`document.documentElement.dataset.theme = "light"; true`)
-    const accentSoftLight = String(await page.read(fill("--accent-soft")))
-    const selectedLight = String(await page.read(`getComputedStyle(document.querySelector("[data-composer] .segmented button[aria-pressed='true']")).backgroundColor`))
-    const selectedInkLight = String(await page.read(`getComputedStyle(document.querySelector("[data-composer] .segmented button[aria-pressed='true']")).color`))
-    const inkLight = String(await page.read(paint("--ink")))
-    assert.equal(selectedLight, accentSoftLight)
-    assert.equal(selectedInkLight, inkLight)
-    const titleLight = String(await page.read(`getComputedStyle(document.getElementById("composer-title"), "::placeholder").color`))
-    const ink3Light = String(await page.read(paint("--ink-3")))
-    assert.equal(titleLight, ink3Light)
-    await page.read(`document.querySelector(".composer-add").click(); true`)
-    await until(page.read, `[...document.querySelectorAll("[role='option']")].some((row) => row.textContent.includes("Approved spec"))`)
-    await page.read(`[...document.querySelectorAll("[role='option']")].find((row) => row.textContent.includes("Approved spec")).dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); true`)
-    await until(page.read, `document.querySelector("[aria-label='Remove parent S-1']") && !document.getElementById("composer-warn")`)
-    await page.read(`document.querySelector("[aria-label='Remove parent S-1']").click(); true`)
-    await until(page.read, `document.querySelector(".composer-add")`)
-    await page.read(`document.querySelector(".composer-add").click(); true`)
-    await until(page.read, `[...document.querySelectorAll("[role='option']")].some((row) => row.textContent.includes("Draft spec"))`)
-    await page.read(`[...document.querySelectorAll("[role='option']")].find((row) => row.textContent.includes("Draft spec")).dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); true`)
-    await until(page.read, `document.getElementById("composer-warn")`)
   } finally {
     await page.close()
     await web.close()

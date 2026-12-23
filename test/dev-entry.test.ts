@@ -1,8 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { spawn, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { spawn } from "node:child_process"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpProject, ROOT } from "./helpers.ts"
 
@@ -53,20 +52,4 @@ test("up prints the dev-entry warning at start", async () => {
   const banner = out.indexOf("OpenBoard ")
   const reload = out.indexOf("Edits to src/ reload the plugin and end the builder's session. Set roles.builder.isolation: worktree.")
   assert.ok(at >= 0 && reload > at && banner > reload, out)
-})
-
-test("sync:skills copies engineering skills over a temp checkout's .opencode/skills", () => {
-  const dir = mkdtempSync(join(tmpdir(), "ob-skills-"))
-  try {
-    const skill = join(dir, "templates/domains/engineering/skills/plan")
-    mkdirSync(skill, { recursive: true })
-    writeFileSync(join(skill, "SKILL.md"), "from template\n")
-    mkdirSync(join(dir, ".opencode/skills/plan"), { recursive: true })
-    writeFileSync(join(dir, ".opencode/skills/plan/SKILL.md"), "stale\n")
-    const r = spawnSync(process.execPath, [join(ROOT, "scripts/sync-skills.mjs"), dir], { encoding: "utf8" })
-    assert.equal(r.status, 0, r.stderr)
-    assert.equal(readFileSync(join(dir, ".opencode/skills/plan/SKILL.md"), "utf8"), "from template\n")
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
 })

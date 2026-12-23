@@ -3,12 +3,9 @@ import { test } from "node:test"
 import { jaccard, nearDuplicate, normalise, tokenSet } from "../../src/suggestions/dedupe.ts"
 import type { DedupeCandidate } from "../../src/suggestions/dedupe.ts"
 
-test("normalise lowercases, strips punctuation and collapses spaces", () => {
+test("token-set Jaccard hits at 0.8 and misses below", () => {
   assert.equal(normalise("  Don't  weaken the test! "), "dont weaken the test")
   assert.equal(jaccard(tokenSet("Do not weaken tests"), tokenSet("do not weaken tests")), 1)
-})
-
-test("token-set Jaccard hits at 0.8 and misses below", () => {
   const hit = jaccard(tokenSet("move a flaky test to a new card"), tokenSet("move a flaky test to a new card now"))
   assert.ok(hit >= 0.8)
   const miss = jaccard(tokenSet("move a flaky test to a new card"), tokenSet("commit messages stay in the imperative"))

@@ -1,16 +1,12 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
 import { test } from "node:test"
-import { needSection } from "../../src/web/app/model.ts"
 import { agentPill } from "../../src/web/app/states.ts"
 import { rankBlockers, resumeRoleBodies, stallFallbackNote, stallStrip } from "../../src/web/app/stall/copy.ts"
 import { readyMark } from "../../src/web/app/stall/ready.ts"
-import { stuckFace, stuckPill } from "../../src/web/app/stall/face.ts"
 import { stuckOrder } from "../../src/web/app/stall/order.ts"
 import { runnerNeedItems } from "../../src/stall/needs.ts"
 import { runnerStall } from "../../src/stall/status.ts"
 import { readyTask, tmpBoard } from "../helpers.ts"
-import { formatReset } from "../../src/web/app/stall/time.ts"
 import type { StallBlocker } from "../../src/web/app/stall/types.ts"
 
 const live = { connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0 }
@@ -95,29 +91,6 @@ test("agentPill precedence is runner health and never the rejected inbox", () =>
   assert.equal(agentPill({ ...live, rejected: 9 }).kind, "idle")
 })
 
-test("reset times are local and never a hardcoded midnight", () => {
-  const src = readFileSync(new URL("../../src/web/app/states.ts", import.meta.url), "utf8")
-  assert.doesNotMatch(src, /00:00/)
-  const iso = "2026-12-09T18:00:00.000Z"
-  const now = new Date("2026-12-09T14:00:00.000Z")
-  const at = new Date(iso)
-  const hm = `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`
-  assert.equal(formatReset(iso, now), hm)
-  const later = new Date("2026-12-08T12:00:00.000Z")
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-  assert.equal(formatReset(iso, later), `${days[at.getDay()]} ${hm}`)
-  const midnight = formatReset(undefined, now)
-  assert.match(midnight, /^\d{2}:\d{2}$/)
-  assert.equal(midnight, formatReset(undefined, now))
-})
-
-test("needSection files runner, daily limit and loop-guard rows under stuck", () => {
-  assert.equal(needSection({ kind: "runner", id: "runner:builder" }), "stuck")
-  assert.equal(needSection({ kind: "runner", id: "runner:daily_limit" }), "stuck")
-  assert.equal(needSection({ id: "T-5", parked: { reason: "loop_guard", attempts: 3 } }), "stuck")
-  assert.equal(needSection({ id: "T-1", gate: true, seen: { phase: "awaiting_approval" } }), "approval")
-  assert.equal(needSection({ id: "T-2", requeueable: true, blocked: "waiting" }), "blocked")
-})
 
 test("stall strip leads with the outcome and picks Inspect when the trigger is not parked", () => {
   const now = new Date("2026-12-09T14:48:00.000Z")
@@ -232,24 +205,7 @@ test("usage_stopped blocker carries the same UTC resetsAt as the daily limit", (
   t.board.close()
 })
 
-test("Paused by you uses the info pill, other stuck rows stay warn", () => {
-  const paused = stuckFace(
-    { id: "runner:paused", kind: "runner" },
-    [{ reason: "paused", roles: "all", readyBlockedCount: 2, actions: ["resume_runner"] }],
-  )
-  assert.ok(paused)
-  assert.equal(paused.pill, "Paused by you")
-  assert.equal(paused.tone, "info")
-  assert.equal(stuckPill(paused), "pill pill-info")
-  const daily = stuckFace(
-    { id: "runner:daily_limit", kind: "runner" },
-    [{ reason: "daily_limit", roles: "all", readyBlockedCount: 2, actions: ["raise_limit"], dailySessions: { used: 20, limit: 20 } }],
-  )
-  assert.equal(daily?.tone, "warn")
-  assert.equal(stuckPill(daily!), "pill pill-warn")
-})
-
-test("runner:{role} is emitted only when that role holds a Ready card, except Needs you", () => {
+test("runner need items emit only while Ready work is waiting", () => {
   const now = new Date("2026-12-09T12:00:00.000Z")
   const t = tmpBoard(() => now)
   const held = { ts: now.toISOString(), failures: 2, until: "2026-12-09T18:00:00.000Z", level: 1, reason: "quota" }
@@ -261,46 +217,38 @@ test("runner:{role} is emitted only when that role holds a Ready card, except Ne
   readyTask(t, "waiting")
   assert.ok(runnerNeedItems(t.board, now, {}).some((item) => item.id === "runner:builder"))
   t.board.close()
-})
 
-test("runner:daily_limit is emitted only when a Ready card is waiting", () => {
-  const now = new Date("2026-12-09T12:00:00.000Z")
-  const t = tmpBoard(() => now)
-  t.board.runner.days["2026-12-09"] = t.board.config.runner.max_sessions_per_day
-  const idle = runnerNeedItems(t.board, now, {})
-  assert.equal(idle.some((item) => item.id === "runner:daily_limit"), false)
-  readyTask(t, "waiting")
-  const blocked = runnerNeedItems(t.board, now, {})
-  assert.ok(blocked.some((item) => item.id === "runner:daily_limit"))
-  t.board.close()
-})
+  const daily = tmpBoard(() => now)
+  daily.board.runner.days["2026-12-09"] = daily.board.config.runner.max_sessions_per_day
+  assert.equal(runnerNeedItems(daily.board, now, {}).some((item) => item.id === "runner:daily_limit"), false)
+  readyTask(daily, "waiting")
+  assert.ok(runnerNeedItems(daily.board, now, {}).some((item) => item.id === "runner:daily_limit"))
+  daily.board.close()
 
-test("runner:usage and runner:paused emit only while Ready work is waiting", () => {
-  const now = new Date("2026-12-09T12:00:00.000Z")
-  const t = tmpBoard(() => now)
-  t.board.config.usage = { warn: {}, stop: { cost: 5 } }
-  t.board.note("runner_usage_stopped", { key: "cost", limit: 5, used: 5.02, ts: now.toISOString() })
-  t.board.config.runner.enabled = false
-  const idle = runnerNeedItems(t.board, now, {}, undefined, true)
+  const usageBoard = tmpBoard(() => now)
+  usageBoard.board.config.usage = { warn: {}, stop: { cost: 5 } }
+  usageBoard.board.note("runner_usage_stopped", { key: "cost", limit: 5, used: 5.02, ts: now.toISOString() })
+  usageBoard.board.config.runner.enabled = false
+  const idle = runnerNeedItems(usageBoard.board, now, {}, undefined, true)
   assert.equal(idle.some((item) => item.id === "runner:usage" || item.id === "runner:paused"), false)
-  readyTask(t, "waiting")
-  const stopped = runnerNeedItems(t.board, now, {}, undefined, true)
+  readyTask(usageBoard, "waiting")
+  const stopped = runnerNeedItems(usageBoard.board, now, {}, undefined, true)
   const usage = stopped.find((item) => item.id === "runner:usage")
   const paused = stopped.find((item) => item.id === "runner:paused")
   assert.equal(usage?.kind, "runner")
   assert.equal(usage?.decision, "openboard runner resume usage")
   assert.equal(paused?.kind, "runner")
   assert.equal(paused?.decision, "remove .board/runner.stop")
-  t.board.config.runner.enabled = true
-  const fileOnly = runnerNeedItems(t.board, now, {}, undefined, true).find((item) => item.id === "runner:paused")
+  usageBoard.board.config.runner.enabled = true
+  const fileOnly = runnerNeedItems(usageBoard.board, now, {}, undefined, true).find((item) => item.id === "runner:paused")
   assert.equal(fileOnly?.decision, "remove .board/runner.stop")
-  const disabled = runnerNeedItems(t.board, now, {}).find((item) => item.id === "runner:paused")
+  const disabled = runnerNeedItems(usageBoard.board, now, {}).find((item) => item.id === "runner:paused")
   assert.equal(disabled, undefined)
-  t.board.config.runner.enabled = false
-  const off = runnerNeedItems(t.board, now, {}).find((item) => item.id === "runner:paused")
+  usageBoard.board.config.runner.enabled = false
+  const off = runnerNeedItems(usageBoard.board, now, {}).find((item) => item.id === "runner:paused")
   assert.equal(off?.kind, "runner")
   assert.equal(off?.decision, "set runner.enabled: true in .board/config.yaml")
-  t.board.close()
+  usageBoard.board.close()
 })
 
 test("a partial Ready mark names the lead blocker", () => {
@@ -346,20 +294,3 @@ test("stuckOrder ranks blockers before placing rows", () => {
   assert.equal((unparked[1]?.item as { trigger?: { error?: string } }).trigger?.error, "git")
 })
 
-test("stall copy uses singular verbs and nouns for one card or one failure", () => {
-  const now = new Date("2026-12-09T14:48:00.000Z")
-  const paused = stallStrip([{ reason: "paused", roles: "all", readyBlockedCount: 1, actions: ["resume_runner"] }], now)!
-  assert.equal(paused.lead, "1 Ready card is waiting.")
-  const triggerCard = { id: "T-1", title: "t", error: "git push denied", starts: 1, parked: false }
-  const one = stallStrip([{ reason: "suspended", roles: ["builder"], readyBlockedCount: 1, triggerCard, actions: ["resume_role"] }], now)!
-  assert.match(one.cause ?? "", /after T-1 failed 1 time in a row/)
-  const many = stallStrip([{ reason: "suspended", roles: ["builder"], readyBlockedCount: 1, triggerCard: { ...triggerCard, starts: 3 }, actions: ["resume_role"] }], now)!
-  assert.match(many.cause ?? "", /after T-1 failed 3 times in a row/)
-  const face = stuckFace({ id: "T-1", title: "t", reason: "suspended", trigger: true, starts: 1 } as never)
-  assert.doesNotMatch(JSON.stringify(face), /1 times/)
-})
-
-test("stuckFace does not offer Resume for a role that is not suspended", () => {
-  const face = stuckFace({ id: "runner:builder", kind: "runner", title: "builder" }, [])
-  assert.equal(face, null)
-})

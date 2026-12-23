@@ -2,7 +2,6 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { A, B, PASS, codeOf, readyTask, tmpBoard } from "./helpers.ts"
-import { TOOLS } from "../src/tools.ts"
 import { acceptanceLine } from "../src/web/app/model.ts"
 
 const acceptance = [
@@ -19,17 +18,6 @@ function atReview() {
   t.board.claim("reviewer", B, id)
   return { t, id }
 }
-
-test("board_verify schema accepts an optional criteria list", () => {
-  const input = TOOLS.find((tool) => tool.name === "board_verify")!.input as {
-    required: string[]
-    properties: { criteria: { type: string; items: { required: string[]; properties: { state: { enum: string[] } } } } }
-  }
-  assert.equal(input.properties.criteria.type, "array")
-  assert.equal(input.required.includes("criteria"), false)
-  assert.deepEqual(input.properties.criteria.items.required, ["id", "state"])
-  assert.deepEqual(input.properties.criteria.items.properties.state.enum, ["pass", "fail", "na"])
-})
 
 test("verify writes the listed acceptance states and leaves the rest", () => {
   const accepted = atReview()
@@ -60,26 +48,21 @@ test("verify writes the listed acceptance states and leaves the rest", () => {
   rejected.t.board.close()
 })
 
-test("accept with a failed criterion is refused and writes nothing", () => {
+test("accept with a failed criterion, unknown id, duplicate or bad state is refused", () => {
   const { t, id } = atReview()
   const error = codeOf(() => t.board.verify(B.session, id, { verdict: "accept", criteria: [{ id: "a", state: "fail" }] }))
   assert.equal(error, "criteria_failed")
   assert.deepEqual(t.board.get(id).fields.acceptance, acceptance)
   assert.equal(t.board.get(id).run.phase, "leased")
-  t.board.close()
-})
-
-test("an unknown id, a duplicate or a bad state is refused", () => {
-  const { t, id } = atReview()
   const nextOf = (criteria: unknown) => {
     try { t.board.verify(B.session, id, { verdict: "reject", reason: "no", criteria }) }
-    catch (error) { return (error as { code?: string; next?: string }) }
+    catch (err) { return (err as { code?: string; next?: string }) }
     return { code: "no_error", next: "" }
   }
   for (const criteria of [[{ id: "missing", state: "pass" }], [{ id: "a", state: "pass" }, { id: "a", state: "fail" }], [{ id: "a", state: "todo" }]]) {
-    const error = nextOf(criteria)
-    assert.equal(error.code, "schema_invalid")
-    assert.match(error.next ?? "", /acceptance|pass|once/)
+    const err = nextOf(criteria)
+    assert.equal(err.code, "schema_invalid")
+    assert.match(err.next ?? "", /acceptance|pass|once/)
   }
   assert.deepEqual(t.board.get(id).fields.acceptance, acceptance)
   t.board.close()

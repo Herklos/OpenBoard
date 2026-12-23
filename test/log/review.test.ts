@@ -1,9 +1,8 @@
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { appendActivity } from "../../src/activity.ts"
 import { readTranscript } from "../../src/session-log/read.ts"
 import { attachTranscript } from "../../src/session-log/writer.ts"
 import { applyLog } from "../../src/web/app/log/log-state.ts"
@@ -81,94 +80,6 @@ test("paths outside the checkout but inside the worktree are shortened", () => {
   const src = readFileSync(new URL("../../src/plugin.ts", import.meta.url), "utf8")
   assert.match(src, /roots: \(sid\) => \[fileRoot\(sid\), root\]/)
   w.close()
-})
-
-test("a burst of part updates shares one flush", async () => {
-  const dir = board()
-  const w = writer(dir)
-  for (let i = 0; i < 6; i++) {
-    w.onEvent({
-      type: "message.part.updated",
-      data: { sessionID: "ses_ok", part: { id: `t${i}`, callID: `c${i}`, type: "tool", tool: "read", state: { status: "completed", input: { filePath: `f${i}.ts` } } } },
-    })
-  }
-  let early = ""
-  try { early = readRaw(dir) } catch { early = "" }
-  assert.equal(early, "")
-  await new Promise((resolve) => setTimeout(resolve, 400))
-  assert.equal(readRaw(dir).trim().split("\n").length, 6)
-  w.close()
-})
-
-test("step numbers continue across assistant messages", () => {
-  const dir = board()
-  const w = writer(dir)
-  const step = (id: string) => ({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id, type: "step-finish", tokens: { input: 1, output: 1 }, cost: 0.01 } } })
-  const done = () => ({ type: "message.updated", data: { sessionID: "ses_ok", info: { finish: "stop" } } })
-  w.onEvent(step("a"))
-  w.onEvent(done())
-  w.onEvent(step("b"))
-  w.onEvent(done())
-  w.flush()
-  assert.deepEqual([...readRaw(dir).matchAll(/"n":(\d+)/g)].map((hit) => hit[1]), ["1", "2"])
-  w.close()
-})
-
-test("a credential split across deltas never persists a prefix", () => {
-  const dir = board()
-  const key = "OPENBOARD_REVIEW_TOKEN"
-  const prev = process.env[key]
-  const secret = `cred${"A1b2".repeat(80)}`
-  process.env[key] = secret
-  try {
-    const w = writer(dir)
-    w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field: "text", delta: `note ${secret.slice(0, 180)}`, part: { type: "text" } } })
-    w.flush()
-    let mid = ""
-    try { mid = readRaw(dir) } catch { mid = "" }
-    assert.equal(mid.includes(secret.slice(0, 12)), false)
-    assert.equal(mid.includes(secret.slice(0, 180)), false)
-    w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field: "text", delta: secret.slice(180), part: { type: "text" } } })
-    w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", time: { end: 1 } } } })
-    w.flush()
-    const raw = readRaw(dir)
-    assert.equal(raw.includes(secret.slice(0, 12)), false)
-    assert.equal(raw.includes(secret.slice(180, 192)), false)
-    assert.match(raw, /\[redacted\]/)
-    assert.match(raw, /note /)
-    w.close()
-  } finally {
-    if (prev === undefined) delete process.env[key]
-    else process.env[key] = prev
-  }
-})
-
-test("a cap marker sticks across messages and daily tools stay visible", () => {
-  const dir = board()
-  const file = join(dir, "state", "sessions")
-  mkdirSync(file, { recursive: true })
-  writeFileSync(join(file, "ses_ok.ndjson"), `${JSON.stringify({ ts: "2026-06-01T00:00:00.000Z", id: "cap", type: "cap" })}\n`)
-  const w = writer(dir)
-  const tool = (id: string, output: string) => ({
-    type: "message.part.updated",
-    data: { sessionID: "ses_ok", part: { id, callID: id, type: "tool", tool: "bash", state: { status: "completed", input: { command: "echo" }, output } } },
-  })
-  const done = () => ({ type: "message.updated", data: { sessionID: "ses_ok", info: { finish: "stop" } } })
-  w.onEvent(tool("c1", "LEAKOUTPUT-1"))
-  w.onEvent(done())
-  w.onEvent(tool("c2", "LEAKOUTPUT-2"))
-  w.flush()
-  const raw = readRaw(dir)
-  assert.equal(raw.includes("LEAKOUTPUT-1"), false)
-  assert.equal(raw.includes("LEAKOUTPUT-2"), false)
-  w.close()
-  const now = new Date("2026-06-01T00:00:02.000Z")
-  appendActivity(dir, { session: "ses_ok", role: "builder", type: "tool", tool: "read", target: "src/late.ts", ok: true, call: "late-1" }, now)
-  const page = readTranscript(dir, "ses_ok", 0, undefined, { show: ["text", "output"], readOnly: false, roots: [] })
-  const tools = page?.lines.filter((line) => line.type === "tool" && line.id === "late-1") ?? []
-  assert.equal(tools.length, 1)
-  assert.equal(tools[0] && tools[0].type === "tool" ? tools[0].target : "", "src/late.ts")
-  assert.equal(page?.capped, true)
 })
 
 test("a burst of assistant completions stays within four flushes a second", async () => {

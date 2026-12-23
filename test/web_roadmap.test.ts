@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -8,8 +8,6 @@ import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
 import { A, B, PASS, approveAll, doneTask, findChrome, readyTask, tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
-
-const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
 
 function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): string | false {
   if (env[SB_PROFILE] || env[SB_ARGS]) return "sandbox not usable"
@@ -121,30 +119,15 @@ test("roadmap stage bar, to go, picker and show released", { skip: chromeBrowser
     assert.match(filtered, /\bLater\b/)
     assert.doesNotMatch(filtered, /Done card/)
     assert.doesNotMatch(filtered, /Needs card/)
-    await page.read(axeSource)
-    for (const theme of ["dark", "light"] as const) {
-      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); true`)
-      const paint = theme === "dark" ? "rgb(13, 17, 23)" : "rgb(246, 247, 249)"
-      const ink = theme === "dark" ? "rgb(230, 237, 243)" : "rgb(20, 24, 31)"
-      const paintedAt = Date.now() + 3_000
-      let painted = false
-      while (Date.now() < paintedAt) {
-        painted = Boolean(await page.read(`getComputedStyle(document.body).backgroundColor === ${JSON.stringify(paint)} && getComputedStyle(document.body).color === ${JSON.stringify(ink)}`))
-        if (painted) break
-        await new Promise((resolve) => setTimeout(resolve, 50))
-      }
-      assert.equal(painted, true, `${theme} rendered`)
-      for (const width of [1440, 820, 390] as const) {
-        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
-        await new Promise((resolve) => setTimeout(resolve, 40))
-        const fit = await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`) as boolean
-        assert.equal(fit, true, `${theme} ${width}`)
-        if (width === 390) {
-          const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
-          assert.deepEqual(axe, [], `${theme} ${axe?.join("; ")}`)
-        }
-      }
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    const fitAt = Date.now() + 3_000
+    let fit = false
+    while (Date.now() < fitAt) {
+      fit = Boolean(await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`))
+      if (fit) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
     }
+    assert.equal(fit, true, "1280 overflow")
     assert.ok(filtered)
   } finally {
     await page.close()

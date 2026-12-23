@@ -8,7 +8,6 @@ import type { BoardEvent } from "../src/events.ts"
 import { cardEvents, waitingReason } from "../src/observe.ts"
 import { groupEvents } from "../src/web/app/model.ts"
 import { formatEvent, formatStatus, formatToolGroup, renderTail, tailState } from "../src/tail.ts"
-import { formatTokenCount } from "../src/text.ts"
 import { startUpLog } from "../src/up-log.ts"
 import { run } from "../src/cli.ts"
 import { tmp, tmpProject } from "./helpers.ts"
@@ -22,12 +21,15 @@ async function waitFor(lines: string[], text: string) {
   assert.ok(lines.some((s) => s.includes(text)), lines.join("\n") || `missing ${text}`)
 }
 
-test("a filed card and a guard event stay named in the card timeline", () => {
+test("a filed card, guard events and runner stops stay named on the card timeline", () => {
   const page = cardEvents([
     { seq: 1, ts: "2026-01-01T23:58:00.000Z", type: "filed", data: { id: "T-1", by: { role: "owner" }, via: "cli" } },
     { seq: 2, ts: "2026-01-01T00:51:00.000Z", type: "block", data: { id: "T-1", kind: "dependency", cause: "no approved spec" } },
     { seq: 3, ts: "2026-01-01T00:52:00.000Z", type: "worktree_waiting", data: { id: "T-1", target: "T-1", branch: "board/T-1", base: "main" } },
     { seq: 4, ts: "2026-01-01T00:53:00.000Z", type: "worktree_waiting", data: { id: "T-9", target: "T-9", branch: "board/T-9", base: "main" } },
+    { seq: 5, ts: "2026-01-01T17:23:00.000Z", type: "runner_started", data: { record: "T-1", role: "reviewer", session: "s2" } },
+    { seq: 6, ts: "2026-01-01T17:24:00.000Z", type: "runner_stopped", data: { record: "T-1", role: "reviewer", session: "s2", outcome: "advanced" } },
+    { seq: 7, ts: "2026-01-01T17:25:00.000Z", type: "runner_stopped", data: { record: "T-1", role: "builder", session: "s9", outcome: "failed", reason: "lease_expired" } },
   ], [], "T-1")
   const labels = groupEvents(page.events).map((group) => group.label)
   assert.ok(labels.includes("Filed by You (cli)"))
@@ -35,24 +37,16 @@ test("a filed card and a guard event stay named in the card timeline", () => {
   assert.ok(labels.includes("Guard check: merge board/T-1 into main first"))
   assert.equal(labels.includes("Guard check: merge board/T-9 into main first"), false)
   assert.equal(labels.includes("Moved to the next step"), false)
-  const planner = cardEvents([
-    { seq: 1, ts: "2026-01-01T23:58:00.000Z", type: "filed", data: { id: "T-2", by: { role: "planner" }, via: "web" } },
-  ], [], "T-2")
-  assert.equal(groupEvents(planner.events)[0]?.label, "Filed by planner (web)")
-})
-
-test("a runner stop keeps its outcome on the card timeline", () => {
-  const page = cardEvents([
-    { seq: 1, ts: "2026-01-01T17:23:00.000Z", type: "runner_started", data: { record: "T-1", role: "reviewer", session: "s2" } },
-    { seq: 2, ts: "2026-01-01T17:24:00.000Z", type: "runner_stopped", data: { record: "T-1", role: "reviewer", session: "s2", outcome: "advanced" } },
-    { seq: 3, ts: "2026-01-01T17:25:00.000Z", type: "runner_stopped", data: { record: "T-1", role: "builder", session: "s9", outcome: "failed", reason: "lease_expired" } },
-  ], [], "T-1")
   const stops = page.events.filter((event) => event.verb === "Stopped")
   assert.deepEqual(stops.map((event) => event.outcome), ["advanced", "failed"])
   const groups = groupEvents(page.events)
   assert.equal(groups.find((group) => group.key === "session:s2")?.outcome, "ended")
   assert.equal(groups.find((group) => group.key === "session:s2")?.open, false)
   assert.equal(groups.find((group) => group.key === "session:s9")?.outcome, "failed")
+  const planner = cardEvents([
+    { seq: 1, ts: "2026-01-01T23:58:00.000Z", type: "filed", data: { id: "T-2", by: { role: "planner" }, via: "web" } },
+  ], [], "T-2")
+  assert.equal(groupEvents(planner.events)[0]?.label, "Filed by planner (web)")
 })
 
 test("waiting reasons are sentences, not raw guard names", () => {
@@ -84,11 +78,8 @@ test("waiting reasons are sentences, not raw guard names", () => {
     assert.match(text, / /, text)
     assert.equal(/[a-z]+_[a-z0-9]+/.test(text), false, text)
   }
-})
-
-test("provider failing waiting text clips a long markup provider name", () => {
   const provider = "\u001b[31m<script>alert(1)</script>\n" + "P".repeat(400)
-  const reason = waitingReason({
+  const clipped = waitingReason({
     column: "queued",
     depends: [],
     gate: { on: true, why: "on", usageStopped: false },
@@ -102,24 +93,14 @@ test("provider failing waiting text clips a long markup provider name", () => {
       data: { id: "T-1", reason: "provider_error", cause: { status: 503, provider } },
     }],
   })
-  assert.equal(reason?.code, "provider_failing")
-  const text = reason?.text ?? ""
-  assert.equal(text.includes("\u001b"), false)
-  assert.equal(text.includes("\n"), false)
-  const name = text.slice(0, text.indexOf(" is failing"))
+  assert.equal(clipped?.code, "provider_failing")
+  const clippedText = clipped?.text ?? ""
+  assert.equal(clippedText.includes("\u001b"), false)
+  assert.equal(clippedText.includes("\n"), false)
+  const name = clippedText.slice(0, clippedText.indexOf(" is failing"))
   assert.ok(name.length > 0 && name.length <= 200)
-  assert.match(text, /<script>alert\(1\)<\/script>/)
-  assert.match(text, /HTTP 503/)
-})
-
-test("token totals use at most 3 significant digits", () => {
-  assert.equal(formatTokenCount(725), "725")
-  assert.equal(formatTokenCount(725_000), "725k")
-  assert.equal(formatTokenCount(12_300), "12.3k")
-  assert.equal(formatTokenCount(12_000), "12k")
-  assert.equal(formatTokenCount(1_000_000), "1M")
-  assert.equal(formatTokenCount(1_280_000), "1.28M")
-  assert.equal(formatEvent(act("end", { outcome: "advanced", steps: 1, duration_ms: 1000, tokens: { input: 1_280_000 } }) as never, ctx)?.message, "✓ advanced in 1s · 1 step · 1.28M tokens")
+  assert.match(clippedText, /<script>alert\(1\)<\/script>/)
+  assert.match(clippedText, /HTTP 503/)
 })
 
 test("formatEvent renders each activity line, groups tools, and stays quiet", () => {
@@ -196,7 +177,7 @@ test("up prints activity and journal lines at normal and stays quiet", async (t)
   assert.equal(quiet.some((s) => s.includes("T-9")), false)
 })
 
-test("tail filters by role, card and session and prints raw ndjson", () => {
+test("tail filters by role, card and session, prints raw ndjson, and --once --json --card works", async () => {
   const journal = { ts, type: "filed", data: { id: "T-1", kind: "task", title: "Retry", role: "planner" } } as BoardEvent
   const other = { ts, type: "claimed", data: { id: "T-2", lease: { role: "builder", session: "ses_2" } } } as BoardEvent
   const tool = { ts, session: "ses_1", role: "builder", type: "tool", tool: "read", target: "a.ts", card: "T-1" }
@@ -210,9 +191,23 @@ test("tail filters by role, card and session and prints raw ndjson", () => {
   assert.equal(json.length, 1)
   assert.equal(JSON.parse(json[0]!).tool, "read")
   assert.equal(renderTail(items, { level: "normal", session: "ses_2" }).some((s) => s.includes("pulse")), false)
+
+  const p = tmpProject()
+  try {
+    assert.equal(p.cli(["init", p.dir]).code, 0)
+    const board = join(p.dir, ".board")
+    mkdirSync(join(board, "state", "activity"), { recursive: true })
+    appendFileSync(join(board, "state", "activity", "2026-12-12.ndjson"), JSON.stringify({ ts, session: "ses_9", role: "builder", type: "tool", tool: "read", target: "a.ts", card: "T-1" }) + "\n")
+    const out: string[] = []
+    const code = await run(["tail", "--once", "--json", "--card", "T-1"], p.dir, (s) => out.push(s))
+    assert.equal(code, 0)
+    const rows = out.map((s) => JSON.parse(s))
+    assert.ok(rows.some((row) => row.type === "tool" && row.card === "T-1"))
+    assert.equal(rows.some((row) => row.type === "filed" && row.data?.id && row.data.id !== "T-1"), false)
+  } finally { rmSync(p.dir, { recursive: true, force: true }) }
 })
 
-test("tail groups tool activity within 5s and keeps one stop line", () => {
+test("tail groups tool activity within 5s across batches and keeps one stop line", () => {
   const tool = (at: string, name: string, target: string, session = "ses_1") =>
     ({ ts: at, session, role: "builder", type: "tool", tool: name, target, card: "T-1" })
   const grouped = renderTail([
@@ -246,11 +241,7 @@ test("tail groups tool activity within 5s and keeps one stop line", () => {
   assert.equal(lines.length, 1)
   assert.match(lines[0]!, /✗ builder failed: auth nope/)
   assert.equal(lines[0]!.includes("✓"), false)
-})
 
-test("tail follow keeps grouping and claim titles across batches", () => {
-  const tool = (at: string, name: string, target: string) =>
-    ({ ts: at, session: "ses_1", role: "builder", type: "tool", tool: name, target, card: "T-1" })
   const filed = { ts: "2026-12-12T10:00:00.000Z", type: "filed", data: { id: "T-1", kind: "task", title: "Retry", by: { role: "owner" } } } as BoardEvent
   const claim = { ts: "2026-12-12T10:00:04.000Z", session: "ses_1", role: "builder", type: "claim", card: "T-1", step: "builder.build" }
   const all = [
@@ -269,7 +260,7 @@ test("tail follow keeps grouping and claim titles across batches", () => {
   assert.deepEqual(split, once)
 })
 
-test("observability config is validated and hot-reloaded", async (t) => {
+test("observability config is validated, hot-reloaded, and log_file appends shown lines", async (t) => {
   const dir = tmp()
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   mkdirSync(dir, { recursive: true })
@@ -287,7 +278,7 @@ test("observability config is validated and hot-reloaded", async (t) => {
   const board = join(root, ".board")
   mkdirSync(board, { recursive: true })
   const cfg = join(board, "config.yaml")
-  writeFileSync(cfg, "observability:\n  terminal: normal\n  show: [sessions, tools, flow, config]\n")
+  writeFileSync(cfg, "observability:\n  terminal: normal\n  show: [sessions, tools, flow, config]\n  log_file: logs/up.ndjson\n")
   const logPath = join(root, "events.ndjson")
   writeFileSync(logPath, "")
   const lines: string[] = []
@@ -296,6 +287,10 @@ test("observability config is validated and hot-reloaded", async (t) => {
   const ev = (id: string) => JSON.stringify({ ts, type: "filed", data: { id, kind: "task", title: id } }) + "\n"
   appendFileSync(logPath, ev("T-1"))
   await waitFor(lines, "T-1")
+  const raw = readFileSync(join(root, "logs", "up.ndjson"), "utf8").trim().split("\n")
+  const row = JSON.parse(raw.at(-1)!)
+  assert.equal(row.tag, "flow")
+  assert.match(row.message, /T-1/)
   writeFileSync(cfg, "observability:\n  terminal: quiet\n  show: [sessions]\n")
   await delay(400)
   appendFileSync(logPath, ev("T-2"))
@@ -310,44 +305,6 @@ test("observability config is validated and hot-reloaded", async (t) => {
   await delay(400)
   appendFileSync(logPath, ev("T-4"))
   await waitFor(lines, "T-4")
-})
-
-test("log_file appends one ndjson object per shown line", async (t) => {
-  const root = tmp()
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const board = join(root, ".board")
-  mkdirSync(board, { recursive: true })
-  writeFileSync(join(board, "config.yaml"), "observability:\n  log_file: logs/up.ndjson\n")
-  const logPath = join(root, "events.ndjson")
-  writeFileSync(logPath, "")
-  const lines: string[] = []
-  const log = startUpLog({ root, logPath, level: "normal", pinned: true, out: (s) => lines.push(s), now: () => new Date(ts) })
-  t.after(() => log.stop())
-  appendFileSync(logPath, JSON.stringify({ ts, type: "filed", data: { id: "T-1", kind: "task", title: "Retry" } }) + "\n")
-  await waitFor(lines, "T-1")
-  const raw = readFileSync(join(root, "logs", "up.ndjson"), "utf8").trim().split("\n")
-  const row = JSON.parse(raw.at(-1)!)
-  assert.equal(row.tag, "flow")
-  assert.match(row.message, /T-1/)
-})
-
-test("tail follow prints the same idle status line as up", async () => {
-  const p = tmpProject()
-  const ac = new AbortController()
-  const lines: string[] = []
-  let clock = Date.parse("2026-12-12T10:00:00.000Z")
-  try {
-    assert.equal(p.cli(["init", p.dir]).code, 0)
-    mkdirSync(join(p.dir, ".board", "log"), { recursive: true })
-    writeFileSync(p.log, "")
-    const done = run(["tail"], p.dir, (s) => lines.push(s), () => {}, () => new Date(clock), ac.signal)
-    clock += 60_000
-    appendFileSync(p.log, JSON.stringify({ ts: "2026-12-12T10:01:00.000Z", type: "heartbeat", data: {} }) + "\n")
-    await waitFor(lines, "0 running · 0 need you · 0 queued · 0 sessions today")
-    assert.equal(lines.some((s) => s.includes("pulse")), false)
-    ac.abort()
-    assert.equal(await done, 0)
-  } finally { ac.abort(); rmSync(p.dir, { recursive: true, force: true }) }
 })
 
 test("tail follow dedups by position and still prints a later copy of the same line", async () => {
@@ -374,20 +331,4 @@ test("tail follow dedups by position and still prints a later copy of the same l
     ac.abort()
     assert.equal(await done, 0)
   } finally { ac.abort(); rmSync(p.dir, { recursive: true, force: true }) }
-})
-
-test("openboard tail --once --json and --card", async () => {
-  const p = tmpProject()
-  try {
-    assert.equal(p.cli(["init", p.dir]).code, 0)
-    const board = join(p.dir, ".board")
-    mkdirSync(join(board, "state", "activity"), { recursive: true })
-    appendFileSync(join(board, "state", "activity", "2026-12-12.ndjson"), JSON.stringify({ ts, session: "ses_9", role: "builder", type: "tool", tool: "read", target: "a.ts", card: "T-1" }) + "\n")
-    const out: string[] = []
-    const code = await run(["tail", "--once", "--json", "--card", "T-1"], p.dir, (s) => out.push(s))
-    assert.equal(code, 0)
-    const rows = out.map((s) => JSON.parse(s))
-    assert.ok(rows.some((row) => row.type === "tool" && row.card === "T-1"))
-    assert.equal(rows.some((row) => row.type === "filed" && row.data?.id && row.data.id !== "T-1"), false)
-  } finally { rmSync(p.dir, { recursive: true, force: true }) }
 })

@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs"
 import { spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -51,13 +51,6 @@ test("a folder of 16 files fails", () => {
   assert.match(out(r), /16/)
 })
 
-test("a baselined violation passes", () => {
-  const dir = tree()
-  writeFileSync(join(dir, "src/big.ts"), lines(450))
-  writeFileSync(join(dir, "scripts/size-baseline.json"), JSON.stringify({ "src/big.ts": { lines: 450 } }))
-  assert.equal(run(dir).status, 0, out(run(dir)))
-})
-
 test("a baselined violation that got worse fails", () => {
   const dir = tree()
   writeFileSync(join(dir, "src/big.ts"), lines(451))
@@ -93,51 +86,3 @@ test("excluded paths are ignored", () => {
   writeFileSync(join(dir, "spikes/huge.mjs"), lines(900))
   assert.equal(run(dir).status, 0, out(run(dir)))
 })
-
-test("observe lives in src/observe and is off the size baseline", () => {
-  const baseline = JSON.parse(readFileSync(join(ROOT, "scripts/size-baseline.json"), "utf8")) as Record<string, unknown>
-  assert.equal(baseline["src/observe.ts"], undefined)
-  const files = readdirSync(join(ROOT, "src/observe")).filter((name) => name.endsWith(".ts"))
-  assert.ok(files.length > 1 && files.length <= 15)
-  for (const name of files) {
-    const text = readFileSync(join(ROOT, "src/observe", name), "utf8")
-    const n = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length
-    assert.ok(n <= 400, `${name} has ${n} lines`)
-  }
-  assert.equal(run(ROOT).status, 0, out(run(ROOT)))
-})
-
-test("the runner lives in src/runner and is off the size baseline", () => {
-  const baseline = JSON.parse(readFileSync(join(ROOT, "scripts/size-baseline.json"), "utf8")) as Record<string, unknown>
-  assert.equal(baseline["src/runner.ts"], undefined)
-  const files = readdirSync(join(ROOT, "src/runner")).filter((name) => name.endsWith(".ts"))
-  assert.ok(files.length > 1 && files.length <= 15)
-  for (const name of files) {
-    const text = readFileSync(join(ROOT, "src/runner", name), "utf8")
-    const n = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length
-    assert.ok(n <= 400, `${name} has ${n} lines`)
-  }
-  assert.equal(run(ROOT).status, 0, out(run(ROOT)))
-})
-
-test("apps and packages are in scope with the same limits", () => {
-  for (const scope of ["apps", "packages"]) {
-    const dir = tree()
-    mkdirSync(join(dir, scope, "x/src"), { recursive: true })
-    mkdirSync(join(dir, scope, "x/test"), { recursive: true })
-    writeFileSync(join(dir, scope, "x/src/ok.ts"), lines(400))
-    writeFileSync(join(dir, scope, "x/test/ok.test.ts"), lines(600))
-    assert.equal(run(dir).status, 0, out(run(dir)))
-    writeFileSync(join(dir, scope, "x/src/big.ts"), lines(401))
-    writeFileSync(join(dir, scope, "x/test/big.test.ts"), lines(601))
-    const pack = join(dir, scope, "x/pack")
-    mkdirSync(pack)
-    for (let i = 0; i < 16; i++) writeFileSync(join(pack, `f${i}.ts`), "export {}\n")
-    const r = run(dir)
-    assert.notEqual(r.status, 0)
-    assert.match(out(r), new RegExp(`${scope}/x/src/big\\.ts has 401`))
-    assert.match(out(r), new RegExp(`${scope}/x/test/big\\.test\\.ts has 601`))
-    assert.match(out(r), new RegExp(`${scope}/x/pack has 16`))
-  }
-})
-

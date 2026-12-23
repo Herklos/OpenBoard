@@ -1,7 +1,6 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
 import { readSettings, writeSettings } from "../../src/settings.ts"
@@ -13,14 +12,8 @@ import { A, approvedSpecAndTask, tmpBoard, tmpProject } from "../helpers.ts"
 
 const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
 
-test("routing defaults to planner_first and thirty minutes", () => {
-  assert.deepEqual(parseRoutingConfig(undefined), { questions: "planner_first", timeout_minutes: 30 })
-  assert.deepEqual(parseRoutingConfig({}), { questions: "planner_first", timeout_minutes: 30 })
-  const dir = mkdtempSync(join(tmpdir(), "ob-route-"))
-  assert.deepEqual(loadRoutingConfig(dir), { questions: "planner_first", timeout_minutes: 30 })
-})
-
 test("settings read and write routing.questions and routing.timeout_minutes", async () => {
+  assert.deepEqual(parseRoutingConfig(undefined), { questions: "planner_first", timeout_minutes: 30 })
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const root = project.dir

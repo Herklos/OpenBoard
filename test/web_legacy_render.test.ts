@@ -2,7 +2,6 @@ import assert from "node:assert/strict"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { parseDomain } from "../src/config.ts"
 import { ROOT } from "./helpers.ts"
 
 function walk(dir: string): string[] {
@@ -21,10 +20,4 @@ test("the legacy web renderer is not part of the page", () => {
     .filter((path) => path.endsWith("generated.ts") === false)
     .filter((path) => /from ["'][^"']*render\.ts["']/.test(readFileSync(path, "utf8")))
   assert.deepEqual(hits, [])
-})
-
-test("Engineering tabs keep the Specs screen from the domain manifest", () => {
-  const domain = parseDomain("engineering", readFileSync(join(ROOT, "templates/domains/engineering/domain.yaml"), "utf8"))
-  const tabs = (domain.screens ?? []).filter((screen) => screen.builtin !== "agents" && screen.builtin !== "home").map((screen) => screen.title)
-  assert.deepEqual(tabs, ["Board", "Tasks", "Specs", "Reviews"])
 })

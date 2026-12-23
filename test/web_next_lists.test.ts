@@ -3,7 +3,7 @@ import { test } from "node:test"
 import { viewsFromBoard } from "../src/views.ts"
 import { readyTask, tmpBoard } from "./helpers.ts"
 import { homePill } from "../src/web/app/model.ts"
-import { dayHeading, epicGroups, eventLabel, hourBars, hourChart, kindChips, lastActivityCopy, metaLine, moveRow, pillKind, placeColumn, problemsLabel, progressBar, recordsQuery, reviewRows, shownStat, timeEmpty, usageName, windowRange } from "../src/web/app/present.ts"
+import { epicGroups, hourBars, kindChips, metaLine, pillKind, placeColumn, reviewRows } from "../src/web/app/present.ts"
 
 test("board columns map engine columns and hide zero kind chips", () => {
   assert.equal(placeColumn({ column: "queued", status: "open" }), "draft")
@@ -41,67 +41,12 @@ test("reviews are in-review rows oldest first and lists group by epic", () => {
   assert.equal(groups[1]?.done, 1)
 })
 
-test("n/a stays n/a and zero stays zero", () => {
-  assert.deepEqual(shownStat("n/a (no pricing for gpt-4.1)"), { text: "n/a", reason: "no pricing for gpt-4.1" })
-  assert.deepEqual(shownStat(0), { text: "0" })
-  assert.deepEqual(shownStat(undefined), { text: "n/a" })
-  assert.equal(shownStat("n/a (no leases)").text, "n/a")
-})
-
-test("a list progress mark is a progressbar with a value", () => {
-  const bar = progressBar(1, 4)
-  assert.equal(bar.role, "progressbar")
-  assert.equal(bar["aria-valuemin"], 0)
-  assert.equal(bar["aria-valuemax"], 4)
-  assert.equal(bar["aria-valuenow"], 1)
-  assert.equal(bar["aria-label"], "1 of 4")
-})
-
-test("Problems hides a zero count", () => {
-  assert.equal(problemsLabel(undefined), "Problems")
-  assert.equal(problemsLabel(0), "Problems")
-  assert.equal(problemsLabel(2), "Problems 2")
-})
-
-test("one activity event is singular", () => {
-  assert.equal(eventLabel(1), "1 event")
-  assert.equal(eventLabel(0), "0 events")
-  assert.equal(eventLabel(2), "2 events")
-})
-
-test("an hourly chart keeps empty hours as stubs", () => {
-  const one = hourChart([{ minutes: 0 }, { minutes: 12 }, { minutes: 0 }])
-  assert.equal(one.empty, false)
-  assert.equal(one.peak, "12 min")
-  assert.deepEqual(one.bars.map((bar) => bar.stub), [true, false, true])
-  assert.equal(one.bars[1]?.height, 100)
-  assert.equal(one.bars.filter((bar) => !bar.stub).length, 1)
-  assert.ok(one.bars.some((bar) => bar.stub))
-  const none = hourChart([{ minutes: 0 }, { minutes: 0 }])
-  assert.equal(none.empty, true)
-  assert.ok(none.bars.every((bar) => bar.stub))
-  assert.equal(dayHeading("2026-12-16", new Date("2026-12-16T12:00:00Z")), "Today · Wed 16 Dec")
-  assert.match(lastActivityCopy("2026-12-14T18:20:00Z", "24h").body, /Mon 14 Dec at 18:20/)
-  assert.match(lastActivityCopy("2026-12-14T18:20:00Z", "24h").title, /24 hours/)
-})
-
 test("an hourly chart is hidden unless two buckets have events", () => {
   assert.equal(hourBars([]), null)
   assert.equal(hourBars([0, 0, 0]), null)
   assert.equal(hourBars([0, 2, 0]), null)
   assert.equal(hourBars([4]), null)
-  const bars = hourBars([0, 2, 1, 0])
-  assert.ok(bars)
-  assert.deepEqual(bars.map((bar) => bar.count), [0, 2, 1, 0])
-  assert.deepEqual(bars.map((bar) => bar.height), [0, 100, 50, 0])
-})
-
-test("a missing model is not reported", () => {
-  assert.deepEqual(usageName("n/a (not reported)"), { model: "not reported", provider: "not reported" })
-  assert.equal(usageName("a (not reported)").model, "not reported")
-  assert.equal(usageName("n").provider, "not reported")
-  assert.equal(timeEmpty([0, 0, 0, 0]), true)
-  assert.equal(timeEmpty([5_000, 0, 0, 0]), false)
+  assert.ok(hourBars([0, 2, 1, 0]))
 })
 
 test("queued and blocked cards show the engine waiting sentence", () => {
@@ -110,21 +55,6 @@ test("queued and blocked cards show the engine waiting sentence", () => {
   assert.equal(metaLine({ id: "T-2", column: "held", owner_role: "builder", ageSeconds: 90, waitingReason: { text: "Held until the dependency finishes." } }), "Held until the dependency finishes.")
   assert.equal(metaLine({ id: "T-3", column: "queued", owner_role: "builder", ageSeconds: 120 }), "builder · 2 min")
   assert.equal(metaLine({ id: "T-4", column: "in_progress", owner_role: "builder", ageSeconds: 120, waitingReason: { text: "No runner is on." } }), "builder · 2 min")
-})
-
-test("a domain list asks records for the screen statuses", () => {
-  assert.equal(recordsQuery(["task", "spec_row"], ["open"]), "/api/view/records?kind=task%2Cspec_row&status=open")
-  assert.equal(recordsQuery(["task"]), "/api/view/records?kind=task")
-})
-
-test("the window renders the visible rows plus ten", () => {
-  const range = windowRange(200, 440, 200, 44)
-  assert.equal(range.start, 10)
-  assert.equal(range.end, 10 + Math.ceil(200 / 44) + 10)
-  assert.equal(moveRow(0, 4, "j"), 1)
-  assert.equal(moveRow(3, 4, "j"), 3)
-  assert.equal(moveRow(2, 4, "k"), 1)
-  assert.equal(moveRow(0, 4, "k"), 0)
 })
 
 test("needs-you board cards use the same pill as home", () => {

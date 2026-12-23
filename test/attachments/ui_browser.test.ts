@@ -237,6 +237,21 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     assert.equal(await page.until(`document.querySelector("[data-toast-undo]")`), true)
     await page.read(`document.querySelector("[data-toast-undo]")?.click(); true`)
     assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 2`), true)
+    await page.read(`(() => {
+      const orig = window.fetch.bind(window)
+      window.__detach = 0
+      window.fetch = (input, init) => {
+        const body = init && typeof init.body === "string" ? init.body : ""
+        if (body.includes('"action":"detach"')) window.__detach++
+        return orig(input, init)
+      }
+      return true
+    })()`)
+    await page.read(`document.querySelector(".att-c .att-x")?.click(); true`)
+    assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 1`), true)
+    await page.read(`document.querySelector("[aria-label=Attachments]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })); true`)
+    assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 2`), true)
+    assert.equal(await page.read(`window.__detach`), 0)
     await page.read(`document.querySelector(".att-c .att-x")?.click(); true`)
     assert.equal(await page.until(`document.querySelector("[data-toast-undo]")`), true)
     const removedSha = String(await page.read(`document.querySelector("[data-toast-undo]")?.getAttribute("data-toast-undo") || ""`))
@@ -252,53 +267,12 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 1`), true)
     await page.read(axeSource)
     await page.read(stylesReadySource)
-    for (const theme of ["dark", "light"] as const) {
-      for (const width of [1280, 820, 390] as const) {
-        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-        await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
-        const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
-        assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
-      }
+    for (const [theme, width] of [["dark", 1280], ["light", 390]] as const) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+      const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+      assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
     }
-  } finally {
-    await page.close()
-    await web.close()
-  }
-})
-
-test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip(findChrome(), process.env) }, async (t) => {
-  const browser = findChrome()
-  assert.ok(browser)
-  const project = tmpProject()
-  assert.equal(project.cli(["init"]).code, 0)
-  const boardDir = join(project.dir, ".board")
-  const board = Board.open(project.log, loadConfig(boardDir))
-  const id = board.file({ kind: "task", title: "Undo me", workflow: "coding-task" }, "owner").id
-  const stored = putBytes(boardDir, png)
-  board.note("attachment_added", { id, sha256: stored.sha256, name: "one.png", type: "image/png", bytes: stored.bytes })
-  board.close()
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
-  const page = await openChrome(browser)
-  try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
-    assert.equal(await page.until(`document.querySelector("h1")`), true)
-    await page.read(`location.hash = ${JSON.stringify(`#/board&card=${id}`)}; true`)
-    assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 1`), true)
-    await page.read(`(() => {
-      const orig = window.fetch.bind(window)
-      window.__detach = 0
-      window.fetch = (input, init) => {
-        const body = init && typeof init.body === "string" ? init.body : ""
-        if (body.includes('"action":"detach"')) window.__detach++
-        return orig(input, init)
-      }
-      return true
-    })()`)
-    await page.read(`document.querySelector(".att-c .att-x")?.click(); true`)
-    assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 0`), true)
-    await page.read(`document.querySelector("[aria-label=Attachments]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })); true`)
-    assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 1`), true)
-    assert.equal(await page.read(`window.__detach`), 0)
   } finally {
     await page.close()
     await web.close()

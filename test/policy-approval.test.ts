@@ -103,7 +103,7 @@ test("a same-family validator accept is still refused and does not close by poli
   assert.equal(t.board.list({ needsYou: true }).length, 0)
 })
 
-test("an absent policy leaves the gate with the owner", () => {
+test("an absent policy or requestApproval leaves the gate with the owner", () => {
   const t = openWith()
   const spec = t.board.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
   const waiting = draftAndAccept(t.board, spec.id, "planner", PLAN)
@@ -111,9 +111,17 @@ test("an absent policy leaves the gate with the owner", () => {
   assert.equal(waiting.status, "open")
   assert.equal(policyEvents(t.board).length, 0)
   assert.equal(t.board.list({ needsYou: true }).some((record) => record.id === spec.id), true)
+
+  const asked = openWith(POLICY)
+  const hold = asked.board.file({ kind: "spec_row", title: "Ask first" }, "planner")
+  asked.board.claim("planner", PLAN, hold.id)
+  const pending = asked.board.requestApproval(PLAN.session, hold.id, "please look")
+  assert.equal(pending.run.phase, "awaiting_approval")
+  assert.equal(pending.run.pending?.gate, false)
+  assert.equal(policyEvents(asked.board).length, 0)
 })
 
-test("a policy edit leaves an approved record approved and only later gates use the new policy", () => {
+test("policy edits and bad config are refused; doctor names the approval policy", () => {
   const t = openWith()
   const first = t.board.file({ kind: "spec_row", title: "Already waiting" }, "planner")
   draftAndAccept(t.board, first.id, "planner", PLAN)
@@ -136,21 +144,7 @@ test("a policy edit leaves an approved record approved and only later gates use 
   assert.equal(waiting.run.phase, "awaiting_approval")
   assert.equal(waiting.status, "open")
   later.close()
-})
 
-test("requestApproval is never closed by policy", () => {
-  const t = openWith(POLICY)
-  const spec = t.board.file({ kind: "spec_row", title: "Ask first" }, "planner")
-  t.board.claim("planner", PLAN, spec.id)
-  const asked = t.board.requestApproval(PLAN.session, spec.id, "please look")
-  assert.equal(asked.run.phase, "awaiting_approval")
-  assert.equal(asked.run.pending?.gate, false)
-  assert.equal(policyEvents(t.board).length, 0)
-})
-
-test("an unknown kind in delegate or a bad keep rule is a config error", () => {
-  const t = openWith()
-  t.board.close()
   const write = (text: string) => writeFileSync(t.cfg, readFileSync(join(t.boardDir, "config.yaml"), "utf8").split("\napprovals:")[0] + text)
   write("\napprovals:\n  delegate: [not_a_kind]\n")
   assert.throws(() => loadConfig(t.boardDir), /unknown kind/)
@@ -158,9 +152,7 @@ test("an unknown kind in delegate or a bad keep rule is a config error", () => {
   assert.throws(() => loadConfig(t.boardDir), /keep/)
   write("\napprovals:\n  delegate: epic\n")
   assert.throws(() => loadConfig(t.boardDir), /delegate/)
-})
 
-test("doctor names the approval policy", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const cfg = join(p.dir, ".board/config.yaml")

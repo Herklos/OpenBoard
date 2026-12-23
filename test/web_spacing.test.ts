@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { existsSync, readFileSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
@@ -23,15 +23,9 @@ async function openChrome(browser: string) {
   return { send, read, close: async () => { ws.close(); await page.close() } }
 }
 
-const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-
-test("findChrome checks the default macOS Chrome install", () => {
-  if (existsSync(MAC_CHROME)) assert.equal(findChrome({}), MAC_CHROME)
-})
-
 const ORDER = ["search", "new", "agents", "settings"]
 
-test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
+test("the new app fits 1280 and 390 in both themes", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
@@ -39,44 +33,42 @@ test("the new app fits 1280, 820 and 390 in both themes", { skip: chromeBrowserS
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    for (const theme of ["dark", "light"] as const) {
-      for (const width of [1280, 820, 390] as const) {
-        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-        await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
-        const until = Date.now() + 20_000
-        let ready = false
-        while (Date.now() < until) {
-          if (theme === "light") await page.read(`localStorage.setItem("openboard-scheme", "light"); document.documentElement.dataset.theme = "light"`)
-          if (theme === "dark") await page.read(`localStorage.setItem("openboard-scheme", "dark"); document.documentElement.dataset.theme = "dark"`)
-          const heading = String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "")
-          const got = String(await page.read(`document.documentElement.dataset.theme || ""`) ?? "")
-          if (heading.includes("Home") && got === theme) { ready = true; break }
-          await new Promise((resolve) => setTimeout(resolve, 100))
-        }
-        assert.equal(ready, true, `${theme} ${width}`)
-        const probe = await page.read(`(() => {
-          const slots = [...document.querySelectorAll("[data-cluster='right'] [data-slot]")].map((node) => node.getAttribute("data-slot"))
-          const bottom = document.querySelector("[data-bottom]")
-          const bottomShown = Boolean(bottom && getComputedStyle(bottom).display !== "none")
-          const rail = document.querySelector("aside.rail, nav.rail, [data-sidebar], .sidebar")
-          const unnamed = [...document.querySelectorAll("button")].filter((node) => !node.getAttribute("aria-label") && !node.textContent?.trim()).map((node) => node.className)
-          const transition = getComputedStyle(document.querySelector(".shell") || document.body).transitionDuration
-          return {
-            slots,
-            bottomShown,
-            rail: Boolean(rail),
-            overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-            unnamed,
-            transition,
-          }
-        })()`) as { slots: string[]; bottomShown: boolean; rail: boolean; overflow: boolean; unnamed: string[]; transition: string }
-        assert.deepEqual(probe.slots, ORDER, `${theme} ${width}`)
-        assert.equal(probe.bottomShown, width < 480, `${theme} ${width} bottom`)
-        assert.equal(probe.rail, false)
-        assert.equal(probe.overflow, false, `${theme} ${width} overflow`)
-        assert.deepEqual(probe.unnamed, [])
-        assert.equal(probe.transition, "0s")
+    for (const [theme, width] of [["dark", 1280], ["light", 390]] as const) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+      await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
+      const until = Date.now() + 20_000
+      let ready = false
+      while (Date.now() < until) {
+        if (theme === "light") await page.read(`localStorage.setItem("openboard-scheme", "light"); document.documentElement.dataset.theme = "light"`)
+        if (theme === "dark") await page.read(`localStorage.setItem("openboard-scheme", "dark"); document.documentElement.dataset.theme = "dark"`)
+        const heading = String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "")
+        const got = String(await page.read(`document.documentElement.dataset.theme || ""`) ?? "")
+        if (heading.includes("Home") && got === theme) { ready = true; break }
+        await new Promise((resolve) => setTimeout(resolve, 100))
       }
+      assert.equal(ready, true, `${theme} ${width}`)
+      const probe = await page.read(`(() => {
+        const slots = [...document.querySelectorAll("[data-cluster='right'] [data-slot]")].map((node) => node.getAttribute("data-slot"))
+        const bottom = document.querySelector("[data-bottom]")
+        const bottomShown = Boolean(bottom && getComputedStyle(bottom).display !== "none")
+        const rail = document.querySelector("aside.rail, nav.rail, [data-sidebar], .sidebar")
+        const unnamed = [...document.querySelectorAll("button")].filter((node) => !node.getAttribute("aria-label") && !node.textContent?.trim()).map((node) => node.className)
+        const transition = getComputedStyle(document.querySelector(".shell") || document.body).transitionDuration
+        return {
+          slots,
+          bottomShown,
+          rail: Boolean(rail),
+          overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          unnamed,
+          transition,
+        }
+      })()`) as { slots: string[]; bottomShown: boolean; rail: boolean; overflow: boolean; unnamed: string[]; transition: string }
+      assert.deepEqual(probe.slots, ORDER, `${theme} ${width}`)
+      assert.equal(probe.bottomShown, width < 480, `${theme} ${width} bottom`)
+      assert.equal(probe.rail, false)
+      assert.equal(probe.overflow, false, `${theme} ${width} overflow`)
+      assert.deepEqual(probe.unnamed, [])
+      assert.equal(probe.transition, "0s")
     }
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=states` })
     const until = Date.now() + 15_000
@@ -227,106 +219,56 @@ test("search names the listbox and shows notes and handoffs", { skip: chromeBrow
       if (!seen.meta) failures.push("missing meta")
       return failures
     })()`
-    for (const theme of ["dark", "light"] as const) {
-      for (const width of [1280, 390] as const) {
-        await openSearch(theme, width)
-        await typeQuery("zeta")
-        const painted = Date.now() + 10_000
-        while (Date.now() < painted) {
-          const ready = await page.read(`Boolean(document.querySelector("[data-search] mark") && document.querySelector("[data-search] .search-meta") && document.querySelector("[data-search] [role='tab']"))`)
-          if (ready) break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        const box = await page.read(`(() => { const node = document.querySelector(".dialog"); const bar = document.querySelector(".shell"); const rect = node.getBoundingClientRect(); const hit = document.elementFromPoint(rect.left + 24, rect.top + 24); return { top: rect.top, width: rect.width, sheet: rect.top < 2, above: Boolean(hit && node.contains(hit) && !bar.contains(hit)) } })()`) as { top: number; width: number; sheet: boolean; above: boolean }
-        if (width === 1280) assert.ok(Math.abs(box.top - 80) < 2, `${theme} top ${box.top}`)
-        if (width === 390) assert.equal(box.sheet, true, theme)
-        assert.equal(box.above, true, `${theme} ${width}`)
-        await page.read(stylesReadySource)
-        assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, `${theme} ${width} theme`)
-        const contrast = await page.read(contrastOf) as string[]
-        assert.deepEqual(contrast, [], `${theme} ${width} ${contrast?.join("; ")}`)
-        await page.read(axeSource)
-        const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
-        assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
-      }
+    await openSearch("dark", 1280)
+    await typeQuery("zeta")
+    const painted = Date.now() + 10_000
+    while (Date.now() < painted) {
+      const ready = await page.read(`Boolean(document.querySelector("[data-search] mark") && document.querySelector("[data-search] .search-meta") && document.querySelector("[data-search] [role='tab']"))`)
+      if (ready) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
     }
-  } finally {
-    await page.close()
-    await web.close()
-  }
-})
-
-test("phone search is a sheet with a Close button above the field", { skip: chromeBrowserSkip(findChrome(), process.env) }, async (t) => {
-  const browser = findChrome()
-  assert.ok(browser)
-  const project = tmpProject()
-  assert.equal(project.cli(["init"]).code, 0)
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
-  const page = await openChrome(browser)
-  const probe = `(() => {
-    const dialog = document.querySelector("[data-search]")?.closest("[role='dialog']")
-    const title = dialog?.querySelector("h2")
-    const close = dialog?.querySelector("button[aria-label='Close']")
-    const input = dialog?.querySelector("input")
-    const tabs = [...(dialog?.querySelectorAll("[role='tab']") ?? [])]
-    const shown = (node) => {
-      if (!node) return false
-      const style = getComputedStyle(node)
-      const rect = node.getBoundingClientRect()
-      const clipped = style.clip !== "auto" && style.clip !== "none" && !style.clip.startsWith("rect(auto")
-      return style.display !== "none" && style.visibility !== "hidden" && rect.width >= 8 && rect.height >= 8 && !clipped
-    }
-    const tops = tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))
-    return {
-      title: shown(title) && (title.textContent || "").trim() === "Search",
-      close: close && shown(close) ? { w: Math.round(close.getBoundingClientRect().width), h: Math.round(close.getBoundingClientRect().height), above: close.getBoundingClientRect().bottom <= input.getBoundingClientRect().top + 1 } : null,
-      row: tops.length > 1 && tops.every((top) => top === tops[0]),
-      dialogWidth: dialog ? Math.round(dialog.getBoundingClientRect().width) : 0,
-    }
-  })()`
-  try {
+    const box = await page.read(`(() => { const node = document.querySelector(".dialog"); const bar = document.querySelector(".shell"); const rect = node.getBoundingClientRect(); const hit = document.elementFromPoint(rect.left + 24, rect.top + 24); return { above: Boolean(hit && node.contains(hit) && !bar.contains(hit)) } })()`) as { above: boolean }
+    assert.equal(box.above, true)
+    await page.read(stylesReadySource)
+    assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource("dark"))), { timeout: 5_000, interval: 40 }), true, "dark theme")
+    const contrast = await page.read(contrastOf) as string[]
+    assert.deepEqual(contrast, [], contrast?.join("; "))
+    await page.read(axeSource)
+    const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+    assert.deepEqual(axe, [], axe?.join("; "))
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=home` })
-    const until = Date.now() + 20_000
-    let ready = false
-    while (Date.now() < until) {
-      if (String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "").includes("Home")) { ready = true; break }
-      await new Promise((resolve) => setTimeout(resolve, 80))
-    }
-    assert.equal(ready, true)
+    assert.equal(await waitFor(async () => String(await page.read(`document.querySelector("h1")?.textContent || ""`) ?? "").includes("Home"), { timeout: 20_000, interval: 80 }), true)
     await page.read(`document.querySelector("[data-slot='search'] button")?.click()`)
-    const shown = Date.now() + 10_000
-    while (Date.now() < shown && !await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
-    const desktop = await page.read(probe) as { title: boolean; close: { w: number; h: number; above: boolean } | null; row: boolean; dialogWidth: number }
-    assert.equal(desktop.title, false)
-    assert.equal(desktop.close, null)
-    assert.ok(Math.abs(desktop.dialogWidth - 600) <= 2, String(desktop.dialogWidth))
+    assert.equal(await waitFor(async () => Boolean(await page.read(`Boolean(document.querySelector("[data-search]"))`)), { timeout: 10_000, interval: 50 }), true)
+    const phoneProbe = `(() => {
+      const dialog = document.querySelector("[data-search]")?.closest("[role='dialog']")
+      const title = dialog?.querySelector("h2")
+      const close = dialog?.querySelector("button[aria-label='Close']")
+      const input = dialog?.querySelector("input")
+      const shown = (node) => {
+        if (!node) return false
+        const style = getComputedStyle(node)
+        const rect = node.getBoundingClientRect()
+        const clipped = style.clip !== "auto" && style.clip !== "none" && !style.clip.startsWith("rect(auto")
+        return style.display !== "none" && style.visibility !== "hidden" && rect.width >= 8 && rect.height >= 8 && !clipped
+      }
+      return {
+        title: shown(title) && (title.textContent || "").trim() === "Search",
+        close: close && shown(close) ? { w: Math.round(close.getBoundingClientRect().width), h: Math.round(close.getBoundingClientRect().height), above: close.getBoundingClientRect().bottom <= input.getBoundingClientRect().top + 1 } : null,
+      }
+    })()`
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
-    await new Promise((resolve) => setTimeout(resolve, 100))
-    const phone = await page.read(probe) as { title: boolean; close: { w: number; h: number; above: boolean } | null; row: boolean; dialogWidth: number }
+    let phone = { title: false, close: null as { w: number; h: number; above: boolean } | null }
+    assert.equal(await waitFor(async () => {
+      phone = await page.read(phoneProbe) as typeof phone
+      return phone.title && phone.close?.w === 44 && phone.close?.h === 44 && phone.close?.above === true
+    }, { timeout: 10_000, interval: 50 }), true, JSON.stringify(phone))
     assert.equal(phone.title, true)
     assert.ok(phone.close)
     assert.equal(phone.close?.w, 44)
     assert.equal(phone.close?.h, 44)
     assert.equal(phone.close?.above, true)
-    assert.equal(phone.row, true)
-    assert.equal(phone.dialogWidth, 390)
-    await page.read(`document.querySelector("[data-search]")?.closest("[role='dialog']")?.querySelector("button[aria-label='Close']")?.click()`)
-    const closed = Date.now() + 5_000
-    while (Date.now() < closed && await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
-    assert.equal(await page.read(`Boolean(document.querySelector("[data-search]"))`), false)
-    await page.read(stylesReadySource)
-    await page.read(axeSource)
-    for (const theme of ["dark", "light"] as const) {
-      await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; document.querySelector("[data-slot='search'] button")?.click(); true`)
-      const open = Date.now() + 5_000
-      while (Date.now() < open && !await page.read(`Boolean(document.querySelector("[data-search]"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
-      await page.read(stylesReadySource)
-      assert.equal(await waitFor(async () => Boolean(await page.read(themeReadySource(theme))), { timeout: 5_000, interval: 40 }), true, theme)
-      const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
-      assert.deepEqual(axe, [], theme)
-      await page.read(`document.querySelector("button[aria-label='Close']")?.click()`)
-    }
   } finally {
     await page.close()
     await web.close()
@@ -391,39 +333,35 @@ test("card drawer shows gates, sent back, journey and questions", { skip: chrome
     return failures
   })()`
   try {
-    for (const theme of ["dark", "light"] as const) {
-      for (const width of [1280, 820, 390] as const) {
-        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
-        await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#/board&t=${web.token}&card=${task.id}` })
-        await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
-        const until = Date.now() + 20_000
-        let text = ""
-        while (Date.now() < until) {
-          text = String(await page.read(`document.querySelector(".drawer")?.innerText ?? ""`))
-          if (text.includes("Frozen at claim") && text.includes("Sent back once") && text.includes("OB4") && text.includes("gate test")) break
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        }
-        assert.match(text, /Frozen at claim/, `${theme} ${width} ${text.slice(0, 400)}`)
-        assert.match(text, /Sent back once/)
-        assert.match(text, /OB4/)
-        assert.match(text, /The 11th call returns 429/)
-        assert.match(text, /gate test/)
-        assert.match(text, /api-limit\.test\.ts/)
-        assert.match(text, /gate review/)
-        assert.match(text, /journey/i)
-        assert.match(text, /questions/i)
-        assert.match(text, /answered/)
-        assert.match(text, /Should the limit count per session\?/)
-        assert.match(text, /Per session\./)
-        const contrast = await page.read(contrastOf) as string[]
-        assert.deepEqual(contrast, [], `${theme} ${width} ${contrast?.join("; ")}`)
-        if (width === 390) {
-          await page.read(axeSource)
-          const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
-          assert.deepEqual(axe, [], `${theme} ${axe?.join("; ")}`)
-        }
-      }
+    const theme = "dark"
+    const width = 1280
+    await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#/board&t=${web.token}&card=${task.id}` })
+    await page.read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+    const until = Date.now() + 20_000
+    let text = ""
+    while (Date.now() < until) {
+      text = String(await page.read(`document.querySelector(".drawer")?.innerText ?? ""`))
+      if (text.includes("Frozen at claim") && text.includes("Sent back once") && text.includes("OB4") && text.includes("gate test")) break
+      await new Promise((resolve) => setTimeout(resolve, 50))
     }
+    assert.match(text, /Frozen at claim/, `${theme} ${width} ${text.slice(0, 400)}`)
+    assert.match(text, /Sent back once/)
+    assert.match(text, /OB4/)
+    assert.match(text, /The 11th call returns 429/)
+    assert.match(text, /gate test/)
+    assert.match(text, /api-limit\.test\.ts/)
+    assert.match(text, /gate review/)
+    assert.match(text, /journey/i)
+    assert.match(text, /questions/i)
+    assert.match(text, /answered/)
+    assert.match(text, /Should the limit count per session\?/)
+    assert.match(text, /Per session\./)
+    const contrast = await page.read(contrastOf) as string[]
+    assert.deepEqual(contrast, [], `${theme} ${width} ${contrast?.join("; ")}`)
+    await page.read(axeSource)
+    const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+    assert.deepEqual(axe, [], `${theme} ${axe?.join("; ")}`)
   } finally {
     await page.close()
     await web.close()

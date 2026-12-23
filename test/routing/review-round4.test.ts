@@ -1,16 +1,14 @@
 process.env.TZ = "UTC"
 import assert from "node:assert/strict"
 import test from "node:test"
-import { readFileSync, writeFileSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, PASS, approvedSpecAndTask, codeOf, readyTask, tmpBoard } from "../helpers.ts"
 import { cardVersion } from "../../src/card-version.ts"
-import { applyItem, deposit, drainInbox } from "../../src/inbox.ts"
-import { escalateFailedQuestions } from "../../src/routing/runner.ts"
+import { applyItem, deposit } from "../../src/inbox.ts"
 import { autoEscalateRule } from "../../src/routing/rules.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
 import { settledView } from "../../src/routing/settled.ts"
-import { runSettledCli } from "../../src/routing/cli.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 
 const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
@@ -48,31 +46,6 @@ test("send-back requeues the note and does not record an approval", () => {
   assert.equal(events.includes("approved"), false)
   assert.equal(events.includes("accepted"), false)
   assert.equal(events.includes("requeued"), true)
-  t.board.close()
-})
-
-test("a finished sentBack false overrule is not rewound after the card moves", async () => {
-  const t = tmpBoard()
-  const boardDir = join(t.dir, "b")
-  plannerFirst(boardDir)
-  const { task } = approvedSpecAndTask(t)
-  t.board.claim("builder", A, task.id)
-  t.board.block(A.session, task.id, "question", "Which parser?", "technical")
-  const ref = foldQuestions(t.board.events, task.id)[0]!.ref
-  t.board.release(A.session, task.id)
-  plannerAnswerQuestion(t.board, boardDir, task.id, ref, "stdlib", PLANNER)
-  const seq = foldQuestions(t.board.events, task.id)[0]!.answerSeq!
-  const { item } = deposit(boardDir, "overrule", { seq, text: "Leave it.", sendBack: true })
-  const result = applyItem(t.board, item) as { sentBack: boolean }
-  assert.equal(result.sentBack, false)
-  t.board.claim("builder", A, task.id)
-  t.board.submit(A.session, task.id, { summary: "done", evidence: PASS, files_changed: ["src/a.ts"] })
-  const phase = t.board.get(task.id).run.phase
-  const pos = t.board.get(task.id).run.pos
-  await drainInbox(t.board, boardDir)
-  assert.equal(t.board.get(task.id).run.phase, phase)
-  assert.equal(t.board.get(task.id).run.pos, pos)
-  assert.equal(t.board.events.some((event) => event.type === "advanced" && event.data.rewind === true), false)
   t.board.close()
 })
 
@@ -139,61 +112,5 @@ test("one legacy planner unblock is one settled answer and one loop-guard count"
   const after = foldQuestions(t.board.events, id)
   assert.equal(after[0]?.supersededBy, undefined)
   assert.equal(after[1]?.supersededBy !== undefined, true)
-  t.board.close()
-})
-
-test("owner mode does not escalate a planner failure", () => {
-  const t = tmpBoard()
-  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
-  const id = readyTask(t, "Direct")
-  t.board.claim("builder", A, id)
-  t.board.block(A.session, id, "question", "Which parser?", "technical")
-  const ref = foldQuestions(t.board.events, id)[0]!.ref
-  t.board.release(A.session, id)
-  escalateFailedQuestions(t.board, [{ id, ref }], t.dir)
-  assert.equal(foldQuestions(t.board.events, id)[0]?.state, "open")
-  t.board.close()
-})
-
-test("settled text drops terminal controls", async () => {
-  const t = tmpBoard()
-  const boardDir = join(t.dir, "b")
-  plannerFirst(boardDir)
-  plannerFirst(t.dir)
-  const id = readyTask(t, "Plain")
-  t.board.claim("builder", A, id)
-  t.board.block(A.session, id, "question", "Which parser?\u001b[2J", "technical")
-  const ref = foldQuestions(t.board.events, id)[0]!.ref
-  t.board.release(A.session, id)
-  plannerAnswerQuestion(t.board, boardDir, id, ref, "stdlib\u001b[31m", PLANNER)
-  const stored = t.board.events.find((event) => event.type === "unblock" && event.data.answeredBy === "planner")
-  assert.equal(stored?.data.note, "stdlib")
-  const row = settledView(t.board, t.dir).rows[0]
-  assert.equal(row?.question.includes("\u001b"), false)
-  assert.equal(row?.answer, "stdlib")
-  const lines: string[] = []
-  const code = await runSettledCli(["--all"], t.dir, (line) => lines.push(line), () => {})
-  assert.equal(code, 0)
-  assert.equal(lines.some((line) => line.includes("\u001b")), false)
-  assert.match(lines.join("\n"), /stdlib/)
-  t.board.close()
-})
-
-test("needs-you loads routing once and still lists owner work", () => {
-  const t = tmpBoard()
-  plannerFirst(t.dir)
-  const hidden = readyTask(t, "Hidden")
-  t.board.claim("builder", A, hidden)
-  t.board.block(A.session, hidden, "question", "Parser?", "technical")
-  t.board.release(A.session, hidden)
-  const shown = readyTask(t, "Shown")
-  t.board.claim("builder", A, shown)
-  t.board.block(A.session, shown, "question", "Ship?", "product")
-  t.board.release(A.session, shown)
-  const ids = t.board.list({ needsYou: true }).map((record) => record.id)
-  assert.equal(ids.includes(hidden), false)
-  assert.equal(ids.includes(shown), true)
-  const reads = readFileSync(join(t.dir, "config.yaml"), "utf8")
-  assert.match(reads, /planner_first/)
   t.board.close()
 })

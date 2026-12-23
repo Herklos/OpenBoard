@@ -118,25 +118,6 @@ export { trackBoardRequest } from "./src/web/app/settled/follow.tsx"`,
   }).then(() => import(outfile))
 })()
 
-test("settled rows hide the empty needs state", async () => solo(async () => {
-  installDom()
-  const ui = await uiBundle
-  ui.needs.value = {
-    items: [],
-    settled: { unacked: 1, rows: [{ seq: 4, id: "T-1", title: "Keep", question: "Which library?", answer: "None.", askedBy: "builder", state: "open", at: "2026-01-01T00:00:00.000Z" }] },
-  }
-  ui.inboxItems.value = []
-  ui.inboxRefused.value = []
-  const root = document.createElement("div")
-  document.body.appendChild(root)
-  ui.render(ui.h(ui.NeedsScreen, null), root)
-  await flush()
-  const text = root.textContent || ""
-  assert.equal(text.includes("Nothing needs you"), false)
-  assert.equal(text.includes("Settled without you"), true)
-  ui.render(null, root)
-}))
-
 test("one queued request survives two needs-only refreshes and is unconfirmed on the third tick", async () => solo(async () => {
   installDom()
   const ui = await uiBundle

@@ -82,7 +82,7 @@ function shown(board: Board) {
   return { text: statusText(statusData(board, projectionFacts(board))), md: projectionFiles(board)["BOARD.md"] }
 }
 
-test("a dependent card waits instead of starting on a base that lacks the dependency", async () => {
+test("a dependent card waits on missing or multi dependencies, and the wait is journaled once", async () => {
   const g = rig()
   const dep = doneTask(g.box, "add x")
   const card = readyTask(g.box, "use x")
@@ -99,8 +99,24 @@ test("a dependent card waits instead of starting on a base that lacks the depend
   const view = shown(g.board)
   assert.ok(view.text.includes(line), view.text)
   assert.ok(view.md.includes(line), view.md)
+  await g.runner.trigger()
+  assert.equal(g.board.events.filter((e) => e.type === "worktree_waiting").length, 1)
   g.cleanup()
   rmSync(wt, { recursive: true, force: true })
+
+  const multi = rig()
+  const first = doneTask(multi.box, "first")
+  const second = doneTask(multi.box, "second")
+  const both = readyTask(multi.box, "use both")
+  multi.board.link(both, { type: "depends_on", target: first }, "owner")
+  multi.board.link(both, { type: "depends_on", target: second }, "owner")
+  const open = addBranch(multi.project, second, "second")
+  recordTree(multi.board, second, open.branch, commitFile(open.wt, "second.txt"), open.wt)
+  await multi.runner.trigger()
+  assert.equal(multi.created.length, 0)
+  assert.ok(shown(multi.board).text.includes(lineOf(multi.board, both, open.branch)))
+  multi.cleanup()
+  rmSync(open.wt, { recursive: true, force: true })
 })
 
 test("after the dependency is merged the card starts and its worktree contains the file", async () => {
@@ -136,7 +152,7 @@ test("a done dependency with no recorded worktree lets the card start", async ()
   g.cleanup()
 })
 
-test("a deleted branch starts when its head is merged and waits when the head is not", async () => {
+test("a deleted branch starts when its head is merged and waits when the head or a submitted commit is not", async () => {
   const merged = rig()
   const dep = doneTask(merged.box, "add x")
   const card = readyTask(merged.box, "use x")
@@ -166,26 +182,24 @@ test("a deleted branch starts when its head is merged and waits when the head is
   assert.ok(shown(held.board).text.includes(lineOf(held.board, card2, open.branch)))
   held.cleanup()
   rmSync(open.wt, { recursive: true, force: true })
-})
 
-test("a deleted branch whose submitted commit is unmerged waits until that commit is merged", async () => {
   const g = rig()
   const base = git(g.project, ["rev-parse", "HEAD"]).stdout.trim()
-  const made: { branch: string; wt: string; commit: string }[] = []
-  const dep = doneTask(g.box, "add x", (id) => {
-    const open = addBranch(g.project, id, "add x")
-    made.push({ ...open, commit: commitFile(open.wt, "from-t1.txt") })
-    return made[0]!.commit
+  const made2: { branch: string; wt: string; commit: string }[] = []
+  const dep3 = doneTask(g.box, "add x", (id) => {
+    const open2 = addBranch(g.project, id, "add x")
+    made2.push({ ...open2, commit: commitFile(open2.wt, "from-t1.txt") })
+    return made2[0]!.commit
   })
-  const { branch, wt, commit } = made[0]!
-  recordTree(g.board, dep, branch, base, wt)
+  const { branch, wt, commit } = made2[0]!
+  recordTree(g.board, dep3, branch, base, wt)
   assert.equal(git(g.project, ["worktree", "remove", "--force", wt]).status, 0)
   assert.equal(git(g.project, ["branch", "-D", branch]).status, 0)
-  const card = readyTask(g.box, "use x")
-  g.board.link(card, { type: "depends_on", target: dep }, "owner")
+  const card3 = readyTask(g.box, "use x")
+  g.board.link(card3, { type: "depends_on", target: dep3 }, "owner")
   await g.runner.trigger()
   assert.equal(g.created.length, 0)
-  assert.ok(shown(g.board).text.includes(lineOf(g.board, card, branch)))
+  assert.ok(shown(g.board).text.includes(lineOf(g.board, card3, branch)))
   assert.equal(git(g.project, ["merge", "--no-ff", commit, "-m", "merge dep"]).status, 0)
   await g.runner.trigger()
   assert.equal(g.created.length, 1)
@@ -193,7 +207,7 @@ test("a deleted branch whose submitted commit is unmerged waits until that commi
   rmSync(wt, { recursive: true, force: true })
 })
 
-test("parallel builders start only independent cards up to the role cap", async () => {
+test("parallel builders start only independent cards up to the role cap while dependents wait", async () => {
   const g = rig()
   const dep = doneTask(g.box, "add x")
   const dependent = readyTask(g.box, "use x")
@@ -210,23 +224,22 @@ test("parallel builders start only independent cards up to the role cap", async 
   assert.ok(shown(g.board).text.includes(lineOf(g.board, dependent, open.branch)))
   g.cleanup()
   rmSync(open.wt, { recursive: true, force: true })
-})
 
-test("two targets wait on the first unmerged branch", async () => {
-  const g = rig()
-  const first = doneTask(g.box, "first")
-  const second = doneTask(g.box, "second")
-  const card = readyTask(g.box, "use both")
-  g.board.link(card, { type: "depends_on", target: first }, "owner")
-  g.board.link(card, { type: "depends_on", target: second }, "owner")
-  const open = addBranch(g.project, second, "second")
-  const head = commitFile(open.wt, "second.txt")
-  recordTree(g.board, second, open.branch, head, open.wt)
-  await g.runner.trigger()
-  assert.equal(g.created.length, 0)
-  assert.ok(shown(g.board).text.includes(lineOf(g.board, card, open.branch)))
-  g.cleanup()
-  rmSync(open.wt, { recursive: true, force: true })
+  const alone = rig()
+  const dep2 = doneTask(alone.box, "add x")
+  const waiting = readyTask(alone.box, "use x")
+  alone.board.link(waiting, { type: "depends_on", target: dep2 }, "owner")
+  const open2 = addBranch(alone.project, dep2, "add x")
+  recordTree(alone.board, dep2, open2.branch, commitFile(open2.wt, "from-t1.txt"), open2.wt)
+  const freeOne = readyTask(alone.box, "alone")
+  await alone.runner.trigger()
+  assert.equal(alone.created.length, 1)
+  assert.ok(alone.created[0]!.directory?.includes(freeOne))
+  const forced = await alone.runner.forceStart("builder", waiting)
+  assert.equal(forced.ok, false)
+  if (!forced.ok) assert.equal(forced.code, "waiting")
+  alone.cleanup()
+  rmSync(open2.wt, { recursive: true, force: true })
 })
 
 test("a stale recorded head still waits when the branch tip is unmerged", async () => {
@@ -241,38 +254,6 @@ test("a stale recorded head still waits when the branch tip is unmerged", async 
   await g.runner.trigger()
   assert.equal(g.created.length, 0)
   assert.ok(shown(g.board).text.includes(lineOf(g.board, card, branch)))
-  g.cleanup()
-  rmSync(wt, { recursive: true, force: true })
-})
-
-test("an independent card starts while a dependent card waits", async () => {
-  const g = rig()
-  const dep = doneTask(g.box, "add x")
-  const card = readyTask(g.box, "use x")
-  g.board.link(card, { type: "depends_on", target: dep }, "owner")
-  const { branch, wt } = addBranch(g.project, dep, "add x")
-  recordTree(g.board, dep, branch, commitFile(wt, "from-t1.txt"), wt)
-  const free = readyTask(g.box, "alone")
-  await g.runner.trigger()
-  assert.equal(g.created.length, 1)
-  assert.ok(g.created[0]!.directory?.includes(free))
-  const forced = await g.runner.forceStart("builder", card)
-  assert.equal(forced.ok, false)
-  if (!forced.ok) assert.equal(forced.code, "waiting")
-  g.cleanup()
-  rmSync(wt, { recursive: true, force: true })
-})
-
-test("a wait is journaled once across two triggers", async () => {
-  const g = rig()
-  const dep = doneTask(g.box, "add x")
-  const card = readyTask(g.box, "use x")
-  g.board.link(card, { type: "depends_on", target: dep }, "owner")
-  const { branch, wt } = addBranch(g.project, dep, "add x")
-  recordTree(g.board, dep, branch, commitFile(wt, "from-t1.txt"), wt)
-  await g.runner.trigger()
-  await g.runner.trigger()
-  assert.equal(g.board.events.filter((e) => e.type === "worktree_waiting").length, 1)
   g.cleanup()
   rmSync(wt, { recursive: true, force: true })
 })

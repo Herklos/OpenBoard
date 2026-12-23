@@ -64,7 +64,6 @@ test("read, grep and glob refuse outside paths before reading them, and allow in
 
         const inside = spy()
         const ok = tool === "read" ? join(root, "inside.txt") : join(root, "sub")
-        // sub/ holds ok.txt only when we point at a tree without the escape link. Use a clean file for read, and a path that does not walk the escape for search.
         if (tool === "read") {
           assert.doesNotThrow(() => enforceReadTools({ sandbox: "on", role, tool, root, input: { path: ok }, fs: inside.fs }))
           assert.equal(inside.reads.length, 0)
@@ -135,7 +134,7 @@ test("an explicit allow list permits that outside path and still refuses any oth
   }
 })
 
-test("confinement does not override an existing deny, and is off for other roles and when the sandbox is not on", () => {
+test("confinement does not override deny, is off for other roles and sandbox off; doctor prints the same line", () => {
   assert.equal(confineReadEffect("deny", false), "deny")
   assert.equal(confineReadEffect("deny", true), "deny")
   assert.equal(confineReadEffect("allow", false), "allow")
@@ -154,9 +153,7 @@ test("confinement does not override an existing deny, and is off for other roles
     rmSync(root, { recursive: true, force: true })
     rmSync(outside, { recursive: true, force: true })
   }
-})
 
-test("doctor prints the same confinement line, and does not claim confinement when the sandbox is off", () => {
   const dir = mkdtempSync(join(tmpdir(), "ob-doctor-"))
   const cli = new URL("../src/main.ts", import.meta.url).pathname
   const run = (env: Record<string, string>) => {

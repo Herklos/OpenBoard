@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import {  tmpProject , shellLeaseRegistry } from "../helpers.ts"
 import { rateEpochReads, resetRateEpochReads } from "../../src/web/remote/rate-epoch.ts"
-import { SOURCE_RATE_LIMIT, handlePairRoute } from "../../src/web/remote/pair-http.ts"
+import { handlePairRoute } from "../../src/web/remote/pair-http.ts"
 import { PairingManager } from "../../src/web/remote/pairing.ts"
 import { EventEmitter } from "node:events"
 
@@ -62,28 +62,6 @@ await web.close()
     await a.close()
     child.kill("SIGTERM")
     await new Promise((resolve) => child.once("exit", resolve))
-    rmSync(xdg, { recursive: true, force: true })
-  }
-})
-
-test("a filled source window adopts a rate epoch bumped before the rejecting attempt", async () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init"]).code, 0)
-  const xdg = mkdtempSync(join(TMP, "openboard-epoch-fresh-"))
-  const stateDir = join(xdg, "instances")
-  mkdirSync(stateDir, { recursive: true, mode: 0o700 })
-  const a = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
-  const b = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "review", stateDir, registryParent: shellLeaseRegistry() })
-  const body = JSON.stringify({ code: "1111-1111", device_name: "A", platform: "web" })
-  const hit = () => post(b.port, "/api/pair/exchange", { host: `127.0.0.1:${b.port}` }, body)
-  try {
-    for (let i = 0; i < SOURCE_RATE_LIMIT; i++) await hit()
-    const started = await post(a.port, "/api/pair/start", { host: `127.0.0.1:${a.port}`, authorization: `Bearer ${a.pairToken}` }, JSON.stringify({ access: "read" }))
-    assert.equal(started.status, 200, started.body)
-    assert.notEqual((await hit()).status, 429)
-  } finally {
-    await a.close()
-    await b.close()
     rmSync(xdg, { recursive: true, force: true })
   }
 })

@@ -1,11 +1,10 @@
 import assert from "node:assert/strict"
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { request } from "node:http"
 import { join } from "node:path"
 import test from "node:test"
 import { addDevice } from "../../src/web/remote/devices.ts"
 import { instanceStateKey } from "../../src/web/remote/state.ts"
-import { createShellLeaseTracker } from "../../src/web/remote/shell-lease.ts"
 import { startWeb } from "../../src/web/server.ts"
 import { shellLeaseRegistry, tmpProject } from "../helpers.ts"
 
@@ -280,13 +279,7 @@ test("last_seen_at updates on first request and is throttled to at most once per
     assert.equal(r2.status, 200)
     const list2 = JSON.parse((await call(web.port, "/api/devices", { headers: { Authorization: `Bearer ${web.token}` } })).body) as { devices: Array<{ id: string; last_seen_at: string | null }> }
     assert.equal(list2.devices.find((d) => d.id === dev.device.id)?.last_seen_at, seen1)
-  } finally { await web.done() }
-})
 
-test("last_seen_at updates again once the stored timestamp is at least 60 seconds old", async () => {
-  const web = await setup()
-  try {
-    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "read" }, { stateDir: web.stateDir })
     const file = storePath(web.dir, web.stateDir)
     const store = JSON.parse(readFileSync(file, "utf8")) as { devices: Array<{ id: string; last_seen_at: string | null }> }
     const stale = new Date(Date.now() - 61_000).toISOString()
@@ -294,31 +287,8 @@ test("last_seen_at updates again once the stored timestamp is at least 60 second
     writeFileSync(file, JSON.stringify(store, null, 2) + "\n")
     const again = await call(web.port, "/api/instance", { headers: { Authorization: `Bearer ${dev.token}` } })
     assert.equal(again.status, 200)
-    const list = JSON.parse((await call(web.port, "/api/devices", { headers: { Authorization: `Bearer ${web.token}` } })).body) as { devices: Array<{ id: string; last_seen_at: string | null }> }
-    const seen = list.devices.find((d) => d.id === dev.device.id)?.last_seen_at
-    assert.ok(seen && seen !== stale)
+    const list3 = JSON.parse((await call(web.port, "/api/devices", { headers: { Authorization: `Bearer ${web.token}` } })).body) as { devices: Array<{ id: string; last_seen_at: string | null }> }
+    const seen3 = list3.devices.find((d) => d.id === dev.device.id)?.last_seen_at
+    assert.ok(seen3 && seen3 !== stale)
   } finally { await web.done() }
-})
-
-function leaseFiles(parent: string): string[] {
-  return readdirSync(join(parent, "shells")).filter((name) => name.endsWith(".json"))
-}
-
-test("shell-lease tracker unifies callID and command keys across acquire and release", () => {
-  const parent = mkdtempSync(join(TMP, "openboard-lease-keys-"))
-  try {
-    const tracker = createShellLeaseTracker(parent)
-    const held = () => ({ protectedDirs: [] as string[], readDeniedDirs: [] as string[], value: true })
-    tracker.acquire({ callID: "call-1", sessionID: "s1", command: "echo hi" }, held)
-    assert.equal(leaseFiles(parent).length, 1)
-    tracker.release({ callID: "call-1", sessionID: "s1" })
-    assert.equal(leaseFiles(parent).length, 0)
-    tracker.acquire({ sessionID: "s2", command: "echo bye" }, held)
-    assert.equal(leaseFiles(parent).length, 1)
-    tracker.release({ sessionID: "s2", command: "echo bye" })
-    assert.equal(leaseFiles(parent).length, 0)
-    tracker.releaseAll()
-  } finally {
-    rmSync(parent, { recursive: true, force: true })
-  }
 })

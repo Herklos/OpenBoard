@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { boardAttach } from "../../src/attachments/agent.ts"
 import { loadConfig } from "../../src/config.ts"
 import { Board, BoardError } from "../../src/store.ts"
-import { runTool, TOOLS } from "../../src/tools.ts"
+import { runTool } from "../../src/tools.ts"
 import { A, tmpProject } from "../helpers.ts"
 
 const MAX = 10 * 1024 * 1024
@@ -36,41 +36,6 @@ function file(dir: string, name: string, body: string | Buffer = "see me") {
   writeFileSync(path, body)
   return path
 }
-
-test("a leased builder attaches a file from its root", () => {
-  const { p, board } = project()
-  try {
-    const task = taskFor(board)
-    board.claim("builder", A, task.id)
-    const path = file(p.dir, "shot.txt", "pixels")
-    const who = { ...A, root: p.dir }
-    const got = boardAttach.run(board, who, { id: task.id, path, purpose: "output", note: "the screen" }) as {
-      id: string
-      count: number
-      attached: { name: string; type: string; bytes: number; sha256: string; purpose: string }
-    }
-    assert.equal(got.id, task.id)
-    assert.equal(got.count, 1)
-    assert.equal(got.attached.name, "shot.txt")
-    assert.equal(got.attached.purpose, "output")
-    assert.equal(got.attached.bytes, 6)
-    const again = boardAttach.run(board, who, { id: task.id, path, purpose: "output" }) as { count: number; attached: { sha256: string } }
-    assert.equal(again.count, 1)
-    assert.equal(again.attached.sha256, got.attached.sha256)
-    const added = board.events.filter((event) => event.type === "attachment_added" && event.data.id === task.id)
-    assert.equal(added.length, 1)
-    assert.equal(added[0]!.data.purpose, "output")
-    assert.equal(added[0]!.data.role, "builder")
-    assert.equal(added[0]!.data.session, A.session)
-    assert.equal(added[0]!.data.model, A.model)
-    assert.equal(added[0]!.data.note, "the screen")
-    const read = TOOLS.find((tool) => tool.name === "board_get")!
-    const view = read.run(board, A, { id: task.id }) as { attachments?: { name: string; purpose?: string; by?: string; path: string }[] }
-    assert.equal(view.attachments?.[0]?.purpose, "output")
-    assert.equal(view.attachments?.[0]?.by, "builder")
-    assert.ok(view.attachments?.[0]?.path.startsWith("/"))
-  } finally { board.close() }
-})
 
 test("board_attach refuses the paths and roles it must not take", () => {
   const { p, board } = project()

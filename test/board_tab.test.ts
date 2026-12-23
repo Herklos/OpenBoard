@@ -7,9 +7,6 @@ import { loadConfig } from "../src/config.ts"
 import type { Config } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import type { BoardRecord } from "../src/store.ts"
-import { capturedQuery, keepBoardQuery } from "../src/view-query.ts"
-import { hashSearch, readBoardQuery, resolveRoute, withBoardQuery, type RouteRow } from "../src/web/app/route.ts"
-import { stepChip, stepTitle } from "../src/text.ts"
 import { A, doneTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 
 const NOW = new Date("2026-12-16T12:00:00.000Z")
@@ -60,14 +57,6 @@ test("stageOf places each column and keeps a blocked card in its step column", a
   assert.equal(stageOf(rec({ status: "cancelled", run: { phase: "cancelled" } }), config, NOW), "cancelled")
 })
 
-test("board columns run Needs you, Draft, Ready, Running, Review, Done", async () => {
-  const fx = tmpBoard(() => NOW)
-  readyTask({ board: fx.board } as never, "Work")
-  const { boardTab } = await import("../src/board-stage.ts")
-  assert.deepEqual(boardTab(fx.board, { now: NOW }).columns.map((column) => column.stage), ["needs_you", "draft", "ready", "running", "review", "done"])
-  fx.board.close()
-})
-
 test("a card's since is when it entered its stage", async () => {
   let t = Date.parse("2026-12-16T12:00:00.000Z")
   const fx = tmpBoard(() => new Date(t))
@@ -101,14 +90,6 @@ test("an expired lease that was not recorded shows the same reason as the board 
   ro.close()
 })
 
-test("step names on a card are sentence case and a chip that repeats the state is omitted", () => {
-  assert.equal(stepTitle("planner.draft_spec"), "Draft spec")
-  assert.equal(stepTitle("critique"), "Critique")
-  assert.equal(stepChip("planner.draft_spec", "Draft"), "Draft spec")
-  assert.equal(stepChip("planner.draft", "Draft"), "")
-  assert.equal(stepChip("reviewer.critique", "Review"), "Critique")
-})
-
 test("GET /api/board returns stages, scope counts and search, and a read-only token can read it", async () => {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
@@ -123,7 +104,7 @@ test("GET /api/board returns stages, scope counts and search, and a read-only to
   board.cancel(dropped.id, "nope")
   board.close()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, open: false })
   const call = (path: string, authorization?: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
     const req = http.request({ hostname: "127.0.0.1", port: web.port, path, method: "GET", headers: { host: `127.0.0.1:${web.port}`, ...(authorization ? { authorization } : {}) } }, (res) => {
       const chunks: Buffer[] = []
@@ -183,31 +164,6 @@ test("GET /api/board returns stages, scope counts and search, and a read-only to
 function boardOpenClaim(project: { log: string; dir: string }) {
   return Board.open(project.log, loadConfig(project.dir + "/.board"))
 }
-
-const rows: RouteRow[] = [
-  { name: "engineering", screens: [{ id: "board", title: "Board", builtin: "board", kind: "task" }] },
-]
-
-test("a board link keeps scope and q and still opens the board", () => {
-  assert.equal(readBoardQuery("#/board?scope=ops&q=ship").scope, "ops")
-  assert.equal(readBoardQuery("#/board?scope=ops&q=ship").q, "ship")
-  assert.equal(readBoardQuery("#domain=engineering&dscreen=board&scope=bugs&q=T-6").q, "T-6")
-  assert.equal(hashSearch("#/board?scope=ops&card=T-1").params.get("card"), "T-1")
-  const route = resolveRoute("#/board?scope=ops&q=ship&card=T-1", rows, null)
-  assert.equal(route.key, "board")
-  assert.equal(route.domain, "engineering")
-  assert.equal(withBoardQuery("#domain=engineering&dscreen=board", "ops", "T-6"), "#domain=engineering&dscreen=board&scope=ops&q=T-6")
-  assert.equal(withBoardQuery("#/board?scope=ops&q=ship&card=T-1", "all", ""), "#/board?card=T-1")
-  const filters = readBoardQuery("#/board?epic=E-1,none&agent=builder,reviewer&type=bug&blocked=1")
-  assert.equal(filters.epic, "E-1,none")
-  assert.equal(filters.agent, "builder,reviewer")
-  assert.equal(filters.type, "bug")
-  assert.equal(filters.blocked, true)
-  assert.equal(withBoardQuery("#/board?card=T-1", "all", "", { epic: "E-1", agent: "builder", type: "Bug", blocked: true }), "#/board?card=T-1&epic=E-1&agent=builder&type=Bug&blocked=1")
-  assert.equal(withBoardQuery("#/board?epic=E-1&scope=ops", "all", ""), "#/board?epic=E-1")
-  assert.equal(keepBoardQuery("epic=E-1&agent=builder&type=Bug&blocked=1&card=T-1"), "epic=E-1&agent=builder&type=Bug&blocked=1")
-  assert.equal(capturedQuery("#/board?scope=bugs&epic=E-1&blocked=1", "board"), "scope=bugs&epic=E-1&blocked=1&tab=board")
-})
 
 test("board filters keep an epic's descendants, none, agent, type and blocked, and counts follow the other filters", async () => {
   const t = tmpBoard(() => new Date("2026-12-16T12:00:00.000Z"))

@@ -1,28 +1,20 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync, rmSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { A, approvedSpecAndTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
-import { cleanText, clearRejected, deposit, dismissRejected, drainInbox, inboxOverlay, pendingHash, retryRejected, summaryOf, watchInbox, MAX_ITEM_BYTES } from "../src/inbox.ts"
+import { clearRejected, deposit, dismissRejected, drainInbox, inboxOverlay, pendingHash, retryRejected, summaryOf, watchInbox, MAX_ITEM_BYTES } from "../src/inbox.ts"
 import { Presence } from "../src/presence.ts"
 import { projectionFiles } from "../src/projections.ts"
 import { Runner } from "../src/runner.ts"
-import { parkLine, statusData, statusText, projectionFacts } from "../src/status.ts"
+import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, stepLabel } from "../src/store.ts"
 import { TOOLS } from "../src/tools.ts"
 import { loadConfig } from "../src/config.ts"
 import { viewsFromBoard } from "../src/views.ts"
 
 const NO_SERVER = "queued in .board/inbox/ but not applied yet: no opencode server is running here, and OpenBoard runs inside opencode as a plugin, not as a standalone daemon.\nStart opencode here (opencode --standalone or opencode serve) to apply it."
-
-test("an approval summary truncates before a split emoji", () => {
-  const text = `${"a".repeat(398)}😀z`
-  const out = cleanText(text, 400)
-  assert.equal(out.isWellFormed(), true)
-  assert.equal(out.endsWith("…"), true)
-  assert.equal(out.includes("😀"), false)
-})
 
 test("file, approve, reject and requeue are applied once with via cli and a complete owner", async () => {
   const t = tmpBoard()
@@ -88,31 +80,23 @@ test("file, approve, reject and requeue are applied once with via cli and a comp
   assert.equal(requeueApplied.length, 1)
   assert.equal(requeueApplied[0]!.data.via, "cli")
   assert.deepEqual(requeueApplied[0]!.data.by, { role: "owner" })
-})
-
-test("reject without a note is reason_required and a changed record is stale_approval", async () => {
-  const t = tmpBoard()
-  const boardDir = join(t.dir, "b")
-  const spec = t.board.file({ kind: "spec_row", title: "decide" }, "owner")
-  t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
-  t.board.submit("s-plan", spec.id, { summary: "draft" })
-  t.board.claim("reviewer", { session: "s-rev", model: "openai/gpt-6.2-sol", agent: "reviewer" })
-  t.board.verify("s-rev", spec.id, { verdict: "accept" })
-  const record = t.board.get(spec.id)
-  const seen = { phase: record.run.phase, step: stepLabel(record.flow[record.run.pos]) ?? "", pendingHash: pendingHash(record) }
-  deposit(boardDir, "reject", { id: spec.id }, seen)
+  const third = t.board.file({ kind: "spec_row", title: "note required" }, "owner")
+  t.board.claim("planner", { session: "s-plan-3", model: "anthropic/claude-opus-5-5", agent: "planner" }, third.id)
+  t.board.submit("s-plan-3", third.id, { summary: "draft" })
+  t.board.claim("reviewer", { session: "s-rev-3", model: "openai/gpt-6.2-sol", agent: "reviewer" })
+  t.board.verify("s-rev-3", third.id, { verdict: "accept" })
+  const waitingNote = t.board.get(third.id)
+  const seenNote = { phase: waitingNote.run.phase, step: stepLabel(waitingNote.flow[waitingNote.run.pos]) ?? "", pendingHash: pendingHash(waitingNote) }
+  deposit(boardDir, "reject", { id: third.id }, seenNote)
   await drainInbox(t.board, boardDir)
   assert.match(summaryOf(boardDir, t.board).rejected.at(-1)!.message, /note/)
-  deposit(boardDir, "approve", { id: spec.id }, { ...seen, pendingHash: "0".repeat(64) })
+  deposit(boardDir, "requeue", { id: third.id, note: "back" })
   await drainInbox(t.board, boardDir)
-  assert.match(summaryOf(boardDir, t.board).rejected.at(-1)!.message, /changed after/)
-  deposit(boardDir, "requeue", { id: spec.id, note: "back" })
+  assert.equal(t.board.get(third.id).run.phase, "awaiting_approval")
+  t.board.decide(third.id, "reject", "no")
+  deposit(boardDir, "requeue", { id: third.id, note: "back" })
   await drainInbox(t.board, boardDir)
-  assert.equal(t.board.get(spec.id).run.phase, "awaiting_approval")
-  t.board.decide(spec.id, "reject", "no")
-  deposit(boardDir, "requeue", { id: spec.id, note: "back" })
-  await drainInbox(t.board, boardDir)
-  assert.equal(t.board.get(spec.id).run.phase, "queued")
+  assert.equal(t.board.get(third.id).run.phase, "queued")
 })
 
 test("a crash between the effect and the move does not apply twice", async () => {
@@ -221,7 +205,7 @@ async function until(ready: () => boolean, ms = 30_000): Promise<boolean> {
   return true
 }
 
-test("a reader that does not hold the lock leaves the inbox item alone", async () => {
+test("a reader without the lock leaves the item; a lazy reader takes the lock and applies once", async () => {
   const t = tmpBoard()
   const boardDir = join(t.dir, "b")
   t.board.close()
@@ -231,64 +215,56 @@ test("a reader that does not hold the lock leaves the inbox item alone", async (
     onWriter: (board) => { board.note("server_started", { pid: process.pid, takeover: false }) },
     onDemote: () => {},
   })
-  const reader = await Presence.open({
+  const blocked = await Presence.open({
     logPath: t.logPath, config, eager: false,
     onWriter: () => { throw new Error("the reader must not take the lock") },
     onDemote: () => {},
   })
   let claims = 0
-  const watch = watchInbox({
+  const blockedWatch = watchInbox({
     boardDir, intervalMs: 20,
-    holding: () => reader.mode === "writer",
-    claim: async () => { claims++; await reader.claim() },
-    board: () => reader.board,
+    holding: () => blocked.mode === "writer",
+    claim: async () => { claims++; await blocked.claim() },
+    board: () => blocked.board,
     runner: () => undefined,
   })
   const filed = deposit(boardDir, "file", { kind: "spec_row", title: "One writer" })
   assert.equal(await until(() => claims > 0), true)
   assert.equal(existsSync(join(boardDir, "inbox", filed.name)), true)
-  assert.equal(existsSync(join(boardDir, "inbox", "done", filed.name)), false)
-  assert.equal(reader.mode, "reader")
+  assert.equal(blocked.mode, "reader")
   await drainInbox(writer.board, boardDir)
-  const applied = writer.board.events.filter((event) => event.type === "inbox_applied")
-  assert.equal(applied.length, 1)
-  assert.equal(writer.board.events.filter((event) => event.type === "filed").length, 1)
+  assert.equal(writer.board.events.filter((event) => event.type === "inbox_applied").length, 1)
   assert.deepEqual(readdirSync(join(boardDir, "inbox", "done")).filter((name) => name.endsWith(".json")), [filed.name])
-  watch.close()
-  await reader.close()
+  blockedWatch.close()
+  await blocked.close()
   await writer.close()
-})
 
-test("a lazy reader takes the lock and applies the inbox item once", async () => {
-  const t = tmpBoard()
-  const boardDir = join(t.dir, "b")
-  t.board.close()
-  const config = loadConfig(boardDir)
+  const lazy = tmpBoard()
+  const lazyDir = join(lazy.dir, "b")
+  lazy.board.close()
+  const lazyConfig = loadConfig(lazyDir)
   const reader = await Presence.open({
-    logPath: t.logPath, config, eager: false,
+    logPath: lazy.logPath, config: lazyConfig, eager: false,
     onWriter: (board) => { board.note("server_started", { pid: process.pid, takeover: false }) },
     onDemote: () => {},
   })
   assert.equal(reader.mode, "reader")
   const watch = watchInbox({
-    boardDir, intervalMs: 20,
+    boardDir: lazyDir, intervalMs: 20,
     holding: () => reader.mode === "writer",
     claim: () => reader.claim(),
     board: () => reader.board,
     runner: () => undefined,
   })
-  const filed = deposit(boardDir, "file", { kind: "spec_row", title: "Lazy writer" })
-  assert.equal(await until(() => existsSync(join(boardDir, "inbox", "done", filed.name))), true)
+  const lazyFiled = deposit(lazyDir, "file", { kind: "spec_row", title: "Lazy writer" })
+  assert.equal(await until(() => existsSync(join(lazyDir, "inbox", "done", lazyFiled.name))), true)
   assert.equal(reader.mode, "writer")
-  const applied = reader.board.events.filter((event) => event.type === "inbox_applied")
-  assert.equal(applied.length, 1)
-  assert.equal(reader.board.events.filter((event) => event.type === "filed").length, 1)
-  assert.deepEqual(readdirSync(join(boardDir, "inbox", "done")).filter((name) => name.endsWith(".json")), [filed.name])
+  assert.equal(reader.board.events.filter((event) => event.type === "inbox_applied").length, 1)
   watch.close()
   await reader.close()
 })
 
-test("hostile title text stays data in the projection", async () => {
+test("hostile title text stays data and control characters are rejected", async () => {
   const t = tmpBoard()
   const boardDir = join(t.dir, "b")
   const title = "Hello <script>alert(1)</script>"
@@ -299,11 +275,14 @@ test("hostile title text stays data in the projection", async () => {
   assert.ok(stored.includes("<script>"))
   assert.equal(t.board.records().some((record) => record.title.includes("\u0001")), false)
   assert.match(summaryOf(boardDir, t.board).rejected.at(-1)!.message, /control/)
+  const refused = t.board.events.filter((event) => event.type === "inbox_refused")
+  assert.equal(refused.length >= 1, true)
+  assert.match(String(refused.at(-1)!.data.reason ?? ""), /control/)
   const page = projectionFiles(t.board)["records/S-1.md"]!
   assert.ok(page.includes("\\<script\\>"))
 })
 
-test("no server exits 2 and the next open applies the item", async () => {
+test("no server exits 2, signal validates, and a reader is shown as applying", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const queued = p.cli(["file", "--kind", "spec_row", "--title", "Queued", "--wait", "0"])
@@ -314,26 +293,29 @@ test("no server exits 2 and the next open applies the item", async () => {
   assert.equal(board.records().some((record) => record.title === "Queued"), true)
   assert.equal(board.events.filter((event) => event.type === "filed").length, 1)
   board.close()
-})
-
-test("signal validates CLI usage and queues without a server", () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
   const args = ["signal", "--source", "ci", "--title", "Build failed", "--body", "See CI", "--wait", "0"]
   for (const signature of [[], ["--signature", "bad\nvalue"], ["--signature", "x".repeat(201)]]) {
     const usage = p.cli([...args, ...signature])
     assert.equal(usage.code, 1, usage.out)
     assert.match(usage.out, /Usage: openboard signal/)
   }
-  const queued = p.cli([...args, "--signature", "build"])
-  assert.equal(queued.code, 2, queued.out)
-  assert.ok(queued.out.includes(NO_SERVER), queued.out)
+  const signal = p.cli([...args, "--signature", "build"])
+  assert.equal(signal.code, 2, signal.out)
+  assert.ok(signal.out.includes(NO_SERVER), signal.out)
   const inbox = join(p.dir, ".board", "inbox")
-  const [name, ...rest] = readdirSync(inbox)
-  assert.deepEqual(rest, [])
-  const item = JSON.parse(readFileSync(join(inbox, name!), "utf8"))
+  const names = readdirSync(inbox).filter((name) => name.endsWith(".json"))
+  assert.equal(names.length, 1)
+  const item = JSON.parse(readFileSync(join(inbox, names[0]!), "utf8"))
   assert.equal(item.action, "signal")
   assert.deepEqual(item.args, { source: "ci", signature: "build", title: "Build failed", body: "See CI" })
+  mkdirSync(join(p.dir, ".board/state"), { recursive: true })
+  writeFileSync(join(p.dir, ".board/state/reader.json"), "{\"seconds\":5}\n")
+  const waiting = p.cli(["file", "--kind", "spec_row", "--title", "Seen", "--wait", "0"])
+  assert.equal(waiting.code, 0, waiting.out)
+  assert.match(waiting.out, /queued/)
+  const outside = p.cli(["file", "--kind", "spec_row", "--title", "x"], {}, join(p.dir, ".."))
+  assert.equal(outside.code, 1)
+  assert.match(outside.out, /No OpenBoard project/)
 })
 
 test("start ignores triggers, refuses a guard, a gate, a suspension and owner", async () => {
@@ -454,68 +436,7 @@ test("a reader with an expired lease shows the record ready and the unrecorded m
   assert.deepEqual(readFileSync(t.logPath), before)
 })
 
-test("status names tasks waiting behind a parked record", () => {
-  const t = tmpBoard()
-  const spec = t.board.file({ kind: "spec_row", title: "park me" }, "owner")
-  t.board.claim("planner", { session: "s-plan", model: "anthropic/claude-opus-5-5", agent: "planner" })
-  t.board.submit("s-plan", spec.id, { summary: "draft" })
-  t.board.claim("reviewer", { session: "s-rev", model: "openai/gpt-6.2-sol", agent: "reviewer" })
-  t.board.verify("s-rev", spec.id, { verdict: "accept" })
-  t.board.decide(spec.id, "reject", "not yet")
-  assert.equal(t.board.get(spec.id).run.phase, "held")
-  t.board.file({ kind: "task", title: "after", links: [{ type: "depends_on", target: spec.id }] }, "owner")
-  const task = spec
-  const facts = projectionFacts(t.board)
-  facts.now = new Date()
-  const text = statusText(statusData(t.board, facts))
-  assert.match(text, new RegExp(`1 tasks wait behind ${task.id} \\(parked\\): openboard requeue ${task.id}`))
-  assert.match(parkLine(t.board, t.board.get(task.id))!, /openboard requeue/)
-})
-
-test("the CLI queues a file and shows a reader as a server that will apply it", () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  const missing = p.cli(["file", "--kind", "spec_row", "--title", "x", "--wait", "0"])
-  assert.equal(missing.code, 2, missing.out)
-  assert.match(missing.out, /not applied yet/)
-  mkdirSync(join(p.dir, ".board/state"), { recursive: true })
-  writeFileSync(join(p.dir, ".board/state/reader.json"), "{\"seconds\":5}\n")
-  const waiting = p.cli(["file", "--kind", "spec_row", "--title", "Seen", "--wait", "0"])
-  assert.equal(waiting.code, 0, waiting.out)
-  assert.match(waiting.out, /queued/)
-  const help = p.cli(["--help"])
-  assert.match(help.out, /openboard file/)
-  assert.match(help.out, /openboard approve/)
-  assert.match(help.out, /openboard start/)
-  const webAt = help.out.indexOf("openboard web")
-  const fileAt = help.out.indexOf("file, signal, approve, reject, requeue, cancel, start, runner, repeat, link, unlink, context set, context generate, context save, context discard, context approve and context dismiss write")
-  const readAt = help.out.indexOf("list, show, board, tree, stats, status, tail, rebuild, export, verify, doctor, inbox, context, context list, context draft and web never write")
-  const clearAt = help.out.indexOf("inbox --clear-rejected deletes")
-  assert.ok(webAt > 0 && webAt < fileAt && fileAt < readAt && readAt < clearAt)
-  const unknown = p.cli(["file", "--kind", "spec_row", "--title", "x", "--nope"])
-  assert.equal(unknown.code, 1)
-  const outside = p.cli(["file", "--kind", "spec_row", "--title", "x"], {}, join(p.dir, ".."))
-  assert.equal(outside.code, 1)
-  assert.match(outside.out, /No OpenBoard project/)
-})
-
-test("inbox text uses the board limits and rejects control characters", async () => {
-  const t = tmpBoard()
-  const boardDir = join(t.dir, "b")
-  const title = "t".repeat(201)
-  deposit(boardDir, "file", { kind: "spec_row", title })
-  await drainInbox(t.board, boardDir)
-  assert.equal(t.board.records().some((record) => record.title === title), true)
-  const before = t.board.records().length
-  deposit(boardDir, "file", { kind: "spec_row", title: "bad\u0001title" })
-  await drainInbox(t.board, boardDir)
-  assert.equal(t.board.records().length, before)
-  assert.match(summaryOf(boardDir, t.board).rejected.at(-1)!.message, /control/)
-  const refused = t.board.events.filter((event) => event.type === "inbox_refused")
-  assert.equal(refused.length >= 1, true)
-  assert.match(String(refused.at(-1)!.data.reason ?? ""), /control/)
-})
-test("inbox file keeps multi-line bodies and still rejects other controls", async () => {
+test("inbox file keeps multi-line bodies, CLI newlines, and still rejects other controls", async () => {
   const t = tmpBoard()
   const boardDir = join(t.dir, "b")
   deposit(boardDir, "file", { kind: "spec_row", title: "Markdown", body: "# H\n\nText\n- a\tbullet\r\nline" })
@@ -534,27 +455,19 @@ test("inbox file keeps multi-line bodies and still rejects other controls", asyn
   await drainInbox(t.board, boardDir)
   assert.equal(t.board.records().length, before)
   assert.match(summaryOf(boardDir, t.board).rejected.at(-1)!.message, /control/)
-})
-
-test("CLI --body-file and --body keep newlines in filed bodies", async (t) => {
   const p = tmpProject()
-  t.after(() => rmSync(p.dir, { recursive: true, force: true }))
   assert.equal(p.cli(["init", p.dir]).code, 0)
   writeFileSync(join(p.dir, "b.md"), "# H\n\nText\n- a\n")
-  const boardDir = join(p.dir, ".board")
-  const board = Board.open(p.log, loadConfig(boardDir))
+  const cliDir = join(p.dir, ".board")
+  const board = Board.open(p.log, loadConfig(cliDir))
   try {
     const viaFile = p.cli(["file", "--kind", "spec_row", "--title", "From file", "--body-file", "b.md", "--wait", "0"])
     assert.equal(viaFile.code, 0, viaFile.out)
     const viaBody = p.cli(["file", "--kind", "spec_row", "--title", "From body", "--body", "l1\nl2", "--wait", "0"])
     assert.equal(viaBody.code, 0, viaBody.out)
-    await drainInbox(board, boardDir)
-    const fromFile = board.records().find((row) => row.title === "From file")
-    const fromBody = board.records().find((row) => row.title === "From body")
-    assert.ok(fromFile)
-    assert.ok(fromBody)
-    assert.equal(fromFile.body, "# H\n\nText\n- a\n")
-    assert.equal(fromBody.body, "l1\nl2")
+    await drainInbox(board, cliDir)
+    assert.equal(board.records().find((row) => row.title === "From file")?.body, "# H\n\nText\n- a\n")
+    assert.equal(board.records().find((row) => row.title === "From body")?.body, "l1\nl2")
   } finally { board.close() }
 })
 

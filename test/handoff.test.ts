@@ -22,17 +22,13 @@ function taskOf() {
   return { t, id: task.id }
 }
 
-test("handoff longer than 4000 characters is refused and names the limit", () => {
+test("submit, hold and session finish journal a handoff; views keep the last 3; over 4000 is refused", async () => {
   const { t, id } = taskOf()
   const refused = call(t, "board_submit", builder, { id, evidence: PASS, handoff: "x".repeat(4001) })
   assert.equal(refused.ok, false)
   assert.match(refused.body.message, /4000/)
   assert.equal(t.board.events.some((event) => event.type === "handoff"), false)
-  t.board.close()
-})
 
-test("submit, hold and session finish journal a handoff the next claim reads first", async () => {
-  const { t, id } = taskOf()
   const held = call(t, "board_hold", builder, { id, handoff: "parser still open" })
   assert.equal(held.ok, true)
   const event = t.board.events.find((item) => item.type === "handoff")!
@@ -44,6 +40,24 @@ test("submit, hold and session finish journal a handoff the next claim reads fir
   const again = call(t, "board_claim", builder).body
   assert.equal(again.handoff.text, "parser still open")
   assert.equal(again.handoff.at, now.toISOString())
+
+  for (const text of ["one", "two", "three", "four"]) {
+    call(t, "board_hold", builder, { id, handoff: text })
+    call(t, "board_claim", builder)
+  }
+  const record = viewsFromBoard(t.board, { now, view: "record", id }).record as { handoffs: { text: string }[] }
+  assert.deepEqual(record.handoffs.map((item) => item.text), ["four", "three", "two"])
+  const needs = viewsFromBoard(t.board, { now, view: "needs" }).needs as { latestHandoff: { id: string; title: string; role: string; at: string; text: string } }
+  assert.equal(needs.latestHandoff.id, id)
+  assert.equal(needs.latestHandoff.role, "builder")
+  assert.equal(needs.latestHandoff.text, "four")
+  assert.equal(needs.latestHandoff.at, now.toISOString())
+  const activity = viewsFromBoard(t.board, { now, view: "activity" }).activity as { events: { verb: string; detail: string; text?: string }[] }
+  const row = activity.events.find((item) => item.verb === "handoff" && item.text === "four")
+  assert.equal(row?.detail, "left a handoff")
+  const found = [{ id, title: "Bound retries", text: row?.text }].filter((item) => `${item.id} ${item.title} ${item.text ?? ""}`.toLowerCase().includes("four"))
+  assert.deepEqual(found.map((item) => item.id), [id])
+
   call(t, "board_submit", builder, { id, evidence: PASS, handoff: "submitted with a note" })
   assert.equal(t.board.events.filter((item) => item.type === "handoff").at(-1)!.data.text, "submitted with a note")
 
@@ -75,27 +89,6 @@ test("submit, hold and session finish journal a handoff the next claim reads fir
   assert.equal(line?.data.session, "ses-finish")
   t.board.close()
   finish.board.close()
-})
-
-test("views keep the last 3 handoffs and activity and search can find the text", () => {
-  const { t, id } = taskOf()
-  for (const text of ["one", "two", "three", "four"]) {
-    call(t, "board_hold", builder, { id, handoff: text })
-    call(t, "board_claim", builder)
-  }
-  const record = viewsFromBoard(t.board, { now, view: "record", id }).record as { handoffs: { text: string }[] }
-  assert.deepEqual(record.handoffs.map((item) => item.text), ["four", "three", "two"])
-  const needs = viewsFromBoard(t.board, { now, view: "needs" }).needs as { latestHandoff: { id: string; title: string; role: string; at: string; text: string } }
-  assert.equal(needs.latestHandoff.id, id)
-  assert.equal(needs.latestHandoff.role, "builder")
-  assert.equal(needs.latestHandoff.text, "four")
-  assert.equal(needs.latestHandoff.at, now.toISOString())
-  const activity = viewsFromBoard(t.board, { now, view: "activity" }).activity as { events: { verb: string; detail: string; text?: string }[] }
-  const row = activity.events.find((item) => item.verb === "handoff" && item.text === "four")
-  assert.equal(row?.detail, "left a handoff")
-  const found = [{ id, title: "Bound retries", text: row?.text }].filter((item) => `${item.id} ${item.title} ${item.text ?? ""}`.toLowerCase().includes("four"))
-  assert.deepEqual(found.map((item) => item.id), [id])
-  t.board.close()
 })
 
 test("work log tools journal decisions, blocks and submit files, and reject unknown fields", () => {

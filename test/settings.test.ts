@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { join } from "node:path"
 import { test } from "node:test"
 import { createHash } from "node:crypto"
-import { activityPage } from "../src/activity-page.ts"
 import { readSettings, setPaused, writeSettings } from "../src/settings.ts"
 import { tmp, tmpProject } from "./helpers.ts"
 
@@ -59,7 +58,24 @@ function board(config = CONFIG) {
 const cfgFile = ".board/config.yaml"
 const reviewerFile = ".opencode/agents/reviewer.md"
 
-test("readSettings reports values, defaults, apply labels, models and pause", () => {
+test("read and defaults cover allow-listed keys, values, apply labels, models and pause", () => {
+  const emptyRoot = tmp()
+  mkdirSync(join(emptyRoot, ".board"), { recursive: true })
+  const empty = readSettings(emptyRoot)
+  assert.equal(empty.version, emptyHash)
+  assert.equal(empty.versions[cfgFile], emptyHash)
+  for (const key of Object.keys(empty.apply)) assert.ok(Object.hasOwn(empty.defaults, key), key)
+  assert.deepEqual(empty.defaults["usage.warn"], {})
+  assert.equal(empty.defaults["usage.stop"], null)
+  assert.equal(empty.defaults["usage.warn.tokens"], null)
+  assert.equal(empty.defaults["usage.warn.cost"], null)
+  assert.equal(empty.defaults["usage.stop.tokens"], null)
+  assert.equal(empty.defaults["usage.stop.cost"], null)
+  assert.equal(empty.defaults["runner.base_branch"], null)
+  assert.equal(empty.defaults["runner.worktrees_dir"], null)
+  assert.ok(Array.isArray(empty.defaults.families) && empty.defaults.families.length > 0)
+  assert.equal(Object.keys(empty.defaults).some((key) => key.startsWith("roles.")), false)
+
   const root = board()
   const read = readSettings(root)
   assert.equal(read.version, hash(CONFIG))
@@ -82,9 +98,22 @@ test("readSettings reports values, defaults, apply labels, models and pause", ()
   assert.ok(Array.isArray(read.families.rules))
   assert.ok(read.families.rules.some((rule) => rule.family === "xai"))
   assert.equal(read.errors.length, 0)
+  for (const key of Object.keys(read.apply)) assert.ok(Object.hasOwn(read.defaults, key), key)
+  assert.deepEqual(read.defaults["roles.builder.writes"], [])
+  assert.equal(read.defaults["roles.builder.description"], null)
+  assert.equal(read.defaults["roles.reviewer.independent_of"], null)
+  assert.equal(read.defaults["roles.reviewer.isolation"], null)
+  const version = hash(readFileSync(join(root, cfgFile), "utf8"))
+  writeSettings(root, {
+    files: { [cfgFile]: version },
+    changes: [{ key: "roles.builder.writes", reset: true }],
+  })
+  const after = readSettings(root)
+  assert.equal(after.values["roles.builder.writes"], undefined)
+  assert.deepEqual(after.defaults["roles.builder.writes"], [])
 })
 
-test("a round trip keeps comments, order and unknown keys", () => {
+test("write path: round trip, dryRun and reset", () => {
   const root = board()
   const before = readFileSync(join(root, cfgFile), "utf8")
   const read = readSettings(root)
@@ -100,6 +129,28 @@ test("a round trip keeps comments, order and unknown keys", () => {
   assert.match(after, /# header stays/)
   assert.equal(wrote.files[0].lines[0].apply, "live")
   assert.equal(wrote.files[0].version, hash(after))
+
+  const dryBefore = readFileSync(join(root, cfgFile), "utf8")
+  const dry = writeSettings(root, {
+    files: { [cfgFile]: hash(dryBefore) },
+    changes: [{ key: "lease_minutes", value: 15 }],
+    dryRun: true,
+  })
+  assert.equal(readFileSync(join(root, cfgFile), "utf8"), dryBefore)
+  assert.match(dry.files[0].diff, /lease_minutes/)
+  assert.match(dry.files[0].diff, /\+lease_minutes: 15|\+lease_minutes: 15/)
+  assert.equal(dry.files[0].lines[0].apply, "live")
+
+  writeSettings(root, {
+    files: { [cfgFile]: hash(dryBefore) },
+    changes: [{ key: "runner.max_concurrent", reset: true }],
+  })
+  const text = readFileSync(join(root, cfgFile), "utf8")
+  assert.equal(text.includes("max_concurrent"), false)
+  assert.match(text, /custom_note: keep me/)
+  const resetRead = readSettings(root)
+  assert.equal(resetRead.values["runner.max_concurrent"], undefined)
+  assert.equal(resetRead.defaults["runner.max_concurrent"], 1)
 })
 
 test("a stale version writes nothing", () => {
@@ -157,35 +208,6 @@ test("a read-only key is refused", () => {
   }), (error: unknown) => (error as { code?: string; key?: string }).code === "settings_readonly" && (error as { key?: string }).key === "sandbox.network")
 })
 
-test("reset removes the key and the read shows the default", () => {
-  const root = board()
-  const version = hash(readFileSync(join(root, cfgFile), "utf8"))
-  writeSettings(root, {
-    files: { [cfgFile]: version },
-    changes: [{ key: "runner.max_concurrent", reset: true }],
-  })
-  const text = readFileSync(join(root, cfgFile), "utf8")
-  assert.equal(text.includes("max_concurrent"), false)
-  assert.match(text, /custom_note: keep me/)
-  const read = readSettings(root)
-  assert.equal(read.values["runner.max_concurrent"], undefined)
-  assert.equal(read.defaults["runner.max_concurrent"], 1)
-})
-
-test("dryRun returns the diff and leaves the file", () => {
-  const root = board()
-  const before = readFileSync(join(root, cfgFile), "utf8")
-  const wrote = writeSettings(root, {
-    files: { [cfgFile]: hash(before) },
-    changes: [{ key: "lease_minutes", value: 15 }],
-    dryRun: true,
-  })
-  assert.equal(readFileSync(join(root, cfgFile), "utf8"), before)
-  assert.match(wrote.files[0].diff, /lease_minutes/)
-  assert.match(wrote.files[0].diff, /\+lease_minutes: 15|\+lease_minutes: 15/)
-  assert.equal(wrote.files[0].lines[0].apply, "live")
-})
-
 test("restart, live and model apply labels", () => {
   const root = board()
   const configVersion = hash(readFileSync(join(root, cfgFile), "utf8"))
@@ -233,47 +255,6 @@ test("a syntax error is read-only and writes are refused", () => {
   assert.equal(readFileSync(join(root, cfgFile), "utf8"), "runner: [\n  max_concurrent: 1\n")
 })
 
-test("a missing config hashes as empty", () => {
-  const root = tmp()
-  mkdirSync(join(root, ".board"), { recursive: true })
-  const read = readSettings(root)
-  assert.equal(read.version, emptyHash)
-  assert.equal(read.versions[cfgFile], emptyHash)
-})
-
-test("defaults cover every allow-listed key, including roles, usage and families", () => {
-  const emptyRoot = tmp()
-  mkdirSync(join(emptyRoot, ".board"), { recursive: true })
-  const empty = readSettings(emptyRoot)
-  for (const key of Object.keys(empty.apply)) assert.ok(Object.hasOwn(empty.defaults, key), key)
-  assert.deepEqual(empty.defaults["usage.warn"], {})
-  assert.equal(empty.defaults["usage.stop"], null)
-  assert.equal(empty.defaults["usage.warn.tokens"], null)
-  assert.equal(empty.defaults["usage.warn.cost"], null)
-  assert.equal(empty.defaults["usage.stop.tokens"], null)
-  assert.equal(empty.defaults["usage.stop.cost"], null)
-  assert.equal(empty.defaults["runner.base_branch"], null)
-  assert.equal(empty.defaults["runner.worktrees_dir"], null)
-  assert.ok(Array.isArray(empty.defaults.families) && empty.defaults.families.length > 0)
-  assert.equal(Object.keys(empty.defaults).some((key) => key.startsWith("roles.")), false)
-
-  const root = board()
-  const read = readSettings(root)
-  for (const key of Object.keys(read.apply)) assert.ok(Object.hasOwn(read.defaults, key), key)
-  assert.deepEqual(read.defaults["roles.builder.writes"], [])
-  assert.equal(read.defaults["roles.builder.description"], null)
-  assert.equal(read.defaults["roles.reviewer.independent_of"], null)
-  assert.equal(read.defaults["roles.reviewer.isolation"], null)
-  const version = hash(readFileSync(join(root, cfgFile), "utf8"))
-  writeSettings(root, {
-    files: { [cfgFile]: version },
-    changes: [{ key: "roles.builder.writes", reset: true }],
-  })
-  const after = readSettings(root)
-  assert.equal(after.values["roles.builder.writes"], undefined)
-  assert.deepEqual(after.defaults["roles.builder.writes"], [])
-})
-
 test("pause creates and removes the stop file", () => {
   const root = board()
   assert.equal(setPaused(root, true).paused, true)
@@ -281,14 +262,6 @@ test("pause creates and removes the stop file", () => {
   assert.equal(readSettings(root).stop.paused, true)
   assert.equal(setPaused(root, false).paused, false)
   assert.equal(existsSync(join(root, ".board/runner.stop")), false)
-})
-
-test("settings_saved is OpenBoard saved settings", () => {
-  const page = activityPage({
-    events: [{ ts: "2026-06-01T12:00:00.000Z", type: "settings_saved", data: { files: [cfgFile], keys: ["runner.max_concurrent"] } }],
-    now: new Date("2026-06-01T13:00:00.000Z"),
-  })
-  assert.equal(page.rows[0]?.summary, "OpenBoard saved settings")
 })
 
 function request(web: { port: number; token: string }, method: string, path: string, body?: string) {

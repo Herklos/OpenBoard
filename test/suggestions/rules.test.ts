@@ -15,16 +15,19 @@ function opened() {
   return { boardDir, board }
 }
 
-test("legacy rules.yaml is version 0 and the next local id is L1", () => {
+test("legacy rules.yaml, version 0 and a missing rules dir", () => {
   const { boardDir, board } = opened()
   try {
     assert.equal(rulesVersionNum(boardDir), 0)
     assert.equal(nextLocalRuleId(boardDir), "L1")
     assert.equal(readRules(boardDir).version, "0")
   } finally { board.close() }
+  mkdirSync(boardDir, { recursive: true })
+  assert.equal(rulesVersion(boardDir), "0")
+  assert.equal(rulesVersionNum(boardDir), 0)
 })
 
-test("applyRuleChange accepts the sha or the numeric version and writes a versioned mapping", () => {
+test("applyRuleChange accepts the sha or the numeric version and a versioned mapping reads back", () => {
   const { boardDir, board } = opened()
   try {
     const original = "# keep this line\n- id: L1\n  status: added\n  text: Shell snippets in docs use fish syntax\n"
@@ -48,22 +51,12 @@ test("applyRuleChange accepts the sha or the numeric version and writes a versio
     assert.throws(() => applyRuleChange(boardDir, { id: "OB1", status: "changed", text: "Ask first", version: sha }), /rules file changed/)
     assert.equal(rulesVersionNum(boardDir), 2)
   } finally { board.close() }
-})
 
-test("a versioned mapping reads back", () => {
   const dir = join(opened().boardDir)
   writeFileSync(join(dir, "rules.yaml"), "version: 4\nrules:\n  - id: L3\n    status: added\n    text: One local rule\n")
   assert.equal(rulesVersionNum(dir), 4)
   assert.equal(nextLocalRuleId(dir), "L4")
   assert.equal(readRules(dir).rules.find((rule) => rule.id === "L3")?.text, "One local rule")
-})
-
-test("missing rules dir still reports version 0", () => {
-  const { boardDir, board } = opened()
-  board.close()
-  mkdirSync(boardDir, { recursive: true })
-  assert.equal(rulesVersion(boardDir), "0")
-  assert.equal(rulesVersionNum(boardDir), 0)
 })
 
 test("applyRuleChange clears an existing note when an empty note string is sent", () => {

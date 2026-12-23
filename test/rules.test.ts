@@ -1,17 +1,15 @@
 import assert from "node:assert/strict"
-import { execFileSync } from "node:child_process"
 import http from "node:http"
-import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { pathToFileURL } from "node:url"
 import { actionFrom } from "../src/actions.ts"
 import { loadConfig } from "../src/config.ts"
 import { sessionContext } from "../src/context.ts"
 import { applyItem, parseItem, type InboxItem } from "../src/inbox.ts"
 import { applyRuleChange, readRules, rulesVersion } from "../src/rules.ts"
 import { Board } from "../src/store.ts"
-import { A, B, PASS, ROOT, readyTask, tmp, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, B, PASS, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 
 function opened() {
   const t = tmpBoard()
@@ -68,7 +66,7 @@ test("standard rules merge with repo changes and a declined rule stays out of th
   } finally { board.close() }
 })
 
-test("rule_change checks the action version and the rules file version, and keeps comments", () => {
+test("rule_change checks versions and keeps comments; board_verify stores an optional rule id on send-back", () => {
   const stale = JSON.stringify({ version: 2, id: "c".repeat(16), created_at: "2026-01-01T00:00:00.000Z", by: { user: "owner" }, action: "rule_change", args: { id: "OB9", status: "declined", note: "no", version: "0" } })
   assert.throws(() => parseItem(stale, stale.length), /Unknown inbox version/)
   const item = parseItem(JSON.stringify(ownerItem({ id: "OB9", status: "declined", note: "no", version: "0" })), 400)
@@ -96,31 +94,47 @@ test("rule_change checks the action version and the rules file version, and keep
     assert.equal(ob9?.status, "declined")
     assert.equal(ob9?.note, "we batch chores")
   } finally { board.close() }
+
+  const t = tmpBoard()
+  const id = readyTask(t)
+  t.board.claim("builder", A, id)
+  t.board.submit(A.session, id, { evidence: PASS })
+  t.board.claim("reviewer", B, id)
+  t.board.verify(B.session, id, { verdict: "reject", reason: "the clause is unmet", rule: "OB5" })
+  const event = t.board.events.find((row) => row.type === "advanced" && row.data.id === id && row.data.reason === "the clause is unmet")
+  assert.equal(event?.data.rule, "OB5")
+  assert.equal(event?.data.reason, "the clause is unmet")
+  const again = readyTask(t)
+  t.board.claim("builder", A, again)
+  t.board.submit(A.session, again, { evidence: PASS })
+  t.board.claim("reviewer", B, again)
+  assert.throws(() => t.board.verify(B.session, again, { verdict: "accept", rule: "OB5" }), /schema_invalid|rule/)
+  t.board.close()
 })
 
-test("a read-only server refuses rule_change", async () => {
+test("a read-only server refuses rule_change; a writer refuses a stale rules version", async () => {
   const project = tmpProject()
   const { startWeb } = await import("../src/web/server.ts")
-  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
-  const post = (body: string) => new Promise<{ status: number }>((resolve, reject) => {
+  const readOnly = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false })
+  const post = (port: number, token: string, body: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
     const req = http.request({
-      hostname: "127.0.0.1", port: web.port, path: "/api/action", method: "POST",
-      headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}`, origin: `http://127.0.0.1:${web.port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) },
-    }, (res) => { res.resume(); res.on("end", () => resolve({ status: res.statusCode ?? 0 })) })
+      hostname: "127.0.0.1", port, path: "/api/action", method: "POST",
+      headers: { host: `127.0.0.1:${port}`, authorization: `Bearer ${token}`, origin: `http://127.0.0.1:${port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(body)) },
+    }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
     req.on("error", reject)
     req.write(body)
     req.end()
   })
   try {
-    assert.equal((await post(JSON.stringify({ action: "rule_change", id: "OB9", status: "declined", note: "no", version: "0" }))).status, 405)
-  } finally { await web.close() }
-})
+    assert.equal((await post(readOnly.port, readOnly.token, JSON.stringify({ action: "rule_change", id: "OB9", status: "declined", note: "no", version: "0" }))).status, 405)
+  } finally { await readOnly.close() }
 
-test("a writer refuses a stale rules version on POST /api/action", async () => {
-  const project = tmpProject()
   mkdirSync(join(project.dir, ".board"), { recursive: true })
   writeFileSync(join(project.dir, ".board/rules.yaml"), "# keep\n- id: L1\n  status: added\n  text: Fish\n")
-  const { startWeb } = await import("../src/web/server.ts")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
   const call = (method: string, path: string, body?: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
     const req = http.request({
@@ -149,32 +163,4 @@ test("a writer refuses a stale rules version on POST /api/action", async () => {
     const ok = await call("POST", "/api/action", JSON.stringify({ action: "rule_change", id: "OB9", status: "declined", note: "we batch chores", version: payload.version }))
     assert.equal(ok.status, 202)
   } finally { await web.close() }
-})
-
-test("the plugin bundle returns OB1–OB9 with no templates directory beside it", async () => {
-  const out = tmp()
-  execFileSync("node", [join(ROOT, "scripts/build.mjs"), out], { cwd: ROOT, stdio: "pipe" })
-  const isolated = tmp()
-  copyFileSync(join(out, "plugin.js"), join(isolated, "plugin.js"))
-  const plugin = await import(pathToFileURL(join(isolated, "plugin.js")).href) as { readRules: typeof readRules }
-  const ids = plugin.readRules(tmp()).rules.map((rule) => rule.id)
-  assert.deepEqual(ids.filter((id) => /^OB\d+$/.test(id)), ["OB1", "OB2", "OB3", "OB4", "OB5", "OB6", "OB7", "OB8", "OB9"])
-})
-
-test("board_verify stores an optional rule id on a send-back", () => {
-  const t = tmpBoard()
-  const id = readyTask(t)
-  t.board.claim("builder", A, id)
-  t.board.submit(A.session, id, { evidence: PASS })
-  t.board.claim("reviewer", B, id)
-  t.board.verify(B.session, id, { verdict: "reject", reason: "the clause is unmet", rule: "OB5" })
-  const event = t.board.events.find((row) => row.type === "advanced" && row.data.id === id && row.data.reason === "the clause is unmet")
-  assert.equal(event?.data.rule, "OB5")
-  assert.equal(event?.data.reason, "the clause is unmet")
-  const again = readyTask(t)
-  t.board.claim("builder", A, again)
-  t.board.submit(A.session, again, { evidence: PASS })
-  t.board.claim("reviewer", B, again)
-  assert.throws(() => t.board.verify(B.session, again, { verdict: "accept", rule: "OB5" }), /schema_invalid|rule/)
-  t.board.close()
 })

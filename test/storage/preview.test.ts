@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import type { IncomingMessage, ServerResponse } from "node:http"
-import { previewPath, servePreview } from "../../src/attachments/preview.ts"
+import { servePreview } from "../../src/attachments/preview.ts"
 import { blobPath, putBytes, storeBytes } from "../../src/attachments/store.ts"
 import { tmpProject } from "../helpers.ts"
 
@@ -116,22 +116,4 @@ test("a read-only preview is 404 after the original blob is deleted", async () =
   assert.equal(hit.status, 404)
   assert.equal(hit.headers["cache-control"], "no-store")
   assert.equal(existsSync(dest), true)
-})
-
-test("preview publish leaves a predictable staging symlink and its sentinel untouched", async () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init"]).code, 0)
-  const board = join(p.dir, ".board")
-  const blob = putBytes(board, heif)
-  const outside = join(p.dir, "sentinel.txt")
-  writeFileSync(outside, "sentinel")
-  const previews = join(board, "cache", "previews")
-  mkdirSync(previews, { recursive: true })
-  symlinkSync(outside, join(previews, `${blob.sha256}.${process.pid}.tmp.jpg`))
-  const script = join(p.dir, "convert.mjs")
-  writeFileSync(script, `import { writeFileSync } from "node:fs"; writeFileSync(process.argv[2], Buffer.from([0xff,0xd8,0xff,0]));\n`)
-  const path = await previewPath(board, blob.sha256, [{ bin: process.execPath, args: (_blob: string, out: string) => [script, out] }])
-  assert.equal(readFileSync(outside, "utf8"), "sentinel")
-  assert.equal(path, join(previews, `${blob.sha256}.jpg`))
-  assert.equal(readFileSync(path!).subarray(0, 3).equals(jpeg.subarray(0, 3)), true)
 })

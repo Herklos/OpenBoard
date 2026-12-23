@@ -25,14 +25,16 @@ function heldTask() {
   return { t, task }
 }
 
-test("requeue sends a held record back at the same step, and the next claim reads the owner note", () => {
+test("requeue sends a held or ungated approval back at the same step, clears the reject reason, and the next claim reads the owner note", () => {
   const { t, task } = heldTask()
   const before = t.board.get(task.id)
   const links = before.links.map((l) => ({ ...l }))
+  assert.match(before.run.reason!, /^rejected:/)
   const back = t.board.requeue(task.id, "try the other index")
   assert.equal(back.run.phase, "queued")
   assert.equal(back.run.pos, before.run.pos)
   assert.equal(back.body, before.body)
+  assert.equal(back.run.reason, undefined)
   assert.deepEqual(back.links, links)
   const claim = t.board.claim("builder", { ...A, session: "next" })
   assert.equal("resumed_from" in claim && claim.resumed_from.summary, "the owner sent this back: try the other index")
@@ -46,9 +48,22 @@ test("requeue sends a held record back at the same step, and the next claim read
   assert.equal(t.board.verify(B.session, task.id, { verdict: "accept" }).run.phase, "done")
   assert.equal(code(() => t.board.requeue(task.id)), "not_requeueable")
   t.board.close()
+
+  const open = tmpBoard()
+  const { task: waiting } = approvedSpecAndTask(open)
+  open.board.claim("builder", A)
+  const pos = open.board.get(waiting.id).run.pos
+  open.board.requestApproval(A.session, waiting.id, "the check is not green")
+  assert.equal(open.board.get(waiting.id).run.phase, "awaiting_approval")
+  assert.equal(open.board.get(waiting.id).run.pending?.gate, false)
+  const resumed = open.board.requeue(waiting.id, "continue here")
+  assert.equal(resumed.run.phase, "queued")
+  assert.equal(resumed.run.pos, pos)
+  assert.equal(resumed.run.pending, undefined)
+  open.board.close()
 })
 
-test("a gate and a lease are refused; an exhausted loop returns to zero; a suspension stays", () => {
+test("a gate, lease or failed record is refused; an exhausted loop returns to zero; a suspension stays", () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)
   const gate = t.board.file({ kind: "spec_row", title: "Gate" }, "planner")
@@ -79,6 +94,20 @@ test("a gate and a lease are refused; an exhausted loop returns to zero; a suspe
   assert.equal(t.board.runner.suspended.builder?.failures, 3)
   assert.equal(t.board.eligible("reviewer").some((r) => r.id === task.id), true)
   assert.equal(triggered, 1)
+
+  const fail = tmpBoard()
+  const step = fail.board.config.workflows["coding-task"]!.flow.find((e) => "step" in e && e.step === "reviewer.verify")
+  if (step && "step" in step) step.on_exhausted = "fail"
+  const { task: doomed } = approvedSpecAndTask(fail)
+  for (let i = 1; i <= 3; i++) {
+    fail.board.claim("builder", { ...A, session: `b${i}` })
+    fail.board.submit(`b${i}`, doomed.id, { evidence: PASS })
+    fail.board.claim("reviewer", { ...B, session: `r${i}` })
+    fail.board.verify(`r${i}`, doomed.id, { verdict: "reject", reason: "no" })
+  }
+  assert.equal(fail.board.get(doomed.id).run.phase, "failed")
+  assert.equal(code(() => fail.board.requeue(doomed.id, "again")), "not_requeueable")
+  fail.board.close()
   t.board.close()
 })
 
@@ -129,7 +158,7 @@ test("parked records name since when, why, who, and the command", () => {
   t.board.close()
 })
 
-test("a gate shows human.approve and /approve on status, BOARD.md, board_list and openboard list", () => {
+test("gate, blocked and loop_exhausted park surfaces name the right commands", () => {
   const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
   const gate = t.board.file({ kind: "spec_row", title: "Gate" }, "planner")
   t.board.claim("planner", { session: "p", model: "anthropic/claude-opus-5-5", agent: "planner" })
@@ -153,6 +182,34 @@ test("a gate shows human.approve and /approve on status, BOARD.md, board_list an
   const parked = listed.find((r: { id: string }) => r.id === gate.id).parked as string
   assert.match(parked, /human\.approve/)
   assert.match(parked, new RegExp(`/approve ${gate.id} approve`))
+  assert.deepEqual(parkCommands(t.board.get(gate.id)), [
+    `/approve ${gate.id}`,
+    `openboard approve ${gate.id}`,
+    `openboard reject ${gate.id} --note "…"`,
+  ])
+
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  t.board.submit(A.session, task.id, { evidence: PASS })
+  t.board.claim("reviewer", B)
+  t.board.verify(B.session, task.id, { verdict: "blocked", reason: "needs a person" })
+  const blocked = parkLine(t.board, t.board.get(task.id))!
+  assert.match(blocked, /blocked/)
+  assert.match(blocked, new RegExp(`/requeue ${task.id} "…"`))
+  assert.deepEqual(parkCommands(t.board.get(task.id)), [`/requeue ${task.id} "…"`, `openboard requeue ${task.id}`])
+
+  const again = approvedSpecAndTask(t)
+  for (let i = 1; i <= 3; i++) {
+    t.board.claim("builder", { ...A, session: `b${i}` })
+    t.board.submit(`b${i}`, again.task.id, { evidence: PASS })
+    t.board.claim("reviewer", { ...B, session: `r${i}` })
+    t.board.verify(`r${i}`, again.task.id, { verdict: "reject", reason: "no" })
+  }
+  assert.match(t.board.get(again.task.id).run.reason!, /loop_exhausted/)
+  const exhausted = parkLine(t.board, t.board.get(again.task.id))!
+  assert.match(exhausted, /loop_exhausted/)
+  assert.match(exhausted, new RegExp(`/requeue ${again.task.id} "…"`))
+
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date("2026-01-01T00:00:00Z"))
@@ -196,6 +253,27 @@ test("a gate names the role that reached it, never the owner", () => {
   t.board.close()
 })
 
+test("applying requeued sanitizes and truncates resume.summary", () => {
+  const { t, task } = heldTask()
+  const raw = "Bearer super-secret-token sk-abc1234567890\u0001" + "z".repeat(600)
+  t.board.note("requeued", { id: task.id, resume: { session: "owner", steps: 0, summary: raw } })
+  assert.equal(t.board.runner.resume[task.id]!.summary, sanitizeProviderText(raw, 500))
+  t.board.close()
+  const again = t.reopen()
+  assert.equal(again.runner.resume[task.id]!.summary, sanitizeProviderText(raw, 500))
+  again.close()
+
+  const { t: cut, task: held } = heldTask()
+  const note = "word ".repeat(100)
+  cut.board.requeue(held.id, note)
+  const claim = cut.board.claim("builder", { ...A, session: "next" })
+  assert.equal("resumed_from" in claim, true)
+  if (!("resumed_from" in claim)) return
+  assert.equal(claim.resumed_from.summary!.length, 500)
+  assert.equal(claim.resumed_from.summary, `the owner sent this back: ${note}`.slice(0, 500))
+  cut.board.close()
+})
+
 test("a pre-upgrade snapshot of a split emoji still matches journal replay", () => {
   const { t, task } = heldTask()
   const summary = "é".repeat(499) + "😀" + "tail"
@@ -214,80 +292,6 @@ test("a pre-upgrade snapshot of a split emoji still matches journal replay", () 
   assert.equal(opened.runner.resume[task.id]!.summary!.isWellFormed(), true)
   assert.equal(opened.runner.resume[task.id]!.summary, sanitizeProviderText(summary, 500))
   opened.close()
-})
-
-test("applying requeued sanitizes resume.summary", () => {
-  const { t, task } = heldTask()
-  const raw = "Bearer super-secret-token sk-abc1234567890\u0001" + "z".repeat(600)
-  t.board.note("requeued", { id: task.id, resume: { session: "owner", steps: 0, summary: raw } })
-  assert.equal(t.board.runner.resume[task.id]!.summary, sanitizeProviderText(raw, 500))
-  t.board.close()
-  const again = t.reopen()
-  assert.equal(again.runner.resume[task.id]!.summary, sanitizeProviderText(raw, 500))
-  again.close()
-})
-
-test("blocked and loop_exhausted parked lines name /requeue", () => {
-  const t = tmpBoard(() => new Date("2026-01-01T00:00:00Z"))
-  const { task } = approvedSpecAndTask(t)
-  t.board.claim("builder", A)
-  t.board.submit(A.session, task.id, { evidence: PASS })
-  t.board.claim("reviewer", B)
-  t.board.verify(B.session, task.id, { verdict: "blocked", reason: "needs a person" })
-  const blocked = parkLine(t.board, t.board.get(task.id))!
-  assert.match(blocked, /blocked/)
-  assert.match(blocked, new RegExp(`/requeue ${task.id} "…"`))
-  assert.deepEqual(parkCommands(t.board.get(task.id)), [`/requeue ${task.id} "…"`, `openboard requeue ${task.id}`])
-  const gate = t.board.file({ kind: "spec_row", title: "Gate cmds" }, "planner")
-  t.board.claim("planner", { session: "p-gate", model: "anthropic/claude-opus-5-5", agent: "planner" })
-  t.board.submit("p-gate", gate.id, { summary: "draft" })
-  t.board.claim("reviewer", { session: "c-gate", model: "openai/gpt-6.2-sol", agent: "reviewer" })
-  t.board.verify("c-gate", gate.id, { verdict: "accept" })
-  assert.deepEqual(parkCommands(t.board.get(gate.id)), [
-    `/approve ${gate.id}`,
-    `openboard approve ${gate.id}`,
-    `openboard reject ${gate.id} --note "…"`,
-  ])
-  const again = approvedSpecAndTask(t)
-  for (let i = 1; i <= 3; i++) {
-    t.board.claim("builder", { ...A, session: `b${i}` })
-    t.board.submit(`b${i}`, again.task.id, { evidence: PASS })
-    t.board.claim("reviewer", { ...B, session: `r${i}` })
-    t.board.verify(`r${i}`, again.task.id, { verdict: "reject", reason: "no" })
-  }
-  assert.match(t.board.get(again.task.id).run.reason!, /loop_exhausted/)
-  const exhausted = parkLine(t.board, t.board.get(again.task.id))!
-  assert.match(exhausted, /loop_exhausted/)
-  assert.match(exhausted, new RegExp(`/requeue ${again.task.id} "…"`))
-  t.board.close()
-})
-
-test("requeue refuses a failed record", () => {
-  const t = tmpBoard()
-  const step = t.board.config.workflows["coding-task"]!.flow.find((e) => "step" in e && e.step === "reviewer.verify")
-  if (step && "step" in step) step.on_exhausted = "fail"
-  const { task } = approvedSpecAndTask(t)
-  for (let i = 1; i <= 3; i++) {
-    t.board.claim("builder", { ...A, session: `b${i}` })
-    t.board.submit(`b${i}`, task.id, { evidence: PASS })
-    t.board.claim("reviewer", { ...B, session: `r${i}` })
-    t.board.verify(`r${i}`, task.id, { verdict: "reject", reason: "no" })
-  }
-  assert.equal(t.board.get(task.id).run.phase, "failed")
-  assert.equal(code(() => t.board.requeue(task.id, "again")), "not_requeueable")
-  t.board.close()
-})
-
-test("a 500 character requeue note is cut to 500 on the next claim, prefix included", () => {
-  const { t, task } = heldTask()
-  const note = "word ".repeat(100)
-  t.board.requeue(task.id, note)
-  const claim = t.board.claim("builder", { ...A, session: "next" })
-  assert.equal("resumed_from" in claim, true)
-  if (!("resumed_from" in claim)) return
-  assert.equal(claim.resumed_from.summary!.length, 500)
-  assert.equal(claim.resumed_from.summary, `the owner sent this back: ${note}`.slice(0, 500))
-  t.board.close()
 })
 
 test("a reject journaled without by still matches the snapshot and verifies", () => {
@@ -316,38 +320,4 @@ test("a reject journaled without by still matches the snapshot and verifies", ()
   const verify = p.cli(["verify"])
   assert.equal(verify.code, 0, verify.out)
   assert.match(verify.out, /projections ok/)
-})
-
-test("requeue clears the reject reason so show does not keep it on a queued record", () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")), () => new Date("2026-01-01T00:00:00Z"))
-  const { task } = approvedSpecAndTask({ board, dir: join(p.dir, ".board"), logPath: p.log, reopen: () => board })
-  board.claim("builder", A)
-  board.requestApproval(A.session, task.id, "red")
-  board.decide(task.id, "reject", "not yet")
-  assert.match(board.get(task.id).run.reason!, /^rejected:/)
-  const back = board.requeue(task.id, "try again")
-  assert.equal(back.run.phase, "queued")
-  assert.equal(back.run.reason, undefined)
-  board.close()
-  const shown = p.cli(["show", task.id])
-  assert.equal(shown.code, 0, shown.out)
-  assert.match(shown.out, /phase: queued/)
-  assert.doesNotMatch(shown.out, /reason: rejected/)
-})
-
-test("awaiting_approval without a gate requeues to queued at the same step", () => {
-  const t = tmpBoard()
-  const { task } = approvedSpecAndTask(t)
-  t.board.claim("builder", A)
-  const pos = t.board.get(task.id).run.pos
-  t.board.requestApproval(A.session, task.id, "the check is not green")
-  assert.equal(t.board.get(task.id).run.phase, "awaiting_approval")
-  assert.equal(t.board.get(task.id).run.pending?.gate, false)
-  const back = t.board.requeue(task.id, "continue here")
-  assert.equal(back.run.phase, "queued")
-  assert.equal(back.run.pos, pos)
-  assert.equal(back.run.pending, undefined)
-  t.board.close()
 })

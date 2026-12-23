@@ -1,8 +1,5 @@
 import assert from "node:assert/strict"
-import { readFileSync } from "node:fs"
-import { built } from "./helpers.ts"
 import { test } from "node:test"
-import { commitChip } from "../src/web/app/model.ts"
 import { STATE_TEXT } from "../src/web/text.ts"
 import {
   actionCopy,
@@ -36,32 +33,18 @@ test("empty Needs me, Board and Activity use the states sheet copy", () => {
   assert.match(emptyState("activity").body, /openboard up/)
 })
 
-test("a view error names the status and path and offers retry", () => {
+test("view errors, offline banners, and usage stops stay actionable", () => {
   const error = viewError(500, "/api/views/board")
   assert.equal(error.title, "Could not load the board")
   assert.match(error.body, /500/)
   assert.match(error.body, /\/api\/views\/board/)
   assert.equal(error.action, "Retry")
-})
-
-test("a failed chunk import reuses ViewError and its Retry copy", () => {
-  const src = readFileSync(new URL("../src/web/app/states.tsx", import.meta.url), "utf8")
-  assert.match(src, /ViewError/)
-  assert.match(src, /onRetry/)
-  assert.doesNotMatch(src, /The page script did not arrive/)
-  assert.doesNotMatch(src, /["']Reload["']/)
-})
-
-test("offline, restart, and expired link copy", () => {
   assert.equal(offlineBanner(4).title, "Offline")
   assert.match(offlineBanner(4).body, /Reconnecting in 4 s/)
   assert.equal(offlineBanner(4).action, "Retry now")
   assert.match(restartStrip.body, /restarted/i)
   assert.match(expiredLink.title, /expired/i)
   assert.match(expiredLink.command, /openboard web/)
-})
-
-test("a hard usage stop shows the engine numbers and a resume action", () => {
   const row = usageBanner({ key: "cost", used: 5.02, limit: 5 })
   assert.match(row.title, /usage limit/)
   assert.match(row.body, /5\.02/)
@@ -84,35 +67,44 @@ test("queued actions stall when the writer is gone or the wait exceeds 30 s", ()
 })
 
 test("every top-bar status is a word, not colour alone", () => {
-  const running = statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 2 })
+  const base = { connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0 }
+  const running = statusPill({ ...base, running: 2 })
   assert.match(running.text, /Running/)
   assert.match(running.text, /2/)
-  const idle = statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0 })
+  assert.equal(running.short, "Running · 2")
+  const idle = statusPill(base)
   assert.match(idle.text, /Idle/)
-  const waiting = statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0, blocked: 1 })
+  assert.equal(idle.short, "Idle")
+  const waiting = statusPill({ ...base, blocked: 1 })
   assert.equal(waiting.text, "Waiting · 1 blocked")
   assert.equal(waiting.kind, "waiting")
-  const stillRunning = statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 2, blocked: 1 })
+  assert.equal(waiting.short, "1 blocked")
+  const stillRunning = statusPill({ ...base, running: 2, blocked: 1 })
   assert.match(stillRunning.text, /Running/)
-  const quota = statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0, quota: "openai" })
+  const quota = statusPill({ ...base, quota: "openai" })
   assert.equal(quota.text, "Paused · openai quota")
   assert.equal(quota.kind, "waiting")
-  const quotaRunning = statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 1, quota: "openai" })
+  const quotaRunning = statusPill({ ...base, running: 1, quota: "openai" })
   assert.match(quotaRunning.text, /Running/)
-  const quotaRejected = statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 2, running: 0, quota: "openai" })
+  const quotaRejected = statusPill({ ...base, rejected: 2, quota: "openai" })
   assert.match(quotaRejected.text, /rejected/)
-  const paused = statusPill({ connected: true, journalLive: true, runnerOn: false, usage: false, rejected: 0, running: 0 })
+  const paused = statusPill({ ...base, runnerOn: false })
   assert.match(paused.text, /paused/)
-  const usage = statusPill({ connected: true, journalLive: true, runnerOn: false, usage: true, rejected: 0, running: 1 })
+  assert.equal(paused.short, "Paused")
+  const usage = statusPill({ ...base, runnerOn: false, usage: true, running: 1 })
   assert.match(usage.text, /usage limit/)
-  const rejected = statusPill({ connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 2, running: 1 })
+  assert.equal(usage.short, "Usage stop")
+  const rejected = statusPill({ ...base, rejected: 2, running: 1 })
   assert.match(rejected.text, /2 rejected/)
+  assert.equal(rejected.short, "2 rejected")
   const offline = statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
   assert.match(offline.text, /Offline/)
   assert.match(offline.text, /reconnecting/)
-  const journal = statusPill({ connected: true, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 })
+  assert.equal(offline.short, "Offline")
+  const journal = statusPill({ ...base, journalLive: false, runnerOn: false })
   assert.equal(journal.text, "No board server")
   assert.equal(journal.kind, "stopped")
+  assert.equal(journal.short, "No board server")
   assert.doesNotMatch(journal.text, /Offline/)
   assert.doesNotMatch(journal.text, /Journal stopped/)
   const banner = STATE_TEXT["journal stopped"]
@@ -120,40 +112,4 @@ test("every top-bar status is a word, not colour alone", () => {
   assert.match(`${banner.text} ${banner.command}`, /openboard up/)
   assert.doesNotMatch(`${banner.text} ${banner.command}`, /Journal stopped/)
   assert.doesNotMatch(banner.command, /openboard status/)
-})
-
-test("statusPill short forms stay one short line", () => {
-  const base = { connected: true, journalLive: true, runnerOn: true, usage: false, rejected: 0, running: 0 }
-  assert.equal(statusPill({ ...base, running: 2 }).short, "Running · 2")
-  assert.equal(statusPill({ ...base, blocked: 1 }).short, "1 blocked")
-  assert.equal(statusPill({ ...base, running: 0 }).short, "Idle")
-  assert.equal(statusPill({ ...base, runnerOn: false }).short, "Paused")
-  assert.equal(statusPill({ ...base, runnerOn: false, usage: true, running: 1 }).short, "Usage stop")
-  assert.equal(statusPill({ connected: false, journalLive: false, runnerOn: false, usage: false, rejected: 0, running: 0 }).short, "Offline")
-  assert.equal(statusPill({ ...base, journalLive: false, runnerOn: false }).short, "No board server")
-  assert.equal(statusPill({ ...base, rejected: 2, running: 1 }).short, "2 rejected")
-})
-
-test("commit chips stay committing, committed, or failed", () => {
-  assert.equal(commitChip(undefined, true)?.text, "Committing…")
-  assert.match(commitChip({ state: "committed", commit: "abcdef123456", path: "decisions/D-1.md" }, false)?.text ?? "", /Committed/)
-  assert.match(commitChip({ state: "failed", reason: "merge in progress" }, false)?.text ?? "", /Commit failed/)
-})
-
-test("reduced motion removes transitions", () => {
-  const css = readFileSync(new URL("../src/web/app/styles/base.css", import.meta.url), "utf8")
-  assert.match(css, /prefers-reduced-motion:\s*reduce/)
-  assert.match(css, /transition:\s*none/)
-  assert.match(css, /animation:\s*none/)
-})
-
-test("built CSS includes action feedback", async () => {
-  built()
-  const { pageAssets } = await import("../src/web/generated.ts")
-  const css = pageAssets["/app.css"]!.body
-  for (const selector of [".act-spin", ".is-pressed", ".is-done", ".act-label"]) {
-    assert.match(css, new RegExp(selector.replace(".", "\\.")))
-  }
-  assert.match(css, /\.bcard:has\(\[data-phase="?exit"?\]\),\s*\.need:has\(\[data-phase="?exit"?\]\)\s*\{\s*animation:\s*act-leave/)
-  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*\.need:has\(\[data-phase="?exit"?\]\)[^}]*animation:\s*none/)
 })

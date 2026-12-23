@@ -57,13 +57,9 @@ test("archiveFile moves file to .board/archive and restoreFile puts it back clea
   assert.equal(restored.path, "docs/spec.md")
   assert.equal(readFileSync(join(root, "docs", "spec.md"), "utf8"), "# Spec\n")
   assert.equal(listProjectFiles(root).archived.length, 0)
-})
 
-test("deleteWorkspaceFile and deleteArchivedFile permanently remove allowed files", () => {
-  const root = setupRepo()
   deleteWorkspaceFile(root, ".board/notes/2026-12-22-note.md")
   assert.equal(existsSync(join(root, ".board", "notes", "2026-12-22-note.md")), false)
-
   const archived = archiveFile(root, "README.md")
   deleteArchivedFile(root, archived.id)
   assert.equal(listProjectFiles(root).archived.length, 0)

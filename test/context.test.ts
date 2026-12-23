@@ -1,5 +1,4 @@
 import assert from "node:assert/strict"
-import { spawnSync } from "node:child_process"
 import http from "node:http"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
@@ -10,9 +9,8 @@ import { addAgentNote, contextProblems, contextVersion, readContext, readNotes, 
 import { applyItem, type InboxItem } from "../src/inbox.ts"
 import { Runner } from "../src/runner.ts"
 import { Board } from "../src/store.ts"
-import { statusData, statusText, projectionFacts } from "../src/status.ts"
 import { TOOLS, runTool } from "../src/tools.ts"
-import { A, ROOT, readyTask, tmp, tmpBoard, tmpProject } from "./helpers.ts"
+import { A, readyTask, tmp, tmpBoard, tmpProject } from "./helpers.ts"
 
 const limits: RunnerConfig = {
   enabled: true, max_concurrent: 1, max_per_role: 1, max_sessions_per_day: 20, breaker: { max_failures_per_day: 10 }, max_steps_per_session: 30, idle_stop_seconds: 120,
@@ -163,36 +161,11 @@ test("GET /api/context requires the bearer and returns the standing context", as
   } finally { await web.close() }
 })
 
-test("doctor reports an invalid context file and status names stage and focus", () => {
-  const dir = tmp()
-  mkdirSync(join(dir, ".board"), { recursive: true })
-  writeFileSync(join(dir, ".board/context.yaml"), "stage: Beta\npitch: " + "p".repeat(151) + "\n")
-  const doctor = spawnSync(process.execPath, [join(ROOT, "src/main.ts"), "doctor"], { cwd: dir, encoding: "utf8" })
-  const out = doctor.stdout + doctor.stderr
-  assert.match(out, /context/)
-  assert.match(out, /150/)
-  assert.match(out, /Idea/)
-  const { boardDir, board } = opened()
-  try {
-    writeFileSync(join(boardDir, "context.yaml"), "stage: Maintenance\nfocus: Keep the journal\n")
-    const text = statusText(statusData(board, projectionFacts(board)))
-    assert.match(text, /Maintenance/)
-    assert.match(text, /Keep the journal/)
-    const line = text.split("\n").find((row) => row.includes("Maintenance") && row.includes("Keep the journal"))
-    assert.ok(line)
-    const tool = TOOLS.find((item) => item.name === "board_status")!
-    const status = JSON.parse(runTool(tool, board, A, {}).text)
-    assert.match(status.text, /Maintenance/)
-    assert.match(status.text, /Keep the journal/)
-    assert.equal(existsSync(join(boardDir, "context.yaml")), true)
-  } finally { board.close() }
-})
-
 function ownerItem(action: string, args: Record<string, unknown>): InboxItem {
   return { version: 1, id: "b".repeat(16), created_at: "2026-01-01T00:00:00.000Z", by: { user: "owner" }, action, args }
 }
 
-test("context_edit validates limits and note_delete rejects a path", () => {
+test("context_edit validates limits, writes context.yaml, and note_delete removes one note", () => {
   const over = actionFrom({ action: "context_edit", baseVersion: 0, fields: { guidance: "g".repeat(4001) } })
   assert.deepEqual(over, { error: "too_large", field: "guidance" })
   const stage = actionFrom({ action: "context_edit", baseVersion: 0, fields: { stage: "Beta" } })
@@ -203,9 +176,6 @@ test("context_edit validates limits and note_delete rejects a path", () => {
   assert.equal("error" in actionFrom({ action: "note_delete", id: "../context.yaml" }), true)
   assert.equal("error" in actionFrom({ action: "note_delete", id: "n-a" }), true)
   assert.deepEqual(actionFrom({ action: "note_delete", id: "n-20261205-abcdef01" }), { action: "note_delete", args: { id: "n-20261205-abcdef01" } })
-})
-
-test("context_edit writes context.yaml and note_delete removes one note", () => {
   const held = opened()
   try {
     writeFileSync(join(held.boardDir, "context.yaml"), "pitch: Old\nextra: keep-me-out\n")

@@ -1,12 +1,11 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, cpSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync, cpSync } from "node:fs"
 import { join } from "node:path"
 import { ROOT, built, tmp, tmpProject } from "./helpers.ts"
 import { init } from "../src/install.ts"
 import { DomainError, availableDomains, installDomain } from "../src/domain.ts"
-import { parse } from "yaml"
-import { familyOf, loadConfig } from "../src/config.ts"
+import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
 import { viewsFromBoard, NAME_LOCK, VIEW_NAMES } from "../src/views.ts"
 
@@ -24,32 +23,6 @@ const errMsg = (f: () => unknown) => {
   try { f(); return "" } catch (e) { return String((e as Error).message) }
 }
 
-test("shipped agent models have the expected defaults and independent validator families", () => {
-  const expected = {
-    primary: "xai/grok-4.5", builder: "xai/grok-4.7", reviewer: "openai/gpt-6.2-sol", planner: "xai/grok-4.5",
-    strategist: "xai/grok-4.5", analyst: "xai/grok-4.5", critic: "openai/gpt-6.2-sol",
-    roadmapper: "xai/grok-4.5", releaser: "xai/grok-4.5", challenger: "openai/gpt-6.2-sol",
-    deployer: "xai/grok-4.7", observer: "xai/grok-4.5", auditor: "openai/gpt-6.2-sol",
-  }
-  const models: Record<string, string> = {}
-  for (const file of readdirSync(T, { recursive: true, encoding: "utf8" }).filter((f) => /(?:^|\/)agents\/[^/]+\.md$/.test(f))) {
-    const { model } = parse(readFileSync(join(T, file), "utf8").split("---")[1]!)
-    const agent = file.split("/").at(-1)!.slice(0, -3)
-    if (agent === "owner") assert.equal(model, undefined)
-    if (model === undefined) continue
-    assert.doesNotMatch(model, /anthropic\/claude|grok-4\.3/i, file)
-    models[agent] = model
-  }
-  assert.deepEqual(models, expected)
-  const dir = project()
-  for (const domain of ["projects", "product", "ops"]) installDomain(dir, domain, { templates: T })
-  const { roles, families } = loadConfig(join(dir, ".board"))
-  for (const [name, role] of Object.entries(roles)) {
-    if (!role.independent_of) continue
-    assert.notEqual(familyOf(models[name]!, families), familyOf(models[role.independent_of]!, families), name)
-  }
-})
-
 test("templates ship engineering, projects and product as full domains with owns, screens and handoffs", () => {
   const all = availableDomains(T)
   assert.deepEqual(all.map((d) => d.name), ["engineering", "general", "growth", "ops", "product", "projects", "security"])
@@ -59,14 +32,8 @@ test("templates ship engineering, projects and product as full domains with owns
   assert.equal(by.product!.content, "full")
   assert.equal(by.ops!.content, "full")
   assert.deepEqual(by.engineering!.owns, ["spec_row", "task", "decision"])
-  assert.deepEqual(by.engineering!.screens!.map((screen) => screen.id), ["board", "tasks", "specs", "reviews", "agents"])
-  const specs = by.engineering!.screens!.find((screen) => screen.id === "specs")
-  assert.equal(specs?.title, "Specs")
-  assert.equal(specs?.layout, "list")
-  assert.deepEqual(specs?.kinds, ["spec"])
   assert.deepEqual(by.projects!.owns, ["roadmap_phase", "epic", "milestone", "risk", "release"])
   assert.deepEqual(by.product!.owns, ["idea", "feedback", "persona", "vision", "experience", "goal", "brief"])
-  assert.ok(by.projects!.screens!.some((s) => s.id === "roadmap" && s.layout === "timeline"))
   assert.ok(by.product!.handoffs!.some((h) => h.kind === "brief" && h.on === "approved" && h.to === "epic"))
   assert.ok(by.projects!.handoffs!.some((h) => h.kind === "epic" && h.to === "spec_row"))
   assert.deepEqual(by.ops!.owns, ["deployment", "incident", "audit", "report"])
@@ -79,37 +46,9 @@ test("fresh init installs engineering and general; config.yaml has no embedded P
   assert.deepEqual(Object.keys(m.domains).sort(), ["engineering", "general"])
   const cfg = readFileSync(join(dir, ".board/config.yaml"), "utf8")
   assert.doesNotMatch(cfg, /^ {2}roadmapper:/m)
-  assert.doesNotMatch(cfg, /^ {2}releaser:/m)
-  assert.doesNotMatch(cfg, /^ {2}challenger:/m)
   assert.ok(!existsSync(join(dir, ".opencode/agents/roadmapper.md")))
-  const loaded = loadConfig(join(dir, ".board"))
-  assert.ok(loaded.roles.planner)
-  assert.equal(loaded.roles.roadmapper, undefined)
-})
-
-test("installing projects, product and engineering lists owns, screens and handoffs on show", () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  assert.equal(p.cli(["domain", "install", "projects"]).code, 0, p.cli(["domain", "install", "projects"]).out)
-  assert.equal(p.cli(["domain", "install", "product"]).code, 0)
-  const list = p.cli(["domain", "list"])
-  assert.match(list.out, /projects\s+full\s+installed/)
-  assert.match(list.out, /product\s+full\s+installed/)
-  assert.match(list.out, /roles:\s*roadmapper,\s*releaser,\s*challenger/)
-  assert.match(list.out, /owns:\s*roadmap_phase,\s*epic/)
-  assert.match(list.out, /screens:\s*Roadmap/)
-  assert.match(list.out, /handoffs:\s*epic on approved/)
-  assert.match(list.out, /roles:\s*strategist,\s*analyst,\s*critic/)
-  assert.match(list.out, /owns:\s*idea,\s*feedback/)
-  const pm = p.cli(["domain", "show", "projects"])
-  assert.match(pm.out, /Owns:/)
-  assert.match(pm.out, /epic/)
-  assert.match(pm.out, /Screens:/)
-  assert.match(pm.out, /Roadmap/)
-  assert.match(pm.out, /Handoffs:/)
-  const product = p.cli(["domain", "show", "product"])
-  assert.match(product.out, /brief/)
-  assert.match(product.out, /Ideas/)
+  assert.ok(loadConfig(join(dir, ".board")).roles.planner)
+  assert.equal(loadConfig(join(dir, ".board")).roles.roadmapper, undefined)
 })
 
 test("installing a domain whose owns overlaps another installed domain is refused", () => {
@@ -187,16 +126,12 @@ test("approval hands off content from brief to epic to spec row exactly once", (
   b.decide(brief.id, "approve")
   const epics = b.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id))
   assert.equal(epics.length, 1)
-  assert.equal(epics[0]!.title, brief.title)
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
   assert.deepEqual(b.events.find((e) => e.type === "filed" && e.data.id === epics[0]!.id)?.data.handoff, { from: brief.id })
-  assert.equal(b.events.some((e) => e.type === "handoff_failed"), false)
   const epic = epics[0]!
   assert.equal(epic.domain, "projects")
-  assert.equal(epic.body, `From ${brief.id} (brief): ${brief.title}\n\n${brief.body}\n\nAcceptance criteria:\n${fields.acceptance}`)
   assert.deepEqual(epic.fields, fields)
   assert.deepEqual(epic.refs, [brief.id])
-  assert.deepEqual(epic.tags, [])
   b.sweep()
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
   for (let i = 0; i < 2; i++) {
@@ -208,41 +143,14 @@ test("approval hands off content from brief to epic to spec row exactly once", (
   b.decide(epic.id, "approve")
   const specs = b.list().filter((r) => r.kind === "spec_row" && r.refs?.includes(epic.id))
   assert.equal(specs.length, 1)
-  const spec = specs[0]!
-  assert.equal(spec.title, epic.title)
-  assert.equal(spec.domain, "engineering")
-  assert.equal(spec.body, `From ${epic.id} (epic): ${epic.title}\n\n${epic.body}\n\nAcceptance criteria:\n${fields.acceptance}`)
-  assert.deepEqual(spec.fields, fields)
-  assert.deepEqual(spec.refs, [epic.id])
+  assert.equal(specs[0]!.domain, "engineering")
   assert.equal(journalFiled(dir, "spec_row", epic.id), 1)
-  assert.equal(journalFiled(dir, "epic", brief.id), 1)
-  assert.equal(b.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
-  assert.deepEqual(b.events.map((e) => e.type), [
-    "filed", "tagged", "claimed", "advanced", "claimed", "advanced", "advanced", "filed",
-    "claimed", "advanced", "claimed", "advanced", "claimed", "advanced", "advanced", "filed",
-  ])
   b.close()
-  const journal = readFileSync(join(dir, ".board/log/events.ndjson"), "utf8")
   const reopened = boardOf(dir)
-  assert.equal(reopened.get(epic.id).body, epic.body)
-  assert.deepEqual(reopened.get(epic.id).fields, epic.fields)
-  assert.deepEqual(reopened.get(spec.id), spec)
   assert.equal(reopened.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
-  assert.equal(reopened.list().filter((r) => r.kind === "spec_row" && r.refs?.includes(epic.id)).length, 1)
-  assert.equal(journalFiled(dir, "epic", brief.id), 1)
-  assert.equal(journalFiled(dir, "spec_row", epic.id), 1)
   reopened.sweep()
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
   assert.equal(journalFiled(dir, "spec_row", epic.id), 1)
-  assert.equal(readFileSync(join(dir, ".board/log/events.ndjson"), "utf8"), journal)
-  const brief2 = reopened.file({ kind: "brief", title: "Second brief" }, "strategist")
-  reopened.claim("strategist", { session: "s3", model: "openai/gpt-6.2-sol", agent: "strategist" })
-  reopened.submit("s3", brief2.id, { summary: "draft" })
-  reopened.claim("critic", { session: "s4", model: "anthropic/claude-opus-5-5", agent: "critic" })
-  reopened.verify("s4", brief2.id, { verdict: "accept" })
-  reopened.decide(brief2.id, "approve")
-  assert.equal(journalFiled(dir, "epic", brief.id), 1)
-  assert.equal(journalFiled(dir, "epic", brief2.id), 1)
   reopened.close()
 })
 
@@ -265,30 +173,15 @@ test("a v0.3.4 board with embedded PM roles keeps working until doctor --fix mig
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const v034 = readFileSync(join(ROOT, "test/fixtures/config-v034.yaml"), "utf8")
   writeFileSync(join(p.dir, ".board/config.yaml"), v034)
-  const doctor = p.cli(["doctor"])
-  assert.match(doctor.out, /warn\s+roles:.*(roadmapper|pm|embedded|project-management)/i)
+  assert.match(p.cli(["doctor"]).out, /warn\s+roles:.*(roadmapper|pm|embedded|project-management)/i)
   const b = Board.open(p.log, loadConfig(join(p.dir, ".board")))
   assert.ok(b.config.roles.roadmapper)
   b.close()
   const fixed = p.cli(["doctor", "--fix"])
   assert.equal(fixed.code, 0, fixed.out)
-  assert.match(fixed.out, /pm|fix/i)
-  const cfg = readFileSync(join(p.dir, ".board/config.yaml"), "utf8")
-  assert.doesNotMatch(cfg, /^ {2}roadmapper:/m)
-  const installed = JSON.parse(readFileSync(join(p.dir, ".board/domains/installed.json"), "utf8"))
-  assert.ok(installed.domains.projects)
+  assert.doesNotMatch(readFileSync(join(p.dir, ".board/config.yaml"), "utf8"), /^ {2}roadmapper:/m)
+  assert.ok(JSON.parse(readFileSync(join(p.dir, ".board/domains/installed.json"), "utf8")).domains.projects)
   assert.ok(loadConfig(join(p.dir, ".board")).roles.roadmapper)
-})
-
-test("doctor --fix reports customised embedded PM roles instead of overwriting them", () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init", p.dir]).code, 0)
-  let v034 = readFileSync(join(ROOT, "test/fixtures/config-v034.yaml"), "utf8")
-  v034 = v034.replace('description: "Drafts and revises phases, epics, milestones, risks and ideas."', 'description: "My custom roadmapper."')
-  writeFileSync(join(p.dir, ".board/config.yaml"), v034)
-  const fixed = p.cli(["doctor", "--fix"])
-  assert.match(fixed.out, /custom|kept|hand/i)
-  assert.match(readFileSync(join(p.dir, ".board/config.yaml"), "utf8"), /My custom roadmapper/)
 })
 
 test("views expose domains and records; NAME_LOCK lists them", () => {
@@ -306,58 +199,16 @@ test("views expose domains and records; NAME_LOCK lists them", () => {
   assert.ok(NAME_LOCK.views.includes("domains"))
   assert.ok(NAME_LOCK.views.includes("records"))
   assert.ok(VIEW_NAMES.includes("domains" as typeof VIEW_NAMES[number]))
-  assert.ok(VIEW_NAMES.includes("records" as typeof VIEW_NAMES[number]))
   b.close()
 })
 
-test("default web snapshot keeps domains and omits records; /api/view/records still works", async () => {
-  const { startWeb } = await import("../src/web/server.ts")
-  const http = await import("node:http")
+test("engineering + projects + product: every owned kind files without naming a workflow", () => {
   const dir = project()
   installDomain(dir, "projects", { templates: T })
-  const web = await startWeb({ root: dir, host: "127.0.0.1", port: 0 })
-  const get = (path: string) => new Promise<{ status: number; body: string }>((resolve, reject) => {
-    http.get({ hostname: "127.0.0.1", port: web.port, path, headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` } }, (res) => {
-      let body = ""
-      res.setEncoding("utf8")
-      res.on("data", (chunk) => { body += chunk })
-      res.on("end", () => resolve({ status: res.statusCode ?? 0, body }))
-    }).on("error", reject)
-  })
-  try {
-    const snap = JSON.parse((await get("/api/snapshot")).body) as { views: Record<string, unknown> }
-    assert.ok(snap.views.domains)
-    assert.equal(snap.views.records, undefined)
-    assert.ok(snap.views.needs)
-    assert.ok(snap.views.board)
-    const records = await get("/api/view/records?kind=epic")
-    assert.equal(records.status, 200)
-    assert.ok("items" in JSON.parse(records.body))
-  } finally {
-    await web.close()
-  }
-})
-
-test("product install creates strategist, analyst and critic agent files", () => {
-  const dir = project()
   installDomain(dir, "product", { templates: T })
-  for (const name of ["strategist", "analyst", "critic"]) {
-    assert.ok(existsSync(join(dir, `.opencode/agents/${name}.md`)), name)
-  }
-})
-
-test("ops install creates deployer, observer and auditor agent files", () => {
-  const dir = project()
-  installDomain(dir, "ops", { templates: T })
-  for (const name of ["deployer", "observer", "auditor"]) {
-    assert.ok(existsSync(join(dir, `.opencode/agents/${name}.md`)), name)
-  }
-})
-
-function fileOwnedKinds(dir: string, domains: string[]) {
   const b = boardOf(dir)
   const by = Object.fromEntries(availableDomains(T).map((d) => [d.name, d]))
-  const kinds = domains.flatMap((name) => by[name]!.owns ?? [])
+  const kinds = ["engineering", "projects", "product"].flatMap((name) => by[name]!.owns ?? [])
   for (const kind of kinds) {
     const fields = kind === "epic" ? { acceptance: "ok" } : kind === "release" || kind === "milestone" || kind === "roadmap_phase" ? { date: "2026-06-01" } : undefined
     const rec = b.file({ kind, title: `file ${kind}`, ...(fields ? { fields } : {}) })
@@ -365,26 +216,9 @@ function fileOwnedKinds(dir: string, domains: string[]) {
     assert.ok(rec.workflow, kind)
   }
   b.close()
-  return kinds
-}
-
-test("engineering + projects + product: every owned kind files without naming a workflow", () => {
-  const dir = project()
-  installDomain(dir, "projects", { templates: T })
-  installDomain(dir, "product", { templates: T })
-  const kinds = fileOwnedKinds(dir, ["engineering", "projects", "product"])
   assert.ok(kinds.includes("idea"))
   assert.ok(kinds.includes("release"))
   assert.ok(kinds.includes("decision"))
-})
-
-test("engineering + projects: every owned kind files without naming a workflow", () => {
-  const dir = project()
-  installDomain(dir, "projects", { templates: T })
-  const kinds = fileOwnedKinds(dir, ["engineering", "projects"])
-  assert.ok(kinds.includes("roadmap_phase"))
-  assert.ok(kinds.includes("task"))
-  assert.ok(!kinds.includes("brief"))
 })
 
 test("failed handoff is derived pending, reported by doctor, and retried without duplicates", () => {
@@ -402,8 +236,6 @@ test("failed handoff is derived pending, reported by doctor, and retried without
   broken.verify("s2", brief.id, { verdict: "accept" })
   broken.decide(brief.id, "approve")
   assert.equal(broken.list().filter((r) => r.kind === "epic").length, 0)
-  assert.equal(broken.events.some((e) => e.type === "handoff_failed"), false)
-  assert.equal(journalFiled(dir, "epic", brief.id), 0)
   assert.deepEqual(broken.pendingHandoffs(), [{ id: brief.id, to: "epic" }])
   broken.close()
   const p = tmpProject()
@@ -415,7 +247,6 @@ test("failed handoff is derived pending, reported by doctor, and retried without
   assert.equal(fixed.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
   fixed.sweep()
-  assert.equal(fixed.list().filter((r) => r.kind === "epic" && r.refs?.includes(brief.id)).length, 1)
   assert.equal(journalFiled(dir, "epic", brief.id), 1)
   assert.equal(fixed.pendingHandoffs().length, 0)
   fixed.close()

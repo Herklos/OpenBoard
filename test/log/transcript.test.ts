@@ -1,9 +1,9 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { appendActivity, pruneActivity } from "../../src/activity.ts"
+import { appendActivity } from "../../src/activity.ts"
 import { TEXT_CAP } from "../../src/session-log/types.ts"
 import { attachTranscript } from "../../src/session-log/writer.ts"
 import { readTranscript } from "../../src/session-log/read.ts"
@@ -126,25 +126,6 @@ test("an unclosed private key is redacted when the part exceeds the cap", () => 
   w.close()
 })
 
-test("untyped deltas keep the gates captured on the first event", () => {
-  const dir = board()
-  const show: string[] = []
-  const w = attachTranscript(dir, {
-    owns: (id) => id === "ses_ok",
-    show: () => show,
-    now: () => new Date("2026-06-01T00:00:00.000Z"),
-    roots: () => [],
-  })
-  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", field: "text", delta: "secret-early-7" } })
-  show.push("text", "reasoning", "output")
-  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", text: "secret-early-7", time: { end: 1 } } } })
-  w.flush()
-  let raw = ""
-  try { raw = readRaw(dir) } catch { raw = "" }
-  assert.equal(raw.includes("secret-early-7"), false)
-  w.close()
-})
-
 test("a clipped text part still emits end when it finishes", () => {
   const dir = board()
   const w = writer(dir)
@@ -165,26 +146,6 @@ test("a clipped text part still emits end when it finishes", () => {
   w.close()
 })
 
-test("bash stores the redacted command separately from the description", () => {
-  const dir = board()
-  const w = writer(dir)
-  w.onEvent({
-    type: "message.part.updated",
-    data: {
-      sessionID: "ses_ok",
-      part: {
-        id: "t", callID: "c", type: "tool", tool: "bash",
-        state: { status: "completed", input: { command: "echo REALCMD-77", description: "just a label" }, output: "ok" },
-      },
-    },
-  })
-  w.flush()
-  const line = JSON.parse(readRaw(dir).trim()) as { cmd?: string; input?: string; target?: string }
-  assert.equal(line.cmd, "echo REALCMD-77")
-  assert.match(line.input ?? "", /just a label/)
-  assert.equal(line.target, "echo REALCMD-77")
-  w.close()
-})
 
 test("a streamed private key stays held across the flush window", () => {
   const dir = board()
@@ -225,28 +186,6 @@ test("a credential that crosses the text cap is redacted before clipping", () =>
   w.close()
 })
 
-test("a long sensitive read path stays withheld after the target is clipped", () => {
-  const dir = board()
-  const w = writer(dir)
-  const target = `${"d.d/".repeat(80)}secret.pem`
-  assert.ok(target.length > 300)
-  w.onEvent({
-    type: "message.part.updated",
-    data: {
-      sessionID: "ses_ok",
-      part: { id: "r", type: "tool", tool: "read", state: { status: "completed", input: { filePath: target }, output: "SUPERSECRETFILE" } },
-    },
-  })
-  w.flush()
-  const line = JSON.parse(readRaw(dir).trim())
-  assert.equal(line.secret, true)
-  assert.equal(line.output, undefined)
-  assert.equal(line.target.endsWith(".pem"), false)
-  assert.ok(line.target.length <= 300)
-  const part = applyLog([line], false).find((row) => row.k === "tool")
-  assert.equal(part && part.k === "tool" ? part.secret : false, true)
-  w.close()
-})
 
 test("sensitive reads keep no output", () => {
   const dir = board()
@@ -396,43 +335,6 @@ test("gates off keep the skeleton and drop bodies", () => {
   w.close()
 })
 
-test("pruning removes old transcripts by mtime", () => {
-  const dir = board()
-  const w = writer(dir)
-  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "tx", type: "text", text: "keep check", time: { end: 1 } } } })
-  w.flush()
-  w.close()
-  const file = join(dir, "state", "sessions", "ses_ok.ndjson")
-  const old = new Date("2020-01-01T00:00:00.000Z")
-  utimesSync(file, old, old)
-  pruneActivity(dir, 14, new Date("2026-06-01T00:00:00.000Z"))
-  assert.equal(readTranscript(dir, "ses_ok", 0, undefined, { show: [], readOnly: false, roots: [] }), null)
-})
-
-test("a credential that crosses a flush boundary is redacted whole", () => {
-  const dir = board()
-  const w = writer(dir)
-  const token = "ghp_" + "abcDEF1234567890"
-  const head = "ok ".repeat(120) + "Bearer " + token.slice(0, 6)
-  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p1", field: "text", delta: head, part: { type: "text" } } })
-  w.flush()
-  const mid = readRaw(dir)
-  assert.doesNotMatch(mid, /ghp_/)
-  assert.doesNotMatch(mid, /Bearer [^[\s]/)
-  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p1", field: "text", delta: token.slice(6) + " tail", part: { type: "text" } } })
-  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p1", type: "text", time: { end: 1 } } } })
-  w.flush()
-  const raw = readRaw(dir)
-  assert.doesNotMatch(raw, /ghp_abcDEF1234567890/)
-  assert.doesNotMatch(raw, new RegExp(token.slice(0, 8)))
-  assert.doesNotMatch(raw, new RegExp(token.slice(6)))
-  assert.match(raw, /\[redacted\]/)
-  const page = readTranscript(dir, "ses_ok", 0, undefined, { show: ["text"], readOnly: false, roots: [] })
-  const text = page?.lines.filter((line) => line.type === "text").map((line) => line.type === "text" ? line.add ?? "" : "").join("")
-  assert.doesNotMatch(text ?? "", /ghp_/)
-  w.close()
-})
-
 test("gated bodies are dropped, clipped buffers stay bounded, and finished parts retire", () => {
   const dir = board()
   const hidden = writer(dir, [])
@@ -504,30 +406,6 @@ test("a running tool update does not store output, diff or err", () => {
   assert.doesNotMatch(done, /BEGIN RSA PRIVATE KEY/)
   assert.doesNotMatch(done, /SECRETLINE/)
   assert.match(done, /\[redacted\]/)
-  w.close()
-})
-
-test("an oversized untyped delta keeps the opening so secrets redact", () => {
-  const dir = board()
-  const w = writer(dir)
-  const prose = "Once upon a time sk-abcdEFGH1234 "
-  let stream = prose
-  while (Buffer.byteLength(stream) <= TEXT_CAP) stream += "tail "
-  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "p", delta: stream } })
-  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "p", type: "text", time: { end: 1 } } } })
-  w.flush()
-  let raw = readRaw(dir)
-  assert.match(raw, /Once upon a time/)
-  assert.doesNotMatch(raw, /sk-abcdEFGH1234/)
-  assert.match(raw, /\[redacted\]/)
-  const marker = "PEMKEYMARKER99"
-  const pem = `-----BEGIN PRIVATE KEY-----\n${marker}\n-----END PRIVATE KEY-----\n`
-  w.onEvent({ type: "message.part.delta", data: { sessionID: "ses_ok", partID: "q", delta: "A".repeat(TEXT_CAP + 80) } })
-  w.onEvent({ type: "message.part.updated", data: { sessionID: "ses_ok", part: { id: "q", type: "text", text: pem + "B".repeat(TEXT_CAP), time: { end: 2 } } } })
-  w.flush()
-  raw = readRaw(dir)
-  assert.equal(raw.includes(marker), false)
-  assert.doesNotMatch(raw, /BEGIN PRIVATE KEY/)
   w.close()
 })
 

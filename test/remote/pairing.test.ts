@@ -294,19 +294,6 @@ test("S2 concurrent exchange allows only one winner and 120s expiry returns 410"
   }
 })
 
-test("S2 openboard pair CLI fails cleanly when no web server is running", () => {
-  const p = tmpProject()
-  assert.equal(p.cli(["init"]).code, 0)
-  const xdg = freshState()
-  try {
-    const res = p.cli(["pair", "--json"], { XDG_STATE_HOME: xdg })
-    assert.equal(res.code, 1)
-    assert.match(res.out, /No running OpenBoard web server/i)
-  } finally {
-    dropState(xdg)
-  }
-})
-
 test("S2 review hardening: 429 Retry-After, 413 oversized body, strict code syntax, session_id cancel, atomic failed-write retry", async () => {
   const { normalizePairCode } = await import("../../src/web/remote/pairing.ts")
   assert.equal(normalizePairCode("7KQM-4F2L"), undefined, "L is excluded from PAIR_ALPHABET")

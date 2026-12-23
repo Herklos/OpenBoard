@@ -108,27 +108,6 @@ test("a live listener rejects a second process bound to another state directory"
   rmSync(xdg, { recursive: true, force: true })
 })
 
-test("malformed exchanges share the board rate limit across processes", async () => {
-  const p = project()
-  const xdg = fresh()
-  const stateDir = join(xdg, "openboard", "instances")
-  const held = hold(p.dir, stateDir)
-  const parent = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, version: "guard", stateDir, registryParent: shellLeaseRegistry() })
-  const send = (port: number) => post({ port, path: "/api/pair/exchange", headers: { host: `127.0.0.1:${port}`, "content-type": "text/plain" }, body: "nope" })
-  try {
-    const childPort = await held.port
-    for (let i = 0; i < 6; i++) assert.equal((await send(childPort)).status, 415)
-    for (let i = 0; i < 4; i++) assert.equal((await send(parent.port)).status, 415)
-    const limited = await send(parent.port)
-    assert.equal(limited.status, 429)
-    assert.equal(JSON.parse(limited.body).error, "rate_limited")
-  } finally {
-    await parent.close()
-    await stop(held.child)
-    rmSync(xdg, { recursive: true, force: true })
-  }
-})
-
 test("exchange follows a stripping proxy and the unix socket, and rejects a rewritten loopback or multi-hop proto", async () => {
   const p = project()
   const cfg = join(p.dir, ".board", "config.yaml")

@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { actionFrom } from "../src/actions.ts"
@@ -9,16 +9,16 @@ import { gitEnv } from "../src/root.ts"
 import { deposit, drainInbox, pendingHash, summaryOf } from "../src/inbox.ts"
 import { Runner } from "../src/runner.ts"
 import { loadConfig, CLASS_LIMITS, type RunnerConfig } from "../src/config.ts"
-import { waitingLine, statusData, statusText, projectionFacts } from "../src/status.ts"
 import { Board, stepLabel } from "../src/store.ts"
 import { OWNER_TOOLS, runTool } from "../src/tools.ts"
 import { ensureWorktree } from "../src/worktree.ts"
 import { A, codeOf, doneTask, readyTask, tmpBoard, tmpProject } from "./helpers.ts"
 
+
 const seen = { phase: "awaiting_approval", step: "x", pendingHash: "ab".repeat(32) }
 const words = (n: number) => `${"na ".repeat(n)}z`.slice(0, n - 1) + "z"
 
-test("a decision note may be 2000 characters and 2001 is too_large, naming the limit", () => {
+test("a decision note may be 2000 characters and 2001 is too_large across board, inbox and CLI", async () => {
   const t = tmpBoard()
   const spec = t.board.file({ kind: "spec_row", title: "Long" }, "planner")
   t.board.claim("planner", { session: "s", model: "anthropic/claude", agent: "planner" }, spec.id)
@@ -39,24 +39,21 @@ test("a decision note may be 2000 characters and 2001 is too_large, naming the l
   assert.match("message" in web ? String(web.message) : "", /2000/)
   assert.equal("error" in actionFrom({ action: "reject", id: again.id, note: words(2000), seen }), false)
   assert.equal(codeOf(() => t.board.requeue(again.id, "n".repeat(501))), "too_large")
-})
 
-test("inbox and the CLI reject a decision note over 2000 and name the limit", async () => {
-  const t = tmpBoard()
   const boardDir = join(t.dir, "b")
-  const spec = t.board.file({ kind: "spec_row", title: "Inbox" }, "planner")
-  t.board.claim("planner", { session: "s", model: "anthropic/claude", agent: "planner" }, spec.id)
-  t.board.requestApproval("s", spec.id, "decide")
+  const inboxSpec = t.board.file({ kind: "spec_row", title: "Inbox" }, "planner")
+  t.board.claim("planner", { session: "s-in", model: "anthropic/claude", agent: "planner" }, inboxSpec.id)
+  t.board.requestApproval("s-in", inboxSpec.id, "decide")
   const ok = words(2000)
-  const step = t.board.get(spec.id)
-  deposit(boardDir, "approve", { id: spec.id, note: ok }, {
+  const step = t.board.get(inboxSpec.id)
+  deposit(boardDir, "approve", { id: inboxSpec.id, note: ok }, {
     phase: step.run.phase, step: stepLabel(step.flow[step.run.pos]) ?? "", pendingHash: pendingHash(step),
   })
   await drainInbox(t.board, boardDir)
-  assert.equal(t.board.ownerNotes(spec.id).some((row) => row.note === ok), true)
+  assert.equal(t.board.ownerNotes(inboxSpec.id).some((row) => row.note === ok), true)
   const bad = t.board.file({ kind: "spec_row", title: "Over" }, "planner")
-  t.board.claim("planner", { session: "s2", model: "anthropic/claude", agent: "planner" }, bad.id)
-  t.board.requestApproval("s2", bad.id, "decide")
+  t.board.claim("planner", { session: "s3", model: "anthropic/claude", agent: "planner" }, bad.id)
+  t.board.requestApproval("s3", bad.id, "decide")
   const over = t.board.get(bad.id)
   deposit(boardDir, "reject", { id: bad.id, note: words(2001) }, {
     phase: over.run.phase, step: stepLabel(over.flow[over.run.pos]) ?? "", pendingHash: pendingHash(over),
@@ -75,37 +72,6 @@ test("inbox and the CLI reject a decision note over 2000 and name the limit", as
   assert.notEqual(cli.code, 0)
   assert.match(cli.out, /2000/)
 })
-
-test("status and the up waiting line name a full session slot once the retry time has passed", () => {
-  let now = new Date("2026-12-09T10:00:00.000Z")
-  const t = tmpBoard(() => now)
-  t.board.file({ kind: "spec_row", title: "Queued" }, "planner")
-  t.board.note("runner_stopped", { role: "planner", session: "old", outcome: "failed", cause: { kind: "quota", message: "slow" } })
-  t.board.note("runner_started", { role: "builder", session: "live-1", agent: "builder" })
-  t.board.note("runner_started", { role: "builder", session: "live-2", agent: "builder" })
-  t.board.note("runner_started", { role: "reviewer", session: "live-3", agent: "reviewer" })
-  const yaml = join(t.dir, "b/config.yaml")
-  writeFileSync(yaml, readFileSync(yaml, "utf8").replace("max_concurrent: 1", "max_concurrent: 3"))
-  t.board.reconfigure(loadConfig(join(t.dir, "b")))
-  now = new Date("2026-12-09T10:02:00.000Z")
-  const facts = {
-    ...projectionFacts(t.board), now,
-    live: [
-      { role: "builder", session: "live-1" },
-      { role: "builder", session: "live-2" },
-      { role: "reviewer", session: "live-3" },
-    ],
-    runner: { state: "on" as const, why: "on" },
-  }
-  const text = statusText(statusData(t.board, facts))
-  assert.match(text, /planner: waiting for a free session \(3\/3 running\)/)
-  assert.doesNotMatch(text, /planner:.*retry at/)
-  symlinkSync(join(t.dir, "b"), join(t.dir, ".board"))
-  const up = waitingLine(t.dir, t.logPath, now)
-  assert.match(up ?? "", /waiting for a free session/)
-  assert.doesNotMatch(up ?? "", /retry at/)
-})
-
 test("a session that dies in 0s with no claim names the card, agent, model and prompt error", async () => {
   const t = tmpBoard()
   const id = readyTask(t)

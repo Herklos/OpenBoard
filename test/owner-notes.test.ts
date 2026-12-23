@@ -27,25 +27,14 @@ function specAtGate(t: ReturnType<typeof tmpBoard>) {
   return spec
 }
 
-test("a CLI requeue note is on the reviewer's claim, not only the next builder claim", async () => {
-  const t = tmpBoard()
-  const { task } = approvedSpecAndTask(t)
+function rejectReview(t: ReturnType<typeof tmpBoard>, id: string, reason: string) {
   t.board.claim("builder", A)
-  t.board.requestApproval(A.session, task.id, "stuck")
-  const boardDir = join(t.dir, "b")
-  deposit(boardDir, "requeue", { id: task.id, note: "look at the index" })
-  await drainInbox(t.board, boardDir)
-  t.board.claim("builder", { ...A, session: "b2" })
-  t.board.submit("b2", task.id, { evidence: PASS })
-  const claimed = call(t, "board_claim", reviewer)
-  assert.equal(claimed.body.you_are_verifying, true)
-  assert.deepEqual(claimed.body.owner_notes, [
-    { at: claimed.body.owner_notes[0].at, via: "cli", decision: "requeue", note: "look at the index" },
-  ])
-  t.board.close()
-})
+  t.board.submit(A.session, id, { evidence: PASS })
+  t.board.claim("reviewer", B)
+  t.board.verify(B.session, id, { verdict: "reject", reason })
+}
 
-test("approve and reject notes are on board_get and the next claim", () => {
+test("approve, reject and CLI requeue notes show on board_get and the next claim", async () => {
   const t = tmpBoard()
   const spec = specAtGate(t)
   t.board.runStamped({ via: "owner_agent" }, () => t.board.decide(spec.id, "approve", "no Minors"))
@@ -65,10 +54,24 @@ test("approve and reject notes are on board_get and the next claim", () => {
     { at: got.body.owner_notes[0].at, via: "form", decision: "reject", note: "not this scope" },
   ])
   assert.deepEqual(got.body.review_notes, [])
+
+  const { task } = approvedSpecAndTask(t)
+  t.board.claim("builder", A)
+  t.board.requestApproval(A.session, task.id, "stuck")
+  const boardDir = join(t.dir, "b")
+  deposit(boardDir, "requeue", { id: task.id, note: "look at the index" })
+  await drainInbox(t.board, boardDir)
+  t.board.claim("builder", { ...A, session: "b2" })
+  t.board.submit("b2", task.id, { evidence: PASS })
+  const claimed = call(t, "board_claim", reviewer)
+  assert.equal(claimed.body.you_are_verifying, true)
+  assert.deepEqual(claimed.body.owner_notes, [
+    { at: claimed.body.owner_notes[0].at, via: "cli", decision: "requeue", note: "look at the index" },
+  ])
   t.board.close()
 })
 
-test("owner_notes keeps the last five, keeps a decision note up to 2000 characters, and strips control text", () => {
+test("owner_notes and review_notes keep the last five, sanitize control text, and cap length", () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)
   for (let i = 1; i <= 6; i++) {
@@ -88,7 +91,28 @@ test("owner_notes keeps the last five, keeps a decision note up to 2000 characte
   assert.match(notes[4]!.note, /Bearer \[redacted\]/)
   const stored = [...t.board.events].reverse().find((event) => event.data.note)
   assert.equal(String(stored?.data.note), sanitizeProviderText(long, 2000))
+
   t.board.close()
+
+  const reviewBoard = tmpBoard()
+  const step = reviewBoard.board.config.workflows["coding-task"]!.flow.find((entry) => "step" in entry && entry.step === "reviewer.verify")
+  assert.ok(step && "step" in step)
+  step.max_loops = 7
+  const again = approvedSpecAndTask(reviewBoard)
+  const reason = `ok\u0001 Bearer secret ${"check this clause. ".repeat(40)}`
+  for (let loop = 1; loop <= 6; loop++) {
+    rejectReview(reviewBoard, again.task.id, loop === 6 ? reason : `clause ${loop}`)
+  }
+  const review = call(reviewBoard, "board_get", builder, { id: again.task.id }).body.review_notes
+  assert.deepEqual(review.map((note: { loop: number }) => note.loop), [2, 3, 4, 5, 6])
+  assert.deepEqual(review.slice(0, 4).map((note: { reason: string }) => note.reason), [
+    "clause 2", "clause 3", "clause 4", "clause 5",
+  ])
+  assert.equal(review[4].reason, sanitizeProviderText(reason, 500))
+  assert.equal(review[4].reason.length, 500)
+  assert.equal(review[4].reason.includes("\u0001"), false)
+  assert.match(review[4].reason, /Bearer \[redacted\]/)
+  reviewBoard.board.close()
 })
 
 test("a format 4 snapshot without via matches a journal that has a CLI requeue", async () => {
@@ -160,14 +184,7 @@ test("a work role cannot write an owner note through submit, verify, file or lin
   t.board.close()
 })
 
-function rejectReview(t: ReturnType<typeof tmpBoard>, id: string, reason: string) {
-  t.board.claim("builder", A)
-  t.board.submit(A.session, id, { evidence: PASS })
-  t.board.claim("reviewer", B)
-  t.board.verify(B.session, id, { verdict: "reject", reason })
-}
-
-test("the builder claim and board_get show both review rejections in order", () => {
+test("review rejections stay ordered through loop exhaustion", () => {
   let time = Date.parse("2026-01-01T00:00:00Z")
   const t = tmpBoard(() => new Date(time))
   const { task } = approvedSpecAndTask(t)
@@ -182,18 +199,9 @@ test("the builder claim and board_get show both review rejections in order", () 
     { at: "2026-01-01T00:00:01.000Z", loop: 2, role: "reviewer", reason: "check the retry limit" },
   ])
   assert.deepEqual(claimed.body.owner_notes, [])
-  t.board.close()
-  const reopened = t.reopen()
-  const got = call({ ...t, board: reopened }, "board_get", builder, { id: task.id })
-  assert.deepEqual(got.body.review_notes, claimed.body.review_notes)
-  reopened.close()
-})
-
-test("loop exhaustion stays in Needs me and is the last review note", () => {
-  const at = "2026-01-01T00:00:00.000Z"
-  const t = tmpBoard(() => new Date(at))
-  const { task } = approvedSpecAndTask(t)
-  for (let i = 1; i <= 3; i++) rejectReview(t, task.id, `clause ${i}`)
+  t.board.release(builder.session, task.id)
+  time += 1000
+  rejectReview(t, task.id, "clause 3")
 
   const needsMe = call(t, "board_list", builder, { needs_you: true }).body
   const parked = needsMe.find((record: { id: string }) => record.id === task.id)
@@ -201,32 +209,13 @@ test("loop exhaustion stays in Needs me and is the last review note", () => {
   assert.equal(parked.reason, "loop_exhausted: clause 3")
   const got = call(t, "board_get", builder, { id: task.id })
   assert.deepEqual(got.body.review_notes, [
-    { at, loop: 1, role: "reviewer", reason: "clause 1" },
-    { at, loop: 2, role: "reviewer", reason: "clause 2" },
-    { at, loop: 3, role: "reviewer", reason: "loop_exhausted: clause 3" },
+    { at: "2026-01-01T00:00:00.000Z", loop: 1, role: "reviewer", reason: "cover the empty input" },
+    { at: "2026-01-01T00:00:01.000Z", loop: 2, role: "reviewer", reason: "check the retry limit" },
+    { at: "2026-01-01T00:00:02.000Z", loop: 3, role: "reviewer", reason: "loop_exhausted: clause 3" },
   ])
   t.board.close()
-})
-
-test("review_notes keeps the last five and sanitizes and caps reason text", () => {
-  const t = tmpBoard()
-  const step = t.board.config.workflows["coding-task"]!.flow.find((entry) => "step" in entry && entry.step === "reviewer.verify")
-  assert.ok(step && "step" in step)
-  step.max_loops = 7
-  const { task } = approvedSpecAndTask(t)
-  const long = `ok\u0001 Bearer secret ${"check this clause. ".repeat(40)}`
-  for (let loop = 1; loop <= 6; loop++) {
-    rejectReview(t, task.id, loop === 6 ? long : `clause ${loop}`)
-  }
-
-  const notes = call(t, "board_get", builder, { id: task.id }).body.review_notes
-  assert.deepEqual(notes.map((note: { loop: number }) => note.loop), [2, 3, 4, 5, 6])
-  assert.deepEqual(notes.slice(0, 4).map((note: { reason: string }) => note.reason), [
-    "clause 2", "clause 3", "clause 4", "clause 5",
-  ])
-  assert.equal(notes[4].reason, sanitizeProviderText(long, 500))
-  assert.equal(notes[4].reason.length, 500)
-  assert.equal(notes[4].reason.includes("\u0001"), false)
-  assert.match(notes[4].reason, /Bearer \[redacted\]/)
-  t.board.close()
+  const reopened = t.reopen()
+  const again = call({ ...t, board: reopened }, "board_get", builder, { id: task.id })
+  assert.deepEqual(again.body.review_notes, got.body.review_notes)
+  reopened.close()
 })

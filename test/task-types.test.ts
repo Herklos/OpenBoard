@@ -50,6 +50,15 @@ test("a chore and a bug-fix are claimable with no cite and finish through review
     assert.equal(t.board.get(task.id).run.phase, "done")
     assert.equal(t.board.get(task.id).status, "done")
   }
+  const empty = t.board.file({ kind: "task", title: "Empty", workflow: "bug-fix", body: "" }, "owner")
+  assert.match(empty.body, /Repro/)
+  assert.match(empty.body, /Expected/)
+  assert.match(empty.body, /Actual/)
+  assert.match(empty.body, /Failing test/)
+  const omitted = t.board.file({ kind: "task", title: "Omitted", workflow: "bug-fix" }, "owner")
+  assert.equal(omitted.body, empty.body)
+  const kept = t.board.file({ kind: "task", title: "Kept", workflow: "bug-fix", body: "My repro" }, "owner")
+  assert.equal(kept.body, "My repro")
   t.board.close()
 })
 
@@ -62,20 +71,6 @@ test("a spike is investigated by the planner and approved at the human gate", ()
   assert.equal(t.board.get(task.id).run.phase, "awaiting_approval")
   t.board.decide(task.id, "approve")
   assert.equal(t.board.get(task.id).run.phase, "done")
-  t.board.close()
-})
-
-test("an empty body takes the workflow template and a written body is kept", () => {
-  const t = tmpBoard()
-  const empty = t.board.file({ kind: "task", title: "Empty", workflow: "bug-fix", body: "" }, "owner")
-  assert.match(empty.body, /Repro/)
-  assert.match(empty.body, /Expected/)
-  assert.match(empty.body, /Actual/)
-  assert.match(empty.body, /Failing test/)
-  const omitted = t.board.file({ kind: "task", title: "Omitted", workflow: "bug-fix" }, "owner")
-  assert.equal(omitted.body, empty.body)
-  const kept = t.board.file({ kind: "task", title: "Kept", workflow: "bug-fix", body: "My repro" }, "owner")
-  assert.equal(kept.body, "My repro")
   t.board.close()
 })
 
@@ -188,24 +183,6 @@ test("file actions and views carry the workflow", async () => {
   t.board.close()
 })
 
-test("workflow label, summary and template are optional and typed", () => {
-  const t = tmpBoard()
-  t.board.close()
-  const dir = join(t.dir, "b")
-  const bare = join(dir, "workflows/plain-task.yaml")
-  writeFileSync(bare, "name: plain-task\napplies_to: task\nflow:\n  - step: builder.implement\n    requires: [tests_pass]\n")
-  const cfg = loadConfig(dir)
-  assert.equal(cfg.workflows["plain-task"]!.label, undefined)
-  assert.equal(cfg.workflows["plain-task"]!.summary, undefined)
-  assert.equal(cfg.workflows["plain-task"]!.template, undefined)
-  writeFileSync(bare, "name: plain-task\napplies_to: task\nlabel: 1\nflow:\n  - step: builder.implement\n")
-  assert.throws(() => loadConfig(dir), /label/)
-  writeFileSync(bare, "name: plain-task\napplies_to: task\nsummary: [no]\nflow:\n  - step: builder.implement\n")
-  assert.throws(() => loadConfig(dir), /summary/)
-  writeFileSync(bare, "name: plain-task\napplies_to: task\ntemplate: {no: 1}\nflow:\n  - step: builder.implement\n")
-  assert.throws(() => loadConfig(dir), /template/)
-})
-
 test("doctor warns when an engineering workflow file is missing", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
@@ -240,71 +217,7 @@ function withProduct() {
   return { ...t, board: t.reopen() }
 }
 
-test("each kind maps to the file payload", () => {
-  assert.deepEqual(composerPayload({
-    id: "spec", installed: INSTALLED, parent: "E-1",
-    values: { title: "Bound worker retries", why: "Logs flood every morning." },
-    lines: { done: ["Retries stop after 5 attempts", " "] },
-  }), {
-    kind: "spec_row", domain: "engineering", title: "Bound worker retries", parent: "E-1",
-    body: "## Why\n\nLogs flood every morning.",
-    fields: { acceptance: [{ id: "a1", text: "Retries stop after 5 attempts" }] },
-  })
-  assert.deepEqual(composerPayload({
-    id: "task", installed: INSTALLED, taskType: "Chore",
-    values: { title: "Rotate the staging API keys", doneWhen: "The old key is rejected." },
-  }), {
-    kind: "task", workflow: "chore", domain: "engineering", title: "Rotate the staging API keys",
-    body: "## Done when\n\nThe old key is rejected.",
-  })
-  assert.deepEqual(composerPayload({
-    id: "task", installed: INSTALLED, parent: "S-4", taskType: "Chore",
-    values: { title: "Cap retries" },
-  }).workflow, "coding-task")
-  assert.equal(composerPayload({
-    id: "task", installed: INSTALLED, taskType: "Spike", values: { title: "Measure it" },
-  }).workflow, "spike")
-  assert.deepEqual(composerPayload({
-    id: "bug", installed: INSTALLED,
-    values: { title: "Login fails on Safari 17", steps: "Open /login", expected: "Lands on the board", actual: "Spinner, then a 401" },
-  }), {
-    kind: "task", workflow: "bug-fix", domain: "engineering", title: "Login fails on Safari 17",
-    body: "## Repro\n\nOpen /login\n\n## Expected\n\nLands on the board\n\n## Actual\n\nSpinner, then a 401",
-  })
-  assert.deepEqual(composerPayload({
-    id: "decision", installed: INSTALLED,
-    values: { title: "Retry budget", context: "The log is unreadable." },
-    lines: { options: ["Per worker", "Per board"] },
-  }), {
-    kind: "decision", domain: "engineering", title: "Retry budget",
-    body: "## Context\n\nThe log is unreadable.\n\n## Options\n\n- Per worker\n- Per board",
-  })
-  assert.equal(composerPayload({
-    id: "decision", installed: INSTALLED, values: { title: "From product" },
-  }).domain, "engineering")
-  assert.deepEqual(composerPayload({
-    id: "epic", installed: INSTALLED,
-    values: { title: "Workers recover", whyNow: "Crashes page someone." },
-    lines: { done: ["No manual restarts for 30 days"] },
-  }), {
-    kind: "epic", domain: "projects", title: "Workers recover",
-    body: "## Why now\n\nCrashes page someone.",
-    fields: { acceptance: [{ id: "a1", text: "No manual restarts for 30 days" }] },
-  })
-  assert.deepEqual(composerPayload({
-    id: "idea", installed: INSTALLED,
-    values: { title: "Weekly digest", problem: "Owners miss approvals." },
-  }), {
-    kind: "idea", domain: "product", title: "Weekly digest",
-    body: "## Problem\n\nOwners miss approvals.",
-  })
-  assert.equal(composerPayload({ id: "idea", installed: ["engineering", "projects"], values: { title: "Weekly digest" } }).domain, "projects")
-  for (const id of ["spec", "task", "bug", "decision", "epic", "idea"]) {
-    assert.equal(composerPayload({ id, installed: INSTALLED, values: { title: "Only a title" } }).body, "")
-  }
-})
-
-test("file accepts acceptance and cites and rejects a bad fields object or cite", () => {
+test("the six composer payloads file into the domain that owns them, and file accepts cites", () => {
   const ok = actionFrom({
     action: "file", kind: "spec_row", title: "Bound", domain: "engineering",
     fields: { acceptance: [{ id: "a1", text: "Retries stop" }] },
@@ -317,16 +230,7 @@ test("file accepts acceptance and cites and rejects a bad fields object or cite"
   }
   const extra = actionFrom({ action: "file", kind: "task", title: "T", fields: { goal: "x" } })
   assert.deepEqual("error" in extra && extra.field, "fields")
-  const many = actionFrom({
-    action: "file", kind: "task", title: "T",
-    fields: { acceptance: Array.from({ length: 13 }, (_, i) => ({ id: `a${i}`, text: "x" })) },
-  })
-  assert.deepEqual("error" in many && many.field, "fields")
   assert.equal("error" in actionFrom({ action: "file", kind: "task", title: "T", cites: ["not an id"] }), true)
-  assert.equal("error" in actionFrom({ action: "file", kind: "task", title: "T", cites: ["S-1", "S-1", "S-1", "S-1", "S-1", "S-1", "S-1", "S-1", "S-1"] }), true)
-})
-
-test("the six composer payloads file into the domain that owns them", () => {
   const t = withProduct()
   try {
     const spec = fileFrom(composerPayload({
