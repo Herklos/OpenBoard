@@ -57,7 +57,6 @@ export function SetupCard({ write }: { write: boolean }) {
     })
   }
   const c = theme.colors, sp = theme.space, ty = theme.typography
-  const ink = { color: c.ink, fontSize: ty.body.fontSize }
   const link = { color: c.accent, fontWeight: 500 as const, textDecoration: "none" }
   const pct = Math.round((count / ROWS.length) * 100)
   return (
@@ -81,11 +80,6 @@ export function SetupCard({ write }: { write: boolean }) {
           <View style={{ gap: sp[2] }}>
             {ROWS.map((row) => {
               const done = doneOf.get(row.id) === true
-              const mark = (
-                <Text style={{ color: done ? c.ok : c.ink3, fontWeight: "700", width: 18, textAlign: "center" }}>
-                  {done ? "✓" : "○"}
-                </Text>
-              )
               const label = <Text style={{ color: done ? c.ink2 : c.ink, fontSize: ty.body.fontSize, fontWeight: "500", textDecorationLine: done ? "line-through" : "none" }}>{row.label}</Text>
               const tail = done || Platform.OS !== "web" ? null : "command" in row ? (
                 <Text onPress={() => { void navigator.clipboard?.writeText(row.command) }} style={{ fontFamily: theme.fonts.mono, fontSize: ty.meta.fontSize, color: c.ink2, backgroundColor: c.surface2, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 }}>{row.command}</Text>
