@@ -4,6 +4,7 @@ import { join } from "node:path"
 import { loadConfig } from "../src/config.ts"
 import test from "node:test"
 import { EventLog, type BoardEvent } from "../src/events.ts"
+import { localTime } from "../src/clock.ts"
 import { projectionFacts, statusData, statusText } from "../src/status.ts"
 import { PARALLEL_KEYS, ROLE_KEYS, STATS_KEYS, TASK_KEYS, boardStats, formatStats, partialUsageText, recordUsage, todayUsage, usageStopReport, type RoleStats } from "../src/stats.ts"
 import { viewsFromBoard } from "../src/views.ts"
@@ -133,16 +134,28 @@ test("owner filings and approval closures are counted by kind within inclusive b
   assert.match(formatStats(stats), /ownerFiled:\n  spec_row: 1\n  task: 2\ngates:\n  decision: owner 1, policy 0\n  task: owner 1, policy 1\nusage:\n  n\/a \(no runner_stopped\)/)
 })
 
-test("n/a contracts: no claim, open session, idle/limit are not failures, and a failed stop with no cause is not zero", () => {
-  const noClaim = boardStats([
+test("a journal with no claim reports n/a and does not invent runner parallelism", () => {
+  const stats = boardStats([
     ev(1, 0, "filed", { id: "T-9", kind: "task" }),
     ev(2, 10, "advanced", { id: "T-9", phase: "done", status: "done" }),
   ], { verifiers })
-  assert.equal(noClaim.tasks[0]!.waitMs, "n/a (no claim)")
-  assert.equal(noClaim.parallelism, "n/a (no runner_started)")
-  assert.equal(noClaim.roles, "n/a (no runner_started)")
-  assert.match(formatStats(boardStats([], { verifiers })), /ownerFiled:\n  none\ngates:\n  none\nusage:\n  n\/a \(no events\)/)
+  assert.equal(stats.tasks.length, 1)
+  assert.equal(stats.tasks[0]!.waitMs, "n/a (no claim)")
+  assert.equal(stats.tasks[0]!.totalMs, "n/a (no claim)")
+  assert.equal(stats.parallelism, "n/a (no runner_started)")
+  assert.equal(stats.roles, "n/a (no runner_started)")
+  assert.equal(stats.tasksPerHour, 6)
+  assert.equal(stats.held, 0)
+  assert.equal(stats.requeued, 0)
+  assert.deepEqual(stats.ownerFiled, {})
+  assert.deepEqual(stats.gates, {})
+  const empty = boardStats([], { verifiers })
+  assert.deepEqual(empty.ownerFiled, {})
+  assert.deepEqual(empty.gates, {})
+  assert.match(formatStats(empty), /ownerFiled:\n  none\ngates:\n  none\nusage:\n  n\/a \(no events\)/)
+})
 
+test("a session that never stops is n/a, and idle and limit are not failures", () => {
   const stats = boardStats([
     ev(1, 0, "runner_started", { role: "builder", session: "s1" }),
     ev(2, 5, "runner_stopped", { role: "builder", session: "s1", outcome: "idle" }),
@@ -156,14 +169,18 @@ test("n/a contracts: no claim, open session, idle/limit are not failures, and a 
   assert.deepEqual(roles.builder!.failures, {})
   assert.equal(roles.reviewer!.occupied, "n/a (no runner_stopped)")
   assert.equal((stats.parallelism as Record<string, string>).reviewer, "n/a (no runner_stopped)")
-  const failed = boardStats([
+})
+
+test("a failed stop with no cause is not counted as zero", () => {
+  const stats = boardStats([
     ev(1, 0, "runner_started", { role: "builder", session: "s1" }),
     ev(2, 1, "runner_stopped", { role: "builder", session: "s1", outcome: "failed" }),
   ], { verifiers })
-  assert.deepEqual((failed.roles as Record<string, { failures: Record<string, number> }>).builder!.failures, { "n/a (cause absent)": 1 })
+  const roles = stats.roles as Record<string, { failures: Record<string, number> }>
+  assert.deepEqual(roles.builder!.failures, { "n/a (cause absent)": 1 })
 })
 
-test("stats window bounds: --since/--until cut events, reject bad bounds, and do not write the journal", () => {
+test("--since drops tasks finished earlier and openboard stats does not write the journal", () => {
   const early = boardStats(journal(), { since: at(33), verifiers })
   assert.deepEqual(early.tasks.map((task) => task.id), ["T-1", "T-3"])
   assert.equal(early.tasks[0]!.humanMs, 10 * MIN)
@@ -185,37 +202,10 @@ test("stats window bounds: --since/--until cut events, reject bad bounds, and do
   const text = p.cli(["stats"])
   assert.equal(text.code, 0, text.out)
   assert.match(text.out, /builder: max 2, average 1\.5/)
-  const late = EventLog.open(p.log)
-  late.append("requeued", { id: "D-1" }, at(41))
-  late.append("runner_stopped", { role: "reviewer", session: "late", outcome: "failed" }, at(42))
-  late.append("runner_started", { role: "reviewer", session: "later" }, at(43))
-  late.close()
-  const until = p.cli(["stats", "--json", "--since", at(3), "--until", at(32)])
-  assert.equal(until.code, 0, until.out)
-  const bounded = JSON.parse(until.out)
-  assert.deepEqual(bounded.window, { since: at(3), until: at(32) })
-  assert.deepEqual(bounded.tasks.map((task: { id: string }) => task.id), ["T-2"])
-  assert.equal(bounded.held, 1)
-  assert.equal(bounded.requeued, 1)
-  assert.equal(bounded.roles.builder.occupied, 1)
-  assert.deepEqual(bounded.parallelism, {
-    builder: { max: 2, average: 1.689655 },
-    reviewer: { max: 1, average: 0.137931 },
-  })
-  const point = p.cli(["stats", "--json", "--since", at(32), "--until", at(32)])
-  assert.equal(point.code, 0, point.out)
-  assert.equal(JSON.parse(point.out).roles.reviewer.cycleMs, 4 * MIN)
-  assert.equal(p.cli(["stats", "--nope"]).code, 1)
-  for (const [args, message] of [
-    [["--since"], /Usage: openboard stats/],
-    [["--until"], /Usage: openboard stats/],
-    [["--until", "invalid"], /stats: --until must be an ISO time/],
-    [["--since", at(10), "--until", at(9)], /stats: --until must not be before --since/],
-  ] as const) {
-    const bad = p.cli(["stats", ...args])
-    assert.equal(bad.code, 1, bad.out)
-    assert.match(bad.out, message)
-  }
+  const bad = p.cli(["stats", "--since"])
+  assert.equal(bad.code, 1)
+  const unknown = p.cli(["stats", "--nope"])
+  assert.equal(unknown.code, 1)
 })
 
 test("verifier roles count rejects without runner sessions and report odd and even lease medians", () => {
@@ -250,6 +240,35 @@ test("verifier roles count rejects without runner sessions and report odd and ev
   assert.equal(typeof all.roles, "object")
   assert.equal(all.roles["reviewer"]?.rejections, 2)
   assert.equal(all.roles["reviewer"]?.cycleMs, 3 * MIN)
+})
+
+test("--until includes the upper endpoint and cuts later events", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  const log = EventLog.open(p.log)
+  for (const event of journal()) log.append(event.type, event.data, event.ts)
+  log.append("requeued", { id: "D-1" }, at(41))
+  log.append("runner_stopped", { role: "reviewer", session: "late", outcome: "failed" }, at(42))
+  log.append("runner_started", { role: "reviewer", session: "later" }, at(43))
+  log.close()
+  const run = p.cli(["stats", "--json", "--since", at(3), "--until", at(32)])
+  assert.equal(run.code, 0, run.out)
+  const parsed = JSON.parse(run.out)
+  assert.deepEqual(parsed.window, { since: at(3), until: at(32) })
+  assert.deepEqual(parsed.tasks.map((task: { id: string }) => task.id), ["T-2"])
+  assert.equal(parsed.held, 1)
+  assert.equal(parsed.requeued, 1)
+  assert.equal(parsed.roles.builder.occupied, 1)
+  assert.equal(parsed.roles.reviewer.occupied, 0.137931)
+  assert.deepEqual(parsed.parallelism, {
+    builder: { max: 2, average: 1.689655 },
+    reviewer: { max: 1, average: 0.137931 },
+  })
+  assert.equal(parsed.roles.reviewer.cycleMs, 4 * MIN)
+  assert.deepEqual(parsed.roles.reviewer.failures, {})
+  const point = p.cli(["stats", "--json", "--since", at(32), "--until", at(32)])
+  assert.equal(point.code, 0, point.out)
+  assert.equal(JSON.parse(point.out).roles.reviewer.cycleMs, 4 * MIN)
 })
 
 test("usage totals by role, model and provider, and a session without usage is not zero", () => {
@@ -301,18 +320,30 @@ test("usage totals by role, model and provider, and a session without usage is n
   const doc = readFileSync(new URL("../docs/STATS.md", import.meta.url), "utf8")
   assert.match(doc, /byRole/)
   assert.match(doc, /not reported/)
-  const dollarEvents = [
+})
+
+test("stats text and the usage table print cost as dollars and keep the raw number in json", () => {
+  const events = [
     ev(1, 1, "runner_stopped", { role: "builder", session: "s1", outcome: "advanced", model: "xai/grok", diag: { cost: 0.1405216, tokens: { input: 1 } } }),
     ev(2, 2, "runner_stopped", { role: "builder", session: "s2", outcome: "advanced", model: "mistral/small", diag: { cost: 0.004, tokens: { input: 1 } } }),
   ]
-  const dollarStats = boardStats(dollarEvents, { since: at(1), until: at(2), verifiers })
-  const dollarUsage = dollarStats.usage as { byModel: Record<string, { cost: number }> }
-  assert.equal(dollarUsage.byModel["xai/grok"]!.cost, 0.1405216)
-  assert.equal(dollarUsage.byModel["mistral/small"]!.cost, 0.004)
-  const dollarText = formatStats(dollarStats)
-  assert.match(dollarText, /xai\/grok:.*cost \$0\.14/)
-  assert.match(dollarText, /mistral\/small:.*cost <\$0\.01/)
-  assert.equal(JSON.parse(JSON.stringify(dollarStats)).usage.byModel["xai/grok"].cost, 0.1405216)
+  const stats = boardStats(events, { since: at(1), until: at(2), verifiers })
+  const usage = stats.usage as { byModel: Record<string, { cost: number }> }
+  assert.equal(usage.byModel["xai/grok"]!.cost, 0.1405216)
+  assert.equal(usage.byModel["mistral/small"]!.cost, 0.004)
+  const text = formatStats(stats)
+  assert.match(text, /xai\/grok:.*cost \$0\.14/)
+  assert.match(text, /mistral\/small:.*cost <\$0\.01/)
+  assert.equal(JSON.parse(JSON.stringify(stats)).usage.byModel["xai/grok"].cost, 0.1405216)
+})
+
+test("stats text and the stats screen show the window in local time", () => {
+  const stats = boardStats(journal(), { since: at(2), until: at(5), verifiers })
+  const since = localTime(at(2), true)
+  const until = localTime(at(5), true)
+  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+  assert.match(formatStats(stats), new RegExp(`window: since ${escape(since)} until ${escape(until)}`))
+  assert.deepEqual(JSON.parse(JSON.stringify(stats)).window, { since: at(2), until: at(5) })
 })
 
 test("fixture usage sums the sessions that reported and counts every kind that reached done", () => {
@@ -352,6 +383,20 @@ test("fixture usage sums the sessions that reported and counts every kind that r
     assert.equal(day.missingCost, 1)
     assert.equal(day.input, 10)
   } finally { process.env.TZ = previousZone }
+})
+
+test("--until rejects missing, invalid, and reversed bounds even with no events", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code, 0)
+  for (const [args, message] of [
+    [["--until"], /Usage: openboard stats/],
+    [["--until", "invalid"], /stats: --until must be an ISO time/],
+    [["--since", at(10), "--until", at(9)], /stats: --until must not be before --since/],
+  ] as const) {
+    const run = p.cli(["stats", ...args])
+    assert.equal(run.code, 1, run.out)
+    assert.match(run.out, message)
+  }
 })
 
 test("usage config is optional and validates both warning thresholds", () => {
@@ -501,16 +546,18 @@ test("usage stop reaches a threshold, ignores n/a, and clears on resume or a hig
   } finally { process.env.TZ = previousZone }
 })
 
-test("status exposes today's usage warning and a usage stop, including n/a", () => {
-  const warnProject = tmpProject()
-  assert.equal(warnProject.cli(["init"]).code, 0)
-  const warnLog = EventLog.open(warnProject.log)
-  warnLog.append("runner_stopped", { role: "builder", session: "s", diag: { tokens: { input: 2_100_000 } } }, new Date().toISOString())
-  warnLog.close()
-  assert.doesNotMatch(warnProject.cli(["status"]).out, /Usage today/)
-  appendFileSync(join(warnProject.dir, ".board/config.yaml"), "\nusage: { warn: { tokens: 2000000 } }\n")
-  assert.match(warnProject.cli(["status"]).out, /Needs attention:\n- Usage today: 2\.1M tokens \(warn at 2M\)/)
+test("status puts today's usage warning under Needs attention", () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const log = EventLog.open(project.log)
+  log.append("runner_stopped", { role: "builder", session: "s", diag: { tokens: { input: 2_100_000 } } }, new Date().toISOString())
+  log.close()
+  assert.doesNotMatch(project.cli(["status"]).out, /Usage today/)
+  appendFileSync(join(project.dir, ".board/config.yaml"), "\nusage: { warn: { tokens: 2000000 } }\n")
+  assert.match(project.cli(["status"]).out, /Needs attention:\n- Usage today: 2\.1M tokens \(warn at 2M\)/)
+})
 
+test("status and the needs view expose a usage stop, including n/a", () => {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   appendFileSync(join(project.dir, ".board/config.yaml"), "\nusage: { stop: { tokens: 1000, cost: 2 } }\n")

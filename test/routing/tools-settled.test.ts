@@ -68,6 +68,21 @@ test("fold marks escalated questions and supersedes a planner answer", () => {
   assert.equal(legacy.every((item) => item.state === "answered"), true)
 })
 
+test("board_answer and board_escalate are refused while routing.questions is owner", () => {
+  const t = tmpBoard()
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
+  const { task } = approvedSpecAndTask(t)
+  const [ref] = ask(t.board, task.id, [{ cause: "Which parser?", topic: "technical" }])
+  const answer = callTool(t.board, "board_answer", PLANNER, { id: task.id, ref, answer: "The stdlib." })
+  const escalate = callTool(t.board, "board_escalate", PLANNER, { id: task.id, ref, why: "Need the owner." })
+  assert.equal(answer.ok, false)
+  assert.equal(answer.body.error, "routing_disabled")
+  assert.match(String(answer.body.message), /disabled when routing\.questions is owner/)
+  assert.equal(escalate.ok, false)
+  assert.equal(escalate.body.error, "routing_disabled")
+  assert.match(String(escalate.body.message), /disabled when routing\.questions is owner/)
+  t.board.close()
+})
 
 test("board_answer refuses an owner-audience question after switching to planner_first", () => {
   const t = tmpBoard()
@@ -105,6 +120,26 @@ test("a question_open session may read, answer, and escalate, and cannot link or
   assert.equal(answered.ok, true)
   const escalated = callTool(t.board, "board_escalate", PLANNER, { id, ref: product, why: "Product call." })
   assert.equal(escalated.ok, true)
+  t.board.close()
+})
+
+test("board_unblock is refused while a product question is open", () => {
+  const t = tmpBoard()
+  const id = readyTask(t, "Product")
+  t.board.claim("builder", A, id)
+  t.board.block(A.session, id, "question", "Ship it?", "product")
+  assert.equal(codeOf(() => t.board.unblock(A.session, id)), "owner_answer_required")
+  assert.equal(foldQuestions(t.board.events, id)[0]?.state, "open")
+  t.board.close()
+})
+
+test("board_claim is refused for a question_open session", () => {
+  const t = tmpBoard()
+  const id = readyTask(t, "Claim")
+  t.board.note("runner_started", { role: "planner", session: "ses-q", agent: "planner", cause: "question_open" })
+  assert.equal(codeOf(() => t.board.claim("planner", { session: "ses-q", model: "anthropic/claude", agent: "planner" }, id)), "question_session")
+  const other = t.board.claim("builder", { session: "ses-other", model: "openai/gpt", agent: "builder" }, id)
+  assert.equal("record" in other, true)
   t.board.close()
 })
 

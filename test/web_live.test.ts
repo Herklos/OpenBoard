@@ -7,6 +7,7 @@ import { appendActivity } from "../src/activity.ts"
 import { loadConfig } from "../src/config.ts"
 import { journalSentence } from "../src/web/feed.ts"
 import { agentRows, renderToday, renderWorking, todayNumbers, workingNow, type ActivityLine } from "../src/web/live.ts"
+import { SHOT_HOME, SHOT_HOME_SIZES, SHOT_THEMES } from "../src/web/shot-plan.ts"
 import { tmpProject } from "./helpers.ts"
 
 const now = Date.parse("2026-12-14T12:00:00.000Z")
@@ -69,7 +70,7 @@ test("working now renders a running row, idle reasons, and text only when enable
   assert.doesNotMatch(quiet, /<button/)
 })
 
-test("today strip counts sessions, done, failures and tokens across four cells", () => {
+test("today strip counts sessions, done cards, failures and tokens", () => {
   const day = "2026-12-14T10:00:00.000Z"
   const numbers = todayNumbers({
     now: new Date(now),
@@ -145,15 +146,21 @@ test("today strip counts sessions, done, failures and tokens across four cells",
   const suspended = journalSentence({ ts: day, verb: "runner_suspended", actor: "Runner" })
   assert.equal(suspended, "Runner suspended: unknown")
   assert.doesNotMatch(suspended, /until/)
-  const strip = renderToday({ sessions: 5, limit: 20, done: 3, failures: 0, tokens: 2_400_000, cost: 1.95, cells: 0 })
-  assert.match(strip, /class="today-strip"/)
-  assert.match(strip, /href="#screen=stats"/)
-  assert.match(strip, /title="5">5<\/span>\/<span title="20">20<\/span>/)
-  assert.match(strip, /class="today-bar"/)
-  assert.doesNotMatch(strip, /today-on/)
-  assert.match(strip, /is-zero/)
-  assert.match(strip, /title="2400000">2\.4M<\/span> · \$1\.95/)
-  assert.equal(strip.match(/class="today-k/g)?.length, 4)
+})
+
+test("today strip is four cells and working now merges the same wait", () => {
+  const html = renderToday({ sessions: 5, limit: 20, done: 3, failures: 0, tokens: 2_400_000, cost: 1.95, cells: 0 })
+  assert.match(html, /class="today-strip"/)
+  assert.match(html, /href="#screen=stats"/)
+  assert.match(html, /title="5">5<\/span>\/<span title="20">20<\/span>/)
+  assert.match(html, /Sessions/)
+  assert.match(html, /class="today-bar"/)
+  assert.doesNotMatch(html, /today-on/)
+  assert.match(html, /Done/)
+  assert.match(html, /is-zero/)
+  assert.match(html, /title="2400000">2\.4M<\/span> · \$1\.95/)
+  assert.match(html, /Spend/)
+  assert.equal(html.match(/class="today-k/g)?.length, 4)
   const hot = renderToday({ sessions: 1, limit: 20, done: 0, failures: 2, tokens: null, cost: null, cells: 0 })
   assert.match(hot, /is-hot/)
   assert.match(hot, /—/)
@@ -207,6 +214,12 @@ test("agents drawer lists running roles first without claim time or the global s
   assert.equal(rows[0]!.sessionsLabel, "4 sessions today")
   assert.doesNotMatch(JSON.stringify(rows), /9\/20/)
   assert.doesNotMatch(JSON.stringify(rows), /Sessions today/)
+})
+
+test("home shots cover idle and running at 390 and 1280 in both themes", () => {
+  assert.deepEqual([...SHOT_HOME], ["idle", "running"])
+  assert.deepEqual(SHOT_HOME_SIZES.map((row) => row.join("x")), ["390x844", "1280x800"])
+  assert.equal(SHOT_HOME.length * SHOT_HOME_SIZES.length * SHOT_THEMES.length, 8)
 })
 
 test("activity stream and /api/activity are bounded, authenticated and read-only", async () => {

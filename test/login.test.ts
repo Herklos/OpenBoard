@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { run } from "../src/cli.ts"
+import { writeLoginMarker } from "../src/login.ts"
 import { ROOT, tmpProject } from "./helpers.ts"
 
 function login(exit: number, args = ["xai"]) {
@@ -25,6 +26,17 @@ test("login runs opencode auth login for the provider and records the refresh", 
   assert.equal(readFileSync(join(r.p.dir, "args.txt"), "utf8").trim(), "auth login xai")
   assert.equal(JSON.parse(readFileSync(r.marker, "utf8")).refreshes[0].provider, "xai")
   assert.match(r.text, /login saved for xai/)
+})
+
+test("two provider logins both stay recorded", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  writeLoginMarker(board, "xai", new Date("2026-12-09T10:00:00Z"))
+  writeLoginMarker(board, "anthropic", new Date("2026-12-09T10:05:00Z"))
+  const raw = readFileSync(join(board, "state", "login-refreshed.json"), "utf8")
+  assert.match(raw, /xai/)
+  assert.match(raw, /anthropic/)
 })
 
 test("overlapping logins for different providers both stay recorded", async () => {

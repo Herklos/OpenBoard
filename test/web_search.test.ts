@@ -8,7 +8,7 @@ const events = [{ id: "e1", title: "T-1 · Ran npm run build", group: "events" a
 const notes = [{ id: "n1", title: "How the build works", author: "planner", date: "2026-12-05", text: "see <b>zeta</b> before tests" }]
 const handoffs = [{ id: "T-1", role: "planner", at: "2026-12-15T17:24:00.000Z", text: "queued after the zeta build" }]
 
-test("search lists notes and handoffs, hides empty groups and keeps one events row per handoff", () => {
+test("search lists notes and handoffs and hides an empty group", () => {
   const found = searchHits("zeta", cards, agents, events, notes, handoffs)
   const note = found.hits.find((hit) => hit.group === "notes")
   const handoff = found.hits.find((hit) => hit.kind === "handoff")
@@ -28,28 +28,33 @@ test("search lists notes and handoffs, hides empty groups and keeps one events r
   assert.equal(cycleSearchGroup("all", searchTabs(found.hits), true), "notes")
   const miss = searchHits("nope", cards, agents, events, notes, handoffs)
   assert.equal(miss.create, "Create task “nope”")
+})
 
+test("a handoff stays one events row whether it is an event or a handoff hit", () => {
   const line = [{ id: "e9", title: "T-9 · left a handoff", group: "events" as const, record: "T-9", role: "builder" }]
-  const noteHit = [{ id: "T-9", role: "builder", at: "2026-12-15T17:24:00.000Z", text: "parser still open" }]
+  const note = [{ id: "T-9", role: "builder", at: "2026-12-15T17:24:00.000Z", text: "parser still open" }]
   const fromEvent = searchHits("handoff", [], [], line, [], [])
   assert.equal(fromEvent.hits.length, 1)
   assert.equal(fromEvent.hits[0]?.group, "events")
   assert.equal(fromEvent.hits[0]?.record, "T-9")
-  const fromHandoff = searchHits("parser", [], [], [], [], noteHit)
+  const fromHandoff = searchHits("parser", [], [], [], [], note)
   assert.equal(fromHandoff.hits.length, 1)
   assert.equal(fromHandoff.hits[0]?.record, "T-9")
   assert.equal(fromHandoff.hits[0]?.kind, "handoff")
-  const both = searchHits("handoff", [], [], line, [], noteHit)
+  const both = searchHits("handoff", [], [], line, [], note)
   assert.equal(both.hits.length, 1)
   assert.equal(both.hits[0]?.record, "T-9")
   assert.equal(both.hits[0]?.kind, "handoff")
-  const other = searchHits("handoff", [], [], [{ id: "e2", title: "T-2 · left a handoff", group: "events", record: "T-2" }], [], noteHit)
+  const other = searchHits("handoff", [], [], [{ id: "e2", title: "T-2 · left a handoff", group: "events", record: "T-2" }], [], note)
   assert.deepEqual(other.hits.map((hit) => hit.record).sort(), ["T-2", "T-9"])
 })
 
-test("search mark text stays raw for escape and Go to Context uses Context or General", () => {
+test("search mark text keeps raw characters for the renderer to escape", () => {
   const parts = snippetParts("see <b>zeta</b> before tests", "<b>zeta</b>")
   assert.equal(parts.find((part) => part.mark)?.text, "<b>zeta</b>")
+})
+
+test("Go to Context uses the Context tab, or the General domain", () => {
   const general = { name: "general", scope: "global", screens: [{ id: "home", title: "Home" }] }
   assert.equal(contextHash([general]), "#/")
   assert.equal(contextHash([{ ...general, screens: [...general.screens, { id: "context", title: "Context" }] }]), "#/product/context")

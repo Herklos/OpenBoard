@@ -58,7 +58,7 @@ test("provider guidance names credentials, the last journal failure, and one nex
   assert.match(providerGuidance(roles, [], undefined, {})[0]!, /^xai: credentials unknown; no provider failure; nothing to do$/)
 })
 
-test("doctor and the needs page use the same provider guidance, including model_unavailable without a provider", () => {
+test("doctor and the needs page use the same provider guidance", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
   const planner = join(p.dir, ".opencode/agents/planner.md")
@@ -94,28 +94,30 @@ test("doctor and the needs page use the same provider guidance, including model_
   assert.equal(login.summary, xai.replace(/^\s*warn\s+guidance:\s*/, ""))
   assert.match(JSON.stringify(login), /run openboard login xai/)
   rmSync(p.dir, { recursive: true, force: true })
+})
 
-  const p2 = tmpProject()
-  assert.equal(p2.cli(["init"]).code, 0)
-  const board2 = Board.open(p2.log, loadConfig(join(p2.dir, ".board")))
-  board2.note("runner_suspended", {
+test("needs you shows model_unavailable guidance when the suspension cause has no provider", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  board.note("runner_suspended", {
     role: "planner", failures: 0, until: "2026-12-14T21:00:00.000Z", level: 1,
     cause: { kind: "model_unavailable", message: "xai/grok-0-missing is not offered" },
   })
-  board2.close()
-  const opened2 = Board.openReadOnly(p2.log, loadConfig(join(p2.dir, ".board")))
-  const view2 = viewsFromBoard(opened2, {
+  board.close()
+  const opened = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+  const view = viewsFromBoard(opened, {
     now: new Date(), view: "needs",
     models: { planner: "xai/grok-0-missing" },
     credentialNames: new Set(["xai"]),
   })
-  opened2.close()
-  const items2 = (view2.needs as { items: { id: string; title: string; summary: string | null }[] }).items
-  const shown = items2.filter((item) => item.id === "provider:xai" || (item.summary ?? "").includes("model_unavailable"))
+  opened.close()
+  const items = (view.needs as { items: { id: string; title: string; summary: string | null }[] }).items
+  const shown = items.filter((item) => item.id === "provider:xai" || (item.summary ?? "").includes("model_unavailable"))
   assert.equal(shown.length, 1)
   assert.match(shown[0]!.title, /^xai: credentials present; last failure model_unavailable at .+ \(roles planner\); pick a model opencode lists for xai$/)
   assert.equal(shown[0]!.summary, shown[0]!.title)
-  rmSync(p2.dir, { recursive: true, force: true })
+  rmSync(p.dir, { recursive: true, force: true })
 })
 
 function authListBin(dir: string, name: string, id: string) {
@@ -130,7 +132,7 @@ esac
   return bin
 }
 
-test("doctor and web discover credentials from OPENBOARD_OPENCODE_BIN or PATH opencode", async () => {
+test("doctor guidance uses OPENBOARD_OPENCODE_BIN when auth.json is absent", () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
   const pathBin = tmp()
@@ -156,20 +158,22 @@ test("doctor and web discover credentials from OPENBOARD_OPENCODE_BIN or PATH op
   assert.doesNotMatch(out, /credentials unknown/)
   assert.doesNotMatch(out, /credentials are not in auth.json/)
   rmSync(p.dir, { recursive: true, force: true })
+})
 
+test("web classifies credentials from PATH opencode when auth.json and OPENBOARD_OPENCODE_BIN are absent", async () => {
   const { startWeb } = await import("../src/web/server.ts")
-  const p2 = tmpProject()
-  assert.equal(p2.cli(["init"]).code, 0)
-  const board = Board.open(p2.log, loadConfig(join(p2.dir, ".board")))
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
   board.note("runner_suspended", {
     role: "builder", failures: 0, until: "2026-12-14T21:00:00.000Z", level: 5,
     cause: { kind: "auth", status: 401, code: "provider.auth", message: "no", provider: "xai" },
   })
   board.close()
-  const pathBin2 = tmp()
-  authListBin(pathBin2, "opencode", "xai")
-  const data2 = join(p2.dir, "data")
-  mkdirSync(data2, { recursive: true })
+  const pathBin = tmp()
+  authListBin(pathBin, "opencode", "xai")
+  const data = join(p.dir, "data")
+  mkdirSync(data, { recursive: true })
   const saved = {
     PATH: process.env.PATH,
     OPENBOARD_OPENCODE_BIN: process.env.OPENBOARD_OPENCODE_BIN,
@@ -180,15 +184,15 @@ test("doctor and web discover credentials from OPENBOARD_OPENCODE_BIN or PATH op
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     XAI_API_KEY: process.env.XAI_API_KEY,
   }
-  process.env.PATH = pathBin2
+  process.env.PATH = pathBin
   delete process.env.OPENBOARD_OPENCODE_BIN
-  process.env.XDG_DATA_HOME = data2
-  process.env.XDG_CONFIG_HOME = join(p2.dir, "config")
-  process.env.XDG_STATE_HOME = join(p2.dir, "state")
+  process.env.XDG_DATA_HOME = data
+  process.env.XDG_CONFIG_HOME = join(p.dir, "config")
+  process.env.XDG_STATE_HOME = join(p.dir, "state")
   process.env.ANTHROPIC_API_KEY = "sentinel"
   process.env.OPENAI_API_KEY = ""
   process.env.XAI_API_KEY = ""
-  const web = await startWeb({ root: p2.dir, host: "127.0.0.1", port: 0 })
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
   try {
     const body = await new Promise<string>((resolve, reject) => {
       const req = http.request({
@@ -210,6 +214,6 @@ test("doctor and web discover credentials from OPENBOARD_OPENCODE_BIN or PATH op
       if (value === undefined) delete process.env[key]
       else process.env[key] = value
     }
-    rmSync(p2.dir, { recursive: true, force: true })
+    rmSync(p.dir, { recursive: true, force: true })
   }
 })

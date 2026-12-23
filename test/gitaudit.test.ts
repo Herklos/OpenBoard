@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { spawnSync } from "node:child_process"
@@ -13,6 +13,10 @@ function repo() {
   return p
 }
 const at = (p: ReturnType<typeof repo>, path: string) => join(p.dir, path)
+
+test("a fresh init has no tracked local path and no ignored shared path", () => {
+  assert.deepEqual(auditGit(repo().dir), [])
+})
 
 test("the audit names a shared path git ignores and a local path git tracks", () => {
   const p = repo()
@@ -32,10 +36,6 @@ test("the audit names a shared path git ignores and a local path git tracks", ()
   ])
   assert.equal(rows.find((row) => row.path === ".board/config.yaml")!.rule, ".gitignore:" + (readFileSync(at(p, ".gitignore"), "utf8").split("\n").indexOf(".board/config.yaml") + 1))
   assert.equal(auditGit(join(p.dir, "..")), undefined)
-  writeFileSync(at(p, ".board/state/example.json"), "{}\n")
-  spawnSync("git", ["add", "-f", ".board/state/example.json"], { cwd: p.dir })
-  rmSync(at(p, ".board/state/example.json"))
-  assert.ok(auditGit(p.dir)!.some((row) => row.problem === "local_tracked" && row.path === ".board/state/example.json"))
 })
 
 test("doctor reports the audit and doctor --fix backs up .gitignore, then lets git see the shared paths", () => {
@@ -69,6 +69,31 @@ test("doctor --fix with journal.commit removes the shared rule and keeps the loc
   assert.doesNotMatch(text, /^\.board\/config\.yaml$/m)
   assert.equal(spawnSync("git", ["check-ignore", "-q", "--", ".board/state/example.json"], { cwd: p.dir }).status, 0)
   assert.equal(spawnSync("git", ["check-ignore", "-q", "--", ".board/config.yaml"], { cwd: p.dir }).status, 1)
+  assert.equal(spawnSync("git", ["ls-files", "--", ".board/state/example.json"], { cwd: p.dir, encoding: "utf8" }).stdout, "")
+})
+
+test("one repair clears duplicate and overlapping root rules that still hide a shared path", () => {
+  const p = repo()
+  const before = readFileSync(at(p, ".gitignore"), "utf8") + ".board/*.yaml\n.board/config.yaml\n.board/config.yaml\n"
+  writeFileSync(at(p, ".gitignore"), before)
+  const fixed = p.cli(["doctor", "--fix"])
+  assert.equal(fixed.code, 0, fixed.out)
+  assert.equal(spawnSync("git", ["check-ignore", "-q", "--", ".board/config.yaml"], { cwd: p.dir }).status, 1)
+  assert.deepEqual(auditGit(p.dir)!.filter((row) => row.path === ".board/config.yaml"), [])
+  assert.match(readFileSync(at(p, ".gitignore"), "utf8"), /^\.board\/state\/$/m)
+  const again = p.cli(["doctor", "--fix"])
+  assert.equal(again.code, 0, again.out)
+})
+
+test("a local path that stays in the index after it is deleted is still reported", () => {
+  const p = repo()
+  writeFileSync(at(p, ".board/state/example.json"), "{}\n")
+  spawnSync("git", ["add", "-f", ".board/state/example.json"], { cwd: p.dir })
+  rmSync(at(p, ".board/state/example.json"))
+  assert.match(spawnSync("git", ["ls-files", "--", ".board/state/example.json"], { cwd: p.dir, encoding: "utf8" }).stdout, /example\.json/)
+  const rows = auditGit(p.dir)!
+  assert.ok(rows.some((row) => row.problem === "local_tracked" && row.path === ".board/state/example.json"))
+  assert.match(p.cli(["doctor"]).out, /warn\s+git audit: local path \.board\/state\/example\.json is tracked/)
 })
 
 test("doctor suggests --fix only for a root .gitignore rule", () => {

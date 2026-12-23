@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { run } from "../src/cli.ts"
 import { loadConfig } from "../src/config.ts"
+import { EventLog } from "../src/events.ts"
 import { Board } from "../src/store.ts"
 import { ROOT, tmp, tmpProject } from "./helpers.ts"
 
@@ -31,6 +32,31 @@ test("backup copies the verified journal into a directory, and refuses without o
   assert.equal(existsSync(join(p.dir, "backups")), false)
 })
 
+test("backup writes the verified bytes and keeps an earlier copy", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  board.file({ kind: "spec_row", title: "Keep me" }, "planner")
+  board.close()
+  const verified = readFileSync(p.log)
+  writeFileSync(p.log, Buffer.concat([verified, Buffer.from("{\"torn\"")]))
+  const dest = join(tmp(), "backups")
+  const lines: string[] = []
+  assert.equal(await run(["backup", dest], p.dir, (s) => lines.push(s), (s) => lines.push(s)), 0)
+  const first = readdirSync(dest)
+  assert.equal(first.length, 1)
+  assert.deepEqual(readFileSync(join(dest, first[0]!)), verified)
+  const again = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  again.file({ kind: "spec_row", title: "Second" }, "planner")
+  again.close()
+  const second = readFileSync(p.log)
+  assert.equal(await run(["backup", dest], p.dir, (s) => lines.push(s), (s) => lines.push(s)), 0)
+  const copies = readdirSync(dest).map((name) => readFileSync(join(dest, name)))
+  assert.equal(copies.length, 2)
+  assert.ok(copies.some((body) => body.equals(verified)))
+  assert.ok(copies.some((body) => body.equals(second)))
+})
+
 test("backup rejects a complete final event with a bad hash", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
@@ -48,6 +74,29 @@ test("backup rejects a complete final event with a bad hash", async () => {
   assert.equal(await run(["backup", dest], p.dir, (s) => out.push(s), (s) => out.push(s)), 1)
   assert.match(out.join("\n"), /BROKEN at line 2/)
   assert.equal(existsSync(dest) && readdirSync(dest).some((name) => name.startsWith("events-")), false)
+})
+
+test("backup ends with a newline so a restore can be appended to", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  board.file({ kind: "spec_row", title: "Keep me" }, "planner")
+  board.close()
+  const whole = readFileSync(p.log)
+  writeFileSync(p.log, whole.subarray(0, whole.length - 1))
+  const dest = join(tmp(), "backups")
+  assert.equal(await run(["backup", dest], p.dir, () => {}, () => {}), 0)
+  const [copy] = readdirSync(dest)
+  const backed = readFileSync(join(dest, copy!))
+  assert.ok(backed[backed.length - 1] === 0x0a)
+  assert.equal(backed.toString("utf8"), whole.toString("utf8"))
+  writeFileSync(p.log, backed)
+  const again = Board.open(p.log, loadConfig(join(p.dir, ".board")))
+  again.file({ kind: "spec_row", title: "After restore" }, "planner")
+  again.close()
+  const verified = EventLog.verify(p.log)
+  assert.equal(verified.ok, true)
+  if (verified.ok) assert.equal(verified.events, 2)
 })
 
 test("a failed backup leaves no file under a completed backup name", () => {

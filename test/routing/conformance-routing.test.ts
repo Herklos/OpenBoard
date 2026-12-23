@@ -9,7 +9,9 @@ import { A, PASS, ROOT, approvedSpecAndTask, readyTask, tmpBoard } from "../help
 import { Board } from "../../src/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
+import { syncRoutingQuestions } from "../../src/routing/runner.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
+import { settledView } from "../../src/routing/settled.ts"
 import { snapshotOf } from "../../src/projections.ts"
 
 const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
@@ -25,6 +27,101 @@ function ask(board: Board, id: string, cause: string, topic?: string) {
   board.release(A.session, id)
   return ref
 }
+
+test("each escalation rule, owner mode, and overrule sendBack", () => {
+  const now = new Date("2026-12-19T12:00:00.000Z")
+  const product = tmpBoard(() => now)
+  const productDir = join(product.dir, "b")
+  routing(productDir, "planner_first")
+  const pid = readyTask(product, "Product")
+  ask(product.board, pid, "Ship it?", "product")
+  syncRoutingQuestions(product.board, productDir, now)
+  assert.equal(foldQuestions(product.board.events, pid)[0]?.escalated?.rule, "tagged_product")
+
+  const kept = tmpBoard(() => now)
+  const keptDir = join(kept.dir, "b")
+  routing(keptDir, "planner_first")
+  kept.board.config.approvals = { ...kept.board.config.approvals, keep: [{ kind: "task", field: "risk", equals: "high" }] }
+  const kid = readyTask(kept, "Kept", { risk: "high" })
+  ask(kept.board, kid, "How?", "technical")
+  syncRoutingQuestions(kept.board, keptDir, now)
+  assert.equal(foldQuestions(kept.board.events, kid)[0]?.escalated?.rule, "keep_rule")
+
+  const cited = tmpBoard(() => now)
+  const citedDir = join(cited.dir, "b")
+  routing(citedDir, "planner_first")
+  cited.board.config.approvals = { ...cited.board.config.approvals, keep: [{ kind: "decision", field: "impact", equals: "architecture" }] }
+  const decision = cited.board.file({ kind: "decision", title: "Keep the boundary", fields: { impact: "architecture" } }, "planner")
+  const cid = readyTask(cited, "Cites")
+  ask(cited.board, cid, "Follow it?", "technical")
+  cited.board.link(cid, { type: "depends_on", target: decision.id }, "owner")
+  syncRoutingQuestions(cited.board, citedDir, now)
+  assert.equal(foldQuestions(cited.board.events, cid)[0]?.escalated?.rule, "keep_rule")
+
+  const named = tmpBoard(() => now)
+  const namedDir = join(named.dir, "b")
+  routing(namedDir, "planner_first")
+  const nid = readyTask(named, "Named")
+  ask(named.board, nid, "Does OB7 still apply?", "technical")
+  syncRoutingQuestions(named.board, namedDir, now)
+  assert.equal(foldQuestions(named.board.events, nid)[0]?.escalated?.rule, "rule_cited")
+
+  const timed = tmpBoard(() => now)
+  const timedDir = join(timed.dir, "b")
+  routing(timedDir, "planner_first")
+  const tid = readyTask(timed, "Timed")
+  ask(timed.board, tid, "Still?", "technical")
+  syncRoutingQuestions(timed.board, timedDir, new Date(now.getTime() + 30 * 60_000))
+  assert.equal(foldQuestions(timed.board.events, tid)[0]?.escalated?.rule, "timeout")
+
+  const failed = tmpBoard(() => now)
+  const failedDir = join(failed.dir, "b")
+  routing(failedDir, "planner_first")
+  const fid = readyTask(failed, "Failed")
+  const fref = ask(failed.board, fid, "How many?", "technical")
+  failed.board.escalate(fid, fref, "Planner session failed before answering.", "planner_failed")
+  assert.equal(foldQuestions(failed.board.events, fid)[0]?.escalated?.rule, "planner_failed")
+
+  const loop = tmpBoard(() => now)
+  const loopDir = join(loop.dir, "b")
+  routing(loopDir, "planner_first")
+  const lid = readyTask(loop, "Loop")
+  const first = ask(loop.board, lid, "First?", "technical")
+  plannerAnswerQuestion(loop.board, loopDir, lid, first, "A", PLANNER)
+  const second = ask(loop.board, lid, "Second?", "technical")
+  plannerAnswerQuestion(loop.board, loopDir, lid, second, "B", PLANNER)
+  ask(loop.board, lid, "Third?", "technical")
+  syncRoutingQuestions(loop.board, loopDir, now)
+  assert.equal(foldQuestions(loop.board.events, lid).find((item) => item.question === "Third?")?.escalated?.rule, "loop_guard")
+
+  const owner = tmpBoard(() => now)
+  const ownerDir = join(owner.dir, "b")
+  routing(ownerDir, "owner")
+  writeFileSync(join(owner.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
+  const oid = readyTask(owner, "Owner")
+  ask(owner.board, oid, "Which store?", "technical")
+  const synced = syncRoutingQuestions(owner.board, ownerDir, new Date(now.getTime() + 60 * 60_000))
+  assert.deepEqual(synced, { enabled: false, pending: [] })
+  assert.equal(foldQuestions(owner.board.events, oid)[0]?.state, "open")
+
+  const back = tmpBoard(() => now)
+  const backDir = join(back.dir, "b")
+  routing(backDir, "planner_first")
+  const { task } = approvedSpecAndTask(back)
+  back.board.claim("builder", A, task.id)
+  back.board.block(A.session, task.id, "question", "Which parser?", "technical")
+  const ref = foldQuestions(back.board.events, task.id)[0]!.ref
+  back.board.release(A.session, task.id)
+  plannerAnswerQuestion(back.board, backDir, task.id, ref, "stdlib", PLANNER)
+  back.board.claim("builder", A, task.id)
+  back.board.submit(A.session, task.id, { summary: "done", evidence: PASS, files_changed: ["src/a.ts"] })
+  const view = settledView(back.board, backDir)
+  assert.equal(view.rows[0]?.canSendBack, true)
+  const sent = back.board.overrule({ id: task.id, ref, text: "Use the other parser.", sendBack: true })
+  assert.equal(sent.sentBack, true)
+  assert.equal(back.board.get(task.id).run.pos, 0)
+  assert.equal(back.board.get(task.id).run.phase, "queued")
+})
 
 test("overrule send-back on a leased card restores in a snapshot and under 0.12.6", async () => {
   const now = new Date("2026-12-19T12:00:00.000Z")

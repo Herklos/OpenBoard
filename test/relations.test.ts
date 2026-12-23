@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { A, doneTask, openTask, tmpBoard, waitForInbox } from "./helpers.ts"
+import { A, codeOf, doneTask, openTask, tmpBoard, waitForInbox } from "./helpers.ts"
 import { loadConfig } from "../src/config.ts"
 import { run } from "../src/cli.ts"
 import { EventLog } from "../src/events.ts"
@@ -13,7 +13,7 @@ import { Board } from "../src/store.ts"
 import { TOOLS, runTool } from "../src/tools.ts"
 import { viewsFromBoard } from "../src/views.ts"
 import { formatTree, rollup } from "../src/rollup.ts"
-import { resolveRelation, specCite } from "../src/relations.ts"
+import { relationLines, resolveRelation, specCite } from "../src/relations.ts"
 import { recordUsage } from "../src/stats.ts"
 
 const ideas = (t: ReturnType<typeof tmpBoard>, n = 3) => Array.from({ length: n }, (_, i) => t.board.file({ kind: "idea", title: `idea ${i + 1}` }, "roadmapper").id)
@@ -107,7 +107,7 @@ test("blocks stores depends_on on the other record and checks that record's role
   assert.ok(t.board.linksOf(idea).some((row) => row.type === "blocks" && row.target === task))
 })
 
-test("duplicates show on the other end, are not claimable, and close cancels only for duplicates", async () => {
+test("duplicates show on the other end, are not claimable, and close cancels with a note", async () => {
   const t = tmpBoard()
   const boardDir = join(t.dir, "b")
   const other = ideas(t, 1)[0]!
@@ -122,17 +122,24 @@ test("duplicates show on the other end, are not claimable, and close cancels onl
   assert.equal(t.board.get(task).status, "cancelled")
   assert.equal(t.board.get(task).run.reason, `duplicate of ${other}`)
   assert.ok(t.board.get(task).links.some((link) => link.type === "duplicates" && link.target === other))
-  const open = openTask(t, "relate close")
-  deposit(boardDir, "link", { id: open, relation: "relates", target: other, close: true })
-  await drainInbox(t.board, boardDir)
-  assert.notEqual(t.board.get(open).status, "cancelled")
-  assert.deepEqual(t.board.get(open).links, [])
-  const rejected = readdirSync(join(boardDir, "inbox", "rejected")).find((name) => name.endsWith(".json"))
-  assert.ok(rejected)
-  assert.equal(JSON.parse(readFileSync(join(boardDir, "inbox", "rejected", rejected!), "utf8")).error.code, "close_requires_duplicates")
 })
 
-test("rollup counts leaves, sums known cost, prints tree cost after a session, and a cyclic journal still replays", () => {
+test("close on a link cancels only when the relation is duplicates", async () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  const other = ideas(t, 1)[0]!
+  const task = openTask(t)
+  deposit(boardDir, "link", { id: task, relation: "relates", target: other, close: true })
+  await drainInbox(t.board, boardDir)
+  assert.notEqual(t.board.get(task).status, "cancelled")
+  assert.deepEqual(t.board.get(task).links, [])
+  const rejected = readdirSync(join(boardDir, "inbox", "rejected")).find((name) => name.endsWith(".json"))
+  assert.ok(rejected)
+  const body = JSON.parse(readFileSync(join(boardDir, "inbox", "rejected", rejected!), "utf8"))
+  assert.equal(body.error.code, "close_requires_duplicates")
+})
+
+test("rollup counts leaves, sums known cost, and a cyclic journal still replays", () => {
   const t = tmpBoard()
   const epic = t.board.file({ kind: "epic", title: "Epic", fields: { acceptance: "ok" } }, "roadmapper").id
   const milestone = t.board.file({ kind: "milestone", title: "M", fields: { date: "2026-07-01" } }, "roadmapper").id
@@ -143,10 +150,6 @@ test("rollup counts leaves, sums known cost, prints tree cost after a session, a
   t.board.link(done, { type: "part_of", target: milestone }, "owner")
   t.board.link(open, { type: "part_of", target: milestone }, "owner")
   t.board.link(open, { type: "depends_on", target: idea }, "builder")
-  const bareRecords = t.board.records()
-  const bare = formatTree(epic, bareRecords, (id) => bareRecords.find((record) => record.id === id), recordUsage(t.board.events))
-  assert.match(bare, new RegExp(`^${epic} Epic epic open 1/2 \\(50%\\)$`, "m"))
-  assert.doesNotMatch(bare, /\$|unknown|\(50%\) 0/)
   t.board.close()
   const log = EventLog.open(t.logPath)
   const ts = new Date().toISOString()
@@ -167,9 +170,6 @@ test("rollup counts leaves, sums known cost, prints tree cost after a session, a
   assert.equal(summed.missing_cost, 1)
   assert.equal(summed.open_blockers, 1)
   assert.notEqual(summed.cost_usd, 0)
-  const pricedRecords = board.records()
-  const priced = formatTree(epic, pricedRecords, (id) => pricedRecords.find((record) => record.id === id), usage)
-  assert.match(priced, new RegExp(`^${epic} Epic epic open 1/2 \\(50%\\) \\$1\\.50 \\+1 unknown$`, "m"))
 
   const old = tmpBoard()
   const [a, b, c] = ideas(old)
@@ -188,6 +188,17 @@ test("rollup counts leaves, sums known cost, prints tree cost after a session, a
   const tree = viewsFromBoard(board, { now: new Date(), view: "record", id: epic }).record as { rollup: { byColumn: Record<string, number> } }
   assert.equal(tree.rollup.byColumn.done, 1)
   assert.equal(tree.rollup.byColumn.queued, 1)
+})
+
+test("a task with one cite and no part_of is a child of its spec", () => {
+  const t = tmpBoard()
+  const task = openTask(t, "cited")
+  const spec = t.board.get(task).cites[0]!
+  const record = viewsFromBoard(t.board, { now: new Date(), view: "record", id: task }).record as { parent: { id: string } | null }
+  assert.equal(record.parent?.id, spec)
+  const specView = viewsFromBoard(t.board, { now: new Date(), view: "record", id: spec }).record as { children: { id: string }[]; rollup: { total: number } }
+  assert.ok(specView.children.some((child) => child.id === task))
+  assert.equal(specView.rollup.total, 1)
 })
 
 test("doctor warns on multi-parent and cycle records from an old journal", async () => {
@@ -209,7 +220,7 @@ test("doctor warns on multi-parent and cycle records from an old journal", async
   assert.equal(code === 0 || code === 1, true)
 })
 
-test("CLI link, unlink, file --parent, list and tree write inbox items and print the typed relation", async () => {
+test("CLI link, unlink, file --parent, list and tree write inbox items a writer applies", async () => {
   const p = cliProject()
   const epic = p.board.file({ kind: "epic", title: "Epic", fields: { acceptance: "ok" } }, "owner").id
   const idea = p.board.file({ kind: "idea", title: "Idea" }, "owner").id
@@ -257,7 +268,15 @@ test("CLI link, unlink, file --parent, list and tree write inbox items and print
   assert.match(p.text(), new RegExp(`${epic} Epic`))
   assert.match(p.text(), new RegExp(`${child!.id} Child`))
   assert.doesNotMatch(p.text(), /\(0%\) 0\b/)
+  p.board.close()
+})
 
+test("link and unlink print the relation the owner typed", async () => {
+  const p = cliProject()
+  const epic = p.board.file({ kind: "epic", title: "Epic", fields: { acceptance: "ok" } }, "owner").id
+  const left = p.board.file({ kind: "idea", title: "Left" }, "owner").id
+  const mid = p.board.file({ kind: "idea", title: "Mid" }, "owner").id
+  const copy = p.board.file({ kind: "idea", title: "Copy" }, "owner").id
   const apply = async (args: string[]) => {
     p.clear()
     const pending = p.cli([...args, "--wait", "3"])
@@ -265,14 +284,11 @@ test("CLI link, unlink, file --parent, list and tree write inbox items and print
     await drainInbox(p.board, p.boardDir)
     return pending
   }
-  const left = p.board.file({ kind: "idea", title: "Left" }, "owner").id
   assert.equal(await apply(["link", left, "blocked-by", epic]), 0)
   assert.equal(p.text(), `linked ${left} blocked-by ${epic} (stored as ${left} depends_on ${epic})`)
-  const mid = p.board.file({ kind: "idea", title: "Mid" }, "owner").id
   p.board.link(mid, { type: "related_to", target: epic }, "owner")
   assert.equal(await apply(["unlink", mid, "relates", epic]), 0)
   assert.equal(p.text(), `unlinked ${mid} relates ${epic}`)
-  const copy = p.board.file({ kind: "idea", title: "Copy" }, "owner").id
   assert.equal(await apply(["link", copy, "duplicates", epic, "--close"]), 0)
   assert.equal(p.text(), `linked ${copy} duplicates ${epic} and cancelled ${copy}`)
   const top = p.board.file({ kind: "idea", title: "Top" }, "owner").id
@@ -282,6 +298,37 @@ test("CLI link, unlink, file --parent, list and tree write inbox items and print
   assert.match(p.err(), /hierarchy_cycle/)
   assert.doesNotMatch(p.err(), /linked /)
   p.board.close()
+})
+
+test("tree names each record and prints cost only after a session", () => {
+  const t = tmpBoard()
+  const epic = t.board.file({ kind: "epic", title: "Ship it", fields: { acceptance: "ok" } }, "roadmapper").id
+  const open = openTask(t, "Still open")
+  const done = doneTask(t, "Already done")
+  t.board.link(open, { type: "part_of", target: epic }, "owner")
+  t.board.link(done, { type: "part_of", target: epic }, "owner")
+  const records = t.board.records()
+  const get = (id: string) => records.find((record) => record.id === id)
+  const bare = formatTree(epic, records, get, recordUsage(t.board.events))
+  assert.match(bare, new RegExp(`^${epic} Ship it epic open 1/2 \\(50%\\)$`, "m"))
+  assert.match(bare, new RegExp(`${open} Still open task open`))
+  assert.doesNotMatch(bare, /\$|unknown|\(50%\) 0/)
+  t.board.close()
+  const log = EventLog.open(t.logPath)
+  const ts = new Date().toISOString()
+  log.append("runner_stopped", { record: done, role: "builder", session: "cost", diag: { cost: 1.5, tokens: { input: 3, output: 1 } } }, ts)
+  log.append("runner_stopped", { record: open, role: "builder", session: "nocost", diag: { tokens: { input: 2 } } }, ts)
+  log.close()
+  const board = t.reopen()
+  const again = board.records()
+  const priced = formatTree(epic, again, (id) => again.find((record) => record.id === id), recordUsage(board.events))
+  assert.match(priced, new RegExp(`^${epic} Ship it epic open 1/2 \\(50%\\) \\$1\\.50 \\+1 unknown$`, "m"))
+})
+
+test("relation lines flatten a title that contains a newline and an escape", () => {
+  const title = "Bad\n\u001bTitle"
+  const lines = relationLines({ relations: { parent: [{ id: "E-1", title }] } })
+  assert.deepEqual(lines, ["Relations", "  parent: E-1 Bad Title"])
 })
 
 test("show prints the record view relations", async () => {
@@ -317,7 +364,7 @@ test("show prints the record view relations", async () => {
   p.board.close()
 })
 
-test("record and board views expose the hierarchy, cite-as-parent, and the action API accepts link", () => {
+test("record and board views expose the hierarchy and the action API accepts link", () => {
   const t = tmpBoard()
   const epic = t.board.file({ kind: "epic", title: "Epic", fields: { acceptance: "ok" } }, "roadmapper").id
   const milestone = t.board.file({ kind: "milestone", title: "M", fields: { date: "2026-07-01" } }, "roadmapper").id
@@ -345,13 +392,6 @@ test("record and board views expose the hierarchy, cite-as-parent, and the actio
   const epicCard = epicBoard.columns.flatMap((column: { cards: { id: string; childCount?: number; progress?: { total: number } }[] }) => column.cards).find((row: { id: string }) => row.id === epic)
   assert.ok(epicCard.childCount >= 1)
   assert.equal(typeof epicCard.progress.total, "number")
-  const cited = openTask(t, "cited")
-  const spec = t.board.get(cited).cites[0]!
-  const citedView = viewsFromBoard(t.board, { now: new Date(), view: "record", id: cited }).record as { parent: { id: string } | null }
-  assert.equal(citedView.parent?.id, spec)
-  const specView = viewsFromBoard(t.board, { now: new Date(), view: "record", id: spec }).record as { children: { id: string }[]; rollup: { total: number } }
-  assert.ok(specView.children.some((child) => child.id === cited))
-  assert.equal(specView.rollup.total, 1)
   const linked = actionFrom({ action: "link", id: task, relation: "parent", target: epic, replace: true })
   assert.deepEqual(linked, { action: "link", args: { id: task, relation: "parent", target: epic, replace: true } })
   const closed = actionFrom({ action: "link", id: task, relation: "duplicates", target: idea, close: true })

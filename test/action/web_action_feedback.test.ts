@@ -31,24 +31,32 @@ test("action buttons keep contrast at 1440, 820 and 390 in both themes", async (
   const page = await attachChromePage(chrome, "web-action-feedback")
   const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
   try {
-    for (const [theme, width] of [["dark", 1440], ["light", 390]] as const) {
-      await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
-      await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=needs` })
-      await waitFor(async () => String(await read(`document.querySelector("[data-action='approve']")?.textContent ?? ""`) ?? "").includes("Approve"), { timeout: 30_000, interval: 50 })
-      await read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
-      await read(axeSource)
-      const box = await read(`(() => {
-        const button = document.querySelector("[data-action='approve']")
-        const style = button ? getComputedStyle(button) : null
-        const delay = getComputedStyle(document.documentElement).getPropertyValue("--ob-act-delay").trim()
-        return { text: button?.textContent?.trim() ?? "", minWidth: style?.minWidth ?? "", delay, live: Boolean(document.querySelector("[data-live='polite']")) }
-      })()`) as { text: string; minWidth: string; delay: string; live: boolean }
-      assert.equal(box.text, "Approve", `${theme} ${width}`)
-      assert.equal(box.delay, "150ms", `${theme} ${width}`)
-      assert.equal(box.live, true)
-      assert.notEqual(box.minWidth, "0px")
-      const axe = await read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
-      assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1440, 820, 390] as const) {
+        await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&screen=needs` })
+        await waitFor(async () => String(await read(`document.querySelector("[data-action='approve']")?.textContent ?? ""`) ?? "").includes("Approve"), { timeout: 30_000, interval: 50 })
+        await read(`document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        await read(axeSource)
+        const box = await read(`(() => {
+          const button = document.querySelector("[data-action='approve']")
+          const style = button ? getComputedStyle(button) : null
+          const toast = getComputedStyle(document.querySelector(".toast") || document.body)
+          const delay = getComputedStyle(document.documentElement).getPropertyValue("--ob-act-delay").trim()
+          const bottom = getComputedStyle(document.querySelector(".toast") || document.documentElement).bottom
+          return { text: button?.textContent?.trim() ?? "", minWidth: style?.minWidth ?? "", delay, live: Boolean(document.querySelector("[data-live='polite']")), bottom }
+        })()`) as { text: string; minWidth: string; delay: string; live: boolean; bottom: string }
+        assert.equal(box.text, "Approve", `${theme} ${width}`)
+        assert.equal(box.delay, "150ms", `${theme} ${width}`)
+        assert.equal(box.live, true)
+        assert.notEqual(box.minWidth, "0px")
+        if (width === 390) {
+          const bottom = await read(`(() => { const node = document.createElement("div"); node.className = "toast"; document.body.append(node); const value = getComputedStyle(node).bottom; node.remove(); return value })()`)
+          assert.equal(bottom, "68px", theme)
+        }
+        const axe = await read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
+      }
     }
     const hang = `(() => {
       const orig = window.fetch.bind(window)
@@ -89,6 +97,64 @@ test("action buttons keep contrast at 1440, 820 and 390 in both themes", async (
   }
 })
 
+test("one-tap board actions post the approve and choose bodies the server accepts", async (t) => {
+  if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }
+  const chrome = findChrome()
+  if (!chrome) { t.skip("no Chrome"); return }
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  const spec = board.file({ kind: "spec_row", title: "Cache spec" }, "planner")
+  board.claim("planner", { session: "s-plan", model: "anthropic/claude", agent: "planner" }, spec.id)
+  board.submit("s-plan", spec.id, { summary: "draft" })
+  board.claim("reviewer", { session: "s-crit", model: "openai/gpt", agent: "reviewer" }, spec.id)
+  board.verify("s-crit", spec.id, { verdict: "accept" })
+  board.decide(spec.id, "approve")
+  const asked = board.file({ kind: "task", title: "Which chip?", cites: [spec.id] }, "owner")
+  board.claim("builder", { session: "s-q", model: "openai/gpt", agent: "builder" }, asked.id)
+  board.requestApproval("s-q", asked.id, "Which chip?", { summary: "Which chip?", options: [{ id: "keep", label: "Keep", recommended: true }, { id: "drop", label: "Drop" }] })
+  const proof = board.file({ kind: "task", title: "Probe the cache", workflow: "spike", domain: "engineering" }, "owner")
+  board.claim("planner", { session: "s-spike", model: "anthropic/claude", agent: "planner" }, proof.id)
+  board.submit("s-spike", proof.id, { summary: "found it", evidence: { check: "ping", exit_code: 0 } })
+  const versions = cardVersions(board.events)
+  const chooseSeen = pendingHash(board.get(asked.id))
+  const approveSeen = decisionSeen(board.get(proof.id))
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const page = await attachChromePage(chrome, "web-action-tap")
+  const { ws, send, read } = await openChromeSession(page.webSocketDebuggerUrl, page.close)
+  try {
+    await send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=engineering&dscreen=board` })
+    assert.equal(await waitFor(async () => Boolean(await read(`document.querySelector(".bcard [data-action='choose']") && document.querySelector(".bcard [data-action='approve']")`)), { timeout: 30_000, interval: 50 }), true)
+    await read(`(() => {
+      const orig = window.fetch.bind(window)
+      window.__tap = []
+      window.fetch = async (input, init) => {
+        const res = await orig(input, init)
+        if (String(input).includes("/api/action") && init && init.body) window.__tap.push({ body: JSON.parse(String(init.body)), status: res.status })
+        return res
+      }
+      return true
+    })()`)
+    await read(`(() => { document.querySelector(".bcard [data-action='choose']").click(); document.querySelector(".bcard [data-action='approve']").click(); return true })()`)
+    let rows: { body: Record<string, unknown>; status: number }[] = []
+    assert.equal(await waitFor(async () => {
+      rows = (await read(`window.__tap`) ?? []) as { body: Record<string, unknown>; status: number }[]
+      return rows.length >= 2
+    }, { timeout: 10_000, interval: 50 }), true)
+    const choose = rows.find((row) => row.body.action === "choose")
+    const approve = rows.find((row) => row.body.action === "approve")
+    assert.ok(choose && approve)
+    assert.equal(choose.status, 202)
+    assert.equal(approve.status, 202)
+    assert.deepEqual(choose.body, approveBody(choosePayload(asked.id, "keep", chooseSeen), versions.get(asked.id), String(choose.body.clickId)))
+    assert.deepEqual(approve.body, approveBody(decidePayload("approve", proof.id, approveSeen), versions.get(proof.id), String(approve.body.clickId)))
+  } finally {
+    ws.close()
+    await page.close()
+    await web.close()
+  }
+})
 
 test("Needs-me choose posts action choose, and approve and reject keep theirs", async (t) => {
   if (process.env[SB_PROFILE] || process.env[SB_ARGS]) { t.skip("sandbox not usable"); return }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import type { Config } from "../src/config.ts"
 import type { Board, BoardRecord } from "../src/store.ts"
-import { readyTask, tmpBoard } from "./helpers.ts"
+import { A, doneTask, readyTask, tmpBoard } from "./helpers.ts"
 
 const NOW = new Date("2026-12-16T12:00:00.000Z")
 const roles = {
@@ -53,13 +53,6 @@ test("a ready task shows queued progress and keeps the old card fields", async (
   assert.equal(card.attention, undefined)
   assert.deepEqual(card.progress, { mode: "steps", steps: ["queued", "todo"], current: 0, stepName: "Implement" })
   assert.deepEqual(card.whoLine, { role: "builder", verb: "queued", since: card.since, live: false })
-  const [running] = await cards([rec({
-    run: { phase: "leased", lease: { session: "s", role: "builder", model: "m", family: "openai", expiresAt: "2026-12-16T13:00:00.000Z" } },
-  })])
-  assert.equal(running!.attention, undefined)
-  assert.deepEqual(running!.progress, { mode: "steps", steps: ["run"], current: 0, stepName: "Implement" })
-  assert.deepEqual(running!.whoLine, { role: "builder", verb: "running", since: running!.since, live: true })
-  assert.equal(running!.who, "builder")
 })
 
 test("a card blocked by another card names that card and hides progress", async () => {
@@ -89,6 +82,33 @@ test("a task with no approved spec warns and hides progress", async () => {
   assert.equal(card!.whoLine.verb, "filed")
 })
 
+test("a running lease marks the current step and a live footer", async () => {
+  const [card] = await cards([rec({
+    run: { phase: "leased", lease: { session: "s", role: "builder", model: "m", family: "openai", expiresAt: "2026-12-16T13:00:00.000Z" } },
+  })])
+  assert.equal(card!.attention, undefined)
+  assert.deepEqual(card!.progress, { mode: "steps", steps: ["run"], current: 0, stepName: "Implement" })
+  assert.deepEqual(card!.whoLine, { role: "builder", verb: "running", since: card!.since, live: true })
+  assert.equal(card!.who, "builder")
+})
+
+test("a review loop names the step and the loop count", async () => {
+  const [card] = await cards([rec({
+    flow: [
+      { step: "builder.implement" },
+      { step: "reviewer.critique", on_reject: "builder.implement", max_loops: 3 },
+    ],
+    run: {
+      pos: 1, loops: 2, phase: "leased",
+      lease: { session: "s", role: "reviewer", model: "m", family: "anthropic", expiresAt: "2026-12-16T13:00:00.000Z" },
+    },
+  })])
+  assert.deepEqual(card!.progress, {
+    mode: "steps", steps: ["done", "run"], current: 1, stepName: "Critique", loop: { n: 2, max: 3 },
+  })
+  assert.equal(card!.attention, undefined)
+})
+
 test("a needs-you question uses the question, the recommended option and the other count", async () => {
   const [card] = await cards([rec({
     run: {
@@ -110,6 +130,14 @@ test("a needs-you question uses the question, the recommended option and the oth
     moreOptions: 1,
   })
   assert.equal(JSON.stringify(card!.attention).includes("Quoted bar"), false)
+})
+
+test("a question that is not a short question becomes the role sentence", async () => {
+  const [card] = await cards([rec({
+    run: { phase: "awaiting_approval", pending: { gate: false, reason: { summary: "Choose the fallback" } } },
+  })])
+  assert.equal(card!.attention?.text, "builder has a question.")
+  assert.equal(card!.attention?.action, undefined)
 })
 
 test("pending evidence text never becomes the card sentence", async () => {
@@ -170,6 +198,57 @@ test("a failed step limit is the card sentence and offers retry", async () => {
   assert.equal(card!.whoLine.verb, "failed")
 })
 
+test("a failed card with no known cause uses the fail fallback", async () => {
+  const [card] = await cards([rec({ run: { phase: "failed" }, status: "failed" })])
+  assert.equal(card!.attention?.tone, "fail")
+  assert.equal(card!.attention?.text, "Stopped. Open to see why.")
+})
+
+test("done hides progress and a merged card says merged", async () => {
+  const t = tmpBoard(() => NOW)
+  const id = doneTask(t, "Shipped")
+  const { boardTab } = await import("../src/board-stage.ts")
+  const card = boardTab(t.board, { now: NOW }).columns.flatMap((column) => column.cards).find((item) => item.id === id)!
+  assert.equal(card.stage, "done")
+  assert.equal(card.progress, undefined)
+  assert.equal(card.attention, undefined)
+  assert.equal(card.whoLine.verb, "done")
+  const [merged] = await cards([rec({
+    status: "done",
+    run: { phase: "done", last: { session: "s", role: "builder", model: "m", family: "openai", commit: "abc1234" } },
+  })])
+  assert.equal(merged!.whoLine.verb, "merged")
+  assert.equal(merged!.progress, undefined)
+})
+
+test("a draft child of a draft epic has no progress and names its parent", async () => {
+  const epic = rec({ id: "E-6", kind: "epic", title: "Board", workflow: "roadmap-change", flow: [{ step: "roadmapper.draft" }] })
+  const child = rec({
+    id: "T-8", title: "Later", flow: [{ step: "planner.draft_spec" }],
+    links: [{ type: "part_of", target: "E-6" }],
+  })
+  const found = await cards([epic, child])
+  const card = found.find((item) => item.id === "T-8")!
+  assert.equal(card.stage, "draft")
+  assert.equal(card.progress, undefined)
+  assert.equal(card.attention, undefined)
+  assert.deepEqual(card.ctx?.parent, { id: "E-6", title: "Board", kind: "epic" })
+})
+
+test("a series and its run carry cadence, run number and the next time", async () => {
+  const series = rec({ id: "T-1", title: "Sweep", repeat: { every: "7d" } })
+  const run = rec({ id: "T-2", title: "Sweep run" })
+  const found = await cards([series, run], [
+    { type: "filed", ts: "2026-12-16T09:00:00.000Z", data: { id: "T-2", repeat: { from: "T-1" } } },
+  ])
+  const parent = found.find((item) => item.id === "T-1")!
+  const child = found.find((item) => item.id === "T-2")!
+  assert.equal(parent.repeat?.cadence, "weekly")
+  assert.equal(parent.repeat?.run, 1)
+  assert.equal(parent.repeat?.nextAt, "2026-12-23T09:00:00.000Z")
+  assert.deepEqual(child.repeat, { cadence: "weekly", run: 1, nextAt: parent.repeat?.nextAt })
+})
+
 test("attention keeps one row, failed over needs over blocked over warning", async () => {
   const blocker = rec({ id: "T-9", title: "Other" })
   const failed = rec({
@@ -205,6 +284,42 @@ test("attention keeps one row, failed over needs over blocked over warning", asy
   assert.match(hit.attention?.text ?? "", /^Budget reached: \$3 of \$2\. \d+ task paused\.$/)
 })
 
+test("specs and epics count part_of children and acceptance checks", async () => {
+  const spec = rec({
+    id: "S-1", kind: "spec_row", title: "Spec", workflow: "spec-change",
+    flow: [{ step: "reviewer.critique" }],
+    fields: { acceptance: [{ id: "a", text: "a", state: "pass" }, { id: "b", text: "b", state: "pass" }, { id: "c", text: "c", state: "fail" }] },
+  })
+  const children = [
+    rec({ id: "T-1", status: "done", links: [{ type: "part_of", target: "S-1" }] }),
+    rec({ id: "T-2", links: [{ type: "part_of", target: "S-1" }] }),
+    rec({ id: "T-3", links: [{ type: "targets", target: "S-1" }] }),
+  ]
+  const found = await cards([spec, ...children])
+  assert.deepEqual(found.find((item) => item.id === "S-1")!.progress, {
+    mode: "children", done: 1, total: 2, checks: { done: 2, total: 3 },
+  })
+})
+
+test("missing title, type and parent fall back without inventing context", async () => {
+  const [card] = await cards([rec({ title: "", fields: {}, cites: ["S-1"] })])
+  assert.equal(card!.title, "T-1")
+  assert.equal(card!.type, "Feature")
+  assert.equal(card!.ctx, undefined)
+  const parent = rec({ id: "E-1", kind: "epic", title: "", workflow: "roadmap-change", flow: [{ step: "builder.implement" }] })
+  const child = rec({ id: "T-2", links: [{ type: "part_of", target: "E-1" }, { type: "ships_in", target: "M-1" }], tags: ["area:billing"] })
+  const release = rec({ id: "M-1", kind: "milestone", title: "December", workflow: "roadmap-change", flow: [{ step: "reviewer.verify" }] })
+  const found = await cards([parent, child, release])
+  const row = found.find((item) => item.id === "T-2")!
+  assert.deepEqual(row.ctx, {
+    area: { name: "billing" },
+    parent: { id: "E-1", title: "E-1", kind: "epic" },
+    release: { name: "December" },
+  })
+  assert.equal(row.area, "billing")
+  assert.deepEqual(row.crumb, { epic: "E-1" })
+})
+
 test("a lost lease and a provider pause use their sentences", async () => {
   const [lost] = await cards([rec({
     run: {
@@ -220,4 +335,16 @@ test("a lost lease and a provider pause use their sentences", async () => {
   ])
   assert.equal(down!.attention?.code, "provider_down")
   assert.equal(down!.attention?.text, "Openai requests are failing. Retrying at 13:05.")
+})
+
+test("a task progress adds subtasks and a partial cost stays partial", async () => {
+  const child = rec({ id: "T-2", status: "done", links: [{ type: "part_of", target: "T-1" }] })
+  const open = rec({ id: "T-3", links: [{ type: "part_of", target: "T-1" }] })
+  const found = await cards([rec(), child, open], [
+    { type: "runner_stopped", ts: NOW.toISOString(), data: { record: "T-1", role: "builder", diag: {} } },
+    { type: "runner_stopped", ts: NOW.toISOString(), data: { record: "T-1", role: "builder", diag: { cost: 1.5 } } },
+  ])
+  const card = found.find((item) => item.id === "T-1")!
+  assert.deepEqual(card.progress?.subtasks, { done: 1, total: 2 })
+  assert.equal(card.cost?.partial, true)
 })

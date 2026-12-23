@@ -4,8 +4,8 @@ import http from "node:http"
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import { overrideRows } from "../../src/fallback/bits.ts"
-import { readSettings, writeSettings } from "../../src/settings.ts"
+import { overrideRows, pausedProviders } from "../../src/fallback/bits.ts"
+import { applyOf, readSettings, writeSettings } from "../../src/settings.ts"
 import { deposit, drainInbox } from "../../src/inbox.ts"
 import { Runner } from "../../src/runner.ts"
 import { CLASS_LIMITS, type RunnerConfig } from "../../src/config.ts"
@@ -47,6 +47,18 @@ function project() {
 const cfgPath = (root: string) => join(root, ".board/config.yaml")
 const versionOf = (root: string) => hash(readFileSync(cfgPath(root), "utf8"))
 
+test("providers and per-role providers apply on the next session", () => {
+  assert.equal(applyOf("providers"), "next_session")
+  assert.equal(applyOf("roles.builder.providers"), "next_session")
+})
+
+test("readSettings returns the default chain and a role chain", () => {
+  const root = project()
+  const read = readSettings(root)
+  assert.deepEqual(read.values.providers, CHAIN)
+  assert.deepEqual(read.values["roles.reviewer.providers"], ["google/gemini-2.5-pro"])
+})
+
 test("writeSettings dedupes a providers list and keeps the first occurrence", () => {
   const root = project()
   writeSettings(root, {
@@ -66,6 +78,26 @@ test("writeSettings rejects a providers entry that is not provider/model", () =>
     changes: [{ key: "providers", value: ["gpt-5-codex"] }],
   }), (error: unknown) => (error as { code?: string }).code === "settings_invalid")
   assert.equal(readFileSync(cfgPath(root), "utf8"), before)
+})
+
+test("null and reset drop a role chain so the role uses the default", () => {
+  const root = project()
+  writeSettings(root, {
+    files: { ".board/config.yaml": versionOf(root) },
+    changes: [{ key: "roles.reviewer.providers", value: null }],
+  })
+  assert.equal(readFileSync(cfgPath(root), "utf8").split("google/gemini-2.5-pro").length - 1, 1)
+  assert.equal(readSettings(root).values["roles.reviewer.providers"], undefined)
+  writeSettings(root, {
+    files: { ".board/config.yaml": versionOf(root) },
+    changes: [{ key: "roles.reviewer.providers", value: ["google/gemini-2.5-flash"] }],
+  })
+  writeSettings(root, {
+    files: { ".board/config.yaml": versionOf(root) },
+    changes: [{ key: "roles.reviewer.providers", reset: true }],
+  })
+  assert.equal(readSettings(root).values["roles.reviewer.providers"], undefined)
+  assert.deepEqual(readSettings(root).values.providers, CHAIN)
 })
 
 function suspend(board: Board, role: string, kind = "quota") {
@@ -166,6 +198,33 @@ test("make default seeds the role chain and resumes on the picked model over a l
   next.close()
 })
 
+test("make default resume with the saved model leaves no active override", async () => {
+  const opened = tmpProject()
+  assert.equal(opened.cli(["init"]).code, 0)
+  writeFileSync(join(opened.dir, ".opencode/agents/builder.md"), "---\ndescription: builder\nmodel: openai/gpt-5\n---\n")
+  const { loadConfig } = await import("../../src/config.ts")
+  const board = Board.open(opened.log, loadConfig(join(opened.dir, ".board")), () => now)
+  suspend(board, "builder")
+  await resume(opened.dir, board, "builder", "openai/gpt-5-codex")
+  assert.equal(board.runner.overrides?.builder?.model, "openai/gpt-5-codex")
+  board.close()
+  const agentPath = ".opencode/agents/builder.md"
+  writeSettings(opened.dir, {
+    files: {
+      ".board/config.yaml": versionOf(opened.dir),
+      [agentPath]: hash(readFileSync(join(opened.dir, agentPath), "utf8")),
+    },
+    changes: [{ key: "models.builder", value: "google/gemini-2.5-pro" }],
+  })
+  assert.match(readFileSync(join(opened.dir, agentPath), "utf8"), /model: google\/gemini-2\.5-pro/)
+  const next = Board.open(opened.log, loadConfig(join(opened.dir, ".board")), () => now)
+  suspend(next, "builder")
+  await resume(opened.dir, next, "builder", "google/gemini-2.5-pro")
+  assert.equal(next.runner.suspended.builder, undefined)
+  assert.deepEqual(overrideRows(next.runner, now.getTime()), [])
+  next.close()
+})
+
 test("until resume journals an active override when the model is not the configured one", async () => {
   const opened = tmpProject()
   assert.equal(opened.cli(["init"]).code, 0)
@@ -204,7 +263,7 @@ test("web runner_resume with the picked model replaces a different live override
   suspend(board, "builder")
   board.close()
   const { startWeb } = await import("../../src/web/server.ts")
-  const web = await startWeb({ root: opened.dir, host: "127.0.0.1", port: 0, write: true, write: true })
+  const web = await startWeb({ root: opened.dir, host: "127.0.0.1", port: 0, write: true })
   const origin = `http://127.0.0.1:${web.port}`
   const body = JSON.stringify({ action: "runner_resume", role: "builder", model: "google/gemini-2.5-pro" })
   const posted = await new Promise<{ status: number; body: string }>((resolve, reject) => {
@@ -247,6 +306,29 @@ test("runner_resume without a model keeps a live override", async () => {
   await resume(opened.dir, board, "builder")
   assert.deepEqual(board.runner.overrides?.builder, { model: "openai/gpt-5-codex", until: UNTIL, setAt: now.toISOString() })
   board.close()
+})
+
+test("pausedProviders hides pauses whose until has passed", () => {
+  const at = now.getTime()
+  const events = [
+    { type: "runner_provider_paused", ts: UNTIL, data: { provider: "anthropic", until: "2026-12-09T11:00:00.000Z", cause: { kind: "quota" } } },
+    { type: "runner_provider_paused", ts: UNTIL, data: { provider: "openai", until: UNTIL, cause: "auth" } },
+    { type: "runner_provider_paused", ts: UNTIL, data: { provider: "google", until: now.toISOString(), cause: "quota" } },
+    { type: "runner_provider_paused", ts: UNTIL, data: { provider: "xai", until: "", cause: "quota" } },
+  ]
+  assert.deepEqual(pausedProviders(events, at).map((row) => row.provider), ["openai", "xai"])
+})
+
+test("overrideRows hides overrides whose until has passed", () => {
+  const at = now.getTime()
+  const rows = overrideRows({
+    overrides: {
+      builder: { model: "openai/gpt-5-codex", until: UNTIL },
+      reviewer: { model: "google/gemini-2.5-pro", until: "2026-12-09T11:00:00.000Z" },
+      owner: { model: "anthropic/claude-sonnet-4-5", until: "" },
+    },
+  } as never, at)
+  assert.deepEqual(rows.map((row) => row.role), ["builder", "owner"])
 })
 
 test("startBody uses a live model override and ignores an expired one", async () => {
@@ -312,7 +394,7 @@ test("GET /api/models and /api/snapshot expose fallback status", async () => {
   board.note("runner_model_override", { role: "reviewer", model: "openai/gpt-5", until: "2020-01-01T00:00:00.000Z" })
   board.close()
   const { startWeb } = await import("../../src/web/server.ts")
-  const web = await startWeb({ root: opened.dir, host: "127.0.0.1", port: 0, device: true })
+  const web = await startWeb({ root: opened.dir, host: "127.0.0.1", port: 0, write: true })
   try {
     const models = await get(web.port, web.token, "/api/models")
     assert.equal(models.status, 200)
@@ -350,6 +432,35 @@ test("GET /api/models and /api/snapshot expose fallback status", async () => {
   } finally {
     if (previous === undefined) delete process.env.OPENBOARD_OPENCODE_BIN
     else process.env.OPENBOARD_OPENCODE_BIN = previous
+    await web.close()
+  }
+})
+
+test("suspended blocker fallbackCount uses the configured fallback chain", async () => {
+  const opened = tmpProject()
+  assert.equal(opened.cli(["init"]).code, 0)
+  const configPath = join(opened.dir, ".board/config.yaml")
+  writeFileSync(configPath, readFileSync(configPath, "utf8").replace(
+    "roles:\n",
+    "providers:\n  - openai/gpt-5-codex\n  - google/gemini-2.5-pro\nroles:\n",
+  ))
+  const { loadConfig } = await import("../../src/config.ts")
+  const board = Board.open(opened.log, loadConfig(join(opened.dir, ".board")), () => now)
+  readyTask({ dir: opened.dir, logPath: opened.log, board, reopen: () => board })
+  board.note("runner_stopped", {
+    role: "builder", session: "ses-1", outcome: "failed", reason: "quota", model: "anthropic/claude-sonnet-4-5",
+    cause: { kind: "quota", message: "quota" },
+  })
+  suspend(board, "builder")
+  board.close()
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root: opened.dir, host: "127.0.0.1", port: 0, write: true })
+  try {
+    const snap = JSON.parse((await get(web.port, web.token, "/api/snapshot")).body) as {
+      shellStatus: { blockers: { reason: string; fallbackCount?: number }[] }
+    }
+    assert.equal(snap.shellStatus.blockers.find((row) => row.reason === "suspended")?.fallbackCount, 2)
+  } finally {
     await web.close()
   }
 })

@@ -73,7 +73,7 @@ test("after approval the planner files the tasks, the spec stays approved, and a
   assert.equal(t.board.get(id).status, "approved")
 })
 
-test("too_large next differs for citing tasks and other linked records", () => {
+test("tasks past the 10 new linked records of one call are filed in more calls that cite the spec, without a split request", () => {
   const t = tmpBoard(() => new Date("2026-06-01T00:00:00Z"))
   const id = toApproved(t)
   t.board.claim("planner", SPLIT)
@@ -84,9 +84,6 @@ test("too_large next differs for citing tasks and other linked records", () => {
   t.board.submit(SPLIT.session, id, { summary: "23 tasks" })
   assert.equal(t.board.get(id).run.phase, "done")
   assert.equal(t.board.list().filter((r) => r.kind === "task" && r.cites.includes(id)).length, 23)
-
-  const epicLinks = Array.from({ length: 11 }, (_, i) => ({ type: "related_to", new: { title: `linked ${i}`, kind: "epic" } }))
-  assert.throws(() => t.board.file({ kind: "epic", title: "epic", links: epicLinks }, "roadmapper"), (e: { next?: string }) => e.next === "File linked records separately.")
 })
 
 test("only the session that holds a lease can file children of that record", () => {
@@ -111,7 +108,13 @@ test("only the session that holds a lease can file children of that record", () 
   assert.equal(free.ok, true)
 })
 
-test("status names an approved spec with no citing task; an older workflow stays finished at the gate", () => {
+test("a non-task record that is too large keeps the generic next", () => {
+  const t = tmpBoard()
+  const links = Array.from({ length: 11 }, (_, i) => ({ type: "related_to", new: { title: `linked ${i}`, kind: "epic" } }))
+  assert.throws(() => t.board.file({ kind: "epic", title: "epic", links }, "roadmapper"), (e: { next?: string }) => e.next === "File linked records separately.")
+})
+
+test("status names an approved spec with no citing task; needs-you does not", () => {
   const t = tmpBoard(() => new Date("2026-06-01T00:00:00Z"))
   const id = toApproved(t)
   const facts = { ...projectionFacts(t.board), now: new Date("2026-06-01T02:00:00Z") }
@@ -123,12 +126,13 @@ test("status names an approved spec with no citing task; an older workflow stays
   assert.equal(t.board.list({ needsYou: true }).length, 0)
   t.board.file({ kind: "task", title: "cites it", cites: [id] }, "owner")
   assert.doesNotMatch(statusText(statusData(t.board, facts)), /Needs attention/)
-  t.board.close()
+})
 
-  const old = tmpBoard()
-  old.board.close()
-  writeFileSync(join(old.dir, "b/workflows/spec-change.yaml"), readFileSync(join(ROOT, "test/fixtures/spec-change-before-split.yaml")))
-  const board = old.reopen()
+test("a spec filed on the previous workflow stays finished at the gate", () => {
+  const t = tmpBoard()
+  t.board.close()
+  writeFileSync(join(t.dir, "b/workflows/spec-change.yaml"), readFileSync(join(ROOT, "test/fixtures/spec-change-before-split.yaml")))
+  const board = t.reopen()
   const s = board.file({ kind: "spec_row", title: "old" }, "planner")
   board.claim("planner", PLAN)
   board.submit(PLAN.session, s.id, { summary: "draft" })
@@ -139,31 +143,37 @@ test("status names an approved spec with no citing task; an older workflow stays
   assert.equal(board.get(s.id).run.phase, "done")
   assert.equal(board.get(s.id).flow.length, 3)
   board.close()
-  writeFileSync(join(old.dir, "b/workflows/spec-change.yaml"), readFileSync(join(ROOT, "templates/domains/engineering/workflows/spec-change.yaml")))
-  const again = old.reopen()
+  writeFileSync(join(t.dir, "b/workflows/spec-change.yaml"), readFileSync(join(ROOT, "templates/domains/engineering/workflows/spec-change.yaml")))
+  const again = t.reopen()
   assert.equal(again.get(s.id).flow.length, 3)
   assert.equal(again.get(s.id).run.phase, "done")
   again.close()
 })
 
-test("doctor warns on an older spec-change or a planner that cannot write tasks, and does not fail the run", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
+test("doctor warns when spec-change has no split_tasks and does not fail the run", { skip: !sandboxUsable() && "sandbox not usable" }, () => {
   const p = tmpProject()
   assert.equal(p.cli(["init", p.dir]).code, 0)
   const current = p.cli(["doctor"])
   assert.equal(current.code, 0, current.out)
   assert.doesNotMatch(current.out, /spec-change older/)
-  assert.doesNotMatch(current.out, /planner cannot write task/)
   writeFileSync(join(p.dir, ".board/workflows/spec-change.yaml"), readFileSync(join(ROOT, "test/fixtures/spec-change-before-split.yaml")))
   const warned = p.cli(["doctor"])
   assert.equal(warned.code, 0, warned.out)
   assert.match(warned.out, /warn\s+workflow: workflow spec-change older than the template\. Run `openboard domain install engineering --force`/)
+})
 
+test("doctor warns when the planner cannot write task records and does not fail the run", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", p.dir]).code === 0, true)
+  const fresh = p.cli(["doctor"])
+  assert.doesNotMatch(fresh.out, /planner cannot write task/)
   const file = join(p.dir, ".board/config.yaml")
   const before = readFileSync(file, "utf8")
   const after = before.replace("writes: [spec_row, decision, task]", "writes: [spec_row, decision]")
   assert.notEqual(after, before)
   writeFileSync(file, after)
-  const roles = p.cli(["doctor"])
-  assert.match(roles.out, /warn\s+roles: planner cannot write task records, so planner\.split_tasks cannot file tasks\. Add `task` to roles\.planner\.writes in \.board\/config\.yaml/)
-  assert.equal(roles.code, 0, roles.out)
+  const warned = p.cli(["doctor"])
+  assert.match(warned.out, /warn\s+roles: planner cannot write task records, so planner\.split_tasks cannot file tasks\. Add `task` to roles\.planner\.writes in \.board\/config\.yaml/)
+  assert.equal(warned.code, fresh.code, warned.out)
+  if (sandboxUsable()) assert.equal(warned.code, 0, warned.out)
 })

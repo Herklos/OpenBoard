@@ -14,69 +14,72 @@ const limits: RunnerConfig = {
 
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise((resolve) => setImmediate(resolve)) }
 
-test("a hold after an open or owner-answered question is progress, so the halt is not no_progress", async () => {
+test("a hold after an open question is progress, so the halt is not no_progress", async () => {
   const now = new Date("2026-12-09T10:00:00Z")
-  const open = tmpBoard(() => now)
-  const openId = readyTask(open)
-  const openWaits = new Map<string, (value: unknown) => void>()
-  const openRunner = new Runner({
-    board: open.board, boardDir: join(open.dir, "b"), now: () => now,
+  const t = tmpBoard(() => now)
+  const id = readyTask(t)
+  const waits = new Map<string, (value: unknown) => void>()
+  const runner = new Runner({
+    board: t.board, boardDir: join(t.dir, "b"), now: () => now,
     client: {
       async create() { return "ses-1" },
       async prompt() {},
-      wait: (session: string) => new Promise((resolve) => openWaits.set(session, resolve)),
-      async interrupt(session: string) { openWaits.get(session)?.(undefined) },
+      wait: (session: string) => new Promise((resolve) => waits.set(session, resolve)),
+      async interrupt(session: string) { waits.get(session)?.(undefined) },
     },
     sandbox: "on", env: { OPENBOARD_RUNNER: "1" },
     familyOfAgent: async () => "openai",
     config: () => limits,
   })
-  assert.equal(await openRunner.trigger(), undefined)
-  assert.equal(openRunner.owns("ses-1"), true)
-  open.board.claim("builder", { ...A, session: "ses-1" }, openId)
-  open.board.block("ses-1", openId, "question", "Ship it?")
-  open.board.hold("ses-1", openId, "parked on the question")
-  openRunner.toolCalled("ses-1", "board_block", true)
-  openRunner.toolCalled("ses-1", "board_hold", false)
-  openRunner.toolCalled("ses-1", "board_hold", true)
-  openWaits.get("ses-1")?.(undefined)
+  assert.equal(await runner.trigger(), undefined)
+  assert.equal(runner.owns("ses-1"), true)
+  t.board.claim("builder", { ...A, session: "ses-1" }, id)
+  t.board.block("ses-1", id, "question", "Ship it?")
+  t.board.hold("ses-1", id, "parked on the question")
+  runner.toolCalled("ses-1", "board_block", true)
+  runner.toolCalled("ses-1", "board_hold", false)
+  runner.toolCalled("ses-1", "board_hold", true)
+  waits.get("ses-1")?.(undefined)
   await settle()
-  const openStopped = open.board.events.filter((event) => event.type === "runner_stopped").map((event) => event.data)
-  assert.equal(openStopped.length, 1)
-  assert.equal(openStopped[0]?.outcome, "advanced")
-  assert.equal(openStopped[0]?.reason, "ended")
-  assert.equal(open.board.runner.failures.builder ?? 0, 0)
-  open.board.close()
+  const stopped = t.board.events.filter((event) => event.type === "runner_stopped").map((event) => event.data)
+  assert.equal(stopped.length, 1)
+  assert.equal(stopped[0]?.outcome, "advanced")
+  assert.equal(stopped[0]?.reason, "ended")
+  assert.equal(t.board.runner.failures.builder ?? 0, 0)
+  t.board.close()
+})
 
-  const answered = tmpBoard(() => now)
-  const answeredId = readyTask(answered, "answered question")
-  const answeredWaits = new Map<string, (value: unknown) => void>()
-  const answeredRunner = new Runner({
-    board: answered.board, boardDir: join(answered.dir, "b"), now: () => now,
+test("a hold after the owner answers this session's question is still progress", async () => {
+  const now = new Date("2026-12-09T10:00:00Z")
+  const t = tmpBoard(() => now)
+  const id = readyTask(t, "answered question")
+  const waits = new Map<string, (value: unknown) => void>()
+  const runner = new Runner({
+    board: t.board, boardDir: join(t.dir, "b"), now: () => now,
     client: {
       async create() { return "ses-1" },
       async prompt() {},
-      wait: (session: string) => new Promise((resolve) => answeredWaits.set(session, resolve)),
-      async interrupt(session: string) { answeredWaits.get(session)?.(undefined) },
+      wait: (session: string) => new Promise((resolve) => waits.set(session, resolve)),
+      async interrupt(session: string) { waits.get(session)?.(undefined) },
     },
     sandbox: "on", env: { OPENBOARD_RUNNER: "1" },
     familyOfAgent: async () => "openai",
     config: () => limits,
   })
-  assert.equal(await answeredRunner.trigger(), undefined)
-  answered.board.claim("builder", { ...A, session: "ses-1" }, answeredId)
-  answered.board.block("ses-1", answeredId, "question", "Ship it?")
-  const ref = answered.board.events.filter((event) => event.type === "block" && event.data.id === answeredId && event.data.kind === "question").at(-1)!
-  answered.board.answer(answeredId, "Yes.", { ref: ref.seq, answeredBy: "owner" })
-  answered.board.hold("ses-1", answeredId, "parked after the answer")
-  answeredRunner.toolCalled("ses-1", "board_hold", true)
-  answeredWaits.get("ses-1")?.(undefined)
+  assert.equal(await runner.trigger(), undefined)
+  t.board.claim("builder", { ...A, session: "ses-1" }, id)
+  t.board.block("ses-1", id, "question", "Ship it?")
+  const ref = t.board.events.filter((event) => event.type === "block" && event.data.id === id && event.data.kind === "question").at(-1)!
+  t.board.answer(id, "Yes.", { ref: ref.seq, answeredBy: "owner" })
+  t.board.hold("ses-1", id, "parked after the answer")
+  runner.toolCalled("ses-1", "board_hold", true)
+  waits.get("ses-1")?.(undefined)
   await settle()
-  const answeredStopped = answered.board.events.filter((event) => event.type === "runner_stopped").map((event) => event.data)
-  assert.equal(answeredStopped.length, 1)
-  assert.equal(answeredStopped[0]?.outcome, "advanced")
-  assert.equal(answeredStopped[0]?.reason, "ended")
-  answered.board.close()
+  const stopped = t.board.events.filter((event) => event.type === "runner_stopped").map((event) => event.data)
+  assert.equal(stopped.length, 1)
+  assert.equal(stopped[0]?.outcome, "advanced")
+  assert.equal(stopped[0]?.reason, "ended")
+  t.board.close()
 })
 
 test("a plain hold with no open question is not progress", async () => {

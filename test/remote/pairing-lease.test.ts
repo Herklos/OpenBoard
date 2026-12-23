@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -219,6 +219,64 @@ test("a missing registered state dir stays masked and is not recreated under a l
   }
 })
 
+test("a shell lease does not cover a custom state dir that was missing when the shell launched", async () => {
+  const { registerStateDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const regDir = fresh()
+  mkdirSync(regDir, { recursive: true, mode: 0o700 })
+  const custom = join(fresh(), "custom-state")
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  assert.equal(registerStateDir(custom, regDir), true)
+  rmSync(custom, { recursive: true, force: true })
+  const release = recordActiveShell([custom], [custom], regDir)
+  try {
+    mkdirSync(custom, { recursive: true, mode: 0o700 })
+    if (process.platform === "darwin") ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: regDir })
+    else assert.throws(() => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: regDir }), /active sandboxed shells must drain/)
+  } finally {
+    release()
+    rmSync(regDir, { recursive: true, force: true })
+    rmSync(custom, { recursive: true, force: true })
+  }
+})
+
+test("a missing custom state dir is created and registered before the registry lock releases", async () => {
+  const { ensurePairingStateDir, openboardProtectedDirs, readRegisteredStateDirs } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const custom = join(fresh(), "custom-missing")
+  const parent = shellLeaseRegistry()
+  ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: parent })
+  const canon = realpathSync(custom)
+  assert.equal(statSync(canon).mode & 0o777, 0o700)
+  assert.equal(openboardProtectedDirs(process.env, false, undefined, { parent }).includes(canon), true)
+  assert.equal(readRegisteredStateDirs({ parent }).includes(canon), true)
+  rmSync(custom, { recursive: true, force: true })
+})
+
+test("consuming a code between admission and exchange does not double-charge the quota", async () => {
+  const mgr = new PairingManager()
+  const fp = "c".repeat(64)
+  const started = mgr.start({ access: "read", host: "127.0.0.1", fingerprint: fp })
+  const admitted = await mgr.admitExchangeAsync()
+  assert.equal(admitted.ok, true)
+  if (!admitted.ok) return
+  assert.equal(mgr.cancel(started.session_id), true)
+  const spent = await mgr.exchangeDeviceAsync(started.code, { name: "Phone", platform: "ios" }, undefined, { alreadyAdmitted: true, admittedSessionId: admitted.sessionId, admittedRateEpoch: admitted.rateEpoch })
+  assert.equal(spent.ok, false)
+  if (!spent.ok) assert.equal(spent.status, 401)
+  for (let i = 0; i < PAIR_RATE_LIMIT - 1; i++) {
+    const miss = await mgr.exchangeDeviceAsync("4444-4444", { name: "Phone", platform: "ios" })
+    assert.equal(miss.ok, false)
+    if (!miss.ok) assert.notEqual(miss.status, 429)
+  }
+  const limited = await mgr.exchangeDeviceAsync("5555-5555", { name: "Phone", platform: "ios" })
+  assert.equal(limited.ok, false)
+  if (!limited.ok) {
+    assert.equal(limited.status, 429)
+    assert.equal(limited.error, "rate_limited")
+  }
+})
+
 test("out-of-order shell completion keeps the still-running shell lease", async () => {
   const { createShellLeaseTracker, ensurePairingStateDir } = await import("../../src/web/remote/pair-runtime.ts")
   const p = project()
@@ -238,6 +296,34 @@ test("out-of-order shell completion keeps the still-running shell lease", async 
     tracker.release({ id: "call-2", tool: "bash", sessionID: "s1", input: { command: "echo two" } })
     assert.throws(open, /active sandboxed shells must drain/)
     tracker.release({ id: "call-1", tool: "bash", sessionID: "s1", input: { command: "echo one" } })
+    open()
+  } finally {
+    tracker.releaseAll()
+    rmSync(custom, { recursive: true, force: true })
+    rmSync(isolatedRegDir, { recursive: true, force: true })
+    rmSync(unrelated, { recursive: true, force: true })
+  }
+})
+
+test("identical commands without a call id keep every lease until the last shell finishes", async () => {
+  const { createShellLeaseTracker, ensurePairingStateDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const isolatedRegDir = join(fresh(), "registry")
+  const custom = join(fresh(), "custom-state")
+  const unrelated = join(fresh(), "unrelated")
+  mkdirSync(isolatedRegDir, { recursive: true, mode: 0o700 })
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  mkdirSync(unrelated, { recursive: true, mode: 0o700 })
+  const tracker = createShellLeaseTracker(isolatedRegDir)
+  const command = "echo same"
+  const hook = () => ({ env: {}, command, cwd: p.dir, timeout: 1000, shell: "/bin/sh" })
+  const open = () => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: isolatedRegDir })
+  try {
+    tracker.acquire(hook(), () => ({ protectedDirs: [unrelated], readDeniedDirs: [unrelated], value: "old" }))
+    tracker.acquire(hook(), () => ({ protectedDirs: [unrelated, custom], readDeniedDirs: [unrelated, custom], value: "new" }))
+    tracker.release({ tool: "bash", sessionID: "", input: { command } })
+    assert.throws(open, /active sandboxed shells must drain/)
+    tracker.release({ tool: "bash", sessionID: "", input: { command } })
     open()
   } finally {
     tracker.releaseAll()
@@ -269,6 +355,32 @@ test("a symlinked or group-writable registry fails closed for shell launch and a
     assert.equal(Array.isArray(openboardProtectedDirs(process.env, false, undefined, { strict: true, parent: missing })), true)
   } finally {
     rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+test("a symlinked or group-writable shells directory fails closed", async () => {
+  const { acquireShellLease, ensurePairingStateDir } = await import("../../src/web/remote/pair-runtime.ts")
+  const p = project()
+  const parent = join(fresh(), "registry")
+  const custom = join(fresh(), "custom-state")
+  mkdirSync(parent, { recursive: true, mode: 0o700 })
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  const real = join(parent, "real-shells")
+  mkdirSync(real, { mode: 0o700 })
+  symlinkSync(real, join(parent, "shells"))
+  const lease = () => acquireShellLease(() => ({ protectedDirs: [custom], readDeniedDirs: [custom], value: 1 }), parent)
+  const enable = () => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: parent })
+  try {
+    assert.throws(lease, /shell lease registry is unavailable/)
+    assert.throws(enable, /shell lease registry is unavailable/)
+    rmSync(join(parent, "shells"))
+    mkdirSync(join(parent, "shells"), { mode: 0o700 })
+    chmodSync(join(parent, "shells"), 0o770)
+    assert.throws(lease, /shell lease registry is unavailable/)
+    assert.throws(enable, /shell lease registry is unavailable/)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+    rmSync(custom, { recursive: true, force: true })
   }
 })
 
@@ -324,6 +436,29 @@ test("an active shell blocks pairing without stopping the web listener", async (
     release()
     rmSync(regDir, { recursive: true, force: true })
     rmSync(custom, { recursive: true, force: true })
+  }
+})
+
+test("removing the shells directory blocks custom state pairing", () => {
+  const p = project()
+  const parent = join(fresh(), "registry")
+  const custom = join(fresh(), "custom-state")
+  const unrelated = join(fresh(), "unrelated")
+  const shells = join(parent, "shells")
+  mkdirSync(shells, { recursive: true, mode: 0o700 })
+  mkdirSync(custom, { recursive: true, mode: 0o700 })
+  mkdirSync(unrelated, { recursive: true, mode: 0o700 })
+  const release = recordActiveShell([unrelated], [unrelated], parent)
+  try {
+    release()
+    rmSync(shells, { recursive: true, force: true })
+    assert.throws(() => ensurePairingStateDir(p.dir, { stateDir: custom, registryParent: parent }), /shell lease registry is unavailable/)
+    assert.equal(existsSync(shells), false)
+  } finally {
+    release()
+    rmSync(parent, { recursive: true, force: true })
+    rmSync(custom, { recursive: true, force: true })
+    rmSync(unrelated, { recursive: true, force: true })
   }
 })
 

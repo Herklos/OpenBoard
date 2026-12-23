@@ -8,7 +8,7 @@ import { recordAttachments } from "../../src/attachments/view.ts"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
 import { runTool, TOOLS } from "../../src/tools.ts"
-import { applyAttachmentTimeline, attachmentGroups, sessionOrdinals, type AttachRow } from "../../src/web/app/attachments/lines.ts"
+import { applyAttachmentTimeline, attachedDetail, attachmentGroups, authorLabel, captionText, fileMark, sessionOrdinals, youAttached, type AttachRow } from "../../src/web/app/attachments/lines.ts"
 import { groupEvents, type TimelineEvent } from "../../src/web/app/model.ts"
 import { A, B, PASS, approvedSpecAndTask, attachChromePage, findChrome, stylesReadySource, tmpBoard, tmpProject, openChromeSession } from "../helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../../src/sandbox.ts"
@@ -31,6 +31,21 @@ test("groups run Inputs, Outputs, Evidence and hide empty groups", () => {
   assert.deepEqual(groups[0]!.items.map((item) => item.name), ["old.png", "yours.txt"])
   assert.deepEqual(attachmentGroups([row("only.log", "output", "builder")]).map((group) => group.title), ["Outputs"])
   assert.deepEqual(attachmentGroups([]), [])
+})
+
+test("author, caption, and timeline lines", () => {
+  assert.equal(authorLabel("reviewer"), "reviewer")
+  assert.equal(authorLabel(undefined), "you")
+  assert.equal(authorLabel("roadmapper"), "roadmapper")
+  const at = "2026-04-02T13:29:00.000Z"
+  assert.equal(captionText({ name: "after.png", purpose: "evidence", role: "reviewer", session: "s-review", model: "grok-4.7 (xai)", at, note: "passes" }, 2), "Evidence · reviewer · session 2 · grok-4.7 (xai) · 13:29")
+  assert.equal(captionText({ name: "mine.png", at: "2026-04-02T13:28:00.000Z" }), "Input · you · 13:28")
+  assert.equal(captionText({ name: "x.png", purpose: "output", role: "builder", session: "ses-long-id", at }), "Output · builder · ses-long · 13:29")
+  assert.equal(attachedDetail([{ name: "a", purpose: "evidence" }, { name: "b", purpose: "evidence" }, { name: "c", purpose: "evidence" }]), "Attached 3 evidence files: a, b, c")
+  assert.equal(attachedDetail([{ name: "a", purpose: "output" }, { name: "b", purpose: "evidence" }]), "Attached 1 output file, 1 evidence file: a, b")
+  assert.equal(youAttached([{ name: "a" }, { name: "b", purpose: "input" }]), "You attached 2 input files")
+  assert.equal(fileMark(3), "· 3 files")
+  assert.equal(fileMark(1), "· 1 file")
 })
 
 test("timeline marks a session and a person's uploads", () => {
@@ -222,13 +237,15 @@ test("the drawer groups agent files, notes, captions and timeline", { skip: skip
     assert.match(String(await page.read(`document.body.innerText`)), /You attached 1 input file/)
     await page.read(axeSource)
     await page.read(stylesReadySource)
-    for (const [theme, width] of [["dark", 1280], ["light", 390]] as const) {
-      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
-      const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id + " " + item.help))`) as string[]
-      assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
-      const wide = await page.read(`document.documentElement.scrollWidth <= window.innerWidth + 1`)
-      assert.equal(wide, true, `${theme} ${width}`)
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
+        const wide = await page.read(`document.documentElement.scrollWidth <= window.innerWidth + 1`)
+        assert.equal(wide, true, `${theme} ${width}`)
+      }
     }
     const later = Board.open(project.log, loadConfig(boardDir))
     const extra = join(project.dir, "more.png")

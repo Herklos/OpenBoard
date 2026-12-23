@@ -1,12 +1,13 @@
 import assert from "node:assert/strict"
 import http from "node:http"
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { actionFrom } from "../src/actions.ts"
 import { run } from "../src/cli.ts"
-import { contextVersion, readContext } from "../src/context.ts"
+import { addAgentNote, contextVersion, readContext, readNotes } from "../src/context.ts"
 import { pendingSuggestions } from "../src/context-suggestions.ts"
+import { contextEditPayload } from "../src/web/app/context-model.ts"
 import { loadConfig } from "../src/config.ts"
 import { applyItem, drainInbox, type InboxItem } from "../src/inbox.ts"
 import type { BoardEvent } from "../src/events.ts"
@@ -25,7 +26,7 @@ function suggested(id: string, field: string, extra: Record<string, unknown> = {
   }, ts)
 }
 
-test("pendingSuggestions folds malformed events and refuse, approve, supersede, restore", () => {
+test("pendingSuggestions keeps one row per field and ignores malformed events", () => {
   const focus = suggested("sg-aaaaaaa1", "focus", {}, "2026-01-01T00:00:00.000Z")
   const pitch = suggested("sg-bbbbbbb2", "pitch", { from: "", to: "Ship", task: { id: "T-1", title: "Slice" } }, "2026-01-02T00:00:00.000Z")
   const again = suggested("sg-cccccccc", "focus", { from: "old", to: "newer", reason: "later" }, "2026-01-03T00:00:00.000Z")
@@ -44,31 +45,43 @@ test("pendingSuggestions folds malformed events and refuse, approve, supersede, 
   assert.deepEqual(pending.map((row) => row.id), ["sg-cccccccc"])
   assert.equal(pending[0]!.field, "focus")
   assert.equal(pending[0]!.to, "newer")
+  assert.equal(pending[0]!.at, "2026-01-03T00:00:00.000Z")
   const both = pendingSuggestions([focus, pitch])
   assert.deepEqual(both.map((row) => row.field), ["focus", "pitch"])
   assert.deepEqual(both[1]!.task, { id: "T-1", title: "Slice" })
-  assert.equal(pendingSuggestions([
+  const one = pendingSuggestions([focus, pitch, again])
+  assert.deepEqual(one.map((row) => `${row.field}:${row.id}`), ["pitch:sg-bbbbbbb2", "focus:sg-cccccccc"])
+})
+
+test("pendingSuggestions follows unified refuse, approve, supersede and restore", () => {
+  const focus = suggested("sg-aaaaaaa1", "focus")
+  const refused = pendingSuggestions([
     focus,
     ev("suggestion.refused", { id: "sg-aaaaaaa1", note: "no" }, "2026-01-01T00:00:01.000Z"),
-  ]).length, 0)
-  assert.deepEqual(pendingSuggestions([
+  ])
+  assert.equal(refused.length, 0)
+  const restored = pendingSuggestions([
     focus,
     ev("suggestion.refused", { id: "sg-aaaaaaa1" }, "2026-01-01T00:00:01.000Z"),
     ev("suggestion.restored", { id: "sg-aaaaaaa1" }, "2026-01-01T00:00:02.000Z"),
-  ]).map((row) => row.id), ["sg-aaaaaaa1"])
-  assert.equal(pendingSuggestions([
+  ])
+  assert.deepEqual(restored.map((row) => row.id), ["sg-aaaaaaa1"])
+  const approved = pendingSuggestions([
     focus,
     ev("suggestion.approved", { id: "sg-aaaaaaa1", finalText: "Later" }, "2026-01-01T00:00:03.000Z"),
-  ]).length, 0)
-  assert.equal(pendingSuggestions([
+  ])
+  assert.equal(approved.length, 0)
+  const superseded = pendingSuggestions([
     focus,
     ev("suggestion.superseded", { id: "sg-aaaaaaa1", by: "sg-bbbbbbb2" }, "2026-01-01T00:00:04.000Z"),
-  ]).length, 0)
-  assert.equal(pendingSuggestions([
+  ])
+  assert.equal(superseded.length, 0)
+  const stayed = pendingSuggestions([
     focus,
     ev("suggestion.approved", { id: "sg-aaaaaaa1" }, "2026-01-01T00:00:03.000Z"),
     ev("suggestion.restored", { id: "sg-aaaaaaa1" }, "2026-01-01T00:00:05.000Z"),
-  ]).length, 0)
+  ])
+  assert.equal(stayed.length, 0)
 })
 
 function opened() {
@@ -132,7 +145,7 @@ function ownerItem(action: string, args: Record<string, unknown>, id = "c".repea
   return { version: 1, id, created_at: "2026-01-01T00:00:00.000Z", by: { user: "owner" }, action, args }
 }
 
-test("approve changes one field and version; dismiss, stale edit, and approve after field change", () => {
+test("approve changes one field and version; a stale edit writes nothing; dismiss drops the row", () => {
   const { board, boardDir } = opened()
   try {
     writeFileSync(join(boardDir, "context.yaml"), "focus: Keep\npitch: Stay\n")
@@ -165,13 +178,46 @@ test("approve changes one field and version; dismiss, stale edit, and approve af
     assert.equal(readContext(boardDir).focus, "Ship the notes")
     assert.equal(contextVersion(boardDir).version, 2)
     assert.equal(contextVersion(boardDir).savedBy, "you")
-    const mid = runSuggest(board, "builder", { field: "focus", value: "Later", reason: "shifted" })
-    applyItem(board, ownerItem("context_edit", { baseVersion: 2, fields: { focus: "Mid" } }, "b".repeat(16)))
+  } finally { board.close() }
+})
+
+test("approve still applies after the field changed", () => {
+  const { board, boardDir } = opened()
+  try {
+    writeFileSync(join(boardDir, "context.yaml"), "focus: Keep\n")
+    const made = runSuggest(board, "builder", { field: "focus", value: "Later", reason: "shifted" })
+    applyItem(board, ownerItem("context_edit", { baseVersion: 0, fields: { focus: "Mid" } }))
     assert.equal(readContext(boardDir).focus, "Mid")
-    applyItem(board, ownerItem("context_suggestion_approve", { id: mid.id }, "1".repeat(16)))
+    applyItem(board, ownerItem("context_suggestion_approve", { id: made.id }, "b".repeat(16)))
     assert.equal(readContext(boardDir).focus, "Later")
-    assert.equal(contextVersion(boardDir).savedBy, `suggestion ${mid.id}`)
-    assert.equal(contextVersion(boardDir).version, 4)
+    assert.equal(contextVersion(boardDir).savedBy, `suggestion ${made.id}`)
+    assert.equal(contextVersion(boardDir).version, 2)
+  } finally { board.close() }
+})
+
+test("a sixth note becomes a suggestion and approval swaps the oldest", () => {
+  const { board, boardDir } = opened()
+  try {
+    const note = TOOLS.find((item) => item.name === "board_note")!
+    const add = (title: string, text: string) => JSON.parse(runTool(note, board, { agent: "builder", session: "s", model: "m" }, { title, text }).text) as { error?: string; id?: string; state?: string }
+    for (let i = 0; i < 5; i++) assert.equal(add(`n${i}`, `body ${i}`).error, undefined)
+    const oldest = readNotes(boardDir)[0]!
+    const sixth = add("sixth", "the new note")
+    assert.equal(sixth.error, undefined)
+    assert.equal(sixth.state, "pending")
+    assert.equal(readNotes(boardDir).length, 5)
+    const row = pendingSuggestions(board.events).find((item) => item.field === "note")
+    assert.ok(row)
+    assert.equal(row!.from, oldest.text)
+    assert.equal(row!.to, "the new note")
+    const versionBefore = contextVersion(boardDir).version
+    applyItem(board, ownerItem("context_suggestion_approve", { id: row!.id }))
+    const notes = readNotes(boardDir)
+    assert.equal(notes.length, 5)
+    assert.equal(notes.some((item) => item.text === oldest.text), false)
+    assert.equal(notes.some((item) => item.text === "the new note" && item.title === "sixth"), true)
+    assert.equal(contextVersion(boardDir).version, versionBefore + 1)
+    assert.equal(contextVersion(boardDir).savedBy, `suggestion ${row!.id}`)
   } finally { board.close() }
 })
 
@@ -188,6 +234,15 @@ test("suggestion events do not change replayed records", () => {
     assert.deepEqual(JSON.parse(JSON.stringify(replayed.records())), before)
     assert.equal(replayed.get(task.id).title, "Plain")
   } finally { replayed.close() }
+})
+
+test("an old context.yaml without version still reads", () => {
+  const dir = tmp()
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, "context.yaml"), "pitch: Ship\nstage: MVP\n")
+  assert.equal(contextVersion(dir).version, 0)
+  assert.equal(contextVersion(dir).savedBy, null)
+  assert.equal(readContext(dir).pitch, "Ship")
 })
 
 test("GET /api/context lists suggestions against the current value", async () => {
@@ -227,6 +282,39 @@ test("GET /api/context lists suggestions against the current value", async () =>
     assert.equal(parsed.suggestions[0]!.from, "Now")
     assert.equal(parsed.suggestions[0]!.to, "Later")
     assert.equal(parsed.suggestions[0]!.role, "builder")
+  } finally { await web.close() }
+})
+
+test("the context form sends context_edit with baseVersion and a stale post is refused", async () => {
+  assert.deepEqual(contextEditPayload(3, { pitch: "A", stage: "MVP", focus: "", guidance: "" }), {
+    action: "context_edit", baseVersion: 3, fields: { pitch: "A", stage: "MVP", focus: "", guidance: "" },
+  })
+  const project = tmpProject()
+  assert.equal(project.cli(["init", project.dir]).code, 0)
+  writeFileSync(join(project.dir, ".board/context.yaml"), "version: 2\nsaved_by: you\nsaved_at: 2026-01-01T00:00:00.000Z\nfocus: Keep\n")
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const post = (payload: unknown) => new Promise<{ status: number; body: string }>((resolve, reject) => {
+    const raw = JSON.stringify(payload)
+    const req = http.request({
+      hostname: "127.0.0.1", port: web.port, path: "/api/action", method: "POST",
+      headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}`, origin: `http://127.0.0.1:${web.port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(raw)) },
+    }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+    })
+    req.on("error", reject)
+    req.write(raw)
+    req.end()
+  })
+  try {
+    const stale = await post({ action: "context_edit", baseVersion: 1, fields: { focus: "Nope" } })
+    assert.equal(stale.status, 409)
+    const parsed = JSON.parse(stale.body) as { error: string; next: string }
+    assert.equal(parsed.error, "context_stale")
+    assert.equal(parsed.next, "reload")
+    assert.match(readFileSync(join(project.dir, ".board/context.yaml"), "utf8"), /focus: Keep/)
   } finally { await web.close() }
 })
 
@@ -273,4 +361,12 @@ test("context list shows the version, and set, approve and dismiss apply", async
   assert.match(lines.join("\n"), /openboard context approve/)
   assert.match(lines.join("\n"), /openboard context dismiss/)
   assert.match(lines.join("\n"), /openboard context set/)
+})
+
+test("addAgentNote still refuses a sixth file when called directly", () => {
+  const { boardDir, board } = opened()
+  try {
+    for (let i = 0; i < 5; i++) addAgentNote(boardDir, "builder", `t${i}`, "x")
+    assert.throws(() => addAgentNote(boardDir, "builder", "sixth", "y"), /delete one/i)
+  } finally { board.close() }
 })

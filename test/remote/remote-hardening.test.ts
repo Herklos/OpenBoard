@@ -4,9 +4,12 @@ import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
-import { isLocalRequest } from "../../src/web/remote/host.ts"
+import { putBytes } from "../../src/attachments/store.ts"
+import { loadConfig } from "../../src/config.ts"
+import { Board } from "../../src/store.ts"
+import { isAllowedRequest, isLocalRequest } from "../../src/web/remote/host.ts"
 import { loadInstanceIdentity } from "../../src/web/remote/instance.ts"
-import { built, tmpProject, shellLeaseRegistry } from "../helpers.ts"
+import {  built, tmp, tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -65,6 +68,12 @@ function instanceBody(raw: string) {
   return body
 }
 
+function boardConfig(yaml: string) {
+  const dir = tmp()
+  writeFileSync(join(dir, "config.yaml"), yaml)
+  return dir
+}
+
 function openStream(port: number, headers: Record<string, string>): Promise<{ text: () => string; closed: Promise<boolean>; close: () => void }> {
   const chunks: Buffer[] = []
   return new Promise((resolve, reject) => {
@@ -87,22 +96,14 @@ async function untilIncludes(stream: { text: () => string }, needle: string) {
   while (!stream.text().includes(needle) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 20))
 }
 
-const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promise.race([stream.closed.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))])
-
-function hold(port: number, method: string, path: string, headers: Record<string, string>, body: string): { result: Promise<Res>; finish: () => void } {
-  let done!: (value: Res) => void
-  let fail!: (error: unknown) => void
-  const result = new Promise<Res>((resolve, reject) => { done = resolve; fail = reject })
-  const payload = Buffer.from(body)
-  const req = http.request({ hostname: "127.0.0.1", port, path, method, headers: { host: `127.0.0.1:${port}`, "content-length": String(payload.length), ...headers } }, (res) => {
-    const chunks: Buffer[] = []
-    res.on("data", (chunk) => chunks.push(chunk))
-    res.on("end", () => done({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+function eventData(text: string, name: string) {
+  return text.split("\n\n").flatMap((block) => {
+    const raw = new RegExp(`(?:^|\\n)event: ${name}\\ndata: (.*)`).exec(block)?.[1]
+    return raw ? [JSON.parse(raw) as Record<string, unknown>] : []
   })
-  req.on("error", fail)
-  req.flushHeaders()
-  return { result, finish: () => req.end(payload) }
 }
+
+const closedWithin = (stream: { closed: Promise<boolean> }, ms: number) => Promise.race([stream.closed.then(() => true), new Promise<boolean>((resolve) => setTimeout(() => resolve(false), ms))])
 
 async function serve(root: string, write = true, warn?: (line: string) => void) {
   const stateDir = mkdtempSync(join(TMP, "openboard-state-"))
@@ -125,6 +126,53 @@ test("a non-loopback socket or a proxy client header is not local", () => {
   for (const name of ["x-forwarded-proto", "cf-connecting-ip", "true-client-ip", "fly-client-ip"]) assert.equal(isLocalRequest({ ...headers, [name]: "1" }, 4242, "127.0.0.1", "127.0.0.1"), false)
 })
 
+test("removing a remote host is a 403 on the next activity or instance request", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await serve(p.dir)
+  try {
+    const remote = { ...auth(web.token), host: "mac.tail.ts.net" }
+    assert.equal((await call(web.port, "/api/instance", remote)).status, 200)
+    writeFileSync(cfg, base + `\nremote:\n  hosts: []\n`)
+    const activity = await call(web.port, "/api/activity", remote)
+    const instance = await call(web.port, "/api/instance", remote)
+    assert.equal(activity.status, 403)
+    assert.equal(activity.body, "")
+    assert.equal(instance.status, 403)
+    assert.equal(instance.body, "")
+  } finally { await web.close() }
+})
+
+test("an invalid runner still revokes a removed host and its SSE stream", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await serve(p.dir)
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const remote = { ...auth(web.token), host: "mac.tail.ts.net" }
+    const stream = await openStream(web.port, remote)
+    streams.push(stream)
+    await untilIncludes(stream, "event: hello")
+    writeFileSync(cfg, base.replace("enabled: true", "enabled: \"no\"") + `\nremote:\n  hosts: []\n`)
+    assert.equal(await closedWithin(stream, 1500), true)
+    const activity = await call(web.port, "/api/activity", remote)
+    const instance = await call(web.port, "/api/instance", remote)
+    assert.equal(activity.status, 403)
+    assert.equal(activity.body, "")
+    assert.equal(instance.status, 403)
+    assert.equal((await call(web.port, "/api/activity", auth(web.token))).status, 200)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
+
 test("X-Forwarded-Host cannot bypass remote.hosts", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
@@ -139,6 +187,27 @@ test("X-Forwarded-Host cannot bypass remote.hosts", async () => {
     assert.equal(allowed.status, 200)
     assert.equal(instanceBody(allowed.body).capabilities.write, false)
   } finally { await web.close() }
+})
+
+test("removing a remote host closes SSE streams that used it", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await serve(p.dir)
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const remote = await openStream(web.port, { ...auth(web.token), host: "mac.tail.ts.net" })
+    const loop = await openStream(web.port, auth(web.token))
+    streams.push(remote, loop)
+    writeFileSync(cfg, base + `\nremote:\n  hosts: []\n`)
+    assert.equal(await closedWithin(remote, 1500), true)
+    assert.equal(await closedWithin(loop, 200), false)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
 })
 
 test("Via and Tailscale headers make a loopback Host remote", async () => {
@@ -191,6 +260,16 @@ test("a remote session log masks reasoning and output on a write-enabled server"
   } finally { await web.close() }
 })
 
+test("every X-Forwarded-Host and Forwarded authority is validated", () => {
+  const hosts = ["mac.tail.ts.net", "*.ts.net"]
+  const allow = (extra: Record<string, string | string[]>) => isAllowedRequest({ host: "127.0.0.1:4242", ...extra }, 4242, "127.0.0.1", hosts)
+  assert.equal(allow({ "x-forwarded-host": "mac.tail.ts.net, other.ts.net" }), true)
+  assert.equal(allow({ "x-forwarded-host": ["mac.tail.ts.net", "other.ts.net"] }), true)
+  assert.equal(allow({ forwarded: 'host="mac.tail.ts.net", host="other.ts.net"' }), true)
+  for (const value of ["mac.tail.ts.net, evil.example", "mac.tail.ts.net,", "mac.tail.ts.net, , other.ts.net", ["mac.tail.ts.net", ""]]) assert.equal(allow({ "x-forwarded-host": value as string }), false)
+  for (const value of ['host="mac.tail.ts.net";host="evil.example"', "host=", 'host=""', 'host="unclosed', "host=evil example", "host=mac.tail.ts.net:443", ["host=mac.tail.ts.net", 'host="evil.example"']]) assert.equal(allow({ forwarded: value as string }), false)
+})
+
 test("activity and session reloads revoke SSE clients under the new host policy", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
@@ -226,6 +305,47 @@ test("activity and session reloads revoke SSE clients under the new host policy"
   }
 })
 
+test("SSE write false stays on hello, reset, changed, and chat changed", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const original = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, original + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+  const web = await serve(p.dir)
+  const quiet = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0, write: false, version: VERSION, stateDir: web.stateDir, registryParent: shellLeaseRegistry() })
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const remote = await openStream(web.port, { ...auth(web.token), host: "remote.example" })
+    const local = await openStream(web.port, auth(web.token))
+    const readOnly = await openStream(quiet.port, auth(quiet.token))
+    streams.push(remote, local, readOnly)
+    await untilIncludes(remote, "event: hello"); await untilIncludes(local, "event: hello"); await untilIncludes(readOnly, "event: hello")
+    const keys = (stream: { text: () => string }, name: string) => Object.keys(eventData(stream.text(), name)[0]!).sort()
+    assert.deepEqual(keys(remote, "hello"), ["seq", "write"])
+    assert.equal(eventData(remote.text(), "hello")[0]!.write, false)
+    assert.deepEqual(keys(local, "hello"), ["seq", "write"])
+    assert.equal(eventData(local.text(), "hello")[0]!.write, false)
+    assert.equal(eventData(readOnly.text(), "hello")[0]!.write, false)
+    writeFileSync(cfg, original.replace("lease_minutes: 40", "lease_minutes: 41") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+    await untilIncludes(remote, "event: reset")
+    assert.deepEqual(keys(remote, "reset"), ["seq", "write"])
+    const board = Board.open(join(p.dir, ".board/log/events.ndjson"), loadConfig(join(p.dir, ".board")))
+    board.file({ kind: "task", title: "Remote note" }, "owner"); board.close()
+    await untilIncludes(remote, "event: changed")
+    const changed = eventData(remote.text(), "changed").find((row) => row.chat !== true)!
+    assert.deepEqual(Object.keys(changed).sort(), ["ids", "journal", "seq", "views", "write"])
+    mkdirSync(join(p.dir, ".board/chat"), { recursive: true })
+    writeFileSync(join(p.dir, ".board/chat/primary.ndjson"), "")
+    await untilIncludes(remote, '"chat":true')
+    const chat = eventData(remote.text(), "changed").find((row) => row.chat === true)!
+    assert.equal(chat.write, false)
+    assert.equal("project" in chat || "hash" in chat || "version" in chat, false)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close(); await quiet.close()
+  }
+})
+
 test("canonical ancestors must be trusted, unlinked, and private under sticky dirs", () => {
   const root = mkdtempSync(join(TMP, "openboard-root-"))
   const outside = mkdtempSync(join(TMP, "openboard-anc-"))
@@ -242,6 +362,65 @@ test("canonical ancestors must be trusted, unlinked, and private under sticky di
   chmodSync(inner, 0o700)
   assert.equal(loadInstanceIdentity(root, { stateDir: inner }).fingerprint.length, 64)
 })
+
+test("restoring an empty remote.hosts closes an SSE stream admitted on the edited config", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const web = await serve(p.dir)
+  const streams: Array<{ close: () => void }> = []
+  try {
+    writeFileSync(cfg, base + `\nremote:\n  hosts:\n    - "mybox.ts.net"\n`)
+    const stream = await openStream(web.port, { ...auth(web.token), host: "mybox.ts.net" })
+    streams.push(stream)
+    await untilIncludes(stream, "event: hello")
+    writeFileSync(cfg, base)
+    assert.equal(await closedWithin(stream, 1500), true)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
+
+test("loadConfig rejects an invalid remote block", () => {
+  const bad = [
+    "remote: nope\n",
+    "remote: []\n",
+    "remote:\n  hosts: []\n  extra: 1\n",
+    "remote:\n  hosts: \"*.ts.net\"\n",
+    "remote:\n  hosts:\n    - \"\"\n",
+    "remote:\n  hosts:\n    - \"*\"\n",
+    "remote:\n  hosts:\n    - \"*.net\"\n",
+    "remote:\n  hosts:\n    - \"http://x.ts.net\"\n",
+    "remote:\n  hosts:\n    - \"x.ts.net/path\"\n",
+    "remote:\n  hosts:\n    - \"x.ts.net:0\"\n",
+    "remote:\n  hosts:\n    - \"x.ts.net:99999\"\n",
+    "remote:\n  hosts:\n    - \"bad host\"\n",
+  ]
+  for (const yaml of bad) {
+    assert.throws(() => loadConfig(boardConfig(yaml)), Error, yaml)
+  }
+})
+
+const heif = Buffer.alloc(16)
+heif.write("ftyp", 4, "ascii")
+heif.write("heic", 8, "ascii")
+
+function hold(port: number, method: string, path: string, headers: Record<string, string>, body: string): { result: Promise<Res>; finish: () => void } {
+  let done!: (value: Res) => void
+  let fail!: (error: unknown) => void
+  const result = new Promise<Res>((resolve, reject) => { done = resolve; fail = reject })
+  const payload = Buffer.from(body)
+  const req = http.request({ hostname: "127.0.0.1", port, path, method, headers: { host: `127.0.0.1:${port}`, "content-length": String(payload.length), ...headers } }, (res) => {
+    const chunks: Buffer[] = []
+    res.on("data", (chunk) => chunks.push(chunk))
+    res.on("end", () => done({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") }))
+  })
+  req.on("error", fail)
+  req.flushHeaders()
+  return { result, finish: () => req.end(payload) }
+}
 
 test("an invalid remote config fails closed and a valid config restores writes", async () => {
   const p = tmpProject()
@@ -274,6 +453,37 @@ test("an invalid remote config fails closed and a valid config restores writes",
     for (const stream of streams) stream.close()
     await web.close()
   }
+})
+
+test("loopback read-only still builds a HEIF preview and remote hosts stay cache-only", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const blob = putBytes(board, heif)
+  const preview = `/api/attachment/${blob.sha256}/preview`
+  const quiet = await serve(p.dir, false)
+  try {
+    const local = await call(quiet.port, preview, auth(quiet.token))
+    assert.ok(local.status === 200 || local.status === 404)
+    assert.equal(existsSync(join(board, "cache", ".gitignore")), local.status === 200)
+  } finally { await quiet.close() }
+  writeFileSync(join(board, "config.yaml"), readFileSync(join(board, "config.yaml"), "utf8") + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  rmSync(join(board, "cache"), { recursive: true, force: true })
+  const web = await serve(p.dir, true)
+  try {
+    const remote = await call(web.port, preview, auth(web.token))
+    assert.equal(remote.status, 404)
+    assert.equal(existsSync(join(board, "cache", ".gitignore")), false)
+  } finally { await web.close() }
+})
+
+test("startWeb reports write false when remote hosts are configured", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+  const web = await serve(p.dir, true)
+  try { assert.equal(web.write, false) } finally { await web.close() }
 })
 
 test("an in-flight write is rejected once remote hosts are configured", async () => {

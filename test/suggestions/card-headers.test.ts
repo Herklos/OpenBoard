@@ -94,7 +94,8 @@ test("card headers group actions on the right with secondary and accent buttons"
     return await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
   }
   try {
-    for (const [theme, width] of [["dark", 1280], ["light", 390]] as const) {
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
         await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
         await show(page, `${base}&v=${theme}-${width}`, theme, `document.querySelector(".rules .card-actions") && document.querySelector(".context-form .card-actions")`)
         const rules = await page.read(inspect(".rules")) as Info
@@ -136,7 +137,38 @@ test("card headers group actions on the right with secondary and accent buttons"
           assert.ok(rules.buttons[1]!.right - rules.buttons[0]!.left > rulesWidth * 0.9, `rules halves span the row ${where}`)
         }
         assert.deepEqual(await axe(), [], `axe ${where}`)
+      }
     }
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("scan start network failure is announced", { skip: skip(findChrome(), process.env), timeout: 120_000 }, async () => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true })
+  const page = await openChrome(browser)
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
+    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, "dark", `document.querySelector(".rules button[aria-label='Generate more']")`)
+    await page.read(`(() => {
+      const orig = window.fetch
+      window.fetch = function(input, init) {
+        const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input)
+        const body = init && typeof init.body === "string" ? init.body : ""
+        if (url.includes("/api/action") && body.includes("scan.start")) return Promise.reject(new TypeError("network"))
+        return orig.call(this, input, init)
+      }
+    })()`)
+    await page.read(`document.querySelector(".rules button[aria-label='Generate more']").click()`)
+    const shown = await waitFor(async () => (await page.read(`document.querySelector(".rules .scan-status")?.innerText || ""`))?.toString().includes("Couldn't save. Try again") === true, { timeout: 10_000, interval: 50 })
+    assert.equal(shown, true, "status shows the save error")
+    const live = String(await page.read(`document.querySelector("[data-live='polite']")?.textContent || ""`) ?? "")
+    assert.equal(live, "Couldn't save. Try again")
   } finally {
     await page.close()
     await web.close()

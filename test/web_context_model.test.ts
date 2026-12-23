@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { contextFooter, contextProblemsOf, contextSaveFromDraft, countLabel, noteDateLabel, noteDeleteCopy, overLimitMessage, READ_ONLY_REASON, saveFieldsLabel, savedLabel } from "../src/web/app/context-model.ts"
 
-test("context copy and draft save cover empty, over-limit, read-only and field decisions", () => {
+test("context copy matches the empty, saved, over-limit and read-only states", () => {
   assert.equal(countLabel(0, 150), "0 / 150")
   assert.equal(countLabel(4126, 4000), "4,126 / 4,000")
   assert.equal(overLimitMessage(4126, 4000), "4,126 of 4,000 characters. Remove 126 to save.")
@@ -16,7 +16,9 @@ test("context copy and draft save cover empty, over-limit, read-only and field d
   assert.match(noteDeleteCopy({ title: "Release checklist", author: "releaser", date: "2026-12-05" }), /Release checklist/)
   assert.match(noteDeleteCopy({ title: "Release checklist", author: "releaser", date: "2026-12-05" }), /releaser, 5 Dec/)
   assert.equal(READ_ONLY_REASON, "Read-only link: this page was opened with --read-only.")
+})
 
+test("a draft save posts accepted and rejected decisions and the button counts the checks", () => {
   const checked = new Set(["pitch", "guidance"])
   assert.deepEqual(contextSaveFromDraft("dr-abc12345", 4, ["pitch", "focus", "guidance"], checked), {
     action: "context_save",

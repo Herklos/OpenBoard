@@ -63,8 +63,6 @@ test("home, needs and agents signals follow the views", async () => {
   const fromActivity = searchHits("handoff", [], [], data.eventHits.value, [], data.home.value.latestHandoff ? [data.home.value.latestHandoff] : [])
   assert.equal(fromActivity.hits.filter((hit) => hit.group === "events").length, 1)
   assert.equal(fromActivity.hits.find((hit) => hit.group === "events")?.record, "T-9")
-  const record = await data.loadRecord("T-9")
-  assert.equal(record?.title, "Ledger drawer title")
 
   snap = {
     ...snap,
@@ -102,6 +100,11 @@ test("postAction skips the snapshot refresh when asked to hold it", async () => 
   } finally {
     globalThis.fetch = previous
   }
+})
+
+test("loadRecord reads GET /api/record/:id", async () => {
+  const record = await data.loadRecord("T-9")
+  assert.equal(record?.title, "Ledger drawer title")
 })
 
 test("needs count skips a row that has a queued inbox action", async () => {

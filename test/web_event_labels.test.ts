@@ -4,7 +4,7 @@ import { activityLines, eventSentence, foldSentences } from "../src/web/event-la
 import { journalSentence, withJournalSentences } from "../src/web/feed.ts"
 import { metaLine, pillKind, placeColumn } from "../src/web/app/present.ts"
 
-test("event types, consecutive folds and quota suspensions become plain sentences", () => {
+test("event types and reasons become plain sentences", () => {
   assert.equal(eventSentence({ verb: "runner_tool" }), "Agent used a tool")
   assert.equal(eventSentence({ sentence: "Runner done · claim_none" }), "Session ended: nothing to claim")
   assert.equal(eventSentence({ verb: "runner_stopped", reason: "idle" }), "Session ended: went idle")
@@ -18,7 +18,9 @@ test("event types, consecutive folds and quota suspensions become plain sentence
   assert.equal(eventSentence({ verb: "custom_type" }), "Custom type")
   assert.equal(eventSentence({ sentence: "filed T-1" }), "filed T-1")
   assert.doesNotMatch(eventSentence({ verb: "runner_tool" }), /_/)
+})
 
+test("consecutive identical sentences fold and the home timeline hides tool rows", () => {
   const folded = foldSentences(["Agent used a tool", "Agent used a tool", "Agent used a tool", "Domain installed", "Domain installed"])
   assert.deepEqual(folded, [
     { text: "Agent used a tool", count: 3 },
@@ -46,7 +48,9 @@ test("event types, consecutive folds and quota suspensions become plain sentence
     { verb: "runner_tool" },
   ])
   assert.deepEqual(tools, ["Agent used a tool ×7"])
+})
 
+test("a quota suspension is a plain role and provider line", () => {
   const message = "ChatGPT usage limit reached. Check ChatGPT Settings -> Usage for details."
   const named = eventSentence({ verb: "runner_suspended", causeKind: "quota", role: "reviewer", provider: "openai", sentence: message })
   assert.equal(named, "Reviewer paused: openai quota")

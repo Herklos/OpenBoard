@@ -6,7 +6,7 @@ import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSy
 import { tmpdir } from "node:os"
 import { isAbsolute, join } from "node:path"
 import { bwrapArgs, credentialReadPaths, opencodeDirs, outsideProject, protectedPaths, readDenies, sandboxEnv, sandboxReadsCheck, sandboxStatus, sandboxUsable, seatbeltProfile, shellEffect, worktreeSandboxEnv, wrapShell, writesProtected, type Rule } from "../src/sandbox.ts"
-import { tmp } from "./helpers.ts"
+import { tmp, tmpBoard } from "./helpers.ts"
 
 const r = (resource: string, effect: Rule["effect"]): Rule => ({ action: "shell", resource, effect })
 const rules: Rule[] = [{ action: "*", resource: "*", effect: "allow" }, { action: "read", resource: "*.env", effect: "ask" }, r("*", "ask"), r("git status *", "allow"), r("git diff *", "allow"), r("git push *", "deny")]
@@ -116,21 +116,23 @@ test("the wrapper makes the protected paths read-only, drops the PID namespace a
   assert.ok(args.includes(join(dir, ".board")))
   assert.ok(args.includes("--unshare-pid"))
   assert.ok(!args.includes(join(dir, "absent")))
-  if (process.platform === "linux") {
-    const split = mkdtempSync(join(tmpdir(), "ob-split-"))
-    try {
-      const a = join(split, "prot-a")
-      const b = join(split, "prot b")
-      mkdirSync(a)
-      mkdirSync(b)
-      const guarded = [a, b]
-      const wrapped = wrapShell("printf 'split-ok\\n'", "/bin/sh", guarded, "linux")
-      const r = spawnSync("/bin/sh", ["-c", wrapped], { encoding: "utf8", env: { ...process.env, ...sandboxEnv(guarded, "linux") } })
-      assert.equal(r.status, 0, r.stderr)
-      assert.equal(r.stdout, "split-ok\n")
-    } finally {
-      rmSync(split, { recursive: true, force: true })
-    }
+})
+
+test("a wrapped linux command with several protected dirs runs and splits OB_SB_ARGS", () => {
+  if (process.platform !== "linux") return
+  const dir = mkdtempSync(join(tmpdir(), "ob-split-"))
+  try {
+    const a = join(dir, "prot-a")
+    const b = join(dir, "prot b")
+    mkdirSync(a)
+    mkdirSync(b)
+    const guarded = [a, b]
+    const wrapped = wrapShell("printf 'split-ok\\n'", "/bin/sh", guarded, "linux")
+    const r = spawnSync("/bin/sh", ["-c", wrapped], { encoding: "utf8", env: { ...process.env, ...sandboxEnv(guarded, "linux") } })
+    assert.equal(r.status, 0, r.stderr)
+    assert.equal(r.stdout, "split-ok\n")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })
 
@@ -151,13 +153,16 @@ test("sandboxUsable probes the wrapped invocation and stays false on win32", () 
   assert.equal(sandboxUsable(), true)
 })
 
-test("protected paths cover the board, opencode project files and opencode's own dirs", () => {
+test("opencode dirs ignore empty and relative XDG paths and use absolute overrides", () => {
   const home = tmp()
   const env = { HOME: home, XDG_CONFIG_HOME: "", XDG_DATA_HOME: "", XDG_STATE_HOME: "relative/dir" }
   const dirs = opencodeDirs(env)
   assert.deepEqual(dirs, [join(home, ".config/opencode"), join(home, ".local/share/opencode"), join(home, ".local/state/opencode")])
   assert.ok(dirs.every(isAbsolute))
   assert.equal(opencodeDirs({ ...env, XDG_CONFIG_HOME: join(home, "custom") })[0], join(home, "custom/opencode"))
+})
+
+test("protected paths cover the board, opencode project files and opencode's own dirs", () => {
   const dir = mkdtempSync(join(tmpdir(), "ob-"))
   const p = protectedPaths(dir, { HOME: dir })
   for (const want of [".board", ".opencode", "opencode.jsonc", ".config/opencode", ".local/share/opencode", ".local/state/opencode"]) assert.ok(p.some((x) => x === join(dir, want)), want)
@@ -174,6 +179,24 @@ test("file tools may not write protected paths, however the path is spelled", ()
   assert.equal(w("apply_patch", { patchText: "*** Begin Patch\n*** Update File: .board/config.yaml\n" }), true)
   assert.equal(w("write", { path: "src/a.ts", content: "mentions .board/ and .opencode/ in prose" }), false)
   assert.equal(w("read", { path: ".board/config.yaml" }), false)
+})
+
+test("note events are in the log, change no record and survive a replay", () => {
+  const t = tmpBoard()
+  const s = t.board.file({ kind: "spec_row", title: "x" }, "planner")
+  t.board.note("sandbox_disabled", { reason: "OPENBOARD_UNSAFE_NO_SANDBOX=1" })
+  t.board.close()
+  assert.equal(t.reopen().get(s.id).run.phase, "queued")
+})
+
+test("sweep returns the records whose lease ran out", () => {
+  let now = new Date("2026-12-09T10:00:00Z")
+  const t = tmpBoard(() => now)
+  const s = t.board.file({ kind: "spec_row", title: "x" }, "planner")
+  t.board.claim("planner", { session: "p", model: "openai/gpt-6.2-sol", agent: "planner" })
+  assert.deepEqual(t.board.sweep(), [])
+  now = new Date("2026-12-09T11:00:00Z")
+  assert.deepEqual(t.board.sweep(), [s.id])
 })
 
 test("the installed plugin file is inside the protected paths, for file tools and for the shell", async () => {
@@ -374,6 +397,12 @@ test("a runner file write outside the project is outside_project, and a write in
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+test("evaluate cannot set save: the hook type has no save field", () => {
+  type Eval = import("@opencode/plugin/effect/permission").PermissionEvaluation
+  const saveMissing: "save" extends keyof Eval ? true : false = false
+  assert.equal(saveMissing, false)
+})
+
 test("the builder template refuses opencode itself and still allows reading .opencode and running tests", async () => {
   const { parse } = await import("yaml")
   const md = readFileSync(new URL("../templates/opencode/agents/builder.md", import.meta.url), "utf8")
@@ -414,6 +443,9 @@ test("agent shells keep only allowlisted variables; env_allow adds names and pre
   const all = run(["*"])
   assert.match(all.stdout, /aws-secret2/)
   assert.doesNotMatch(all.stdout, /hunter2-secret/, "OPENCODE_* is removed even with *")
+})
+
+test("env_allow refuses names that are not variable names", () => {
   for (const bad of ["A B", "X'", "$(id)", "A|B", "A=1", "*X", ""]) assert.throws(() => wrapShell("true", "/bin/sh", [], "linux", [], { env_allow: [bad] }), bad)
 })
 

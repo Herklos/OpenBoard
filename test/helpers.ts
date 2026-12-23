@@ -400,7 +400,7 @@ export async function chromePageList(port: string): Promise<ChromeTarget[]> {
     try {
       const remaining = Math.max(1, deadline - Date.now())
       list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(remaining) })).json() as ChromeTarget[]
-    } catch { await new Promise((resolve) => setTimeout(resolve, 100)) }
+    } catch { /* retry until the deadline */ }
     if (list.some((item) => item.type === "page" && item.webSocketDebuggerUrl) || Date.now() >= deadline) return list
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
@@ -455,7 +455,7 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
         const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
         webSocketDebuggerUrl = body.webSocketDebuggerUrl
         targetId = body.id ?? ""
-      } catch { /* retry until the deadline */ }
+      } catch { await new Promise((resolve) => setTimeout(resolve, 100)) }
     }
   }
   if (!webSocketDebuggerUrl) {

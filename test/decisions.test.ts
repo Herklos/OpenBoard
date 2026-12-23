@@ -46,7 +46,7 @@ function gitRepo() {
   return t
 }
 
-test("decisions get a domain tag from the filing role, or from an owner domain, and list --tag filters them", () => {
+test("a decision filed by a role gets that role's domain as a tag", () => {
   const t = openBoard()
   const decision = t.board.file({ kind: "decision", title: "Retry once" }, "planner")
   const task = t.board.file({ kind: "task", title: "Not a decision", cites: [] }, "owner")
@@ -56,6 +56,13 @@ test("decisions get a domain tag from the filing role, or from an owner domain, 
   const record = viewsFromBoard(t.board, { now: NOW(), view: "record", id: decision.id }).record as { tags: string[]; domainTag: string | null }
   assert.deepEqual(record.tags, ["engineering"])
   assert.equal(record.domainTag, "engineering")
+  const rows = viewsFromBoard(t.board, { now: NOW(), view: "records", kind: "decision" }).records as { items: { id: string; tags?: string[]; domainTag?: string | null }[] }
+  assert.equal(rows.items[0]!.domainTag, "engineering")
+  assert.deepEqual(rows.items[0]!.tags, ["engineering"])
+})
+
+test("the owner gets a domain tag only when a domain is given", () => {
+  const t = openBoard()
   const plain = t.board.file({ kind: "decision", title: "No domain" }, "owner")
   const tagged = t.board.file({ kind: "decision", title: "Product call", domain: "engineering" }, "owner")
   assert.deepEqual(plain.tags, [])
@@ -65,11 +72,23 @@ test("decisions get a domain tag from the filing role, or from an owner domain, 
     action: "file", args: { kind: "decision", title: "From the web", domain: "engineering" },
   }
   applyItem(t.board, item)
-  assert.deepEqual(t.board.records().find((row) => row.title === "From the web")!.tags, ["engineering"])
-  assert.equal(viewsFromBoard(t.board, { now: NOW(), view: "record", id: plain.id }).record.domainTag, null)
+  const web = t.board.records().find((record) => record.title === "From the web")!
+  assert.deepEqual(web.tags, ["engineering"])
+})
 
+test("an older decision without a domain tag stays valid", () => {
+  const t = openBoard()
+  const decision = t.board.file({ kind: "decision", title: "Already filed" }, "owner")
+  assert.deepEqual(decision.tags, [])
+  assert.equal(t.board.get(decision.id).kind, "decision")
+  const record = viewsFromBoard(t.board, { now: NOW(), view: "record", id: decision.id }).record as { domainTag: string | null }
+  assert.equal(record.domainTag, null)
+})
+
+test("openboard list --tag filters decisions", () => {
   const project = tmpProject()
-  assert.equal(project.cli(["init"]).code, 0)
+  const init = project.cli(["init"])
+  assert.equal(init.code, 0, init.out)
   const boardDir = join(project.dir, ".board")
   cpSync(new URL("../templates/domains/engineering/workflows", import.meta.url).pathname, join(boardDir, "workflows"), { recursive: true })
   cpSync(new URL("../templates/domains/engineering/domain.yaml", import.meta.url).pathname, join(boardDir, "domains", "engineering.yaml"))
@@ -83,7 +102,7 @@ test("decisions get a domain tag from the filing role, or from an owner domain, 
   assert.doesNotMatch(listed.out, /Leave it/)
 })
 
-test("approval writes a stable decision file and commits only that file; a later approval keeps the name", () => {
+test("approval writes a stable decision file and commits only that file", () => {
   const t = gitRepo()
   writeFileSync(join(t.dir, "other.txt"), "staged\n")
   git(t.dir, ["add", "other.txt"])
@@ -113,7 +132,29 @@ test("approval writes a stable decision file and commits only that file; a later
   assert.equal(recorded[0]!.data.path, `decisions/${decision.id}-retry-once.md`)
   assert.equal(recorded[0]!.data.commit, git(t.dir, ["rev-parse", "HEAD"]))
   assert.match(git(t.dir, ["log", "-1", "--pretty=%s"]), new RegExp(`^Record decision ${decision.id}: Retry once$`))
+})
 
+test("an approved decision renders each acceptance state and checks items with none", () => {
+  const t = gitRepo()
+  const decision = approveDecision(t.board, "Ship the list", {
+    acceptance: [
+      { id: "a", text: "Named pass", state: "pass" },
+      { id: "b", text: "Still open", state: "todo" },
+      { id: "c", text: "No state yet" },
+      { id: "d", text: "Does not apply", state: "na" },
+    ],
+  })
+  const body = readFileSync(join(t.dir, "decisions", `${decision.id}-ship-the-list.md`), "utf8")
+  assert.match(body, /- \[pass\] a: Named pass/)
+  assert.match(body, /- \[todo\] b: Still open/)
+  assert.match(body, /- \[x\] c: No state yet/)
+  assert.match(body, /- \[na\] d: Does not apply/)
+})
+
+test("a later approval keeps the file name and refreshes the body", () => {
+  const t = gitRepo()
+  const decision = approveDecision(t.board, "Retry once")
+  const path = join(t.dir, "decisions", `${decision.id}-retry-once.md`)
   const before = git(t.dir, ["rev-parse", "HEAD"])
   const live = t.board.get(decision.id)
   live.title = "Renamed after approval"
@@ -127,25 +168,13 @@ test("approval writes a stable decision file and commits only that file; a later
   assert.notEqual(git(t.dir, ["rev-parse", "HEAD"]), before)
 })
 
-test("commit mode writes the file with or without git, and decisions.commit false skips the commit", () => {
-  const bare = openBoard()
-  const decision = approveDecision(bare.board, "Retry once")
-  const path = join(bare.dir, "decisions", `${decision.id}-retry-once.md`)
+test("outside a git work tree the file is written and nothing is committed", () => {
+  const t = openBoard()
+  const decision = approveDecision(t.board, "Retry once")
+  const path = join(t.dir, "decisions", `${decision.id}-retry-once.md`)
   assert.equal(readFileSync(path, "utf8").includes(decision.id), true)
-  assert.equal(bare.board.events.some((event) => event.type === "decision_recorded" && event.data.commit), false)
-  assert.equal(bare.board.get(decision.id).status, "approved")
-
-  const t = gitRepo()
-  t.board.close()
-  writeFileSync(join(t.dir, "b", "config.yaml"), readFileSync(join(t.dir, "b", "config.yaml"), "utf8") + "\ndecisions:\n  commit: false\n")
-  t.board = Board.open(t.logPath, loadConfig(join(t.dir, "b")), NOW)
-  const head = git(t.dir, ["rev-parse", "HEAD"])
-  const off = approveDecision(t.board, "Retry once")
-  assert.equal(readFileSync(join(t.dir, "decisions", `${off.id}-retry-once.md`), "utf8").includes("Retry once"), true)
-  assert.equal(git(t.dir, ["rev-parse", "HEAD"]), head)
-  const recorded = t.board.events.find((event) => event.type === "decision_recorded")
-  assert.equal(recorded?.data.commit, undefined)
-  assert.equal(t.board.events.some((event) => event.type === "decision_file_failed"), false)
+  assert.equal(t.board.events.some((event) => event.type === "decision_recorded" && event.data.commit), false)
+  assert.equal(t.board.get(decision.id).status, "approved")
 })
 
 test("a commit failure is journaled and the approval stands", () => {
@@ -159,4 +188,18 @@ test("a commit failure is journaled and the approval stands", () => {
   assert.equal(failed[0]!.data.id, decision.id)
   assert.equal(typeof failed[0]!.data.reason, "string")
   assert.equal(git(t.dir, ["log", "-1", "--pretty=%s"]), "init")
+})
+
+test("decisions.commit false writes the file and does not commit", () => {
+  const t = gitRepo()
+  t.board.close()
+  writeFileSync(join(t.dir, "b", "config.yaml"), readFileSync(join(t.dir, "b", "config.yaml"), "utf8") + "\ndecisions:\n  commit: false\n")
+  t.board = Board.open(t.logPath, loadConfig(join(t.dir, "b")), NOW)
+  const head = git(t.dir, ["rev-parse", "HEAD"])
+  const decision = approveDecision(t.board, "Retry once")
+  assert.equal(readFileSync(join(t.dir, "decisions", `${decision.id}-retry-once.md`), "utf8").includes("Retry once"), true)
+  assert.equal(git(t.dir, ["rev-parse", "HEAD"]), head)
+  const recorded = t.board.events.find((event) => event.type === "decision_recorded")
+  assert.equal(recorded?.data.commit, undefined)
+  assert.equal(t.board.events.some((event) => event.type === "decision_file_failed"), false)
 })

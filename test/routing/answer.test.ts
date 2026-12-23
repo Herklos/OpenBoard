@@ -10,11 +10,13 @@ import { loadConfig } from "../../src/config.ts"
 import { viewsFromBoard } from "../../src/views.ts"
 import { runnerNextSessions } from "../../src/runner.ts"
 import { actionFrom } from "../../src/actions.ts"
-import { deposit, drainInbox } from "../../src/inbox.ts"
+import { deposit, drainInbox, parseItem } from "../../src/inbox.ts"
 import { processStart } from "../../src/lock.ts"
 import { TOOLS, runTool } from "../../src/tools.ts"
 import { ChatStore } from "../../src/chat.ts"
 import { waitingReason } from "../../src/observe/wait.ts"
+import { openQuestionWarnings } from "../../src/routing/cli.ts"
+import { applyRoutingAction } from "../../src/routing/inbox.ts"
 
 function asOwner(dir: string) {
   writeFileSync(join(dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
@@ -228,6 +230,30 @@ test("legacy unblock closes every open question; a closed or unknown ref is refu
   again.close()
 })
 
+test("multiline question and answer stay separated in owner notes", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "First line\nSecond line?")
+  b.release(A.session, task.id)
+  const yaml = "a: 1\n  b: 2"
+  const open = viewsFromBoard(b, { now: new Date(), view: "record", id: task.id }).record as { questions: { ref: number }[] }
+  b.answer(task.id, yaml, { ref: open.questions[0]!.ref, answeredBy: "owner" })
+  const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")
+  assert.equal(note?.note, `[owner answer] ${yaml}\n[question] "First line Second line?"`)
+  assert.ok(note?.note.includes(yaml))
+  const who = { ...A, session: "s-b2" }
+  const claimed = callTool(b, "board_claim", who, { role: "builder", prefer: task.id })
+  assert.equal(claimed.ok, true)
+  const claimedNote = (claimed.body.owner_notes as { note: string }[]).find((item) => item.note.includes("a: 1"))
+  assert.ok(claimedNote?.note.includes(yaml))
+  const got = callTool(b, "board_get", who, { id: task.id })
+  assert.equal(got.ok, true)
+  const gotNote = (got.body.owner_notes as { note: string }[]).find((item) => item.note.includes("a: 1"))
+  assert.ok(gotNote?.note.includes(yaml))
+  b.close()
+})
 
 test("raw answer length is checked before trim, and a held card with an open question waits on it", () => {
   const padded = `${" ".repeat(500)}x`
@@ -249,6 +275,32 @@ test("raw answer length is checked before trim, and a held card with an open que
   const chat = new ChatStore(join(t.dir, "b"))
   assert.equal(codeOf(() => chat.propose(b, { action: "answer", fields: { id: task.id, text: "no" }, title: "Answer", steps: ["Answer it"] }, new Date())), "invalid")
   b.close()
+})
+
+test("open-question warnings skip finished records and a non-positive ref is refused", () => {
+  const events = ["T-open", "T-done", "T-cancel", "T-phase", "T-cphase"].map((id, i) => (
+    { seq: i + 1, type: "block", data: { id, kind: "question", cause: "Which?" } }
+  ))
+  const lines = openQuestionWarnings({
+    events,
+    records: () => [
+      { id: "T-open", status: "open" },
+      { id: "T-done", status: "done" },
+      { id: "T-cancel", status: "cancelled" },
+      { id: "T-phase", status: "open", run: { phase: "done" } },
+      { id: "T-cphase", status: "open", run: { phase: "cancelled" } },
+    ],
+  })
+  assert.equal(lines.length, 1)
+  assert.match(lines[0]!, /^T-open has 1 open question\./)
+
+  const t = tmpBoard()
+  const bad = (ref: unknown) => codeOf(() => applyRoutingAction(t.board, "answer", { id: "T-1", text: "x", ref }))
+  assert.equal(bad(0), "schema_invalid")
+  assert.equal(bad(1.5), "schema_invalid")
+  assert.equal(bad(-2), "schema_invalid")
+  assert.equal(bad("1"), "schema_invalid")
+  t.board.close()
 })
 
 test("POST /api/action answer queues a ref-scoped answer and inbox drain applies it", async () => {
@@ -318,6 +370,99 @@ test("owner note keeps the answer verbatim when the question contains the old de
   b.answer(task.id, answer, { answeredBy: "owner" })
   const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")?.note ?? ""
   assert.equal(note, `[owner answer] ${answer}\n[question] ${JSON.stringify(question)}`)
+  b.close()
+})
+
+test("owner notes keep all six answers given after the last claim", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  for (let i = 0; i < 6; i++) b.block(A.session, task.id, "question", `Q${i}?`)
+  b.release(A.session, task.id)
+  const refs = (viewsFromBoard(b, { now: new Date(), view: "record", id: task.id }).record as { questions: { ref: number }[] }).questions.map((item) => item.ref)
+  refs.forEach((ref, i) => b.answer(task.id, `A${i}`, { ref, answeredBy: "owner" }))
+  const got = callTool(b, "board_get", A, { id: task.id })
+  assert.equal(got.ok, true)
+  const answers = (got.body.owner_notes as { decision: string; note: string }[]).filter((item) => item.decision === "answer")
+  assert.equal(answers.length, 6)
+  answers.forEach((item, i) => assert.match(item.note, new RegExp(`^\\[owner answer\\] A${i}\\n`)))
+  const claimed = callTool(b, "board_claim", { ...A, session: "s-after" }, { role: "builder", prefer: task.id })
+  assert.equal(claimed.ok, true)
+  const onClaim = (claimed.body.owner_notes as { decision: string; note: string }[]).filter((item) => item.decision === "answer")
+  assert.equal(onClaim.length, 6)
+  onClaim.forEach((item, i) => assert.match(item.note, new RegExp(`^\\[owner answer\\] A${i}\\n`)))
+  assert.equal(b.ownerNotes(task.id).filter((item) => item.decision === "answer").length, 6)
+  b.close()
+})
+
+test("awaiting-approval Needs me row reports a question wait", () => {
+  const t = tmpBoard()
+  asOwner(t.dir)
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "Ship it?")
+  b.requestApproval(A.session, task.id, "Need a decision")
+  const row = (viewsFromBoard(b, { now: new Date(), view: "needs" }).needs as { items: { id: string; waitingReason?: { kind?: string; code?: string; text?: string } }[] }).items.find((item) => item.id === task.id)
+  assert.equal(row?.waitingReason?.kind, "question")
+  assert.equal(row?.waitingReason?.code, "question")
+  assert.equal(row?.waitingReason?.text, "Waiting for an answer.")
+  b.close()
+})
+
+test("answer --wait 0 exits 2 when reader.json next is long past", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  mkdirSync(join(boardDir, "state"), { recursive: true })
+  const next = new Date(Date.now() - 120_000).toISOString()
+  writeFileSync(join(boardDir, "state/reader.json"), JSON.stringify({ seconds: 5, next, holder: { pid: 2147483646, start: "0" } }) + "\n")
+  const ans = p.cli(["answer", "T-1", "no", "--wait", "0"])
+  assert.equal(ans.code, 2, ans.out)
+  assert.match(ans.out, /queued in \.board\/inbox\//)
+})
+
+test("answer --wait 0 exits 0 when reader.json next is still ahead and the holder pid is dead", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  mkdirSync(join(boardDir, "state"), { recursive: true })
+  const next = new Date(Date.now() + 60_000).toISOString()
+  writeFileSync(join(boardDir, "state/reader.json"), JSON.stringify({ seconds: 5, next, holder: { pid: 2147483646, start: "0" } }) + "\n")
+  const ans = p.cli(["answer", "T-1", "yes", "--wait", "0"])
+  assert.equal(ans.code, 2, ans.out)
+  assert.match(ans.out, /queued in \.board\/inbox\//)
+  assert.equal(readdirSync(join(boardDir, "inbox")).filter((name) => name.endsWith(".json")).length, 1)
+})
+
+test("Unicode line and paragraph separators in an answer stay as submitted", () => {
+  const t = tmpBoard()
+  asOwner(t.dir)
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "Layout?")
+  b.release(A.session, task.id)
+  const submitted = "one\u2028two\u2029three"
+  b.answer(task.id, submitted, { answeredBy: "owner" })
+  const note = b.ownerNotes(task.id).find((item) => item.decision === "answer")?.note ?? ""
+  assert.equal(note, `[owner answer] ${submitted}\n[question] "Layout?"`)
+  b.close()
+})
+
+test("an expired lease still reports a question wait on a new Needs me row", () => {
+  const t = tmpBoard()
+  asOwner(t.dir)
+  const { task } = approvedSpecAndTask(t)
+  const b = t.board
+  b.claim("builder", A, task.id)
+  b.block(A.session, task.id, "question", "Ship it?")
+  const expires = Date.parse(b.get(task.id).run.lease?.expiresAt ?? "")
+  const row = (viewsFromBoard(b, { now: new Date(expires + 1), view: "needs" }).needs as { items: { id: string; waitingReason?: { kind?: string; code?: string; text?: string } }[] }).items.find((item) => item.id === task.id)
+  assert.equal(row?.waitingReason?.kind, "question")
+  assert.equal(row?.waitingReason?.code, "question")
+  assert.equal(row?.waitingReason?.text, "Waiting for an answer.")
   b.close()
 })
 
@@ -410,4 +555,21 @@ test("an open question on a live lease is a question wait in the record and Need
     busy: true, leaseActive: true, triggered: false, id: "T-none", events: b.events,
   }), undefined)
   b.close()
+})
+
+test("an answer inbox item with a proposal id is schema_invalid", () => {
+  const raw = JSON.stringify({
+    version: 1, id: "0123456789abcdef", created_at: "2026-01-01T00:00:00.000Z", by: { user: "owner" },
+    action: "answer", args: { id: "T-1", text: "yes" }, via: "web", proposalId: "0123456789abcdef",
+  })
+  assert.throws(() => parseItem(raw, raw.length), (error: unknown) => {
+    assert.equal((error as { code?: string }).code, "schema_invalid")
+    return true
+  })
+})
+
+test("builder skill instructs block with topic, handoff, and release for questions", () => {
+  const skill = readFileSync(join(process.cwd(), "templates/domains/engineering/skills/build/SKILL.md"), "utf8")
+  assert.match(skill, /topic/)
+  assert.match(skill, /board_hold/)
 })

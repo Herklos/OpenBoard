@@ -59,14 +59,16 @@ test("the card drawer on Expo has focus wrap, restore, inert background, and no 
       return document.activeElement === list[0]
     })()`)
     assert.equal(wrapped, true)
-    for (const [theme, width] of [["dark", 1280], ["light", 390]] as const) {
-      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
-      await page.read(stylesReadySource)
-      assert.equal(await page.until(themeReadySource(theme)), true)
-      const target = `document.querySelector("[data-testid='card-detail']") || document.querySelector("[role='dialog']")`
-      const axe = await page.read(`axe.run(${target}, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.impact + " " + item.id))`) as string[]
-      assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
+    for (const width of [1280, 390] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        await page.read(stylesReadySource)
+        assert.equal(await page.until(themeReadySource(theme)), true)
+        const target = `document.querySelector("[data-testid='card-detail']") || document.querySelector("[role='dialog']")`
+        const axe = await page.read(`axe.run(${target}, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.impact + " " + item.id))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
+      }
     }
     await page.read(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`)
     assert.equal(await page.until(`!document.querySelector("[data-testid='card-detail']")`), true)
@@ -76,6 +78,38 @@ test("the card drawer on Expo has focus wrap, restore, inert background, and no 
     }))()`) as { inert: boolean; focus: boolean }
     assert.equal(after.inert, false)
     assert.equal(after.focus, true)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("orchestrator opener works and whole-document axe is clean at 1280 and 390", { skip: findChrome() ? false : "no Chrome" }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const page = await openChrome(browser, "uxf-orch")
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='app-shell']"))`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-slot='orchestrator'] button, .ask-bar, [aria-label='Ask the orchestrator']"))`), true)
+    await page.read(`document.querySelector("[data-slot='orchestrator'] button, .ask-bar, [aria-label='Ask the orchestrator']")?.click(); true`)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='orchestrator'], [data-orchestrator]"))`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='app-shell']")?.hasAttribute("inert"))`), true)
+    await page.read(axeSource)
+    await page.read(stylesReadySource)
+    for (const width of [1280, 390] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        await page.read(stylesReadySource)
+        assert.equal(await page.until(themeReadySource(theme)), true)
+        const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.impact + " " + item.id))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width} ${axe?.join("; ")}`)
+      }
+    }
   } finally {
     await page.close()
     await web.close()

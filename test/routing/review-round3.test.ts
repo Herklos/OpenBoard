@@ -11,6 +11,7 @@ import { loadConfig } from "../../src/config.ts"
 import { applyRoutingAction } from "../../src/routing/inbox.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
+import { viewsFromBoard } from "../../src/views.ts"
 import { runTool, TOOLS } from "../../src/tools.ts"
 import { Board } from "../../src/store.ts"
 import { startWeb } from "../../src/web/server.ts"
@@ -102,6 +103,37 @@ test("owner notes, claim, and board_get omit a superseded planner answer", () =>
   t.board.close()
 })
 
+test("needs me lists every escalated question on a card", () => {
+  const t = tmpBoard()
+  const boardDir = join(t.dir, "b")
+  routing(boardDir)
+  const id = readyTask(t, "Two")
+  t.board.claim("builder", A, id)
+  t.board.block(A.session, id, "question", "Retry budget?", "technical")
+  t.board.block(A.session, id, "question", "Diff library?", "technical")
+  const threads = foldQuestions(t.board.events, id)
+  t.board.release(A.session, id)
+  t.board.escalate(id, threads[0]!.ref, "First needs you.", "timeout")
+  t.board.escalate(id, threads[1]!.ref, "Second needs you.", "planner_failed")
+  const view = viewsFromBoard(t.board, { now: new Date(), boardDir })
+  const item = (view.needs as { items: { id: string; question?: { ref: number }; questions?: { ref: number; route?: string; why?: string }[]; blockers?: { kind: string; ref?: number; route?: string; why?: string }[] }[] }).items.find((row) => row.id === id)
+  assert.ok(item?.question)
+  assert.equal(item?.questions?.length, 2)
+  for (const row of item?.questions ?? []) {
+    assert.equal(typeof row.ref, "number")
+    assert.match(row.route ?? "", /planner passed it on/)
+    assert.match(row.why ?? "", /needs you/)
+  }
+  const blockers = (item?.blockers ?? []).filter((row) => row.kind === "question")
+  assert.equal(blockers.length, 2)
+  for (const row of blockers) {
+    assert.equal(typeof row.ref, "number")
+    assert.match(row.route ?? "", /planner passed it on/)
+    assert.match(row.why ?? "", /needs you/)
+  }
+  t.board.close()
+})
+
 test("overrule rejects conflicting seq and id or ref", () => {
   const { t, boardDir, id, ref, seq } = parked(false)
   const other = readyTask(t, "Other")
@@ -164,4 +196,17 @@ test("web baseVersion for overrule follows the card resolved from seq", async ()
     const queued = await post({ action: "overrule", seq, id: task.id, ref, text: "Use the other parser.", baseVersion: versionA })
     assert.equal(queued.status, 202, queued.body)
   } finally { await web.close() }
+})
+
+test("openboard settled outside a project fails with no_project and does not create an inbox", () => {
+  const p = tmpProject()
+  const settled = p.cli(["settled"])
+  const fine = p.cli(["settled", "fine", "1"])
+  assert.notEqual(settled.code, 0)
+  assert.match(settled.out, /no_project/)
+  assert.notEqual(fine.code, 0)
+  assert.match(fine.out, /no_project/)
+  assert.equal(existsSync(join(p.dir, ".board/inbox")), false)
+  const help = p.cli(["--help"])
+  assert.match(help.out, /openboard settled/)
 })

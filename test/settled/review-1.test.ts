@@ -1,16 +1,16 @@
 import assert from "node:assert/strict"
-import { writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import test from "node:test"
 import { A, approvedSpecAndTask, readyTask, tmpBoard } from "../helpers.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
 import { escalateFailedQuestions, syncRoutingQuestions } from "../../src/routing/runner.ts"
-import { settledView } from "../../src/routing/settled.ts"
+import { inSettledWeek, settledView } from "../../src/routing/settled.ts"
 import { needsQuestionState } from "../../src/routing/views.ts"
 import { viewsFromBoard } from "../../src/views.ts"
 import { needSection } from "../../src/web/app/model.ts"
-import { bulkApprovable, fineErrorFor, inboxDisposition, overruleNotice, postDisposition, questionReplacesCard, settledRowKey, stepWatches } from "../../src/web/app/settled/copy.ts"
+import { activeFilter, bulkApprovable, fineErrorFor, inboxDisposition, overruleImpact, overruleNotice, postDisposition, questionFormKey, questionReplacesCard, settledFilterOptions, settledRowKey, showsSettled, stepWatches } from "../../src/web/app/settled/copy.ts"
 const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
 
 function routing(dir: string, questions: "owner" | "planner_first") {
@@ -74,6 +74,14 @@ test("a watch above the row reports applied after the row is gone, and a vanishe
   assert.equal(inboxDisposition(undefined, false, true), "cancelled")
   assert.equal(fineErrorFor("4:2", "4:2", "Couldn't save. Try again."), "Couldn't save. Try again.")
   assert.equal(fineErrorFor("4:9", "4:2", "Couldn't save. Try again."), "")
+})
+
+test("question form key changes when the snapshot replaces the question", () => {
+  assert.notEqual(questionFormKey("T-1", 4), questionFormKey("T-1", 9))
+  assert.equal(questionFormKey("T-1", undefined), "T-1:")
+  const needs = readFileSync(new URL("../../src/web/app/needs.tsx", import.meta.url), "utf8")
+  assert.match(needs, /el\(QuestionForm, \{ key: questionFormKey\(item\), item \}\)/)
+  assert.notEqual(questionFormKey({ id: "T-1", question: { ref: 4 } }), questionFormKey({ id: "T-1", question: { ref: 9 } }))
 })
 
 test("legacy settled rows with one seq keep separate ref identities", () => {
@@ -164,6 +172,49 @@ test("a question on an approval card stays on that card", () => {
   assert.equal(row!.seen != null || row!.requeueable === true || row!.gate === true, true)
   assert.ok(needSection(row!))
   t.board.close()
+})
+
+test("the seven-day trust cohort uses the snapshot clock", () => {
+  const now = new Date("2026-06-15T00:00:00.000Z")
+  assert.equal(inSettledWeek("2026-06-08T00:00:00.000Z", now), true)
+  assert.equal(inSettledWeek("2026-06-07T23:59:59.999Z", now), false)
+  const dir = tmpBoard().dir
+  const id = "T-1"
+  const events = [1, 2].map((seq) => ({
+    seq, type: "unblock", ts: seq === 1 ? "2026-06-01T00:00:00.000Z" : "2026-06-14T00:00:00.000Z",
+    data: { id, ref: seq, note: "yes", answeredBy: "planner", routed: "planner" },
+  }))
+  const view = settledView({ events, records: [{ id, title: id, run: { phase: "queued" } }] }, dir, now)
+  assert.equal(view.stats.settled, 2)
+  assert.equal(view.week.settled, 1)
+  assert.equal(view.week.overruled, 0)
+  const overruled = settledView({
+    events: [
+      ...events,
+      { seq: 3, type: "unblock", ts: "2026-06-14T01:00:00.000Z", data: { id, ref: 2, note: "no", answeredBy: "owner", supersedes: 2 } },
+    ],
+    records: [{ id, title: id, status: "done", run: { phase: "done" } }],
+  }, dir, now)
+  assert.equal(overruled.week.settled, 1)
+  assert.equal(overruled.week.overruled, 1)
+  assert.equal(overruled.rows.find((row) => row.ref === 1)?.cardPhase, "done")
+  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "done" }), /is done/)
+  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "done" }), /Cannot show whether/)
+  assert.match(overruleImpact({ id, canSendBack: false, cardPhase: "queued" }), /Cannot show whether/)
+  assert.match(overruleImpact({ id, canSendBack: true, cardPhase: "held" }), /Ready/)
+})
+
+test("settled filter options keep All exclusive of the settled count", () => {
+  const options = settledFilterOptions([{ id: "question", label: "Questions", count: 2 }], 4)
+  assert.deepEqual(options.map((row) => row.id), ["all", "question", "settled"])
+  assert.equal(options[0]?.count, 2)
+  assert.equal(options[2]?.count, 4)
+  assert.equal(activeFilter("nope", options), "all")
+  assert.equal(activeFilter("settled", options), "settled")
+  assert.equal(showsSettled("all"), true)
+  assert.equal(showsSettled("question"), false)
+  assert.equal(showsSettled("settled"), true)
+  assert.equal(settledFilterOptions([{ id: "question", label: "Questions", count: 1 }], 0).some((row) => row.id === "all"), false)
 })
 
 test("checked send-back returns the card to Ready", () => {

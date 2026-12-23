@@ -17,13 +17,24 @@ test("a task cannot be claimed until its cited spec rows are approved", () => {
   assert.deepEqual(t.board.claim("builder", A), { none: true })
 })
 
-test("roles may only file their kinds; owner files any and cannot claim", () => {
+test("spec_row flow: draft, independent critique, human gate; only decide() approves", () => {
+  const t = tmpBoard()
+  const { s, task } = approvedSpecAndTask(t)
+  assert.equal(t.board.get(s.id).status, "approved")
+  assert.equal(t.board.get(task.id).run.phase, "queued")
+})
+
+test("a role may only file the kinds it writes", () => {
   const t = tmpBoard()
   assert.equal(code(() => t.board.file({ kind: "task", title: "x" }, "reviewer")), "role_cannot_write")
   assert.equal(t.board.file({ kind: "task", title: "planned" }, "planner").kind, "task")
   try { t.board.file({ kind: "spec_row", title: "x" }, "builder") } catch (e) {
     assert.match((e as BoardError).next ?? "", /\/file in the owner agent/)
   }
+})
+
+test("the owner files any kind and cannot claim; an unknown role stays unknown", () => {
+  const t = tmpBoard()
   for (const kind of ["spec_row", "task", "risk"] as const) {
     const r = t.board.file({ kind, title: kind }, "owner")
     assert.equal(r.run.phase, "queued")
@@ -124,6 +135,19 @@ test("request_approval drops the lease; approve lets a worker claim again; rejec
   assert.ok("record" in t.board.claim("builder", { ...A, session: "y" }))
 })
 
+test("depends_on blocks a claim until the dependency is done", () => {
+  const t = tmpBoard()
+  const { s, task } = approvedSpecAndTask(t)
+  const later = t.board.file({ kind: "task", title: "later", cites: [s.id], dependsOn: [task.id] }, "builder")
+  t.board.claim("builder", A)
+  t.board.submit(A.session, task.id, { evidence: PASS })
+  t.board.claim("reviewer", B)
+  assert.deepEqual(t.board.claim("builder", { ...A, session: "s2" }), { none: true }) // dependency not done yet
+  t.board.verify(B.session, task.id, { verdict: "accept" })
+  const next = t.board.claim("builder", { ...A, session: "s2" })
+  assert.ok("record" in next && next.record.id === later.id)
+})
+
 test("a task is claimable only when every depends_on target is approved or done", () => {
   const t = tmpBoard()
   const { s, task } = approvedSpecAndTask(t)
@@ -132,16 +156,16 @@ test("a task is claimable only when every depends_on target is approved or done"
   assert.equal(t.board.eligible("builder", { readonly: true }).some((r) => r.id === waiting.id), false)
   t.board.claim("builder", A)
   t.board.submit(A.session, task.id, { evidence: PASS })
-  t.board.claim("reviewer", B)
-  assert.deepEqual(t.board.claim("builder", { ...A, session: "s2" }), { none: true })
   const free = t.board.file({ kind: "task", title: "no link", cites: [s.id] }, "builder")
   const later = t.board.claim("builder", { ...A, session: "s-later" })
   assert.ok("record" in later && later.record.id === free.id)
+  t.board.claim("reviewer", B)
   t.board.verify(B.session, task.id, { verdict: "accept" })
   assert.equal(t.board.get(task.id).status, "done")
   const next = t.board.claim("builder", { ...A, session: "s-waiting" })
   assert.ok("record" in next && next.record.id === waiting.id)
 })
+
 test("replaying the log rebuilds the same state, and workflow edits do not touch pinned records", () => {
   const t = tmpBoard()
   const { task } = approvedSpecAndTask(t)

@@ -47,10 +47,9 @@ test("runnerStall reports a suspended role, the daily cap, and a stop file", () 
   assert.equal(stall.dailyLimit.resetsAt, "2026-12-10T00:00:00.000Z")
   assert.match(stall.summary, /builder/)
   t.board.runner.days["2026-12-09"] = t.board.config.runner.max_sessions_per_day
-  const capped = runnerStall(t.board, { now, stopFile: true })
+  const capped = runnerStall(t.board, { now })
   assert.equal(capped.dailyLimit.used, t.board.config.runner.max_sessions_per_day)
   assert.equal(capped.stalled, true)
-  assert.deepEqual(capped.blockers.map((row) => row.reason), ["daily_limit", "suspended", "paused"])
   t.board.close()
 })
 
@@ -195,6 +194,28 @@ test("brokenSymlinks counts every dangling link and keeps 8 samples", () => {
   for (const sample of found.samples) assert.ok(row?.detail.includes(sample))
 })
 
+test("blockers sort by readyBlockedCount and carry ISO times plus the trigger card", () => {
+  const { t, card } = suspendedBoard()
+  t.board.runner.days["2026-12-09"] = t.board.config.runner.max_sessions_per_day
+  const stall = runnerStall(t.board, { now, stopFile: true })
+  assert.deepEqual(stall.blockers.map((row) => row.reason), ["daily_limit", "suspended", "paused"])
+  const [daily, held, paused] = stall.blockers
+  assert.equal(daily?.resetsAt, "2026-12-10T00:00:00.000Z")
+  assert.equal(daily?.dailySessions?.limit, t.board.config.runner.max_sessions_per_day)
+  assert.equal(held?.resetsAt, "2026-12-09T18:00:00.000Z")
+  assert.equal(held?.suspendedUntil, "2026-12-09T18:00:00.000Z")
+  assert.equal(paused?.resetsAt, undefined)
+  assert.equal(held?.triggerCard?.id, card)
+  assert.equal(held?.triggerCard?.title, "stuck")
+  assert.equal(held?.triggerCard?.starts, 1)
+  assert.equal(held?.triggerCard?.parked, false)
+  assert.equal(held?.triggerCard?.errorCode, "permission_denied")
+  assert.equal(held?.triggerCard?.error, "git push")
+  assert.ok(held?.actions.includes("inspect_card"))
+  assert.ok(paused?.actions.includes("resume_runner"))
+  t.board.close()
+})
+
 test("loop-parked cards expose parked metadata on the board and in Needs me", () => {
   const { t, card } = suspendedBoard()
   t.board.note("runner_stopped", {
@@ -224,5 +245,16 @@ test("loop-parked cards expose parked metadata on the board and in Needs me", ()
   assert.equal(item?.parked?.errorCode, "EPERM")
   assert.ok(item?.parked?.sessions.includes("ses-park"))
   assert.equal(tab.blockers.length > 0, true)
+  t.board.close()
+})
+
+test("a loop-parked card is not reported as parked by owner", () => {
+  const { t, card } = suspendedBoard()
+  t.board.parkCardFailure(card, { kind: "permission_denied", count: 3, message: "git push denied" })
+  const facts = projectionFacts(t.board)
+  facts.now = now
+  const text = statusText(statusData(t.board, facts))
+  assert.match(text, new RegExp(`${card} since [^\\n]*repeated_failure, parked by the loop guard`))
+  assert.doesNotMatch(text, /parked by owner/)
   t.board.close()
 })

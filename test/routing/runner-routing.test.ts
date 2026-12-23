@@ -10,7 +10,8 @@ import { CLASS_LIMITS, type RunnerConfig } from "../../src/config.ts"
 import { Runner } from "../../src/runner.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
-import { syncRoutingQuestions } from "../../src/routing/runner.ts"
+import { escalateFailedQuestions, syncRoutingQuestions } from "../../src/routing/runner.ts"
+import { createPush } from "../../src/push.ts"
 import { Board } from "../../src/store.ts"
 
 const limits: RunnerConfig = {
@@ -185,6 +186,61 @@ test("an exhausted question_open provider fallback escalates the questions still
   assert.equal(foldQuestions(routed.t.board.events, id)[0]?.escalated?.rule, "planner_failed")
 })
 
+test("interactive planner mode and planner retryUntil leave question_open work unescalated", async () => {
+  const interactive = rig()
+  const iid = readyTask(interactive.t, "Interactive")
+  ask(interactive.t.board, iid, "Which parser?", "technical")
+  interactive.t.board.config.roles.planner = { ...interactive.t.board.config.roles.planner!, mode: "interactive" }
+  await interactive.runner.trigger()
+  assert.deepEqual(interactive.created, [])
+  assert.equal(foldQuestions(interactive.t.board.events, iid)[0]?.state, "open")
+  assert.equal(foldQuestions(interactive.t.board.events, iid)[0]?.escalated, undefined)
+
+  const backed = rig()
+  backed.t.board.note("runner_stopped", { role: "planner", session: "earlier", outcome: "failed", reason: "ended" })
+  assert.ok(Date.parse(backed.t.board.runner.retryUntil.planner!) > backed.t.board.now?.getTime?.() || Date.parse(backed.t.board.runner.retryUntil.planner!) > Date.parse("2026-12-19T10:00:00.000Z"))
+  const bid = readyTask(backed.t, "Backoff")
+  ask(backed.t.board, bid, "Which parser?", "technical")
+  await backed.runner.trigger()
+  assert.deepEqual(backed.created, [])
+  assert.equal(foldQuestions(backed.t.board.events, bid)[0]?.state, "open")
+  assert.equal(foldQuestions(backed.t.board.events, bid)[0]?.escalated, undefined)
+})
+
+test("a busy planner leaves routed questions open", async () => {
+  const routed = rig("planner_first", { max_concurrent: 2, max_per_role: 1 })
+  routed.t.board.file({ kind: "spec_row", title: "Needs a plan" }, "planner")
+  await routed.runner.trigger()
+  assert.deepEqual(routed.created, ["planner"])
+  const id = readyTask(routed.t, "Waiting")
+  ask(routed.t.board, id, "Retry budget?", "technical")
+  await routed.runner.trigger()
+  assert.deepEqual(routed.created, ["planner"])
+  const thread = foldQuestions(routed.t.board.events, id)[0]!
+  assert.equal(thread.state, "open")
+  assert.equal(thread.escalated, undefined)
+})
+
+test("a partial question batch failure escalates the question still open", async () => {
+  const routed = rig()
+  const id = readyTask(routed.t, "Partial")
+  routed.t.board.claim("builder", A, id)
+  for (const cause of ["Retry budget?", "Diff library?"]) routed.t.board.block(A.session, id, "question", cause, "technical")
+  const threads0 = foldQuestions(routed.t.board.events, id)
+  const first = threads0.find((item) => item.question === "Retry budget?")!.ref
+  const second = threads0.find((item) => item.question === "Diff library?")!.ref
+  routed.t.board.release(A.session, id)
+  await routed.runner.trigger()
+  plannerAnswerQuestion(routed.t.board, routed.boardDir, id, first, "3", PLANNER)
+  routed.runner.toolCalled("ses-1", "board_answer", true)
+  routed.end("ses-1", { failed: true })
+  await new Promise((resolve) => setImmediate(resolve))
+  await routed.runner.trigger()
+  const threads = foldQuestions(routed.t.board.events, id)
+  assert.equal(threads.find((item) => item.ref === first)?.state, "answered")
+  assert.equal(threads.find((item) => item.ref === second)?.escalated?.rule, "planner_failed")
+})
+
 test("a stop file and a usage stop still time out open questions", async () => {
   const stopped = rig()
   const id = readyTask(stopped.t, "Stopped")
@@ -234,6 +290,58 @@ test("toggling to owner stops planner sessions and planner_first keeps unstamped
   assert.equal(legacy.t.board.list({ needsYou: true }).some((row) => row.id === lid), false)
 })
 
+test("syncRoutingQuestions is a no-op in owner mode and ignores a bad timestamp", () => {
+  const t = tmpBoard(() => new Date("2026-12-19T12:00:00.000Z"))
+  const boardDir = join(t.dir, "b")
+  routing(boardDir, "owner")
+  writeFileSync(join(t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
+  const id = readyTask(t, "Quiet")
+  ask(t.board, id, "Anything?", "technical")
+  assert.deepEqual(syncRoutingQuestions(t.board, boardDir, new Date()), { enabled: false, pending: [] })
+  const events = [{ seq: 1, ts: "not-a-time", type: "block", data: { id: "T-9", kind: "question", cause: "When?", role: "builder", topic: "technical", audience: "planner" } }]
+  let escalated = 0
+  const fake = {
+    events,
+    records: () => [{ id: "T-9", title: "T", status: "open", run: { phase: "queued" } }],
+    escalate() { escalated++ },
+    config: {},
+    get() { return { id: "T-9", kind: "task", fields: {}, cites: [], links: [] } },
+  }
+  writeFileSync(join(boardDir, "config.yaml"), "routing:\n  questions: planner_first\n  timeout_minutes: 1\n")
+  const synced = syncRoutingQuestions(fake as unknown as Board, boardDir, new Date("2026-12-19T12:00:00.000Z"))
+  assert.equal(synced.enabled, true)
+  assert.equal(synced.pending.length, 1)
+  assert.equal(escalated, 0)
+  escalateFailedQuestions(fake as unknown as Board, [{ id: "T-9", ref: 99 }])
+  assert.equal(escalated, 0)
+  escalateFailedQuestions(fake as unknown as Board, [{ id: "T-9", ref: 1 }])
+  assert.equal(escalated, 1)
+})
+
+test("push announces escalated questions only, once, under id|question|ref", async () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+  const other = readyTask(t, "Other")
+  const technical = ask(t.board, task.id, "Library?", "technical")
+  const product = ask(t.board, other, "Ship it?", "product")
+  t.board.escalate(other, product, "product call", "tagged_product")
+  const sent: { id: string; body: string; attention?: boolean; title?: string }[] = []
+  const push = createPush({ send: async (n) => { sent.push(n) }, enabled: true, session: async () => "s" })
+  await push.notify(t.board.list({ needsYou: true }), t.board)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0]!.id, `openboard:${other}|question|${product}`)
+  assert.equal(sent[0]!.title, "OpenBoard: needs you")
+  assert.equal(sent[0]!.attention, true)
+  assert.match(sent[0]!.body, new RegExp(`${other} .*\\(question: Ship it\\?\\)`))
+  assert.equal(sent[0]!.body.includes(String(technical)), false)
+  await push.notify(t.board.list({ needsYou: true }), t.board)
+  assert.equal(sent.length, 1)
+  const seeded = createPush({ send: async (n) => { sent.push(n) }, enabled: true, session: async () => "s" })
+  seeded.seed(t.board.list({ needsYou: true }), t.board)
+  await seeded.notify(t.board.list({ needsYou: true }), t.board)
+  assert.equal(sent.length, 1)
+})
+
 test("a product question stays open until the owner answers, a planner answer leaves acceptance, and an open question blocks claim", () => {
   const t = tmpBoard()
   const boardDir = join(t.dir, "b")
@@ -256,6 +364,34 @@ test("a product question stays open until the owner answers, a planner answer le
   assert.equal(threads.find((item) => item.ref === product)?.answeredBy, "owner")
   assert.equal(threads.find((item) => item.ref === technical)?.routed, "planner")
   again.close()
+})
+
+test("a legacy unblock and a 0.13 escalated journal both replay", () => {
+  const legacy = tmpBoard()
+  const id = readyTask(legacy, "Legacy")
+  legacy.board.claim("builder", A, id)
+  legacy.board.block(A.session, id, "question", "One?")
+  legacy.board.block(A.session, id, "question", "Two?")
+  legacy.board.unblock(A.session, id, "both")
+  legacy.board.close()
+  const old = legacy.reopen()
+  assert.equal(foldQuestions(old.events, id).every((item) => item.state === "answered"), true)
+  old.close()
+
+  const next = tmpBoard()
+  const boardDir = join(next.dir, "b")
+  routing(boardDir, "planner_first")
+  const nid = readyTask(next, "Next")
+  const ref = ask(next.board, nid, "Count?", "technical")
+  next.board.escalate(nid, ref, "timeout", "timeout")
+  next.board.answer(nid, "Four.", { ref, answeredBy: "owner" })
+  next.board.close()
+  const replay = next.reopen()
+  const row = foldQuestions(replay.events, nid)[0]!
+  assert.equal(row.escalated?.rule, "timeout")
+  assert.equal(row.state, "answered")
+  assert.equal(row.answer, "Four.")
+  replay.close()
 })
 
 test("a configured-model mismatch refuses board_answer and board_escalate before they write", async () => {
@@ -373,4 +509,24 @@ test("model mismatch and an exhausted idle fallback escalate only unresolved que
   assert.equal(left.find((item) => item.ref === answered)?.state, "answered")
   assert.equal(left.find((item) => item.ref === open)?.escalated?.rule, "planner_failed")
   assert.equal(exhausted.created.length, 0)
+})
+
+test("switching routing.questions to owner does not start another planner session", async () => {
+  const routed = rig("planner_first", { max_concurrent: 2, max_per_role: 2 })
+  routed.t.board.config.providers = ["openai/gpt-6.2-sol"]
+  routed.runner.deps.modelOf = async () => "xai/grok-4.7"
+  const id = readyTask(routed.t, "Switch")
+  ask(routed.t.board, id, "Which parser?", "technical")
+  await routed.runner.trigger()
+  assert.equal(routed.created.length, 1)
+  const path = join(routed.boardDir, "config.yaml")
+  writeFileSync(path, readFileSync(path, "utf8").replace("questions: planner_first", "questions: owner"))
+  writeFileSync(join(routed.t.dir, "config.yaml"), "routing:\n  questions: owner\n  timeout_minutes: 30\n")
+  routed.end("ses-1", { status: 503, message: "down" })
+  await new Promise((resolve) => setImmediate(resolve))
+  await routed.runner.trigger()
+  assert.equal(routed.created.length, 1)
+  assert.equal(foldQuestions(routed.t.board.events, id)[0]?.state, "open")
+  assert.equal(foldQuestions(routed.t.board.events, id)[0]?.escalated, undefined)
+  assert.equal(routed.t.board.list({ needsYou: true }).some((row) => row.id === id), true)
 })

@@ -22,7 +22,7 @@ function opened() {
   return { project, boardDir, board }
 }
 
-test("save_view and delete_view validate, and the view label follows scope and search", () => {
+test("the view label follows scope and search on Board and Roadmap, not the tab parameter", () => {
   const rows = [
     { name: "Ops", query: "scope=ops&q=deploy" },
     { name: "Bugs", query: "scope=bugs&tab=board" },
@@ -35,6 +35,9 @@ test("save_view and delete_view validate, and the view label follows scope and s
   assert.equal(activeViewName("scope=bugs&tab=roadmap", "roadmap", rows), "Road bugs")
   assert.equal(activeViewName("", "roadmap", rows), "All work")
   assert.equal(activeViewName("scope=features", "board", rows), "All work")
+})
+
+test("save_view and delete_view validate, replace, and drop unknown keys", () => {
   assert.equal(viewSummary("scope=ops&q=deploy"), 'Ops · search "deploy"')
   const bad = actionFrom({ action: "save_view", name: "  ", query: "scope=ops" })
   assert.equal("error" in bad && bad.error, "invalid")

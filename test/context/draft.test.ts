@@ -81,14 +81,7 @@ test("pendingDraft is the latest draft that was not discarded, saved or supersed
   ]), undefined)
 })
 
-test("context_generate files one scan, refuses scan_open/no_workflow/context_filled, and dedupes the queue", () => {
-  const queued = opened()
-  try {
-    const first = deposit(queued.boardDir, "context_generate", { mode: "fill" })
-    assert.throws(() => deposit(queued.boardDir, "context_generate", { mode: "fill" }), (error: BoardError) => error.code === "scan_open")
-    applyItem(queued.board, first.item)
-    assert.equal(queued.board.list().filter((record) => record.workflow === "context-scan").length, 1)
-  } finally { queued.board.close() }
+test("context_generate files one context-scan task and writes no context", () => {
   const { boardDir, board } = opened()
   try {
     assert.equal(existsSync(join(boardDir, "context.yaml")), false)
@@ -101,6 +94,13 @@ test("context_generate files one scan, refuses scan_open/no_workflow/context_fil
     assert.equal(existsSync(join(boardDir, "context.yaml")), false)
     assert.equal(tasks[0]!.fields.contextMode, "fill")
     assert.equal(tasks[0]!.fields.contextBaseVersion, 0)
+  } finally { board.close() }
+})
+
+test("context_generate refuses scan_open, no_workflow and context_filled", () => {
+  const { boardDir, board } = opened()
+  try {
+    const filed = generate(board, "fill")
     assert.throws(() => generate(board, "update"), (error: BoardError) => error.code === "scan_open" && error.message.includes(filed.id))
     const fresh = opened()
     try {
@@ -113,6 +113,16 @@ test("context_generate files one scan, refuses scan_open/no_workflow/context_fil
       assert.throws(() => generate(bare, "fill"), (error: BoardError) =>
         error.code === "no_workflow" && error.next === "openboard domain install engineering --force")
     } finally { bare.close() }
+  } finally { board.close() }
+})
+
+test("a queued identical context_generate is not filed twice", () => {
+  const { boardDir, board } = opened()
+  try {
+    const first = deposit(boardDir, "context_generate", { mode: "fill" })
+    assert.throws(() => deposit(boardDir, "context_generate", { mode: "fill" }), (error: BoardError) => error.code === "scan_open")
+    applyItem(board, first.item)
+    assert.equal(board.list().filter((record) => record.workflow === "context-scan").length, 1)
   } finally { board.close() }
 })
 
@@ -204,7 +214,46 @@ test("GET /api/context returns a generating draft and a ready draft, and recompu
   }
 })
 
-test("context_save writes accepted and edited fields; discard resolves; save without draft keeps decisions", () => {
+test("GET /api/context stale is null on a fresh context and names ten cards done after an older save", async () => {
+  const { root, boardDir, board } = opened()
+  const { startWeb } = await import("../../src/web/server.ts")
+  const web = await startWeb({ root, host: "127.0.0.1", port: 0 })
+  const get = () => new Promise<Record<string, unknown>>((resolve, reject) => {
+    const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/context", method: "GET", headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}` } }, (res) => {
+      const chunks: Buffer[] = []
+      res.on("data", (chunk) => chunks.push(chunk))
+      res.on("end", () => resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")) as Record<string, unknown>))
+    })
+    req.on("error", reject)
+    req.end()
+  })
+  try {
+    writeFileSync(join(boardDir, "context.yaml"), `pitch: Fresh\nversion: 1\nsaved_at: ${new Date().toISOString()}\n`)
+    assert.equal((await get()).stale, null)
+    const savedAt = new Date(Date.now() - 40 * 86_400_000).toISOString()
+    writeFileSync(join(boardDir, "context.yaml"), `pitch: Old\nversion: 1\nsaved_at: ${savedAt}\n`)
+    const scan = board.file({ kind: "task", title: "Draft the product context from the repo", workflow: "context-scan" }, "owner")
+    board.claim("planner", PLAN, scan.id)
+    board.submit(PLAN.session, scan.id, { summary: "scanned" })
+    assert.equal(board.get(scan.id).run.phase, "done")
+    for (let i = 0; i < 10; i++) {
+      const task = board.file({ kind: "task", title: `Done ${i}`, workflow: "chore" }, "owner")
+      const session = `b${i}`
+      board.claim("builder", { session, model: "openai/gpt", agent: "builder" }, task.id)
+      board.submit(session, task.id, { evidence: { check: "npm test", exit_code: 0 } })
+      const review = `r${i}`
+      board.claim("reviewer", { session: review, model: "anthropic/claude", agent: "reviewer" }, task.id)
+      board.verify(review, task.id, { verdict: "accept" })
+    }
+    const stale = (await get()).stale as { reason: string }
+    assert.equal(stale.reason, "10 cards done since the last save.")
+  } finally {
+    await web.close()
+    board.close()
+  }
+})
+
+test("context_save writes only accepted and edited fields, once, and refuses stale and empty saves", () => {
   const { boardDir, board } = opened()
   try {
     writeFileSync(join(boardDir, "context.yaml"), "pitch: Old\nfocus: Stay\nversion: 3\n")
@@ -241,25 +290,43 @@ test("context_save writes accepted and edited fields; discard resolves; save wit
     assert.equal(pendingDraft(board.events), undefined)
     assert.equal(board.events.filter((event) => event.type === "context_draft_resolved" && event.data.outcome === "saved").length, 1)
   } finally { board.close() }
-  const discarded = opened()
+})
+
+test("context_draft_discard resolves the draft and context_save without a draft keeps decisions", () => {
+  const { boardDir, board } = opened()
   try {
-    const filed = generate(discarded.board, "fill")
-    discarded.board.claim("planner", PLAN, filed.id)
-    const drafted = runDraft(discarded.board, "planner", {
+    const filed = generate(board, "fill")
+    board.claim("planner", PLAN, filed.id)
+    const drafted = runDraft(board, "planner", {
       fields: { pitch: { value: "Drafted", evidence: [{ label: "README", ref: "README.md" }] } },
     })
-    applyItem(discarded.board, ownerItem("context_draft_discard", { id: drafted.id }))
-    assert.equal(pendingDraft(discarded.board.events), undefined)
-    assert.equal(existsSync(join(discarded.boardDir, "context.yaml")), false)
-    applyItem(discarded.board, ownerItem("context_save", {
+    applyItem(board, ownerItem("context_draft_discard", { id: drafted.id }))
+    assert.equal(pendingDraft(board.events), undefined)
+    assert.equal(existsSync(join(boardDir, "context.yaml")), false)
+    applyItem(board, ownerItem("context_save", {
       baseVersion: 0,
       fields: { pitch: { decision: "edited", value: "By hand" }, focus: { decision: "rejected" } },
-    }, "e".repeat(16)))
-    assert.equal(readContext(discarded.boardDir).pitch, "By hand")
-    assert.equal(readContext(discarded.boardDir).focus, undefined)
-    assert.equal(contextVersion(discarded.boardDir).version, 1)
-    assert.equal(contextVersion(discarded.boardDir).savedBy, "you")
-  } finally { discarded.board.close() }
+    }))
+    assert.equal(readContext(boardDir).pitch, "By hand")
+    assert.equal(readContext(boardDir).focus, undefined)
+    assert.equal(contextVersion(boardDir).version, 1)
+    assert.equal(contextVersion(boardDir).savedBy, "you")
+  } finally { board.close() }
+})
+
+test("a journal without the new events replays the same records", () => {
+  const { boardDir, board } = opened()
+  const filed = board.file({ kind: "task", title: "Plain", workflow: "chore" }, "owner")
+  const before = board.list().map((record) => ({ id: record.id, phase: record.run.phase, title: record.title }))
+  board.note("context_drafted", { id: "dr-ccccccc3", task: filed.id, baseVersion: 0, fields: { pitch: { value: "X", evidence: [] } } })
+  board.note("context_draft_resolved", { id: "dr-ccccccc3", outcome: "discarded" })
+  board.close()
+  const again = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  try {
+    const after = again.list().map((record) => ({ id: record.id, phase: record.run.phase, title: record.title }))
+    assert.deepEqual(after, before)
+    assert.equal(again.get(filed.id).run.phase, "queued")
+  } finally { again.close() }
 })
 
 test("context generate, draft, save and discard are inbox actions", async () => {

@@ -9,8 +9,11 @@ const refused = (patch: Partial<RefusedFile>): RefusedFile => ({
   id: "r1", action: "approve", target: "S-1", message: "too late", next: "", code: "stale_approval", path: "", ageMs: 1000, ids: [], ...patch,
 })
 
-test("queued, slow at 10000 ms, and offline follow the writer", () => {
+test("idle when nothing is waiting", () => {
   assert.equal(decisionOf({ id: "S-1", items: [], refused: [], writerAlive: true, now: 0 }).kind, "idle")
+})
+
+test("queued, slow at 10000 ms, and offline follow the writer", () => {
   const queued = decisionOf({ id: "S-1", items: [item({ ageMs: 9999 })], refused: [], writerAlive: true, now: 0 })
   assert.equal(queued.kind, "queued")
   assert.equal(queued.action, "approve")

@@ -39,7 +39,7 @@ test("every write on a read-only board is refused", () => {
   assert.equal(code(() => ro.note("x", {})), "read_only")
 })
 
-test("read-only keeps a torn last line; verify names torn bytes and the first broken line", () => {
+test("opening read-only does not drop a torn last line; verify reports it", () => {
   const t = tmpBoard()
   approvedSpecAndTask(t)
   t.board.close()
@@ -49,9 +49,14 @@ test("read-only keeps a torn last line; verify names torn bytes and the first br
   assert.ok(ro.list().length > 0)
   ro.close()
   assert.deepEqual(readFileSync(t.logPath), before)
-  const torn = EventLog.verify(t.logPath)
-  assert.ok(torn.ok && torn.tornBytes === Buffer.byteLength('{"seq":999,"ts":"x","ty'))
+  const v = EventLog.verify(t.logPath)
+  assert.ok(v.ok && v.tornBytes === Buffer.byteLength('{"seq":999,"ts":"x","ty'))
+})
 
+test("verify names the first broken line and a missing journal is not an error", () => {
+  const t = tmpBoard()
+  approvedSpecAndTask(t)
+  t.board.close()
   const lines = readFileSync(t.logPath, "utf8").split("\n")
   lines[0] = lines[0]!.replace("Retries are bounded", "x")
   writeFileSync(t.logPath, lines.join("\n"))

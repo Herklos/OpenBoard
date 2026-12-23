@@ -51,15 +51,6 @@ test("a series is never claimable, never in a work column, and cancel ends it", 
   assert.equal(board.columns.every((column) => column.cards.every((card) => card.id !== series.id)), true)
   assert.ok(board.ongoing.some((row) => row.id === series.id))
   const run = t.board.runRepeat(series.id)
-  const record = viewsFromBoard(t.board, { now: new Date(), view: "record", id: series.id }).record as { series: { every: string; runs: number; open_run: string } }
-  assert.equal(record.series.every, "1d")
-  assert.equal(record.series.runs, 1)
-  assert.equal(record.series.open_run, run.id)
-  const board2 = viewsFromBoard(t.board, { now: new Date(), view: "board", kind: "task" }).board as { ongoing: { id: string; runs: number }[]; columns: { cards: { id: string; series?: string; run?: number }[] }[] }
-  assert.equal(board2.ongoing[0]?.id, series.id)
-  const runCard = board2.columns.flatMap((column) => column.cards).find((item) => item.id === run.id)
-  assert.equal(runCard?.series, series.id)
-  assert.equal(runCard?.run, 1)
   t.board.cancel(series.id, "stop the chore")
   assert.equal(t.board.get(series.id).status, "cancelled")
   assert.equal(t.board.get(run.id).status, "open")
@@ -67,7 +58,7 @@ test("a series is never claimable, never in a work column, and cancel ends it", 
   t.board.close()
 })
 
-test("sweep files one run when due, skips blocked series, and auto-pauses after three failed runs", () => {
+test("sweep files one run when due and skips early, open, paused, ended and capped series", () => {
   let now = new Date("2026-06-01T00:00:00.000Z")
   const t = tmpBoard(() => now)
   const series = t.board.file({ kind: "task", title: "Keep dependencies up to date", workflow: "chore", repeat: { every: "1d", until: "2026-06-04", max_runs: 3 } }, "owner")
@@ -109,29 +100,10 @@ test("sweep files one run when due, skips blocked series, and auto-pauses after 
   t.board.sweep()
   assert.equal(runsOf(t.board, ended.id).length, 0)
   assert.throws(() => t.board.runRepeat(ended.id), (error: BoardError) => error.code === "repeat_blocked")
-
-  const failing = t.board.file({ kind: "task", title: "Failing series", workflow: "chore", repeat: { every: "1h" } }, "owner")
-  for (let i = 0; i < 3; i++) {
-    now = new Date(Date.parse("2026-06-07T00:00:00.000Z") + (i + 1) * 3600_000)
-    if (i === 0) t.board.runRepeat(failing.id)
-    else t.board.sweep()
-    t.board.cancel(runsOf(t.board, failing.id).at(-1)!.id, "no good")
-    t.board.sweep()
-  }
-  assert.equal(t.board.get(failing.id).repeat?.paused?.reason, "paused after 3 failed runs")
-  assert.equal(t.board.get(failing.id).repeat?.paused?.auto, true)
-  const needs = viewsFromBoard(t.board, { now, view: "needs" }).needs as { items: { id: string; summary: string; commands: string[] }[] }
-  const item = needs.items.find((row) => row.id === failing.id)
-  assert.ok(item)
-  assert.match(item!.summary, /paused after 3 failed runs/)
-  assert.ok(item!.commands.some((command) => command.includes(`openboard repeat resume ${failing.id}`)))
-  t.board.resumeRepeat(failing.id)
-  assert.equal(t.board.get(failing.id).repeat?.paused, undefined)
   t.board.close()
 })
 
-
-test("a run is a dated child of the series, copies cites, and waits for an approved spec", () => {
+test("a run is a dated child of the series and copies cites or the approved spec", () => {
   let now = new Date("2026-06-01T12:00:00.000Z")
   const t = tmpBoard(() => now)
   const spec = t.board.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
@@ -155,17 +127,22 @@ test("a run is a dated child of the series, copies cites, and waits for an appro
   const spawned = runsOf(t.board, spec.id)[0]!
   assert.deepEqual(spawned.cites, [spec.id])
   assert.equal(spawned.workflow, "chore")
+  t.board.close()
+})
 
-  const draft = t.board.file({ kind: "spec_row", title: "Draft only" }, "planner")
-  const blocked = t.board.file({ kind: "task", title: "Implement retries", cites: [draft.id], repeat: { every: "1h" } }, "owner")
-  now = new Date("2026-06-04T02:00:00.000Z")
+test("a series whose run would lack an approved spec files nothing until the spec is approved", () => {
+  let now = new Date("2026-06-01T00:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const spec = t.board.file({ kind: "spec_row", title: "Retries are bounded" }, "planner")
+  const series = t.board.file({ kind: "task", title: "Implement retries", cites: [spec.id], repeat: { every: "1h" } }, "owner")
+  now = new Date("2026-06-01T02:00:00.000Z")
   t.board.sweep()
-  assert.equal(runsOf(t.board, blocked.id).length, 0)
-  const view = viewsFromBoard(t.board, { now, view: "record", id: blocked.id }).record as { series: { reason: string } }
+  assert.equal(runsOf(t.board, series.id).length, 0)
+  const view = viewsFromBoard(t.board, { now, view: "record", id: series.id }).record as { series: { reason: string } }
   assert.match(view.series.reason, /needs an approved spec/)
-  approve(t.board, draft.id)
+  approve(t.board, spec.id)
   t.board.sweep()
-  assert.equal(runsOf(t.board, blocked.id).length, 1)
+  assert.equal(runsOf(t.board, series.id).length, 1)
   t.board.close()
 })
 
@@ -195,6 +172,34 @@ test("a period budget blocks at the cap and never treats a missing cost as zero"
   const shown = viewsFromBoard(t.board, { now, view: "record", id: loose.id }).record as { series: { spend_period: { cost_usd: number | null; missing_cost: number } } }
   assert.equal(shown.series.spend_period.missing_cost, 1)
   assert.equal(shown.series.spend_period.cost_usd, null)
+  t.board.close()
+})
+
+test("three failed runs auto-pause the series and resume clears it", () => {
+  let now = new Date("2026-06-01T00:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const series = t.board.file({ kind: "task", title: "Keep dependencies up to date", workflow: "chore", repeat: { every: "1h" } }, "owner")
+  for (let i = 0; i < 3; i++) {
+    now = new Date(Date.parse("2026-06-01T00:00:00.000Z") + (i + 1) * 3600_000)
+    if (i === 0) t.board.runRepeat(series.id)
+    else t.board.sweep()
+    assert.equal(runsOf(t.board, series.id).at(-1)!.status, "open")
+    t.board.cancel(runsOf(t.board, series.id).at(-1)!.id, "no good")
+    t.board.sweep()
+  }
+  assert.equal(t.board.get(series.id).repeat?.paused?.reason, "paused after 3 failed runs")
+  assert.equal(t.board.get(series.id).repeat?.paused?.auto, true)
+  const needs = viewsFromBoard(t.board, { now, view: "needs" }).needs as { items: { id: string; summary: string; commands: string[] }[] }
+  const item = needs.items.find((row) => row.id === series.id)
+  assert.ok(item)
+  assert.match(item!.summary, /paused after 3 failed runs/)
+  assert.ok(item!.commands.some((command) => command.includes(`openboard repeat resume ${series.id}`)))
+  t.board.resumeRepeat(series.id)
+  assert.equal(t.board.get(series.id).repeat?.paused, undefined)
+  const after = viewsFromBoard(t.board, { now, view: "needs" }).needs as { items: { id: string }[] }
+  assert.equal(after.items.some((row) => row.id === series.id), false)
+  t.board.sweep()
+  assert.equal(t.board.get(series.id).repeat?.paused, undefined)
   t.board.close()
 })
 
@@ -322,10 +327,6 @@ test("file and repeat commands deposit inbox items and refuse bad values", async
   assert.match(listed.join("\n"), new RegExp(`${series.id}.*series`))
   applying.close()
 
-  const ok = actionFrom({ action: "repeat", id: series.id, op: "pause" })
-  assert.equal("error" in ok, false)
-  assert.equal("error" in actionFrom({ action: "repeat", id: series.id, op: "later" }), true)
-  assert.equal("error" in actionFrom({ action: "file", kind: "task", title: "Keep", repeat: { every: "2m" } }), true)
   const bad: string[] = []
   const refused = await run(["file", "--kind", "task", "--title", "Bad", "--every", "2m", "--wait", "0"], held.root, (line) => bad.push(line), (line) => bad.push(line))
   assert.equal(refused, 1)
@@ -334,4 +335,56 @@ test("file and repeat commands deposit inbox items and refuse bad values", async
   const budget = await run(["repeat", "set", series.id, "--budget", "0/day", "--wait", "0"], held.root, (line) => hint.push(line), (line) => hint.push(line))
   assert.equal(budget, 1)
   assert.match(hint.join("\n"), /day\|week\|month|usd/)
+})
+
+test("views expose the series, ongoing rows and run numbers, and the action is validated", async () => {
+  let now = new Date("2026-06-02T00:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const series = t.board.file({ kind: "task", title: "Keep dependencies up to date", workflow: "chore", repeat: { every: "1d", budget: { cost: 5, per: "week" } } }, "owner")
+  const run = t.board.runRepeat(series.id)
+  const record = viewsFromBoard(t.board, { now, view: "record", id: series.id }).record as { series: { every: string; runs: number; next_due: string; open_run: string; spend_period: { budget: number; per: string } } }
+  assert.equal(record.series.every, "1d")
+  assert.equal(record.series.runs, 1)
+  assert.equal(record.series.open_run, run.id)
+  assert.equal(record.series.next_due, "2026-06-03T00:00:00.000Z")
+  assert.equal(record.series.spend_period.budget, 5)
+  assert.equal(record.series.spend_period.per, "week")
+  const board = viewsFromBoard(t.board, { now, view: "board", kind: "task" }).board as { ongoing: { id: string; runs: number }[]; columns: { cards: { id: string; series?: string; run?: number }[] }[] }
+  assert.equal(board.ongoing[0]?.id, series.id)
+  const card = board.columns.flatMap((column) => column.cards).find((item) => item.id === run.id)
+  assert.equal(card?.series, series.id)
+  assert.equal(card?.run, 1)
+  const got = JSON.parse(runTool(TOOLS.find((row) => row.name === "board_get")!, t.board, { session: "s", model: "m", agent: "owner" }, { id: series.id }).text) as { repeat: { every: string }; series: { runs: number } }
+  assert.equal(got.repeat.every, "1d")
+  assert.equal(got.series.runs, 1)
+  const ok = actionFrom({ action: "repeat", id: series.id, op: "pause" })
+  assert.equal("error" in ok, false)
+  assert.equal("error" in actionFrom({ action: "repeat", id: series.id, op: "later" }), true)
+  const filed = actionFrom({ action: "file", kind: "task", title: "Keep", repeat: { every: "1d" } })
+  assert.equal("error" in filed, false)
+  if (!("error" in filed)) assert.deepEqual(filed.args.repeat, { every: "1d" })
+  assert.equal("error" in actionFrom({ action: "file", kind: "task", title: "Keep", repeat: { every: "2m" } }), true)
+  t.board.close()
+
+  const held = rooted()
+  held.board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: held.root, host: "127.0.0.1", port: 0, write: true })
+  try {
+    const res = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const payload = JSON.stringify({ action: "repeat", id: "T-1", op: "nope" })
+      const req = http.request({ hostname: "127.0.0.1", port: web.port, path: "/api/action", method: "POST", headers: { host: `127.0.0.1:${web.port}`, authorization: `Bearer ${web.token}`, origin: `http://127.0.0.1:${web.port}`, "content-type": "application/json", "content-length": String(Buffer.byteLength(payload)) } }, (response) => {
+        let body = ""
+        response.setEncoding("utf8")
+        response.on("data", (chunk) => { body += chunk })
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body }))
+      })
+      req.on("error", reject)
+      req.end(payload)
+    })
+    assert.equal(res.status, 400)
+    assert.match(res.body, /invalid/)
+  } finally {
+    await web.close()
+  }
 })

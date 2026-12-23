@@ -52,7 +52,7 @@ function openBoard(dir: string) {
   return { board, boardDir }
 }
 
-test("clickId idempotency: repeats return the same body, including when the first fails", async () => {
+test("a repeated clickId is applied once and returns the same body, including when the first is in flight", async () => {
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
   const { web, post } = await webOn(project.dir)
@@ -71,28 +71,46 @@ test("clickId idempotency: repeats return the same body, including when the firs
     assert.equal(again.body, a.body)
     assert.equal(inboxNames(boardDir).length, 1)
   } finally { await web.close() }
+})
 
-  const failProject = tmpProject()
-  assert.equal(failProject.cli(["init"]).code, 0)
-  const chatDir = join(failProject.dir, ".board", "chat")
+test("a duplicate clickId gets the same error when the first request fails", async () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const chatDir = join(project.dir, ".board", "chat")
   mkdirSync(chatDir, { recursive: true })
   const chatLog = join(chatDir, "primary.ndjson")
   writeFileSync(chatLog, "{\"type\":\"message\"}\n")
   chmodSync(chatLog, 0o000)
-  const fail = await webOn(failProject.dir)
-  const payload = { action: "setup_dismiss", pitch: "One", clickId: "click-fail-01", proposalId: "0123456789abcdef", via: "web" }
+  const { web, post } = await webOn(project.dir)
+  const clickId = "click-fail-01"
+  const payload = { action: "setup_dismiss", pitch: "One", clickId, proposalId: "0123456789abcdef", via: "web" }
   try {
-    const first = fail.post(payload)
-    const second = fail.post({ ...payload, pitch: "Two" })
+    const first = post(payload)
+    const second = post({ ...payload, pitch: "Two" })
     const hung = new Promise<Res[]>((_, reject) => {
       const timer = setTimeout(() => reject(new Error("duplicate click hung")), 1000)
       timer.unref()
     })
-    const [fa, fb] = await Promise.race([Promise.all([first, second]), hung])
-    assert.equal(fa.status, 500)
-    assert.equal(fb.status, fa.status)
-    assert.equal(fb.body, fa.body)
-  } finally { await fail.web.close() }
+    const [a, b] = await Promise.race([Promise.all([first, second]), hung])
+    assert.equal(a.status, 500)
+    assert.equal(b.status, a.status)
+    assert.equal(b.body, a.body)
+  } finally { await web.close() }
+})
+
+test("different click ids both apply", async () => {
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const { web, post } = await webOn(project.dir)
+  const { boardDir } = openBoard(project.dir)
+  try {
+    const a = await post({ action: "setup_dismiss", pitch: "A", clickId: "click-aaaa" })
+    const b = await post({ action: "setup_dismiss", pitch: "B", clickId: "click-bbbb" })
+    assert.equal(a.status, 202)
+    assert.equal(b.status, 202)
+    assert.notEqual(a.body, b.body)
+    assert.equal(inboxNames(boardDir).length, 2)
+  } finally { await web.close() }
 })
 
 test("a clickId expires after 10 minutes", async () => {

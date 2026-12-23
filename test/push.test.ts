@@ -27,7 +27,7 @@ test("a record that needs you is announced once with its id and title, never its
   assert.ok(sent[0]!.body.length <= 160)
 })
 
-test("at most one notification per record and phase; a failed send is retried, a successful one is not", async () => {
+test("at most one notification per record and phase; a new phase or a later step notifies again", async () => {
   const { push, sent } = fake()
   await push.notify([rec("S-1", "awaiting_approval")])
   await push.notify([rec("S-1", "awaiting_approval")])
@@ -38,35 +38,46 @@ test("at most one notification per record and phase; a failed send is retried, a
   assert.equal(sent.length, 3)
   await push.notify([rec("S-2", "held")])
   assert.equal(sent.length, 4)
-
-  let fail = true
-  const retried: Sent[] = []
-  const retry = createPush({ send: async (n: Sent) => { if (fail) throw new Error("x"); retried.push(n) }, enabled: true, session: async () => "s" })
-  await retry.notify([rec("S-9", "held")])
-  fail = false
-  await retry.notify([rec("S-9", "held")])
-  await retry.notify([rec("S-9", "held")])
-  assert.equal(retried.length, 1)
 })
 
-test("seeded records stay quiet and a long title is cut", async () => {
+test("records already waiting at start are not announced again", async () => {
   const { push, sent } = fake()
   push.seed([rec("S-1", "awaiting_approval")])
   await push.notify([rec("S-1", "awaiting_approval"), rec("S-2", "held")])
   assert.deepEqual(sent.map((n) => n.id.includes("S-2")), [true])
-  await push.notify([rec("S-3", "held", 0, "x".repeat(500))])
-  assert.ok(sent.at(-1)!.body.length <= 160)
 })
 
-test("disabled or broken push sends nothing, and config refuses a bad value", async () => {
+test("a long title is cut", async () => {
+  const { push, sent } = fake()
+  await push.notify([rec("S-1", "held", 0, "x".repeat(500))])
+  assert.ok(sent[0]!.body.length <= 160)
+})
+
+test("disabled: nothing is sent and no session is created", async () => {
   const { push, sent, sessions } = fake({ enabled: false })
   await push.notify([rec("S-1", "awaiting_approval")])
   assert.deepEqual([sent.length, sessions()], [0, 0])
+})
+
+test("no push API, a failing send or a failing session never throws", async () => {
   await fake({ noSend: true }).push.notify([rec("S-1", "held")])
   await fake({ send: async () => { throw new Error("no device") } }).push.notify([rec("S-1", "held")])
   const failing = createPush({ send: async () => {}, enabled: true, session: async () => { throw new Error("no session") } })
   await failing.notify([rec("S-1", "held")])
+})
 
+test("a failed send is retried at the next change, a successful one is not", async () => {
+  let fail = true
+  const sent: Sent[] = []
+  const push = createPush({ send: async (n: Sent) => { if (fail) throw new Error("x"); sent.push(n) }, enabled: true, session: async () => "s" })
+  await push.notify([rec("S-1", "held")])
+  fail = false
+  await push.notify([rec("S-1", "held")])
+  await push.notify([rec("S-1", "held")])
+  assert.equal(sent.length, 1)
+})
+
+test("push.enabled in config.yaml: default true, false turns it off, anything else is refused", () => {
   const t = tmpBoard()
   assert.equal(loadConfig(join(t.dir, "b")).push.enabled, true)
   const path = join(t.dir, "b/config.yaml")

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -52,8 +52,7 @@ test("observability routes require the bearer", async () => {
   } finally { await web.close() }
 })
 
-
-test("agents list idle, running, stopped and disabled roles with why and step limits", async () => {
+test("agents list idle, running and stopped roles without inventing usage", async () => {
   const ctx = await opened()
   try {
     const id = readyTask({ board: ctx.board }, "Ship the log")
@@ -97,39 +96,11 @@ test("agents list idle, running, stopped and disabled roles with why and step li
     const pausedUsage = usage.find((item) => item.role === "reviewer")
     assert.equal(pausedUsage?.state, "stopped")
     assert.match(String(pausedUsage?.reason), /runner off/)
-    rmSync(join(ctx.boardDir, "runner.stop"), { force: true })
-    ctx.board.note("runner_stopped", { role: "builder", session: A.session, record: id, outcome: "advanced" })
-    ctx.board.release(A.session, id)
-    const waitA = readyTask({ board: ctx.board }, "Decide one")
-    const waitB = readyTask({ board: ctx.board }, "Decide two")
-    ctx.board.claim("builder", A, waitA)
-    ctx.board.requestApproval(A.session, waitA, "please")
-    ctx.board.claim("builder", { ...A, session: "s-two" }, waitB)
-    ctx.board.requestApproval("s-two", waitB, "please")
-    const waitingAgents = (await ctx.get("/api/agents")).agents as Record<string, unknown>[]
-    const waitingBuilder = waitingAgents.find((row) => row.role === "builder")
-    assert.equal(waitingBuilder?.state, "idle")
-    assert.equal(waitingBuilder?.why, `Waiting for you: ${waitA} and ${waitB} need a decision.`)
-    assert.equal(waitingBuilder?.stepLimit, 400)
-
-    const disabled = tmpProject()
-    assert.equal(disabled.cli(["init"]).code, 0)
-    writeFileSync(join(disabled.dir, ".board", "config.yaml"), "runner:\n  enabled: false\n")
-    const disabledWeb = await startWeb({ root: disabled.dir, host: "127.0.0.1", port: 0 })
-    try {
-      const res = await call(disabledWeb.port, "/api/agents", auth(disabledWeb.token))
-      assert.equal(res.status, 200)
-      const disabledAgents = (JSON.parse(res.body) as { agents: { role: string; state: string; reason?: string }[] }).agents
-      const disabledBuilder = disabledAgents.find((item) => item.role === "builder")
-      assert.equal(disabledBuilder?.state, "disabled")
-      assert.match(String(disabledBuilder?.reason), /runner off/)
-    } finally { await disabledWeb.close() }
   } finally {
     ctx.board.close()
     await ctx.web.close()
   }
 })
-
 
 test("a journaled usage stop shows on agents and queued cards until resume", async () => {
   const p = tmpProject()
@@ -171,8 +142,24 @@ test("a journaled usage stop shows on agents and queued cards until resume", asy
   }
 })
 
+test("a disabled runner is disabled, not a guessed idle", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const configPath = join(p.dir, ".board", "config.yaml")
+  writeFileSync(configPath, "runner:\n  enabled: false\n")
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  try {
+    const res = await call(web.port, "/api/agents", auth(web.token))
+    assert.equal(res.status, 200)
+    const agents = (JSON.parse(res.body) as { agents: { role: string; state: string; reason?: string }[] }).agents
+    const builder = agents.find((item) => item.role === "builder")
+    assert.equal(builder?.state, "disabled")
+    assert.match(String(builder?.reason), /runner off/)
+    assert.equal(builder?.model === 0, false)
+  } finally { await web.close() }
+})
 
-test("card events are paged by seq, never include model text, and use stream verbs", async () => {
+test("card events are paged by seq and never include model text", async () => {
   const ctx = await opened()
   try {
     const secret = "SECRET_REPLY_TEXT"
@@ -231,27 +218,6 @@ test("card events are paged by seq, never include model text, and use stream ver
     assert.equal(JSON.stringify(record).includes(secret), false)
     const missing = await call(ctx.web.port, "/api/cards/missing/events", auth(ctx.web.token))
     assert.equal(missing.status, 404)
-
-    const verbId = readyTask({ board: ctx.board }, "Verbs")
-    ctx.board.claim("builder", { ...A, session: "s-verb" }, verbId)
-    ctx.board.release("s-verb", verbId)
-    ctx.board.claim("builder", { ...A, session: "s-verb" }, verbId)
-    ctx.board.submit("s-verb", verbId, { summary: "done", evidence: PASS })
-    ctx.board.claim("reviewer", { ...A, session: "s-rev", model: "anthropic/claude-opus-5-5", agent: "reviewer" }, verbId)
-    ctx.board.verify("s-rev", verbId, { verdict: "accept" })
-    ctx.board.note("runner_tool", { session: "s-verb", tool: "skill" })
-    appendFileSync(join(activityDir, `${day}.ndjson`), JSON.stringify({ ts: new Date().toISOString(), type: "tool", session: "s-verb", role: "builder", tool: "skill", target: "implement", ok: true }) + "\n")
-    const filed = ctx.board.file({ kind: "task", title: "From the spec", refs: [verbId] }, "planner", { handoff: { from: verbId } })
-    const verbEvents = (await ctx.get(`/api/cards/${verbId}/events`)).events as { kind: string; verb: string; target?: string }[]
-    assert.ok(verbEvents.some((event) => event.verb === "Claimed"))
-    assert.ok(verbEvents.some((event) => event.kind === "worklog" && event.verb === "Submitted"))
-    assert.ok(verbEvents.some((event) => event.verb === "Verified"))
-    assert.ok(verbEvents.some((event) => event.verb.startsWith("Status: ") && event.verb.includes(" -> ")))
-    const skill = verbEvents.find((event) => event.verb === "Loaded skill")
-    assert.equal(skill?.kind, "tool")
-    assert.equal(skill?.target, "implement")
-    const handoff = (await ctx.get(`/api/cards/${filed.id}/events`)).events as { kind: string; verb: string; target?: string }[]
-    assert.ok(handoff.some((event) => event.kind === "handoff" && event.target === verbId))
   } finally {
     delete process.env.OPENCODE_SERVER_PASSWORD
     ctx.board.close()
@@ -259,8 +225,7 @@ test("card events are paged by seq, never include model text, and use stream ver
   }
 })
 
-
-test("cards carry waitingReason, failure, merge wait, step limit, provider and expired lease", async () => {
+test("queued and blocked cards carry waitingReason and failure", async () => {
   const ctx = await opened()
   try {
     const blocker = readyTask({ board: ctx.board }, "First")
@@ -307,53 +272,118 @@ test("cards carry waitingReason, failure, merge wait, step limit, provider and e
     assert.match(rejected.text, /not this/)
     const listHeld = cards.find((card) => card.id === held)?.failure as { code: string }
     assert.equal(listHeld.code, "rejected")
-
-    const past = new Date(Date.now() - 3_600_000)
-    const p2 = tmpProject()
-    assert.equal(p2.cli(["init"]).code, 0)
-    const boardDir2 = join(p2.dir, ".board")
-    const board2 = Board.open(join(boardDir2, "log", "events.ndjson"), loadConfig(boardDir2), () => past)
-    const web2 = await startWeb({ root: p2.dir, host: "127.0.0.1", port: 0 })
-    const get2 = async (path: string) => {
-      const res = await call(web2.port, path, auth(web2.token))
-      assert.equal(res.status, 200, path + " " + res.body.slice(0, 240))
-      return JSON.parse(res.body) as Record<string, unknown>
-    }
-    try {
-      const merge = readyTask({ board: board2 }, "Wait on the branch")
-      board2.note("worktree_waiting", { id: merge, target: "T-0", branch: "board/T-0-add", base: "main" })
-      const limited = readyTask({ board: board2 }, "Hit the cap")
-      board2.claim("builder", { ...A, session: "s-cap" }, limited)
-      board2.note("runner_stopped", { role: "builder", session: "s-cap", record: limited, outcome: "limit", reason: "step_limit" })
-      board2.release("s-cap", limited)
-      const provider = readyTask({ board: board2 }, "Provider down")
-      board2.claim("builder", { ...A, session: "s-http" }, provider)
-      board2.note("runner_stopped", {
-        role: "builder", session: "s-http", record: provider, outcome: "failed", reason: "provider_error",
-        cause: { kind: "provider_error", message: "overloaded", status: 503, provider: "openai" },
-      })
-      board2.release("s-http", provider)
-      const expired = readyTask({ board: board2 }, "Lease ran out")
-      board2.claim("builder", { ...A, session: "s-lease" }, expired)
-      const boardView2 = await get2("/api/view/board?kind=task")
-      const cards2 = (boardView2.columns as { cards: Record<string, unknown>[] }[]).flatMap((column) => column.cards)
-      const reason2 = (id: string) => cards2.find((card) => card.id === id)?.waitingReason as { code: string; text: string }
-      assert.equal(reason2(merge).code, "merge_wait")
-      assert.match(reason2(merge).text, /board\/T-0-add/)
-      assert.equal(reason2(limited).code, "step_limit")
-      assert.equal(reason2(provider).code, "provider_failing")
-      assert.match(reason2(provider).text, /503/)
-      assert.equal(reason2(expired).code, "lease_expired")
-    } finally {
-      board2.close()
-      await web2.close()
-    }
   } finally {
     ctx.board.close()
     await ctx.web.close()
   }
 })
 
+test("agent rows add why, step limit, recent events and last tool age", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  appendFileSync(join(boardDir, "config.yaml"), "\nusage: { stop: { tokens: 100000 } }\n")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir))
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  const get = async (path: string) => {
+    const res = await call(web.port, path, auth(web.token))
+    assert.equal(res.status, 200, res.body.slice(0, 200))
+    return JSON.parse(res.body) as Record<string, unknown>
+  }
+  try {
+    const first = readyTask({ board }, "Decide one")
+    const second = readyTask({ board }, "Decide two")
+    board.claim("builder", A, first)
+    board.requestApproval(A.session, first, "please")
+    board.claim("builder", { ...A, session: "s-two" }, second)
+    board.requestApproval("s-two", second, "please")
+    const waiting = ((await get("/api/agents")).agents as Record<string, unknown>[]).find((row) => row.role === "builder")
+    assert.equal(waiting?.state, "idle")
+    assert.equal(waiting?.why, `Waiting for you: ${first} and ${second} need a decision.`)
+    assert.equal(waiting?.stepLimit, 400)
+    assert.ok(Array.isArray(waiting?.recentEvents))
+    const reviewer = ((await get("/api/agents")).agents as Record<string, unknown>[]).find((row) => row.role === "reviewer")
+    assert.equal(reviewer?.why, "Idle: no claimable work.")
+    const primary = ((await get("/api/agents")).agents as Record<string, unknown>[]).find((row) => row.role === "primary")
+    assert.equal(primary?.why, "Disabled: this role is interactive.")
+    const id = readyTask({ board }, "Run a step")
+    board.claim("builder", { ...A, session: "s-run" }, id)
+    board.note("runner_started", { role: "builder", session: "s-run", model: "openai/gpt-6.2-sol" })
+    const tool = board.note("runner_tool", { session: "s-run", tool: "read" })
+    const day = new Date().toISOString().slice(0, 10)
+    const activityDir = join(boardDir, "state", "activity")
+    mkdirSync(activityDir, { recursive: true })
+    appendFileSync(join(activityDir, `${day}.ndjson`), JSON.stringify({ ts: tool.ts, type: "tool", session: "s-run", role: "builder", tool: "read", target: "src/app.ts", ok: true, ms: 8 }) + "\n")
+    const running = ((await get("/api/agents")).agents as Record<string, unknown>[]).find((row) => row.role === "builder")
+    assert.equal(running?.state, "running")
+    assert.match(String(running?.why), /^Working: step \d+ of at most 400\. Last tool call \d+ s ago\.$/)
+    assert.equal(running?.lastToolAt, tool.ts)
+    assert.equal(typeof running?.lastToolAgeSeconds, "number")
+    assert.ok((running?.lastToolAgeSeconds as number) >= 0)
+    const recent = running?.recentEvents as { verb: string; kind: string; session: string }[]
+    assert.ok(recent.length > 0 && recent.length <= 4)
+    assert.equal(recent.at(-1)?.verb, "Read")
+    assert.equal(recent.at(-1)?.kind, "tool")
+    assert.equal(recent.at(-1)?.session, "s-run")
+    board.release("s-run", id)
+    board.note("runner_stopped", { role: "builder", session: "s-run", record: id, outcome: "limit", reason: "step_limit" })
+    board.note("runner_usage_stopped", { key: "tokens", limit: 100000, used: 102436 })
+    const stopped = ((await get("/api/agents")).agents as Record<string, unknown>[]).find((row) => row.role === "builder")
+    assert.equal(stopped?.why, "Stopped: usage limit reached (tokens 102k of 100k).")
+  } finally {
+    board.close()
+    await web.close()
+  }
+})
+
+test("waiting reasons name merge, step limit, provider status and an expired lease", async () => {
+  const past = new Date(Date.now() - 3_600_000)
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const boardDir = join(p.dir, ".board")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(boardDir), () => past)
+  const web = await startWeb({ root: p.dir, host: "127.0.0.1", port: 0 })
+  const get = async (path: string) => {
+    const res = await call(web.port, path, auth(web.token))
+    assert.equal(res.status, 200, res.body.slice(0, 240))
+    return JSON.parse(res.body) as Record<string, unknown>
+  }
+  try {
+    const merge = readyTask({ board }, "Wait on the branch")
+    board.note("worktree_waiting", { id: merge, target: "T-0", branch: "board/T-0-add", base: "main" })
+    const limited = readyTask({ board }, "Hit the cap")
+    board.claim("builder", { ...A, session: "s-cap" }, limited)
+    board.note("runner_stopped", { role: "builder", session: "s-cap", record: limited, outcome: "limit", reason: "step_limit" })
+    board.release("s-cap", limited)
+    const provider = readyTask({ board }, "Provider down")
+    board.claim("builder", { ...A, session: "s-http" }, provider)
+    board.note("runner_stopped", {
+      role: "builder", session: "s-http", record: provider, outcome: "failed", reason: "provider_error",
+      cause: { kind: "provider_error", message: "overloaded", status: 503, provider: "openai" },
+    })
+    board.release("s-http", provider)
+    const expired = readyTask({ board }, "Lease ran out")
+    board.claim("builder", { ...A, session: "s-lease" }, expired)
+    const boardView = await get("/api/view/board?kind=task")
+    const cards = (boardView.columns as { cards: Record<string, unknown>[] }[]).flatMap((column) => column.cards)
+    const reason = (id: string) => cards.find((card) => card.id === id)?.waitingReason as { code: string; text: string }
+    assert.equal(reason(merge).code, "merge_wait")
+    assert.match(reason(merge).text, /board\/T-0-add/)
+    assert.match(reason(merge).text, /main/)
+    assert.equal(reason(merge).text.endsWith("."), true)
+    assert.equal(reason(limited).code, "step_limit")
+    assert.match(reason(limited).text, /step limit/)
+    assert.equal(reason(provider).code, "provider_failing")
+    assert.match(reason(provider).text, /openai/)
+    assert.match(reason(provider).text, /503/)
+    assert.equal(reason(expired).code, "lease_expired")
+    assert.match(reason(expired).text, /lease expired/i)
+    for (const id of [merge, limited, provider, expired]) assert.equal(reason(id).text.split(".").length, 2)
+  } finally {
+    board.close()
+    await web.close()
+  }
+})
 
 test("the live stream pushes a card event and refuses an anonymous listener", async () => {
   const ctx = await opened()
@@ -400,6 +430,38 @@ test("the live stream pushes a card event and refuses an anonymous listener", as
     assert.equal(item.durationMs, 3)
     assert.equal(typeof item.seq, "number")
     assert.equal(typeof item.t, "string")
+  } finally {
+    ctx.board.close()
+    await ctx.web.close()
+  }
+})
+
+test("card events use the stream verbs for submit, verify, skill, handoff and a phase change", async () => {
+  const ctx = await opened()
+  try {
+    const id = readyTask({ board: ctx.board }, "Verbs")
+    ctx.board.claim("builder", A, id)
+    ctx.board.release(A.session, id)
+    ctx.board.claim("builder", A, id)
+    ctx.board.submit(A.session, id, { summary: "done", evidence: PASS })
+    ctx.board.claim("reviewer", { ...A, session: "s-rev", model: "anthropic/claude-opus-5-5", agent: "reviewer" }, id)
+    ctx.board.verify("s-rev", id, { verdict: "accept" })
+    ctx.board.note("runner_tool", { session: A.session, tool: "skill" })
+    const day = new Date().toISOString().slice(0, 10)
+    const activityDir = join(ctx.boardDir, "state", "activity")
+    mkdirSync(activityDir, { recursive: true })
+    appendFileSync(join(activityDir, `${day}.ndjson`), JSON.stringify({ ts: new Date().toISOString(), type: "tool", session: A.session, role: "builder", tool: "skill", target: "implement", ok: true }) + "\n")
+    const filed = ctx.board.file({ kind: "task", title: "From the spec", refs: [id] }, "planner", { handoff: { from: id } })
+    const events = (await ctx.get(`/api/cards/${id}/events`)).events as { kind: string; verb: string; target?: string }[]
+    assert.ok(events.some((event) => event.verb === "Claimed"))
+    assert.ok(events.some((event) => event.kind === "worklog" && event.verb === "Submitted"))
+    assert.ok(events.some((event) => event.verb === "Verified"))
+    assert.ok(events.some((event) => event.verb.startsWith("Status: ") && event.verb.includes(" -> ")))
+    const skill = events.find((event) => event.verb === "Loaded skill")
+    assert.equal(skill?.kind, "tool")
+    assert.equal(skill?.target, "implement")
+    const handoff = (await ctx.get(`/api/cards/${filed.id}/events`)).events as { kind: string; verb: string; target?: string }[]
+    assert.ok(handoff.some((event) => event.kind === "handoff" && event.target === id))
   } finally {
     ctx.board.close()
     await ctx.web.close()

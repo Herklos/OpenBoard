@@ -1,7 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
+import { actionFrom } from "../../src/actions.ts"
 import { viewsFromBoard } from "../../src/views.ts"
 import { boardTab } from "../../src/action/board-tab.ts"
+import { applyItem, deposit } from "../../src/inbox.ts"
 import { A, approvedSpecAndTask, codeOf, doneTask, tmpBoard } from "../helpers.ts"
 
 test("archive hides item from active board, blocks claim, and unarchive restores exact state", () => {
@@ -85,6 +87,32 @@ test("delete permanently removes item and cleans dangling links and cites across
   assert.equal(codeOf(() => reopened.get(task.id)), "not_found")
   assert.equal(reopened.get(child.id).links.some((l) => l.target === task.id), false)
   assert.equal(reopened.get(child.id).cites.includes(s.id), false)
+})
+
+test("actionFrom and inbox applyItem handle archive_card, unarchive_card, and delete_card", () => {
+  const t = tmpBoard()
+  const { task } = approvedSpecAndTask(t)
+
+  assert.deepEqual(actionFrom({ action: "delete_card", id: task.id }), { error: "confirm_required", message: "Permanent deletion requires explicit confirmation." })
+  const arc = actionFrom({ action: "archive_card", id: task.id, note: "hold off" })
+  assert.ok("action" in arc && arc.action === "archive_card")
+  const unarc = actionFrom({ action: "unarchive_card", id: task.id })
+  assert.ok("action" in unarc && unarc.action === "unarchive_card")
+  const del = actionFrom({ action: "delete_card", id: task.id, confirm: true })
+  assert.ok("action" in del && del.action === "delete_card")
+
+  const bDir = t.dir + "/b"
+  const q1 = deposit(bDir, arc.action, arc.args)
+  applyItem(t.board, q1.item)
+  assert.ok(t.board.get(task.id).archivedAt)
+
+  const q2 = deposit(bDir, unarc.action, unarc.args)
+  applyItem(t.board, q2.item)
+  assert.equal(t.board.get(task.id).archivedAt, undefined)
+
+  const q3 = deposit(bDir, del.action, del.args)
+  applyItem(t.board, q3.item)
+  assert.equal(codeOf(() => t.board.get(task.id)), "not_found")
 })
 
 test("archived cards are excluded from views.needs, views.board, list(needsYou), and reject owner mutations", () => {

@@ -1,16 +1,22 @@
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { request } from "node:http"
+import type { IncomingMessage } from "node:http"
 import https from "node:https"
 import { join } from "node:path"
 import test from "node:test"
+import { putBytes } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
 import { pendingHash } from "../../src/inbox.ts"
 import { Board, stepLabel } from "../../src/store.ts"
+import { parseRemote } from "../../src/web/remote/config.ts"
 import { addDevice, parseDeviceStore } from "../../src/web/remote/devices.ts"
+import { isSecureDecisionTransport } from "../../src/web/remote/host.ts"
+import { createWriteLimiter } from "../../src/web/remote/policy/http.ts"
 import { readPrivateFile, withStateLockAsync, writePrivateFileAtomic } from "../../src/web/remote/state.ts"
 import { startWeb } from "../../src/web/server.ts"
+import { refreshRemoteConfig } from "../../src/web/remote/watch.ts"
 import { shellLeaseRegistry, tmpProject } from "../helpers.ts"
 
 const TMP = process.env.TMPDIR || "/tmp"
@@ -117,6 +123,38 @@ function caps(res: Res): Caps {
   assert.equal(res.status, 200)
   return (JSON.parse(res.body) as { capabilities: Caps }).capabilities
 }
+
+function transport(headers: Record<string, string>, socket: { encrypted?: boolean; remoteAddress?: string }, proxyToken?: string) {
+  return isSecureDecisionTransport({ headers, socket } as IncomingMessage, [TS_HOST], 0, "127.0.0.1", proxyToken)
+}
+
+test("parseRemote accepts allow_http_decisions and rejects bad values and unknown keys", () => {
+  assert.deepEqual(parseRemote(undefined), { hosts: [], allow_http_decisions: false })
+  assert.deepEqual(parseRemote({}), { hosts: [], allow_http_decisions: false })
+  assert.deepEqual(parseRemote({ hosts: [TS_HOST] }), { hosts: [TS_HOST], allow_http_decisions: false })
+  assert.equal(parseRemote({ allow_http_decisions: true }).allow_http_decisions, true)
+  assert.equal(parseRemote({ allow_http_decisions: false }).allow_http_decisions, false)
+  assert.throws(() => parseRemote({ allow_http_decisions: "yes" }), /allow_http_decisions/)
+  assert.throws(() => parseRemote({ allow_http_decisions: 1 }), /allow_http_decisions/)
+  assert.throws(() => parseRemote({ extra: true }), /remote\.extra/)
+})
+
+test("isSecureDecisionTransport trusts TLS and a proxied loopback Tailscale https hop", () => {
+  const hop = { host: TS_HOST, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }
+  assert.equal(transport({}, { encrypted: true, remoteAddress: "203.0.113.9" }), true)
+  assert.equal(transport(hop, { remoteAddress: "127.0.0.1" }, PROXY), true)
+  assert.equal(transport(hop, { remoteAddress: "127.0.0.1" }), false)
+  assert.equal(transport({ ...hop, "x-openboard-proxy-token": "nope" }, { remoteAddress: "127.0.0.1" }, PROXY), false)
+  assert.equal(transport({ host: TS_HOST, forwarded: "proto=https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
+  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "https" }, { encrypted: false, remoteAddress: "203.0.113.9" }, PROXY), false)
+  assert.equal(transport({ host: "127.0.0.1:9", "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
+  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "http, https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
+  assert.equal(transport({ host: TS_HOST, "x-forwarded-proto": "https", forwarded: "proto=http", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }, { remoteAddress: "127.0.0.1" }, PROXY), false)
+  for (const loop of ["127.0.0.1", "localhost"]) {
+    const headers = { host: TS_HOST, "x-forwarded-host": loop, forwarded: `host=${loop};proto=https;for=100.64.0.1`, "x-forwarded-proto": "https", "x-forwarded-for": "203.0.113.9", "x-openboard-proxy-token": PROXY }
+    assert.equal(isSecureDecisionTransport({ headers, socket: { remoteAddress: "127.0.0.1" } } as IncomingMessage, [TS_HOST, loop], 0, "127.0.0.1", PROXY), false)
+  }
+})
 
 test("a read device token cannot write or decide and can revoke itself over plain HTTP", async () => {
   const web = await setup()
@@ -284,11 +322,96 @@ test("allow_http_decisions lets a decide token decide on plain HTTP until config
   } finally { await web.done() }
 })
 
+function hold(port: number, path: string, headers: Record<string, string>, body: string) {
+  let done!: (value: Res) => void
+  let fail!: (error: unknown) => void
+  const result = new Promise<Res>((resolve, reject) => { done = resolve; fail = reject })
+  const payload = Buffer.from(body)
+  const req = request({ hostname: "127.0.0.1", port, path, method: "POST", headers: { "content-type": "application/json", "content-length": String(payload.length), ...headers } }, (res) => {
+    const chunks: Buffer[] = []
+    res.on("data", (chunk) => chunks.push(chunk))
+    res.on("end", () => done({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }))
+  })
+  req.on("error", fail)
+  req.flushHeaders()
+  return { result, finish: () => req.end(payload) }
+}
+
+test("removing a remote host rejects an in-flight plain HTTP decision", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`, "allow_http_decisions: true"]))
+  try {
+    const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    const body = JSON.stringify({ action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen })
+    const pending = hold(web.port, "/api/action", { host: TS_HOST, authorization: `Bearer ${dev.token}`, origin: `http://${TS_HOST}` }, body)
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    const cfg = join(web.dir, ".board", "config.yaml")
+    writeFileSync(cfg, readFileSync(cfg, "utf8").replace(/hosts:\n    - .+\n/, "hosts: []\n"))
+    pending.finish()
+    const res = await pending.result
+    assert.equal(res.status, 403)
+    assert.deepEqual(readdirSync(join(web.dir, ".board", "inbox")).filter((name) => name.endsWith(".json")), [])
+  } finally { await web.done() }
+})
+
+test("denied device actions do not consume the shared write quota", async () => {
+  const web = await setup()
+  try {
+    const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    const headers = { Origin: `http://127.0.0.1:${web.port}` }
+    for (let i = 0; i < 31; i++) {
+      assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "file", kind: "task", title: "Nope" }, headers), "scope")
+      assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, headers), "http_read_only")
+    }
+    const wrote = await send(web.port, "POST", "/api/chat", web.token, { text: "still open" }, headers)
+    assert.equal(wrote.status, 202)
+    const cfg = join(web.dir, ".board", "config.yaml")
+    writeFileSync(cfg, `${readFileSync(cfg, "utf8")}\nremote:\n  allow_http_decisions: true\n`)
+    assertQueued(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, headers))
+  } finally { await web.done() }
+})
+
+test("localhost malformed remote config returns http_read_only JSON with no-store", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`]))
+  try {
+    const dev = addDevice(web.dir, { name: "Tablet", platform: "android", access: "decide" }, { stateDir: web.stateDir })
+    const cfg = join(web.dir, ".board", "config.yaml")
+    writeFileSync(cfg, `${readFileSync(cfg, "utf8")}\nobservability: []\n`)
+    const headers = { Origin: `http://127.0.0.1:${web.port}` }
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "file", kind: "task", title: "Nope" }, headers), "scope")
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, headers), "http_read_only")
+  } finally { await web.done() }
+})
+
 test("a device bearer on pair exchange over plain HTTP with remote hosts gets scope", async () => {
   const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`]))
   try {
     const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir: web.stateDir })
     assertErr(await send(web.port, "POST", "/api/pair/exchange", dev.token, { code: "2222-2222", device_name: "Phone", platform: "ios" }, { Host: TS_HOST }), "scope")
+  } finally { await web.done() }
+})
+
+test("a device bearer cannot exchange a pair code or mutate a read-only inbox", async () => {
+  const web = await setup(undefined, { write: false })
+  try {
+    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "read" }, { stateDir: web.stateDir })
+    assertErr(await send(web.port, "POST", "/api/pair/exchange", dev.token, { code: "2222-2222", device_name: "Phone", platform: "ios" }), "scope")
+    assertErr(await send(web.port, "DELETE", "/api/inbox/abc", dev.token), "scope")
+  } finally { await web.done() }
+})
+
+test("a device preview stays read-only", async () => {
+  const web = await setup()
+  try {
+    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "read" }, { stateDir: web.stateDir })
+    const board = join(web.dir, ".board")
+    const heif = Buffer.alloc(16)
+    heif.write("ftyp", 4, "ascii")
+    heif.write("heic", 8, "ascii")
+    const blob = putBytes(board, heif)
+    rmSync(join(board, "cache"), { recursive: true, force: true })
+    const res = await send(web.port, "GET", `/api/attachment/${blob.sha256}/preview`, dev.token)
+    assert.equal(res.status, 404)
+    assert.equal(existsSync(join(board, "cache", "previews")), false)
   } finally { await web.done() }
 })
 
@@ -341,6 +464,19 @@ test("a late http_read_only denial does not retain a device write quota charge",
   } finally { await web.done() }
 })
 
+test("createWriteLimiter refund removes only that reservation", () => {
+  const limiter = createWriteLimiter(10, 60_000)
+  const auth = { kind: "web" as const }
+  const r1 = limiter.accept(auth, 1000)
+  const r2 = limiter.accept(auth, 2000)
+  assert.ok(r1)
+  assert.ok(r2)
+  r1()
+  r1()
+  for (let i = 0; i < 9; i++) assert.ok(limiter.accept(auth, 3000 + i))
+  assert.equal(limiter.accept(auth, 4000), false)
+})
+
 test("concurrent same clickId late denials refund and do not poison replay", async () => {
   const web = await setup(remoteBlock(["allow_http_decisions: true"]))
   try {
@@ -388,5 +524,58 @@ test("plain-HTTP click replay cannot inherit a prior success after policy tighte
     const cfg = join(web.dir, ".board", "config.yaml")
     writeFileSync(cfg, readFileSync(cfg, "utf8").replace("allow_http_decisions: true", "allow_http_decisions: false"))
     assertErr(await send(web.port, "POST", "/api/action", dev.token, body), "http_read_only")
+  } finally { await web.done() }
+})
+
+test("refreshRemoteConfig does not advance the stamp without a reload callback", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const stamp = { v: "sentinel" }
+  refreshRemoteConfig(join(p.dir, ".board"), stamp)
+  assert.equal(stamp.v, "sentinel")
+})
+
+test("device click capacity cannot evict an owner replay", async () => {
+  const web = await setup(remoteBlock(["allow_http_decisions: true"]))
+  try {
+    const card = web.cards.approve
+    const origin = { Origin: `http://127.0.0.1:${web.port}` }
+    const ownerBody = { action: "approve", id: card.id, seen: card.seen, clickId: "owner-keep" }
+    assertQueued(await send(web.port, "POST", "/api/action", web.token, ownerBody, origin))
+    const inbox = join(web.dir, ".board", "inbox")
+    const ownerFiles = () => readdirSync(inbox).filter((name) => name.endsWith(".json") && readFileSync(join(inbox, name), "utf8").includes('"click":"owner-keep"'))
+    assert.equal(ownerFiles().length, 1)
+    const devs = Array.from({ length: 9 }, (_, i) => addDevice(web.dir, { name: `P${i}`, platform: "ios", access: "decide" }, { stateDir: web.stateDir }))
+    for (const dev of devs) {
+      for (let n = 0; n < 29; n++) assert.equal((await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: card.id, seen: card.seen, clickId: `d-${dev.device.id}-${n}` })).status, 200)
+    }
+    assertQueued(await send(web.port, "POST", "/api/action", web.token, ownerBody, origin))
+    assert.equal(ownerFiles().length, 1)
+  } finally { await web.done() }
+})
+
+test("decide non-decision with bad metadata and https Origin through untrusted proxy return policy JSON", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`]))
+  try {
+    const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir: web.stateDir })
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "setup_dismiss", pitch: "x", clickId: "bad", baseVersion: "nope" }, { Host: TS_HOST, Origin: `http://${TS_HOST}` }), "scope")
+    assertErr(await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, { Host: TS_HOST, Origin: `https://${TS_HOST}` }), "http_read_only")
+    const cross = await send(web.port, "POST", "/api/action", dev.token, { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }, { Host: TS_HOST, Origin: "https://evil.example" })
+    assert.equal(cross.status, 403)
+    assert.equal(cross.body, "")
+  } finally { await web.done() }
+})
+
+test("HTTPS origin matches a proxy authority that spells port 443", async () => {
+  const web = await setup(remoteBlock([`hosts:`, `  - ${JSON.stringify(TS_HOST)}`]), { proxyToken: PROXY })
+  const dev = addDevice(web.dir, { name: "Phone", platform: "ios", access: "decide" }, { stateDir: web.stateDir })
+  const body = { action: "approve", id: web.cards.approve.id, seen: web.cards.approve.seen }
+  const proof = { "X-Forwarded-Proto": "https", "X-Forwarded-For": "100.64.0.2", "X-Openboard-Proxy-Token": PROXY }
+  const posted = (host: string, origin: string) => send(web.port, "POST", "/api/action", dev.token, body, { Host: host, Origin: origin, ...proof })
+  try {
+    assertQueued(await posted(`${TS_HOST}:443`, `https://${TS_HOST}`))
+    assert.equal((await posted(`${TS_HOST}:443`, `http://${TS_HOST}`)).status, 403)
+    assert.equal((await posted(`${TS_HOST}:8443`, `https://${TS_HOST}`)).status, 403)
+    assert.equal((await posted(`${TS_HOST}:443`, `https://${TS_HOST}/extra`)).status, 403)
   } finally { await web.done() }
 })

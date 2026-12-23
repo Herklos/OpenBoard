@@ -3,10 +3,12 @@ import { test } from "node:test"
 import { formatEvent, groupAuthSuspensions } from "../src/tail.ts"
 import { sessionTitle } from "../src/notify.ts"
 import { projectionFiles } from "../src/projections.ts"
-import { statusData, statusText } from "../src/status.ts"
+import { statusData, statusText, waitingLine } from "../src/status.ts"
 import { projectionFacts } from "../src/status.ts"
 import { viewsFromBoard } from "../src/views.ts"
-import { tmpBoard } from "./helpers.ts"
+import { tmpBoard, tmpProject } from "./helpers.ts"
+import { loadConfig } from "../src/config.ts"
+import { Board } from "../src/store.ts"
 
 const cause = (provider: string) => ({ kind: "auth", message: provider, provider })
 
@@ -47,4 +49,18 @@ test("several roles paused for one provider are one login line", () => {
   assert.equal(shown.length, 1)
   assert.match(formatEvent(shown[0]!), /xai login expired or invalid: run `openboard login xai` \(builder, planner, reviewer\)/)
   t.board.close()
+})
+
+test("the up waiting line names one login for every role on that provider", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = Board.open(p.log, loadConfig(p.dir + "/.board"), () => new Date("2026-12-12T18:00:00Z"))
+  board.file({ kind: "spec_row", title: "Queued" }, "planner")
+  for (const role of ["planner", "builder"]) {
+    board.note("runner_suspended", { role, until: "2026-12-12T18:50:00.000Z", failures: 0, level: 5, cause: cause("xai") })
+  }
+  const line = waitingLine(p.dir, p.log, new Date("2026-12-12T18:00:00Z"))
+  board.close()
+  assert.match(line ?? "", /xai login expired or invalid: run `openboard login xai` \(builder, planner\)/)
+  assert.equal((line ?? "").split("login expired").length - 1, 1)
 })

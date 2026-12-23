@@ -93,40 +93,10 @@ test("board health applies blocked, stalled, failures and release pace, then the
     assert.match(check(overdueHealth, "release").sentence, /overdue/)
     assert.deepEqual(check(overdueHealth, "release").ids, [overdue.id])
     assert.equal(overdueHealth.tag, "Unhealthy")
-
-    {
-      let n2 = new Date("2026-02-01T00:00:00.000Z")
-      const t2 = tmpBoard(() => n2)
-      t2.board.note("server_started", { pid: 1 })
-      n2 = new Date(n2.getTime() + 8 * DAY)
-      const pace = check(boardHealth(t2.board, n2), "release")
-      assert.equal(pace.state, "na")
-      assert.equal(pace.sentence, "No active release")
-      assert.equal(boardHealth(t2.board, n2).tag, "Healthy")
-      t2.board.close()
-    }
-    {
-      let n3 = new Date("2026-01-01T00:00:00.000Z")
-      const t3 = tmpBoard(() => n3)
-      t3.board.note("server_started", { pid: 1 })
-      n3 = new Date(n3.getTime() + 8 * DAY)
-      const release = t3.board.file({ kind: "release", title: "0.9", fields: { date: "2026-01-20" } }, "owner")
-      const shipped = readyTask(t3, "shipped")
-      t3.board.link(shipped, { type: "ships_in", target: release.id }, "owner")
-      t3.board.claim("builder", A, shipped)
-      t3.board.submit(A.session, shipped, { evidence: PASS, commit: "abc1234" })
-      t3.board.claim("reviewer", B, shipped)
-      t3.board.verify(B.session, shipped, { verdict: "accept" })
-      const pace = check(boardHealth(t3.board, n3), "release")
-      assert.equal(pace.state, "ok")
-      assert.match(pace.sentence, /on track/)
-      assert.equal(boardHealth(t3.board, n3).tag, "Healthy")
-      t3.board.close()
-    }
   } finally { t.board.close() }
 })
 
-test("quota stops are pauses, name the provider, and a real failure still counts", () => {
+test("quota stops are pauses, and a real failure still counts", () => {
   const now = new Date("2026-06-02T12:00:00.000Z")
   const t = tmpBoard(() => now)
   try {
@@ -147,20 +117,58 @@ test("quota stops are pauses, name the provider, and a real failure still counts
     assert.equal(check(again, "failures").state, "warn")
     assert.deepEqual(check(again, "failures").ids, ["plain"])
     assert.match(check(again, "blocked").sentence, /Paused on quota: reviewer \(openai\)\./)
+  } finally { t.board.close() }
+})
 
-    const root = join(t.dir, "proj")
-    const boardDir = join(root, ".board")
-    mkdirSync(join(boardDir, "log"), { recursive: true })
-    mkdirSync(join(root, ".opencode/agents"), { recursive: true })
-    writeFileSync(join(root, ".opencode/agents/reviewer.md"), "---\nmodel: openai/gpt-6.2-sol\n---\n")
-    const board2 = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(join(t.dir, "b")), () => now)
-    board2.note("runner_suspended", {
+test("a quota pause names the provider from the role model when the cause has none", () => {
+  const now = new Date("2026-06-02T12:00:00.000Z")
+  const t = tmpBoard(() => now)
+  const root = join(t.dir, "proj")
+  const boardDir = join(root, ".board")
+  mkdirSync(join(boardDir, "log"), { recursive: true })
+  mkdirSync(join(root, ".opencode/agents"), { recursive: true })
+  writeFileSync(join(root, ".opencode/agents/reviewer.md"), "---\nmodel: openai/gpt-6.2-sol\n---\n")
+  const board = Board.open(join(boardDir, "log", "events.ndjson"), loadConfig(join(t.dir, "b")), () => now)
+  try {
+    board.note("runner_suspended", {
       role: "reviewer", until: "2026-06-02T18:50:00.000Z", failures: 1, level: 1,
       cause: { kind: "quota", message: "ChatGPT usage limit reached. Check ChatGPT Settings -> Usage for details." },
       fingerprint: { config: "abc", model: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" },
     })
-    assert.equal(check(boardHealth(board2, now), "blocked").sentence, "Paused on quota: reviewer (openai).")
-    board2.close()
+    assert.equal(check(boardHealth(board, now), "blocked").sentence, "Paused on quota: reviewer (openai).")
+  } finally { board.close(); t.board.close() }
+})
+
+test("release pace is na without an active release after a week of journal", () => {
+  let now = new Date("2026-02-01T00:00:00.000Z")
+  const t = tmpBoard(() => now)
+  try {
+    t.board.note("server_started", { pid: 1 })
+    now = new Date(now.getTime() + 8 * DAY)
+    const pace = check(boardHealth(t.board, now), "release")
+    assert.equal(pace.state, "na")
+    assert.equal(pace.sentence, "No active release")
+    assert.equal(boardHealth(t.board, now).tag, "Healthy")
+  } finally { t.board.close() }
+})
+
+test("a release with finished content is on track once the journal is a week old", () => {
+  let now = new Date("2026-01-01T00:00:00.000Z")
+  const t = tmpBoard(() => now)
+  try {
+    t.board.note("server_started", { pid: 1 })
+    now = new Date(now.getTime() + 8 * DAY)
+    const release = t.board.file({ kind: "release", title: "0.9", fields: { date: "2026-01-20" } }, "owner")
+    const id = readyTask(t, "shipped")
+    t.board.link(id, { type: "ships_in", target: release.id }, "owner")
+    t.board.claim("builder", A, id)
+    t.board.submit(A.session, id, { evidence: PASS, commit: "abc1234" })
+    t.board.claim("reviewer", B, id)
+    t.board.verify(B.session, id, { verdict: "accept" })
+    const pace = check(boardHealth(t.board, now), "release")
+    assert.equal(pace.state, "ok")
+    assert.match(pace.sentence, /on track/)
+    assert.equal(boardHealth(t.board, now).tag, "Healthy")
   } finally { t.board.close() }
 })
 
@@ -190,7 +198,6 @@ test("next up follows the runner claim order and skips blocked, held and waiting
     const before = t.board.events.length
     const items = boardNext(t.board, new Date("2026-03-01T00:00:00.000Z"))
     assert.equal(t.board.events.length, before)
-    assert.equal(t.board.events.some((event) => event.type === "worktree_waiting" || event.type === "worktree_unblocked"), false)
     assert.ok(items.length <= 5)
     assert.ok(items.length >= 1)
     assert.equal(items.some((item) => item.id === blocked || item.id === held || item.id === parked), false)
@@ -324,6 +331,58 @@ test("the runner starts cards in the same order as /api/next when a family filte
     }
   } finally {
     board.close()
+    rmSync(project, { recursive: true, force: true })
+    rmSync(`${project}.worktrees`, { recursive: true, force: true })
+  }
+})
+
+test("board_next and views on a writable board with a worktree wait write no journal events", () => {
+  const project = mkdtempSync(join(tmpdir(), "ob-next-ro-"))
+  const git = (cwd: string, args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8", env: gitEnv() })
+  git(project, ["init", "-q", "-b", "main"])
+  git(project, ["config", "user.email", "t@example.invalid"])
+  git(project, ["config", "user.name", "t"])
+  writeFileSync(join(project, "README"), "x\n")
+  git(project, ["add", "README"])
+  git(project, ["commit", "-qm", "init"])
+  const boardDir = join(project, ".board")
+  mkdirSync(join(boardDir, "log"), { recursive: true })
+  const source = tmpBoard()
+  const raw = readFileSync(join(source.dir, "b/config.yaml"), "utf8").replace("  builder:\n", "  builder:\n    isolation: worktree\n")
+  writeFileSync(join(boardDir, "config.yaml"), raw)
+  for (const name of ["workflows", "domains"]) cpSync(join(source.dir, "b", name), join(boardDir, name), { recursive: true })
+  source.board.close()
+  const now = new Date("2026-06-02T00:00:00.000Z")
+  const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir), () => now)
+  const box = { board } as ReturnType<typeof tmpBoard>
+  let wt = ""
+  try {
+    assert.equal(board.writable, true)
+    const dep = doneTask(box, "dependency")
+    const free = readyTask(box, "free")
+    const waiting = readyTask(box, "waiting")
+    board.link(waiting, { type: "depends_on", target: dep }, "owner")
+    const branch = branchName(dep, "add x")
+    wt = mkdtempSync(join(tmpdir(), "ob-next-ro-wt-"))
+    assert.equal(git(project, ["worktree", "add", "-b", branch, wt, "HEAD"]).status, 0)
+    writeFileSync(join(wt, "from-dep.txt"), "x\n")
+    assert.equal(git(wt, ["add", "from-dep.txt"]).status, 0)
+    assert.equal(git(wt, ["commit", "-qm", "from-dep"]).status, 0)
+    const head = git(wt, ["rev-parse", "HEAD"]).stdout.trim()
+    board.note("worktree_created", { id: dep, path: wt, branch, base: "main", head })
+    const before = board.events.length
+    const items = boardNext(board, now)
+    const home = viewsFromBoard(board, { now }) as { nextUp: { items: { id: string }[] } }
+    const next = JSON.parse(runTool(TOOLS.find((tool) => tool.name === "board_next")!, board, { agent: "owner", session: "s", model: "m" }, {}).text) as { items: { id: string }[] }
+    assert.equal(items.some((item) => item.id === waiting), false)
+    assert.equal(items.some((item) => item.id === free), true)
+    assert.deepEqual(home.nextUp.items.map((item) => item.id), items.map((item) => item.id))
+    assert.deepEqual(next.items.map((item) => item.id), items.map((item) => item.id))
+    assert.equal(board.events.length, before)
+    assert.equal(board.events.some((event) => event.type === "worktree_waiting" || event.type === "worktree_unblocked"), false)
+  } finally {
+    board.close()
+    if (wt) rmSync(wt, { recursive: true, force: true })
     rmSync(project, { recursive: true, force: true })
     rmSync(`${project}.worktrees`, { recursive: true, force: true })
   }

@@ -71,76 +71,77 @@ test("context screen is axe-clean and blocks an over-limit save", { skip: chrome
   }
   const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
   try {
-    for (const [theme, width] of [["dark", 1280], ["light", 390]] as const) {
-      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-      await show(page, url, theme)
-      const text = await loadedContextText(page)
-      assert.match(text, /No context yet/)
-      assert.match(text, /Not saved yet/)
-      assert.equal(await page.read(`Boolean(document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none")`), width < 480)
-      assert.deepEqual(await axe(), [], `${theme} ${width} empty`)
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await show(page, url, theme)
+        const text = await loadedContextText(page)
+        assert.match(text, /No context yet/)
+        assert.match(text, /Not saved yet/)
+        assert.equal(await page.read(`Boolean(document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none")`), width < 480)
+        assert.deepEqual(await axe(), [], `${theme} ${width} empty`)
+      }
     }
     writeFileSync(join(project.dir, ".board/context.yaml"), "pitch: Ship the board\nstage: MVP\nfocus: Notes\nguidance: Stay on the tools\n")
     mkdirSync(join(project.dir, ".board/notes"), { recursive: true })
     for (let i = 0; i < 5; i++) addAgentNote(join(project.dir, ".board"), "releaser", `Note ${i}`, "Body", new Date(`2026-12-0${i + 1}T00:00:00Z`))
-    for (const [theme, width] of [["dark", 1280], ["light", 390]] as const) {
-      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-      await show(page, url, theme, `filled-${theme}-${width}`)
-      let text = ""
-      await waitFor(async () => {
-        text = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
-        return text.includes("5 of 5 notes") && text.includes("Saved")
-      }, { timeout: 60_000, interval: 80 })
-      assert.match(text, /5 of 5 notes/)
-      assert.match(text, /Saved/)
-      assert.deepEqual(await axe(), [], `${theme} ${width} filled`)
-    }
-    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await show(page, url, "dark", "over-limit")
-    await waitFor(async () => String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "").includes("5 of 5 notes"), { timeout: 60_000, interval: 80 })
-    await page.read(`(() => { const node = document.querySelector("#guidance"); node.value = ${JSON.stringify("g".repeat(4126))}; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
-    const blocked = String(await page.read(`document.querySelector("[data-context] .context-foot")?.innerText || ""`) ?? "")
-    assert.match(blocked, /Fix 1 field to save/)
-    await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
-    assert.equal(await page.read(`document.activeElement && document.activeElement.id`), "guidance")
-    assert.deepEqual(await axe(), [], "over limit")
-    await page.read(`document.querySelector('[aria-label^="Delete note"]').click(); true`)
-    let focused = ""
-    await waitFor(async () => {
-      focused = String(await page.read(`document.activeElement && document.activeElement.getAttribute("aria-label")`) ?? "")
-      return focused === "Cancel"
-    }, { timeout: 60_000, interval: 30 })
-    assert.equal(focused, "Cancel")
-    const hit = await page.read(`(() => {
-      const node = document.querySelector('[role="dialog"] [aria-label="Cancel"]')
-      const bar = document.querySelector(".shell")
-      const rect = node.getBoundingClientRect()
-      const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
-      return { hit: node.contains(top) || top === node, bar: Number(getComputedStyle(bar).zIndex) < Number(getComputedStyle(node.closest(".dialog")).zIndex) }
-    })()`) as { hit: boolean; bar: boolean }
-    assert.equal(hit.hit, true, "dialog")
-    assert.equal(hit.bar, true)
-    const contrast = await page.read(`(() => {
-      const lum = (rgb) => {
-        const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
-        const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
-        return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await show(page, url, theme, `filled-${theme}-${width}`)
+        let text = ""
+        await waitFor(async () => {
+          text = String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "")
+          return text.includes("5 of 5 notes") && text.includes("Saved")
+        }, { timeout: 60_000, interval: 80 })
+        assert.match(text, /5 of 5 notes/)
+        assert.match(text, /Saved/)
+        assert.deepEqual(await axe(), [], `${theme} ${width} filled`)
+        await page.read(`(() => { const node = document.querySelector("#guidance"); node.value = ${JSON.stringify("g".repeat(4126))}; node.dispatchEvent(new Event("input", { bubbles: true })); return true })()`)
+        const blocked = String(await page.read(`document.querySelector("[data-context] .context-foot")?.innerText || ""`) ?? "")
+        assert.match(blocked, /Fix 1 field to save/)
+        await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
+        assert.equal(await page.read(`document.activeElement && document.activeElement.id`), "guidance")
+        assert.deepEqual(await axe(), [], `${theme} ${width} over limit`)
+        await page.read(`document.querySelector('[aria-label^="Delete note"]').click(); true`)
+        let focused = ""
+        await waitFor(async () => {
+          focused = String(await page.read(`document.activeElement && document.activeElement.getAttribute("aria-label")`) ?? "")
+          return focused === "Cancel"
+        }, { timeout: 60_000, interval: 30 })
+        assert.equal(focused, "Cancel")
+        const hit = await page.read(`(() => {
+          const node = document.querySelector('[role="dialog"] [aria-label="Cancel"]')
+          const bar = document.querySelector(".shell")
+          const rect = node.getBoundingClientRect()
+          const top = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+          return { hit: node.contains(top) || top === node, bar: Number(getComputedStyle(bar).zIndex) < Number(getComputedStyle(node.closest(".dialog")).zIndex) }
+        })()`) as { hit: boolean; bar: boolean }
+        assert.equal(hit.hit, true, `${theme} ${width} dialog`)
+        assert.equal(hit.bar, true)
+        const contrast = await page.read(`(() => {
+          const lum = (rgb) => {
+            const parts = rgb.match(/\\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0]
+            const channel = (value) => { const c = value / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 }
+            return 0.2126 * channel(parts[0]) + 0.7152 * channel(parts[1]) + 0.0722 * channel(parts[2])
+          }
+          const node = document.querySelector('[role="dialog"] [aria-label="Delete note"]')
+          const style = getComputedStyle(node)
+          const fg = lum(style.color)
+          const bg = lum(style.backgroundColor)
+          return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
+        })()`) as number
+        assert.ok(contrast >= 4.5, `${theme} delete contrast ${contrast}`)
+        await page.read(`document.querySelector('[role="dialog"] [aria-label="Cancel"]').click(); true`)
+        let back = ""
+        await waitFor(async () => {
+          back = String(await page.read(`document.activeElement && document.activeElement.getAttribute("aria-label")`) ?? "")
+          return back.startsWith("Delete note")
+        }, { timeout: 60_000, interval: 30 })
+        assert.match(back, /^Delete note /)
+        assert.deepEqual(await axe(), [], `${theme} ${width} delete`)
       }
-      const node = document.querySelector('[role="dialog"] [aria-label="Delete note"]')
-      const style = getComputedStyle(node)
-      const fg = lum(style.color)
-      const bg = lum(style.backgroundColor)
-      return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05)
-    })()`) as number
-    assert.ok(contrast >= 4.5, `delete contrast ${contrast}`)
-    await page.read(`document.querySelector('[role="dialog"] [aria-label="Cancel"]').click(); true`)
-    let back = ""
-    await waitFor(async () => {
-      back = String(await page.read(`document.activeElement && document.activeElement.getAttribute("aria-label")`) ?? "")
-      return back.startsWith("Delete note")
-    }, { timeout: 60_000, interval: 30 })
-    assert.match(back, /^Delete note /)
-    assert.deepEqual(await axe(), [], "delete")
+    }
     const inbox = join(project.dir, ".board/inbox")
     const queued = existsSync(inbox) ? readdirSync(inbox).filter((name) => name.endsWith(".json")) : []
     assert.deepEqual(queued, [])
@@ -212,17 +213,19 @@ test("a read-only context page has no inputs", { skip: chromeBrowserSkip(findChr
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: false }); t.after(() => web.close())
   const page = await openChrome(browser)
   try {
-    const theme = "dark"
-    const width = 1280
-    await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-    await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, theme, `ro-${theme}-${width}`)
-    const text = await loadedContextText(page)
-    assert.match(text, /Read-only link: this page was opened with --read-only\./)
-    assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']") == null`), true)
-    await page.read(stylesReadySource)
-    await page.read(axeSource)
-    const violations = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
-    assert.deepEqual(violations, [], `${theme} ${width} read-only`)
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await show(page, `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`, theme, `ro-${theme}-${width}`)
+        const text = await loadedContextText(page)
+        assert.match(text, /Read-only link: this page was opened with --read-only\./)
+        assert.equal(await page.read(`document.querySelector("[data-context] input, [data-context] textarea, [aria-label^='Delete note'], [aria-label='Save']") == null`), true)
+        await page.read(stylesReadySource)
+        await page.read(axeSource)
+        const violations = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(violations, [], `${theme} ${width} read-only`)
+      }
+    }
   } finally {
     await page.close()
     await web.close()
@@ -332,12 +335,14 @@ test("empty context generates, a ready draft saves the checked fields, and a sta
       board.claim("planner", { session: "s-plan", model: "anthropic/claude", agent: "planner" }, scan.id)
       board.submit("s-plan", scan.id, { summary: "scanned" })
     } finally { board.close() }
-    const theme = "dark"
-    const width = 1280
-    await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-    await show(page, url, theme, `scan-${theme}-${width}`)
-    await waitFor(async () => String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "").includes("No context yet"), { timeout: 20_000, interval: 80 })
-    assert.deepEqual(await axe(), [], `${theme} ${width} scan`)
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await show(page, url, theme, `scan-${theme}-${width}`)
+        await waitFor(async () => String(await page.read(`document.querySelector("[data-context]")?.innerText || ""`) ?? "").includes("No context yet"), { timeout: 20_000, interval: 80 })
+        assert.deepEqual(await axe(), [], `${theme} ${width} scan`)
+      }
+    }
     const savedAt = new Date(Date.now() - 40 * 86_400_000).toISOString()
     writeFileSync(join(boardDir, "context.yaml"), `pitch: Kept\nfocus: Stay\nversion: 2\nsaved_at: ${savedAt}\n`)
     const done = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
@@ -361,38 +366,159 @@ test("empty context generates, a ready draft saves the checked fields, and a sta
   }
 })
 
-test("context rules section declines a rule", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
+test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
   const project = tmpProject()
   assert.equal(project.cli(["init"]).code, 0)
-  const boardDir = join(project.dir, ".board")
   const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
   const page = await openChrome(browser)
+  const measure = `(() => {
+    const box = (node) => node.getBoundingClientRect()
+    const screen = document.querySelector("main.screen")
+    const screenStyle = getComputedStyle(screen)
+    const padX = Math.round(parseFloat(screenStyle.paddingLeft))
+    const padY = Math.round(parseFloat(screenStyle.paddingTop))
+    const content = Math.round(screen.clientWidth - parseFloat(screenStyle.paddingLeft) - parseFloat(screenStyle.paddingRight))
+    const head = box(document.querySelector(".page-head"))
+    const heading = box(document.querySelector("[data-context] > h2"))
+    const sub = box(document.querySelector("[data-context] > .sub"))
+    const callout = document.querySelector(".context-banner")
+    const form = document.querySelector(".context-form")
+    const info = document.querySelector(".context-info")
+    const notes = document.querySelector(".context-notes")
+    const calloutBox = box(callout)
+    const formBox = box(form)
+    const infoBox = box(info)
+    const notesBox = box(notes)
+    const formStyle = getComputedStyle(form)
+    const title = box(form.querySelector(".card-head"))
+    const fields = [...form.querySelectorAll(":scope > .field")]
+    const first = fields[0]
+    const label = box(first.querySelector(".field-line"))
+    const control = box(first.querySelector("input, textarea"))
+    const side = document.querySelector(".context-side")
+    return {
+      padX,
+      padY,
+      content,
+      maxWidth: screenStyle.maxWidth,
+      headerGap: Math.round(heading.top - head.bottom),
+      headingGap: Math.round(calloutBox.top - sub.bottom),
+      calloutGap: Math.round(formBox.top - calloutBox.bottom),
+      columnGap: Math.round(infoBox.left - formBox.right),
+      sideWidth: Math.round(box(side).width),
+      formTop: Math.round(formBox.top),
+      infoTop: Math.round(infoBox.top),
+      stackGap: Math.round(infoBox.top - formBox.bottom),
+      notesGap: Math.round(notesBox.top - infoBox.bottom),
+      cardPad: Math.round(parseFloat(formStyle.paddingTop)),
+      radius: Math.round(parseFloat(formStyle.borderTopLeftRadius)),
+      border: Math.round(parseFloat(formStyle.borderTopWidth)),
+      titleGap: Math.round(box(first).top - title.bottom),
+      fieldGap: Math.round(box(fields[1]).top - box(fields[0]).bottom),
+      labelGap: Math.round(control.top - label.bottom),
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    }
+  })()`
   try {
-    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
-    assert.equal(await waitFor(async () => Boolean(await page.read(`document.body.innerText.includes("Rules agents follow") && Boolean(document.querySelector('[aria-label="Edit OB9"]'))`)), { timeout: 30_000, interval: 50 }), true)
+    for (const width of [1440, 820, 390] as const) {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 1100, deviceScaleFactor: 1, mobile: width < 480 })
+      await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "light", `gap-${width}`)
+      await loadedContextText(page)
+      const box = await page.read(measure) as {
+        padX: number; padY: number; content: number; maxWidth: string; headerGap: number; headingGap: number
+        calloutGap: number; columnGap: number; sideWidth: number; formTop: number; infoTop: number; stackGap: number
+        notesGap: number; cardPad: number; radius: number; border: number; titleGap: number; fieldGap: number; labelGap: number; overflow: boolean
+      }
+      assert.equal(box.padY, 24, `${width} pad top`)
+      assert.equal(box.padX, width === 1440 ? 32 : width === 820 ? 16 : 12, `${width} pad side`)
+      if (width === 1440) assert.equal(box.content, 1120, "content width")
+      assert.equal(box.headerGap, 16, `${width} header`)
+      assert.equal(box.headingGap, 24, `${width} heading`)
+      assert.equal(box.calloutGap, 24, `${width} callout`)
+      assert.equal(box.notesGap, 24, `${width} notes`)
+      assert.equal(box.cardPad, width === 390 ? 16 : 20, `${width} card pad`)
+      assert.equal(box.radius, 12, `${width} radius`)
+      assert.equal(box.border, 1, `${width} border`)
+      assert.equal(box.titleGap, 16, `${width} title`)
+      assert.equal(box.fieldGap, 20, `${width} fields`)
+      assert.equal(box.labelGap, 6, `${width} label`)
+      assert.equal(box.overflow, false, `${width} overflow`)
+      if (width === 390) {
+        assert.ok(box.infoTop > box.formTop, `${width} stacked`)
+        assert.equal(box.stackGap, 24, `${width} stack`)
+      } else {
+        assert.equal(box.columnGap, 24, `${width} column`)
+        assert.equal(box.sideWidth, 320, `${width} side`)
+        assert.equal(box.formTop, box.infoTop, `${width} tops`)
+      }
+    }
+    await page.read(`(() => { const input = document.querySelector("#pitch"); input.value = "x".repeat(200); input.dispatchEvent(new InputEvent("input", { bubbles: true })); })()`)
+    const help = await page.read(`(() => {
+      const field = document.querySelector("#pitch").closest(".field")
+      const control = field.querySelector("input")
+      const hint = field.querySelector("[role='alert']")
+      return Math.round(hint.getBoundingClientRect().top - control.getBoundingClientRect().bottom)
+    })()`) as number
+    assert.equal(help, 4, "help")
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("context rules section renders and declines a rule", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  const url = `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context`
+  try {
+    for (const theme of ["dark", "light"] as const) {
+      for (const width of [1280, 820, 390] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 480 })
+        await show(page, url, theme, `rules-${theme}-${width}`)
+        const text = await loadedContextText(page)
+        assert.match(text, /Rules agents follow/)
+        assert.match(text, /OB1/)
+        await page.read(axeSource)
+        const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+        assert.deepEqual(axe, [], `${theme} ${width}`)
+      }
+    }
     await page.read(`document.querySelector('[aria-label="Edit OB9"]').click(); true`)
     await page.read(`(() => {
-      const node = document.querySelector("#rule-note")
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(node, "we batch chores")
-      node.dispatchEvent(new Event("input", { bubbles: true }))
-      return true
+      const node = document.querySelector("#rule-note");
+      const set = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      set.call(node, "we batch chores");
+      node.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
     })()`)
     await page.read(`document.querySelector('[aria-label="Decline rule"]').click(); true`)
+    const boardDir = join(project.dir, ".board")
+    const untilFile = Date.now() + 8_000
     let raw = ""
-    assert.equal(await waitFor(async () => {
+    while (Date.now() < untilFile) {
       const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
       try { await drainInbox(board, boardDir) } finally { board.close() }
       raw = existsSync(join(boardDir, "rules.yaml")) ? readFileSync(join(boardDir, "rules.yaml"), "utf8") : ""
-      return raw.includes("we batch chores")
-    }, { timeout: 30_000, interval: 200 }), true)
+      if (raw.includes("we batch chores")) break
+      await new Promise((resolve) => setTimeout(resolve, 200))
+    }
+    const until = Date.now() + 8_000
     let chip = ""
-    assert.equal(await waitFor(async () => {
+    while (Date.now() < until) {
       chip = String(await page.read(`document.querySelector("[data-rule='OB9']")?.innerText || ""`) ?? "")
-      return chip.includes("Declined") && chip.includes("we batch chores")
-    }, { timeout: 30_000, interval: 100 }), true)
+      if (chip.includes("Declined") && chip.includes("we batch chores")) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.match(chip, /Declined/)
+    assert.match(chip, /we batch chores/)
     assert.match(raw, /OB9/)
+    assert.match(raw, /we batch chores/)
   } finally {
     await page.close()
     await web.close()

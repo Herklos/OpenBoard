@@ -64,35 +64,18 @@ test.before(async () => {
 
 test.after(async () => { await close() })
 
-test("GET / and HEAD / serve Expo HTML with hashed CSP; entry script is immutable and compressible", async () => {
+test("GET / serves Expo web export with hashed CSP", async () => {
   const res = await call(port, "/")
   assert.equal(res.status, 200)
   assert.match(String(res.headers["content-type"] ?? ""), /html/)
   const html = res.body.toString("utf8")
   assert.match(html, /OpenBoard/)
-  const path = entryScript(html)
+  entryScript(html)
   assert.equal(res.headers["cache-control"], "no-store")
   hashedCsp(res.headers["content-security-policy"])
-  const head = await call(port, "/", "HEAD")
-  assert.equal(head.status, 200)
-  assert.equal(head.body.length, 0)
-  assert.ok(Number(head.headers["content-length"]) > 0)
-  const plain = await call(port, path)
-  assert.equal(plain.status, 200)
-  assert.match(String(plain.headers["content-type"] ?? ""), /javascript/)
-  assert.match(String(plain.headers["cache-control"] ?? ""), /immutable/)
-  assert.equal(plain.headers["vary"], "Accept-Encoding")
-  const gzipped = await call(port, path, "GET", { "accept-encoding": "gzip" })
-  assert.equal(gzipped.status, 200)
-  assert.equal(gzipped.headers["content-encoding"], "gzip")
-  assert.equal(gunzipSync(gzipped.body).toString("utf8"), plain.body.toString("utf8"))
-  const brotli = await call(port, path, "GET", { "accept-encoding": "br, gzip" })
-  assert.equal(brotli.status, 200)
-  assert.equal(brotli.headers["content-encoding"], "br")
-  assert.equal(brotliDecompressSync(brotli.body).toString("utf8"), plain.body.toString("utf8"))
 })
 
-test("GET /legacy serves Preact UI with Preact CSP", async () => {
+test("GET /legacy and /legacy/ serve Preact UI with Preact CSP", async () => {
   for (const path of ["/legacy", "/legacy/"]) {
     const res = await call(port, path)
     assert.equal(res.status, 200, path)
@@ -107,20 +90,9 @@ test("GET /legacy serves Preact UI with Preact CSP", async () => {
   const legacyJs = await call(port, "/legacy/app.js")
   assert.equal(legacyJs.status, 200)
   assert.match(String(legacyJs.headers["content-type"] ?? ""), /javascript/)
-  const { serveLegacy } = await import("../../src/web/expo/serve.ts")
-  const { pageAssets } = await import("../../src/web/generated.ts")
-  const chunks: Buffer[] = []
-  let status = 0
-  const res = {
-    writeHead(code: number) { status = code },
-    end(body?: Buffer | string) { if (body) chunks.push(Buffer.isBuffer(body) ? body : Buffer.from(body)) },
-  }
-  assert.equal(serveLegacy(res as never, "/legacy/board", pageAssets, (_res, code, body) => { status = code; chunks.push(Buffer.from(body)) }), true)
-  assert.equal(status, 200)
-  assert.match(Buffer.concat(chunks).toString("utf8"), /src="\/app\.js"/)
 })
 
-test("xRedirectPath and /x/* preserve routes and block open redirects; /next remaps", async () => {
+test("xRedirectPath keeps exported Expo routes and blocks protocol-relative targets", () => {
   assert.equal(xRedirectPath("/x"), "/")
   assert.equal(xRedirectPath("/x/"), "/")
   assert.equal(xRedirectPath("/x/activity"), "/activity")
@@ -129,6 +101,9 @@ test("xRedirectPath and /x/* preserve routes and block open redirects; /next rem
   assert.equal(xRedirectPath("/x/no-such-route"), "/")
   assert.equal(xRedirectPath("/x//evil.com"), "/")
   assert.equal(xRedirectPath("/x/..%2f.."), "/")
+})
+
+test("GET /x, /x/, and /x/* preserve exported routes and reject open redirects", async () => {
   for (const [from, to] of [
     ["/x", "/"],
     ["/x/", "/"],
@@ -151,12 +126,15 @@ test("xRedirectPath and /x/* preserve routes and block open redirects; /next rem
     assert.equal(res.headers.location, to, from)
     assert.equal(res.headers["cache-control"], "no-store")
   }
-  const next = await call(port, "/next?view=roadmap")
-  assert.equal(next.status, 302)
-  assert.equal(next.headers.location, "/?view=roadmap")
 })
 
-test("exported Expo routes return 200 with hashed CSP; unknown routes 404; /api stays 401", async () => {
+test("GET /next?view=roadmap redirects to /?view=roadmap", async () => {
+  const res = await call(port, "/next?view=roadmap")
+  assert.equal(res.status, 302)
+  assert.equal(res.headers.location, "/?view=roadmap")
+})
+
+test("direct GET to exported Expo routes returns HTTP 200 and /api stays 401", async () => {
   for (const path of ["/board", "/needs", "/activity", "/agents", "/settings", "/stats", "/product/signals", "/product/decisions", "/product/context"]) {
     const res = await call(port, path)
     assert.equal(res.status, 200, `${path} should return 200`)
@@ -165,12 +143,41 @@ test("exported Expo routes return 200 with hashed CSP; unknown routes 404; /api 
   }
   const missing = await call(port, "/product/does-not-exist")
   assert.equal(missing.status, 404)
-  const unknown = await call(port, "/no-such-route")
-  assert.equal(unknown.status, 404)
-  assert.match(String(unknown.headers["content-type"] ?? ""), /html/)
-  hashedCsp(unknown.headers["content-security-policy"])
   const api = await call(port, "/api/snapshot")
   assert.equal(api.status, 401)
+})
+
+test("HEAD / returns an empty body and a positive length", async () => {
+  const res = await call(port, "/", "HEAD")
+  assert.equal(res.status, 200)
+  assert.equal(res.body.length, 0)
+  assert.ok(Number(res.headers["content-length"]) > 0)
+})
+
+test("the entry script is immutable and supports br and gzip", async () => {
+  const page = await call(port, "/")
+  const path = entryScript(page.body.toString("utf8"))
+  const plain = await call(port, path)
+  assert.equal(plain.status, 200)
+  assert.match(String(plain.headers["content-type"] ?? ""), /javascript/)
+  assert.match(String(plain.headers["cache-control"] ?? ""), /immutable/)
+  assert.equal(plain.headers["vary"], "Accept-Encoding")
+  const gzipped = await call(port, path, "GET", { "accept-encoding": "gzip" })
+  assert.equal(gzipped.status, 200)
+  assert.equal(gzipped.headers["content-encoding"], "gzip")
+  assert.equal(gunzipSync(gzipped.body).toString("utf8"), plain.body.toString("utf8"))
+  const brotli = await call(port, path, "GET", { "accept-encoding": "br, gzip" })
+  assert.equal(brotli.status, 200)
+  assert.equal(brotli.headers["content-encoding"], "br")
+  assert.equal(brotliDecompressSync(brotli.body).toString("utf8"), plain.body.toString("utf8"))
+  assert.match(String(brotli.headers["cache-control"] ?? ""), /immutable/)
+})
+
+test("GET /no-such-route is a hashed 404", async () => {
+  const res = await call(port, "/no-such-route")
+  assert.equal(res.status, 404)
+  assert.match(String(res.headers["content-type"] ?? ""), /html/)
+  hashedCsp(res.headers["content-security-policy"])
 })
 
 function listen(load: () => ExpoBundle | null) {
@@ -182,7 +189,7 @@ function listen(load: () => ExpoBundle | null) {
   })
 }
 
-test("missing bundle is 503; encoding negotiation covers q=0, binary identity, and tiny assets", async () => {
+test("a missing bundle is 503 and q=0 encodings stay uncompressed", async () => {
   const missing = await listen(() => null)
   try {
     const res = await call(missing.port, "/")
@@ -215,37 +222,58 @@ test("missing bundle is 503; encoding negotiation covers q=0, binary identity, a
   } finally {
     await served.close()
   }
+})
+
+test("binary image assets negotiate identity when the client accepts br or gzip", async () => {
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64").toString("base64")
-  const imgBundle: ExpoBundle = {
+  const bundle: ExpoBundle = {
     inputHash: "img",
     csp: { scriptHashes: [], styleHashes: [] },
     assets: { "/icon.png": { type: "image/png", encoding: "base64", body: png } },
   }
-  const imgServed = await listen(() => imgBundle)
+  const served = await listen(() => bundle)
   try {
-    const withBr = await call(imgServed.port, "/icon.png", "GET", { "accept-encoding": "br, gzip" })
+    const withBr = await call(served.port, "/icon.png", "GET", { "accept-encoding": "br, gzip" })
     assert.equal(withBr.status, 200)
     assert.equal(withBr.headers["content-encoding"], undefined)
+    assert.equal(withBr.headers["vary"], undefined)
     assert.equal(withBr.body.equals(Buffer.from(png, "base64")), true)
-    const rejected = await call(imgServed.port, "/icon.png", "GET", { "accept-encoding": "identity;q=0" })
+    const identityOnly = await call(served.port, "/icon.png", "GET", { "accept-encoding": "identity" })
+    assert.equal(identityOnly.status, 200)
+    const rejected = await call(served.port, "/icon.png", "GET", { "accept-encoding": "identity;q=0" })
     assert.equal(rejected.status, 406)
+    const brOnlyRejected = await call(served.port, "/icon.png", "GET", { "accept-encoding": "br, gzip, identity;q=0" })
+    assert.equal(brOnlyRejected.status, 406)
   } finally {
-    await imgServed.close()
-  }
-  const tiny = "x".repeat(40)
-  const tinyBundle: ExpoBundle = { inputHash: "tiny", csp: { scriptHashes: [], styleHashes: [] }, assets: { "/tiny.js": { type: "text/javascript; charset=utf-8", encoding: "utf8", body: tiny } } }
-  const tinyServed = await listen(() => tinyBundle)
-  try {
-    const rejected = await call(tinyServed.port, "/tiny.js", "GET", { "accept-encoding": "identity;q=0" })
-    assert.equal(rejected.status, 406)
-    const gzipped = await call(tinyServed.port, "/tiny.js", "GET", { "accept-encoding": "gzip, identity;q=0" })
-    assert.equal(gzipped.status, 200)
-    assert.equal(gzipped.headers["content-encoding"], "gzip")
-  } finally {
-    await tinyServed.close()
+    await served.close()
   }
 })
 
+test("GET /legacy/board serves the Preact page and a tiny asset refuses identity", async () => {
+  const { serveLegacy } = await import("../../src/web/expo/serve.ts")
+  const { pageAssets } = await import("../../src/web/generated.ts")
+  const chunks: Buffer[] = []
+  let status = 0
+  const res = {
+    writeHead(code: number) { status = code },
+    end(body?: Buffer | string) { if (body) chunks.push(Buffer.isBuffer(body) ? body : Buffer.from(body)) },
+  }
+  assert.equal(serveLegacy(res as never, "/legacy/board", pageAssets, (_res, code, body) => { status = code; chunks.push(Buffer.from(body)) }), true)
+  assert.equal(status, 200)
+  assert.match(Buffer.concat(chunks).toString("utf8"), /src="\/app\.js"/)
+  const tiny = "x".repeat(40)
+  const bundle: ExpoBundle = { inputHash: "tiny", csp: { scriptHashes: [], styleHashes: [] }, assets: { "/tiny.js": { type: "text/javascript; charset=utf-8", encoding: "utf8", body: tiny } } }
+  const served = await listen(() => bundle)
+  try {
+    const rejected = await call(served.port, "/tiny.js", "GET", { "accept-encoding": "identity;q=0" })
+    assert.equal(rejected.status, 406)
+    const gzipped = await call(served.port, "/tiny.js", "GET", { "accept-encoding": "gzip, identity;q=0" })
+    assert.equal(gzipped.status, 200)
+    assert.equal(gzipped.headers["content-encoding"], "gzip")
+  } finally {
+    await served.close()
+  }
+})
 
 test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or CSP errors", { skip: findChrome() ? false : "no Chrome" }, async () => {
   const browser = findChrome()

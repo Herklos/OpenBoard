@@ -303,6 +303,233 @@ test("a saved default view filters the board unless the URL already has a query"
   }
 })
 
+test("view menu groups, edited banner, row actions, done line, axe and 390", { skip: chromeBrowserSkip() }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  readyTask({ board } as never, "Ship the ledger")
+  board.close()
+  writeFileSync(join(project.dir, ".board/views.yaml"), "- name: Build review\n  query: scope=bugs\n")
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  try {
+    const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    const until = Date.now() + 30_000
+    while (Date.now() < until) {
+      if (await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`)) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=ops" }]))`)
+    await page.send("Page.reload", { ignoreCache: true })
+    while (Date.now() < until) {
+      if (await page.read(`Boolean(document.querySelector("[data-marker='views']"))`)) break
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    await page.read(`document.querySelector("[data-marker='views']")?.click()`)
+    let menu = ""
+    const listed = Date.now() + 8_000
+    while (Date.now() < listed) {
+      menu = String(await page.read(`document.querySelector("[role='menu']")?.textContent || ""`))
+      if (menu.includes("Build review") && menu.includes("Mine")) break
+      await page.read(`document.querySelector("[data-marker='views']")?.click()`)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    assert.match(menu, /On this board · everyone/)
+    assert.match(menu, /Only in this browser/)
+    assert.equal(await page.read(`!document.querySelector("[data-view-hint]")`), true)
+    await page.read(`document.querySelector("[data-view='Build review']")?.click()`)
+    const hashed = Date.now() + 8_000
+    while (Date.now() < hashed && !String(await page.read("location.hash + location.search")).includes("scope=bugs")) await new Promise((resolve) => setTimeout(resolve, 50))
+    await page.read(`document.querySelector("[data-scope='all']")?.click()`)
+    const edited = Date.now() + 8_000
+    let banner = ""
+    while (Date.now() < edited) {
+      await page.read(`document.querySelector("[data-marker='views']")?.click()`)
+      banner = String(await page.read(`document.querySelector("[data-view-edited]")?.textContent || ""`))
+      if (banner.includes("Build review") && banner.includes("filter")) break
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
+    assert.match(banner, /Current: Build review/)
+    assert.match(banner, /filter/)
+    await page.read(`document.querySelector("[data-view-reset]")?.click()`)
+    const reset = Date.now() + 8_000
+    while (Date.now() < reset && String(await page.read("location.hash + location.search")).includes("scope=")) await new Promise((resolve) => setTimeout(resolve, 50))
+    assert.match(String(await page.read("location.hash + location.search")), /scope=bugs/)
+    await page.read(`document.querySelector("[data-marker='views']")?.click()`)
+    await page.read(`document.querySelector("[data-view-more='Mine']")?.click()`)
+    const actionsUntil = Date.now() + 8_000
+    let actions = ""
+    while (Date.now() < actionsUntil) {
+      actions = String(await page.read(`document.querySelector("[data-view-actions]")?.textContent || ""`))
+      if (actions.includes("Rename")) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.match(actions, /Rename/)
+    assert.match(actions, /Share to this board/)
+    assert.match(actions, /Open this view by default/)
+    assert.match(actions, /Copy link/)
+    assert.match(actions, /Delete/)
+    await page.read(`window.__copied = ""; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (text) => { window.__copied = text; return Promise.resolve() } } })`)
+    await page.read(`(() => { if (!document.querySelector("[data-view-actions]")) { document.querySelector("[data-view-more='Mine']")?.click() } document.querySelector("[data-view-link='Mine']")?.click(); return true })()`)
+    const copied = Date.now() + 3_000
+    let link = ""
+    while (Date.now() < copied) {
+      link = String(await page.read(`window.__copied || ""`))
+      if (link.includes("scope=ops")) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.match(link, /^https?:\/\//)
+    assert.match(link, /scope=ops/)
+    await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=ops" }])); true`)
+    await page.send("Page.navigate", { url: link })
+    const linked = Date.now() + 20_000
+    while (Date.now() < linked) {
+      const place = String(await page.read("location.pathname + location.search + location.hash") ?? "")
+      const ready = await page.read(`Boolean(document.querySelector("[data-marker='views']"))`)
+      if (place.includes("scope=ops") && ready) break
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
+    assert.match(String(await page.read("location.pathname + location.search + location.hash") ?? ""), /scope=ops/)
+    assert.equal(await page.read(`(document.body?.textContent || "").includes("Ship the ledger")`), false)
+    await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=ops" }])); true`)
+    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); if (!document.querySelector("[data-view-more='Mine']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
+    const def = Date.now() + 5_000
+    while (Date.now() < def && !await page.read(`Boolean(document.querySelector("[data-view-default='Mine']"))`)) {
+      await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
+      await new Promise((resolve) => setTimeout(resolve, 80))
+    }
+    await page.read(`document.querySelector("[data-view-default='Mine']")?.click()`)
+    assert.equal(await page.read(`localStorage.getItem("openboard.view.default")`), "Mine")
+    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine']")?.click(); return true })()`)
+    const renameWait = Date.now() + 3_000
+    while (Date.now() < renameWait && !await page.read(`Boolean(document.querySelector("[data-view-rename-start='Mine']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    await page.read(`document.querySelector("[data-view-rename-start='Mine']")?.click()`)
+    const inputWait = Date.now() + 3_000
+    while (Date.now() < inputWait && !await page.read(`Boolean(document.querySelector("[data-view-rename='Mine']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    const renamedNow = String(await page.read(`(() => { const input = document.querySelector("[data-view-rename='Mine']"); if (!input) return false; input.focus(); input.value = "Mine only"; input.dispatchEvent(new FocusEvent("blur")); return input.value + " :: " + (localStorage.getItem("openboard.views") || "") })()`))
+    assert.match(renamedNow, /Mine only/)
+    const renamed = Date.now() + 4_000
+    while (Date.now() < renamed && !String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine only/)
+    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine only']")?.click(); return true })()`)
+    const deleteWait = Date.now() + 3_000
+    while (Date.now() < deleteWait && !await page.read(`Boolean(document.querySelector("[data-view-delete='Mine only']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    await page.read(`document.querySelector("[data-view-delete='Mine only']")?.click()`)
+    const gone = Date.now() + 4_000
+    while (Date.now() < gone && String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only"), false)
+    await page.read(`document.querySelector("[data-toast-undo]")?.click()`)
+    const back = Date.now() + 4_000
+    while (Date.now() < back && !String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine only/)
+    await page.read(`(() => { if (!document.querySelector("[role='menu']")) document.querySelector("[data-marker='views']")?.click(); document.querySelector("[data-view-more='Mine only']")?.click(); return true })()`)
+    const moveWait = Date.now() + 3_000
+    while (Date.now() < moveWait && !await page.read(`Boolean(document.querySelector("[data-view-move='Mine only']"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    await page.read(`window.__posts = []; const orig = window.fetch; window.fetch = function(url, init) { if (String(url).includes("/api/action") && init && init.body) window.__posts.push(String(init.body) + " " + ""); return orig.apply(this, arguments) }`)
+    await page.read(`document.querySelector("[data-view-move='Mine only']")?.click()`)
+    const posted = Date.now() + 3_000
+    let post = ""
+    while (Date.now() < posted) {
+      post = String(await page.read(`(window.__posts || []).join("\\n")`) ?? "")
+      if (post.includes("save_view")) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.match(post, /Mine only/)
+    // shareLocal keeps the browser copy until the board confirms the saved view.
+    assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine only/)
+    const boardDir = join(project.dir, ".board")
+    const applying = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+    try { await drainInbox(applying, boardDir) } finally { applying.close() }
+    const dropped = Date.now() + 8_000
+    while (Date.now() < dropped && String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only")) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Mine only"), false)
+    const line = String(await page.read(`document.querySelector("[data-done-line]")?.textContent || ""`))
+    assert.match(line, /Last 7 days|No cards done yet/)
+    await page.read(`document.querySelector("[data-col-menu]")?.click()`)
+    const doneMenuWait = Date.now() + 4_000
+    while (Date.now() < doneMenuWait && !await page.read(`Boolean(document.querySelector("[data-done-menu]"))`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-done-menu]"))`), true)
+    const periods = String(await page.read(`document.querySelector("[data-done-menu]")?.textContent || ""`))
+    assert.match(periods, /Last 24 hours/)
+    assert.match(periods, /Last 7 days/)
+    assert.match(periods, /Last 30 days/)
+    assert.match(periods, /Done cards shown for/)
+    assert.match(periods, /All time/)
+    await page.read(`document.querySelector("[data-done-period='24h']")?.click()`)
+    const donePickWait = Date.now() + 4_000
+    while (Date.now() < donePickWait && !await page.read(`!document.querySelector("[data-done-menu]") && (document.querySelector("[data-col-menu]")?.textContent || "").includes("24h")`)) await new Promise((resolve) => setTimeout(resolve, 40))
+    assert.equal(await page.read(`!document.querySelector("[data-done-menu]") && (document.querySelector("[data-col-menu]")?.textContent || "").includes("24h")`), true)
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true })
+    await page.read(axeSource)
+    const axe = await page.read(`axe.run(document, { resultTypes: ["violations"] }).then((result) => result.violations.filter((item) => item.impact === "serious" || item.impact === "critical").map((item) => item.id + " " + item.help))`) as string[]
+    assert.deepEqual(axe, [])
+    const overflow = await page.read(`document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1`)
+    assert.equal(overflow, true)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
+test("failed browser view writes leave Save, Rename, and Delete in place", { skip: chromeBrowserSkip() }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const board = Board.open(project.log, loadConfig(join(project.dir, ".board")))
+  readyTask({ board } as never, "Ship the ledger")
+  board.close()
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  const wait = async (expr: string) => {
+    const until = Date.now() + 20_000
+    while (Date.now() < until) {
+      if (await page.read(expr)) return
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+    assert.fail(expr)
+  }
+  try {
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    await wait(`Boolean(document.querySelector("[data-marker='views']"))`)
+    const boardUrl = String(await page.read(`location.origin + "/board?domain=engineering&q=builder"`))
+    await page.read(`localStorage.setItem("openboard.views", JSON.stringify([{ name: "Mine", query: "scope=bugs" }, { name: "Ops", query: "scope=ops" }])); true`)
+    await page.send("Page.navigate", { url: boardUrl })
+    await wait(`document.querySelector("h1")?.textContent?.includes("Board") && (document.querySelector("[data-marker='views']")?.textContent || "").includes("Filtered")`)
+    await page.read(`(() => { const orig = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === "openboard.views") throw new Error("quota"); return orig.call(this, key, value) }; document.querySelector("[data-marker='views']")?.click(); return true })()`)
+    await wait(`Boolean(document.querySelector("[data-view-more='Mine']"))`)
+    await page.read(`document.querySelector("[data-view-more='Mine']")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[data-view-delete='Mine']"))`)
+    await page.read(`document.querySelector("[data-view-delete='Mine']")?.click(); true`)
+    await wait(`(document.querySelector("[data-view-error]")?.textContent || "").includes("Browser storage is unavailable.")`)
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-toast-undo]"))`), false)
+    assert.match(String(await page.read(`localStorage.getItem("openboard.views") || ""`)), /Mine/)
+    await page.read(`document.querySelector("[data-view-more='Ops']")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[data-view-rename-start='Ops']"))`)
+    await page.read(`document.querySelector("[data-view-rename-start='Ops']")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[data-view-rename='Ops']"))`)
+    await page.read(`(() => { const input = document.querySelector("[data-view-rename='Ops']"); input.focus(); input.value = "Ops two"; input.dispatchEvent(new FocusEvent("blur")); return true })()`)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(await page.read(`Boolean(document.querySelector("[data-view-rename='Ops']"))`), true)
+    assert.equal(String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Ops two"), false)
+    await page.read(`document.querySelector("[data-save-current]")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[aria-label='Save view']"))`)
+    await page.read(`(() => { document.querySelector("[data-view-who='browser']")?.click(); const input = document.getElementById("field-name"); const proto = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value"); proto.set.call(input, "Kept"); input.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector("[data-view-save]")?.click(); return true })()`)
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(await page.read(`Boolean(document.querySelector("[aria-label='Save view']"))`), true)
+    assert.match(String(await page.read(`document.querySelector("[data-view-error]")?.textContent || ""`)), /Browser storage is unavailable/)
+    assert.equal(String(await page.read(`localStorage.getItem("openboard.views") || ""`)).includes("Kept"), false)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
 test("a malformed saved-view entry does not crash Board", { skip: chromeBrowserSkip() }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
@@ -321,6 +548,44 @@ test("a malformed saved-view entry does not crash Board", { skip: chromeBrowserS
     assert.equal(await page.read(`Boolean(document.querySelector("h1")?.textContent?.includes("Board") && document.querySelector("[data-marker='views']"))`), true)
     await page.read(`document.querySelector("[data-marker='views']")?.click(); true`)
     assert.equal(await page.read(`Boolean(document.querySelector("[role='menu']"))`), true)
+  } finally {
+    await page.close()
+  }
+})
+
+test("Save view focuses the name field and returns focus on Cancel or Escape", { skip: chromeBrowserSkip() }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const { startWeb } = await import("../src/web/server.ts")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  const wait = async (expression: string) => {
+    const until = Date.now() + 15_000
+    while (Date.now() < until) {
+      if (await page.read(expression)) return
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.fail(expression)
+  }
+  const openSave = async () => {
+    await page.read(`document.querySelector("[data-marker='views']")?.click(); true`)
+    await wait(`Boolean(document.querySelector("[data-save-current]"))`)
+    await page.read(`document.querySelector("[data-save-current]")?.click(); true`)
+    await wait(`document.activeElement?.id === "field-name"`)
+    assert.equal(await page.read(`Boolean([...document.querySelectorAll("[role='dialog'] button")].some((node) => (node.textContent || "").trim() === "Cancel"))`), true)
+  }
+  try {
+    await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
+    await wait(`Boolean(document.querySelector("[data-testid='app-shell']") && document.querySelector("h1")?.textContent?.includes("Board") && document.querySelector("[data-marker='views']"))`)
+    await openSave()
+    await page.read(`([...document.querySelectorAll("[role='dialog'] button")].find((node) => (node.textContent || "").trim() === "Cancel")).click(); true`)
+    await wait(`document.querySelector("[role='dialog']") === null && document.activeElement?.matches("[data-marker='views']")`)
+    await openSave()
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
+    await wait(`document.querySelector("[role='dialog']") === null && document.activeElement?.matches("[data-marker='views']")`)
   } finally {
     await page.close()
   }

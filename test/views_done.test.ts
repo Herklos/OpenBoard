@@ -11,13 +11,19 @@ import { applyDeleteView, applySaveView, viewsRev } from "../src/saved-views.ts"
 const ownerItem = (action: string, args: Record<string, unknown>, id = "a".repeat(16)) =>
   parseItem(JSON.stringify({ version: 1, id, created_at: "2026-01-01T00:00:00.000Z", by: { user: "owner" }, action, args }), 400)
 
-test("view headings, changed filters, and done summary lines match the board query", () => {
+test("a view heading is present only when that group has a view", () => {
   assert.deepEqual(viewGroups(0, 0), { board: false, browser: false, hint: true })
   assert.deepEqual(viewGroups(1, 0), { board: true, browser: false, hint: false })
   assert.deepEqual(viewGroups(0, 2), { board: false, browser: true, hint: false })
+})
+
+test("changed filters count keys that differ from the saved view", () => {
   assert.equal(changedFilters("scope=bugs&agent=builder", "scope=bugs"), 1)
   assert.equal(changedFilters("scope=bugs&q=ship&done=24h", "scope=ops"), 3)
   assert.equal(changedFilters("scope=bugs&tab=board", "tab=board&scope=bugs"), 0)
+})
+
+test("done summary has the three lines and period counts come from the board query", () => {
   assert.deepEqual(doneSummary("7d", 13, 42), { line: "Last 7 days · 42 older hidden", action: "Show all" })
   assert.deepEqual(doneSummary("7d", 0, 42), { line: "Nothing done in the last 7 days.", action: "Show 42 older" })
   assert.deepEqual(doneSummary("all", 55, 0), { line: "All 55 done cards", action: "Last 7 days only" })

@@ -55,13 +55,15 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
   }
   const scan = async (label: string) => {
     await page.read(axeSource)
-    for (const [theme, width] of [["dark", 1280], ["light", 390]] as const) {
-      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
-      await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
-      await page.read(stylesReadySource)
-      assert.equal(await page.until(themeReadySource(theme)), true, `${label} ${theme}`)
-      const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.impact + " " + item.id))`) as string[]
-      assert.deepEqual(axe, [], `${label} ${theme} ${width} ${axe?.join("; ")}`)
+    for (const width of [1280, 390] as const) {
+      for (const theme of ["dark", "light"] as const) {
+        await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
+        await page.read(`localStorage.setItem("openboard-scheme", ${JSON.stringify(theme)}); document.documentElement.dataset.theme = ${JSON.stringify(theme)}; true`)
+        await page.read(stylesReadySource)
+        assert.equal(await page.until(themeReadySource(theme)), true, `${label} ${theme}`)
+        const axe = await page.read(`axe.run(document.querySelector(".drawer"), { resultTypes: ["violations"] }).then((result) => result.violations.map((item) => item.impact + " " + item.id))`) as string[]
+        assert.deepEqual(axe, [], `${label} ${theme} ${width} ${axe?.join("; ")}`)
+      }
     }
   }
   try {
@@ -85,7 +87,7 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
     assert.notEqual(String(await page.read(`getComputedStyle(document.querySelector(".lg li:nth-child(4)")).display`)), "none")
     await openCard(empty.id)
     assert.equal(await page.until(`[...document.querySelectorAll(".drawer .hint")].some((node) => node.textContent === "No links to or from this card.")`), true)
-    for (const width of [1440, 390]) {
+    for (const width of [1440, 820, 390]) {
       await page.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: width < 480 })
       assert.equal(await page.read(`document.documentElement.scrollWidth <= window.innerWidth + 1`), true, String(width))
     }

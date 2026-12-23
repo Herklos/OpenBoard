@@ -1,5 +1,8 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { lifeOf, noteLife } from "../../src/session-log/life.ts"
 import { presentLines } from "../../src/session-log/read.ts"
 import { Runner } from "../../src/runner/class.ts"
 import type { ActiveSession } from "../../src/runner/types.ts"
@@ -76,4 +79,23 @@ test("a finished retained child keeps grandchildren off the dead parent", () => 
   assert.equal(runner.owns("grand"), true)
   assert.equal(runner.directoryOf("grand"), "/trees/card-a")
   assert.equal(runner.tracking("grand"), true)
+})
+
+test("noteLife keeps one line per session id", () => {
+  const t = tmpBoard()
+  const id = "ses_turn"
+  noteLife(t.dir, id, { created: "2026-06-01T00:00:00.000Z" })
+  noteLife(t.dir, id, { started: "2026-06-01T00:00:01.000Z" })
+  noteLife(t.dir, id, { ended: "2026-06-01T00:00:02.000Z", outcome: "done" })
+  noteLife(t.dir, "other", { created: "2026-06-01T00:00:03.000Z" })
+  noteLife(t.dir, id, { outcome: "" })
+  const text = readFileSync(join(t.dir, "state", "sessions", ".life"), "utf8")
+  const lines = text.split("\n").filter(Boolean)
+  assert.equal(lines.filter((line) => line.includes(`"id":"${id}"`)).length, 1)
+  assert.equal(lines.length, 2)
+  const life = lifeOf(t.dir, id)
+  assert.equal(life?.created, "2026-06-01T00:00:00.000Z")
+  assert.equal(life?.started, "2026-06-01T00:00:01.000Z")
+  assert.equal(life?.ended, "2026-06-01T00:00:02.000Z")
+  assert.equal(life?.outcome, undefined)
 })

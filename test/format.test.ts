@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { EventLog } from "../src/events.ts"
 import { Board, BoardError } from "../src/store.ts"
 import { loadConfig } from "../src/config.ts"
-import { ROOT, tmpProject } from "./helpers.ts"
+import { ROOT, tmpBoard, tmpProject } from "./helpers.ts"
 
 const HINT = "This board was migrated by OpenBoard a newer version; update OpenBoard (install.sh) to write to it."
 
@@ -65,4 +65,20 @@ test("a newer board_format refuses writes and keeps reads", () => {
   assert.equal(up.status, 1)
   assert.match((up.stdout ?? "") + (up.stderr ?? ""), /board_format_newer/)
   assert.match((up.stdout ?? "") + (up.stderr ?? ""), /install\.sh/)
+})
+
+test("board_format 1 and a journal with no format event still write", () => {
+  const current = tmpBoard()
+  assert.equal(current.board.format, 1)
+  const filed = current.board.file({ kind: "spec_row", title: "Plain" }, "planner")
+  assert.equal(filed.title, "Plain")
+  current.board.close()
+
+  const marked = tmpBoard()
+  marked.board.close()
+  stamp(marked.logPath, 1)
+  const again = marked.reopen()
+  assert.equal(again.format, 1)
+  assert.equal(again.file({ kind: "spec_row", title: "Still current" }, "planner").title, "Still current")
+  again.close()
 })

@@ -2,9 +2,19 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { A, RM, approveAll, codeOf, openTask, toGate, tmpBoard } from "./helpers.ts"
 import { EventLog } from "../src/events.ts"
+import { LINK_TYPES } from "../src/store.ts"
 import { parseRole } from "../src/config.ts"
 
 const ideas = (t: ReturnType<typeof tmpBoard>, n = 3) => Array.from({ length: n }, (_, i) => t.board.file({ kind: "idea", title: `idea ${i + 1}` }, "roadmapper").id)
+
+test("the vocabulary is the seven link types and the kinds get their own ids", () => {
+  assert.deepEqual([...LINK_TYPES].sort(), ["depends_on", "duplicates", "part_of", "related_to", "ships_in", "supersedes", "targets"])
+  const t = tmpBoard()
+  const ids = ["roadmap_phase", "epic", "milestone", "risk", "idea"].map((kind) => t.board.file({ kind, title: kind, workflow: kind === "roadmap_phase" ? "roadmap-change" : undefined }, "roadmapper").id)
+  ids.push(t.board.file({ kind: "release", title: "r", workflow: "release-prepare" }, "releaser").id)
+  assert.equal(new Set(ids).size, ids.length)
+  assert.equal(codeOf(() => t.board.file({ kind: "nonsense", title: "x" })), "unknown_kind")
+})
 
 test("a link is normalised, and a bad type, a missing target, a self link and a duplicate are refused", () => {
   const t = tmpBoard()
@@ -39,6 +49,12 @@ test("a link is changed by the owner or a role that writes the source record's k
   assert.deepEqual([t.board.get(task).links, t.board.get(epic).links], [[], []])
 })
 
+test("every refusal carries a next hint", () => {
+  const t = tmpBoard()
+  const [a] = ideas(t, 1)
+  try { t.board.link(a!, { type: "related_to", target: "I-99" }, "roadmapper"); assert.fail("no refusal") } catch (e) { assert.ok((e as { next?: string }).next) }
+})
+
 test("dependency cycles are refused when written: direct, indirect and the previous links stay", () => {
   const t = tmpBoard()
   const [a, b, c] = ideas(t)
@@ -71,13 +87,24 @@ test("publishing a proposal whose reverse related_to is already published drops 
   assert.equal(t.board.decide(b!, "approve").status, "approved")
   assert.deepEqual(t.board.get(b!).links, [])
   assert.deepEqual(t.board.linksOf(b!).map((l) => [l.type, l.target, l.direction]), [["related_to", a, "in"]])
+})
 
-  const [c, d] = ideas(t, 2)
-  t.board.link(d!, { type: "related_to", target: c! }, "roadmapper")
-  approveAll(t, c!)
-  assert.equal(t.board.get(c!).status, "approved")
-  assert.equal(codeOf(() => t.board.link(c!, { type: "related_to", target: d! }, "roadmapper")), "duplicate_link")
-  assert.equal(t.board.get(c!).links.length, 0)
+test("on a published record a direct write of the reverse related_to is refused at write time", () => {
+  const t = tmpBoard()
+  const [a, b] = ideas(t, 2)
+  t.board.link(b!, { type: "related_to", target: a! }, "roadmapper")
+  approveAll(t, a!)
+  assert.equal(t.board.get(a!).status, "approved")
+  assert.equal(codeOf(() => t.board.link(a!, { type: "related_to", target: b! }, "roadmapper")), "duplicate_link")
+  assert.equal(t.board.get(a!).links.length, 0)
+})
+
+test("unlink removes a link, and removing a link that is not there is refused", () => {
+  const t = tmpBoard()
+  const [a, b] = ideas(t)
+  t.board.link(a!, { type: "part_of", target: b! }, "roadmapper")
+  assert.equal(t.board.unlink(a!, { type: "part_of", target: b! }, "roadmapper").links.length, 0)
+  assert.equal(codeOf(() => t.board.unlink(a!, { type: "part_of", target: b! }, "roadmapper")), "link_not_found")
 })
 
 test("links are events that carry the result, and replaying the journal gives the same state", () => {
@@ -130,8 +157,6 @@ test("links[].new files records with the parent, reports their ids, and refuses 
   assert.match(bad(Array.from({ length: 11 }, () => ({ type: "related_to", new: { title: "n" } }))), /^too_large/)
   assert.match(bad(Array.from({ length: 31 }, () => ({ type: "related_to", target: p.id }))), /^too_large/)
   assert.equal(t.board.list().length, n) // nothing was written
-  assert.equal(codeOf(() => t.board.file({ kind: "epic", title: "p", links: [{ type: "depends_on", new: { title: "t", kind: "task" } }] }, "roadmapper")), "role_cannot_write")
-  assert.equal(t.board.list().length, n)
 })
 
 test("max_children caps the new linked records a role files per call, and an owner can raise it", () => {
@@ -159,6 +184,12 @@ test("an inherited new property does not count toward nested-record limits", () 
   assert.equal(ghosts.length, 11)
   assert.equal(parent.links.length, 11)
   assert.ok(ghosts.every((record) => record.kind === "epic"))
+})
+
+test("a role cannot file a linked record of a kind it may not write", () => {
+  const t = tmpBoard()
+  assert.equal(codeOf(() => t.board.file({ kind: "epic", title: "p", links: [{ type: "depends_on", new: { title: "t", kind: "task" } }] }, "roadmapper")), "role_cannot_write")
+  assert.equal(t.board.list().length, 0)
 })
 
 test("the workflow is pinned: editing the file after filing does not change a record in progress", async () => {

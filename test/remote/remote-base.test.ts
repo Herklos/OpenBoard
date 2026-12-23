@@ -6,8 +6,9 @@ import http from "node:http"
 import { tmpdir } from "node:os"
 import { basename, join } from "node:path"
 import { test } from "node:test"
+import { loadConfig } from "../../src/config.ts"
 import { loadInstanceIdentity, resolveInstanceStateDir } from "../../src/web/remote/instance.ts"
-import { built, tmpProject, shellLeaseRegistry } from "../helpers.ts"
+import {  built, tmp, tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -192,6 +193,17 @@ test("GET /api/instance requires a bearer token and describes this board", async
   } finally { await web.close(); dropState(web.stateDir) }
 })
 
+test("GET /api/instance reports remote_hosts when names are configured", async () => {
+  const web = await project(REMOTE_HOSTS)
+  try {
+    const res = await call(web.port, "/api/instance", auth(web.token))
+    assert.equal(res.status, 200)
+    const body = instanceBody(res.body)
+    assert.equal(body.capabilities.remote_hosts, true)
+    assert.equal(body.capabilities.write, false)
+  } finally { await web.close(); dropState(web.stateDir) }
+})
+
 test("a stateDir inside .board is refused and writes nothing", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
@@ -204,6 +216,28 @@ test("a stateDir inside .board is refused and writes nothing", async () => {
     assert.equal(existsSync(stateDir), false)
     assert.deepEqual(tree(p.dir), before)
   } finally { await opened.close() }
+})
+
+function boardConfig(yaml: string) {
+  const dir = tmp()
+  writeFileSync(join(dir, "config.yaml"), yaml)
+  return dir
+}
+
+test("loadConfig normalizes and dedupes remote.hosts", () => {
+  const dir = boardConfig(`
+remote:
+  hosts:
+    - "*.TS.NET"
+    - Mac-Mini.Tail4c2e.ts.net
+    - "*.ts.net"
+    - My-Mac.LOCAL
+    - 192.168.1.40:4242
+    - 192.168.1.40:4242
+`)
+  const loaded = loadConfig(dir)
+  assert.deepEqual(loaded.remote.hosts, ["*.ts.net", "mac-mini.tail4c2e.ts.net", "my-mac.local", "192.168.1.40:4242"])
+  assert.deepEqual(loadConfig(boardConfig("remote: {}\n")).remote.hosts, [])
 })
 
 test("a stateDir inside the checkout or a resolved gitdir is refused", () => {
@@ -219,6 +253,16 @@ test("a stateDir inside the checkout or a resolved gitdir is refused", () => {
   writeFileSync(join(gitdir, "commondir"), "../..\n")
   assert.throws(() => resolveInstanceStateDir(root, { stateDir: gitdir }))
   assert.throws(() => resolveInstanceStateDir(root, { stateDir: join(base, "repo.git") }))
+})
+
+test("a fresh instance identity is created without throwing", () => {
+  const root = mkdtempSync(join(TMP, "openboard-root-"))
+  const state = mkdtempSync(join(TMP, "openboard-ident-"))
+  chmodSync(state, 0o700)
+  const identity = loadInstanceIdentity(root, { stateDir: state })
+  assert.match(identity.id, /\S/)
+  assert.match(identity.fingerprint, /^[0-9a-f]{64}$/)
+  assert.equal(loadInstanceIdentity(root, { stateDir: state }).id, identity.id)
 })
 
 test("a symlink identity or a group-readable state dir is refused", () => {
@@ -260,6 +304,23 @@ test("configured remote.hosts is read-only for loopback and a remote Host", asyn
   } finally { await web.close(); dropState(web.stateDir) }
 })
 
+test("expanded and compressed IPv6 remote hosts match", async () => {
+  const loaded = loadConfig(boardConfig(`
+remote:
+  hosts:
+    - "[fd7a:0000:0000:0000::1]"
+    - "[FD7A::1]"
+    - "[fd7a:0000:0000:0000::1]:4242"
+`))
+  assert.deepEqual(loaded.remote.hosts, ["[fd7a::1]", "[fd7a::1]:4242"])
+  const web = await project(["[fd7a:0000:0000:0000::1]"])
+  try {
+    assert.equal(await status(web.port, "[fd7a::1]"), 200)
+    assert.equal(await status(web.port, "[fd7a:0000:0000:0000::1]"), 200)
+    assert.equal(await status(web.port, "[fd7a::2]"), 403)
+  } finally { await web.close(); dropState(web.stateDir) }
+})
+
 test("a symlinked .git target is refused as stateDir", () => {
   const base = mkdtempSync(join(TMP, "openboard-gitlink-"))
   const root = join(base, "wt")
@@ -285,4 +346,36 @@ test("a fifo at the identity path is refused immediately", () => {
   const started = Date.now()
   assert.throws(() => loadInstanceIdentity(root, { stateDir: state }))
   assert.ok(Date.now() - started < 2000)
+})
+
+test("remote snapshot and storage stay read-only on a write-enabled server", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+  const web = await serve(p.dir)
+  try {
+    const loopSnap = JSON.parse((await call(web.port, "/api/snapshot", auth(web.token))).body) as { write: boolean }
+    const remoteSnap = JSON.parse((await call(web.port, "/api/snapshot", { ...auth(web.token), host: "remote.example" })).body) as { write: boolean }
+    assert.equal(loopSnap.write, false)
+    assert.equal(remoteSnap.write, false)
+    const loopStore = JSON.parse((await call(web.port, "/api/attachments/storage", auth(web.token))).body) as { write: boolean }
+    const remoteStore = JSON.parse((await call(web.port, "/api/attachments/storage", { ...auth(web.token), host: "remote.example" })).body) as { write: boolean }
+    assert.equal(loopStore.write, false)
+    assert.equal(remoteStore.write, false)
+  } finally { await web.close(); dropState(web.stateDir) }
+})
+
+test("GET /api/chat reports write false when remote.hosts is configured", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8") + `\nremote:\n  hosts:\n    - "remote.example"\n`)
+  const web = await serve(p.dir)
+  try {
+    const loop = JSON.parse((await call(web.port, "/api/chat", auth(web.token))).body) as { write: boolean }
+    const remote = JSON.parse((await call(web.port, "/api/chat", { ...auth(web.token), host: "remote.example" })).body) as { write: boolean }
+    assert.equal(loop.write, false)
+    assert.equal(remote.write, false)
+  } finally { await web.close(); dropState(web.stateDir) }
 })

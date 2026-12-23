@@ -3,13 +3,13 @@ import assert from "node:assert/strict"
 import test from "node:test"
 import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { A, readyTask, tmpBoard, tmpProject } from "../helpers.ts"
+import { A, approvedSpecAndTask, readyTask, tmpBoard, tmpProject } from "../helpers.ts"
 import { loadConfig } from "../../src/config.ts"
 import { Board } from "../../src/store.ts"
 import { viewsFromBoard } from "../../src/views.ts"
 import { plannerAnswerQuestion } from "../../src/routing/answer.ts"
 import { foldQuestions } from "../../src/routing/questions.ts"
-import { routingStatusLines, runSettledCli } from "../../src/routing/cli.ts"
+import { openQuestionWarnings, routingStatusLines, runSettledCli } from "../../src/routing/cli.ts"
 
 const PLANNER = { session: "s-plan", model: "anthropic/claude", agent: "planner" }
 
@@ -163,4 +163,59 @@ test("a queued product question is owner-visible before the runner journals esca
   live.close()
   const list = p.cli(["list", "--needs-you"])
   assert.match(list.out, new RegExp(id))
+})
+
+test("switching routing back to owner keeps an escalated question in needs and list --needs-you", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const rootBoard = join(p.dir, ".board")
+  routing(rootBoard, "planner_first")
+  const live = Board.open(p.log, loadConfig(rootBoard))
+  const id = readyTask({ board: live, dir: p.dir, logPath: p.log, reopen: () => live }, "Escalated")
+  const ref = ask(live, id, "Which parser?", "technical")
+  live.escalate(id, ref, "Need the owner.", "planner")
+  const cfg = join(rootBoard, "config.yaml")
+  writeFileSync(cfg, readFileSync(cfg, "utf8").replace("questions: planner_first", "questions: owner"))
+  const needs = viewsFromBoard(live, { now: new Date(), view: "needs" }).needs as { items: { id: string }[] }
+  assert.equal(needs.items.some((item) => item.id === id), true)
+  assert.equal(live.list({ needsYou: true }).some((record) => record.id === id), true)
+  live.close()
+  const list = p.cli(["list", "--needs-you"])
+  assert.match(list.out, new RegExp(id))
+})
+
+test("doctor lists an unstamped open technical question under the default planner_first config", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  const rootBoard = join(p.dir, ".board")
+  const live = Board.open(p.log, loadConfig(rootBoard))
+  const id = readyTask({ board: live, dir: p.dir, logPath: p.log, reopen: () => live }, "Unstamped")
+  live.claim("builder", A, id)
+  live.block(A.session, id, "question", "Which parser?", "technical")
+  live.release(A.session, id)
+  live.close()
+  const doctor = p.cli(["doctor"])
+  assert.match(doctor.out, new RegExp(`${id} has 1 open question\\.`))
+  assert.match(doctor.out, /The planner answers it/)
+  assert.match(doctor.out, new RegExp(`openboard answer ${id}`))
+})
+
+test("doctor reports an invalid routing mode and a PR1a builder skill", () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init", "."]).code, 0)
+  writeFileSync(join(p.dir, ".board/config.yaml"), readFileSync(join(p.dir, ".board/config.yaml"), "utf8") + "\nrouting:\n  questions: sideways\n")
+  const invalid = p.cli(["doctor"])
+  assert.match(invalid.out, /routing\.questions must be owner or planner_first\./)
+  const cfgPath = join(p.dir, ".board/config.yaml")
+  writeFileSync(cfgPath, readFileSync(cfgPath, "utf8").replace("questions: sideways", "questions: planner_first\n  timeout_minutes: 30"))
+  mkdirSync(join(p.dir, ".opencode/skills/plan"), { recursive: true })
+  mkdirSync(join(p.dir, ".opencode/skills/build"), { recursive: true })
+  writeFileSync(join(p.dir, ".opencode/skills/plan/SKILL.md"), "Call board_answer and board_escalate.\n")
+  writeFileSync(join(p.dir, ".opencode/skills/build/SKILL.md"), "Ask with topic product or technical.\n")
+  const stale = p.cli(["doctor"])
+  assert.match(stale.out, /installed planner\/builder skills are stale/)
+  const board = Board.openReadOnly(p.log, loadConfig(join(p.dir, ".board")))
+  const lines = openQuestionWarnings(board, p.dir)
+  board.close()
+  assert.equal(lines.some((line) => /skills are stale/.test(line)), true)
 })

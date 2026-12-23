@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, spawnSync } from "node:child_process"
-import { chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import http from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -9,11 +9,13 @@ import { test } from "node:test"
 import { previewPath } from "../../src/attachments/preview.ts"
 import { putBytes, putStream } from "../../src/attachments/store.ts"
 import { loadConfig } from "../../src/config.ts"
+import { startUpLog } from "../../src/up-log.ts"
+import { watchConfig } from "../../src/config-watch.ts"
 import { Board } from "../../src/store.ts"
-import { parseRemote } from "../../src/web/remote/config.ts"
+import { loadRemoteHosts, parseRemote } from "../../src/web/remote/config.ts"
 import { isAllowedRequest, isLocalRequest } from "../../src/web/remote/host.ts"
-import { loadInstanceIdentity, resolveInstanceStateDir } from "../../src/web/remote/instance.ts"
-import { built, ROOT, tmpProject, shellLeaseRegistry } from "../helpers.ts"
+import { isTrustedAncestorUid, loadInstanceIdentity, resolveInstanceStateDir } from "../../src/web/remote/instance.ts"
+import {  built, ROOT, tmpProject , shellLeaseRegistry } from "../helpers.ts"
 
 built()
 const { startWeb } = await import("../../src/web/server.ts")
@@ -100,6 +102,21 @@ test("127/8 and v4-mapped 127/8 sockets are local", () => {
 
 test("parseRemote rejects an empty-string key", () => {
   assert.throws(() => parseRemote({ "": [] }), /remote\./)
+})
+
+test("an empty remote key fails closed", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  writeFileSync(cfg, `${base}remote:\n  "": []\n`)
+  const web = await serve(p.dir)
+  try {
+    assert.equal(web.write, false)
+    const origin = `http://127.0.0.1:${web.port}`
+    const denied = await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))
+    assert.equal(denied.status, 403)
+  } finally { await web.close() }
 })
 
 test("invalid remote.hosts still starts read-only and recovers", async () => {
@@ -199,6 +216,37 @@ test("a dangling config.yaml symlink keeps writes disabled and drops remote host
   }
 })
 
+test("a paused opener still applies a config reload before it finishes", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const stateDir = mkdtempSync(join(TMP, "openboard-state-"))
+  let release: () => void = () => {}
+  let status = 0
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const pending = startWeb({
+    root: p.dir, host: "127.0.0.1", port: 0, write: true, version: VERSION, stateDir, open: true,
+    opener: async (url) => {
+      try {
+        const parsed = new URL(url)
+        const port = Number(parsed.port)
+        const token = parsed.hash.slice(3)
+        writeFileSync(cfg, `${base}remote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+        const origin = `http://127.0.0.1:${port}`
+        status = (await post(port, "/api/chat", { ...auth(token), origin }, JSON.stringify({ text: "hello" }))).status
+      } finally { release() }
+    },
+    registryParent: shellLeaseRegistry(),
+  })
+  try {
+    const web = await pending
+    assert.equal(status, 403)
+    await web.close()
+  } finally { rmSync(stateDir, { recursive: true, force: true }) }
+  await gate
+})
+
 test("preview conversion does not publish dest when allowWrite flips false", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
@@ -238,6 +286,64 @@ test("putStream stops writing further chunks when allowCommit flips false", asyn
   assert.deepEqual(readdirSync(join(board, "attachments")).filter((name) => !name.startsWith(".")), [])
 })
 
+test("loadRemoteHosts returns undefined when config.yaml cannot be stat'd", () => {
+  const root = mkdtempSync(join(TMP, "openboard-eacces-"))
+  const board = join(root, "board")
+  mkdirSync(board)
+  writeFileSync(join(board, "config.yaml"), "remote:\n  hosts: []\n")
+  chmodSync(board, 0o000)
+  try { assert.equal(loadRemoteHosts(board), undefined) } finally {
+    chmodSync(board, 0o700)
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a proxy-rewritten loopback Host is rejected without an allowlisted authority", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  const base = readFileSync(cfg, "utf8")
+  const web = await serve(p.dir)
+  const streams: Array<{ close: () => void }> = []
+  try {
+    const loop = `127.0.0.1:${web.port}`
+    const proxied = { ...auth(web.token), host: loop, "x-forwarded-for": "100.64.0.2" }
+    assert.equal((await call(web.port, "/api/snapshot", proxied)).status, 403)
+    writeFileSync(cfg, `${base}remote:\n  hosts:\n    - "mac.tail.ts.net"\n`)
+    assert.equal((await call(web.port, "/api/snapshot", proxied)).status, 403)
+    const stream = await openStream(web.port, { ...auth(web.token), host: loop, "x-forwarded-host": "mac.tail.ts.net" })
+    streams.push(stream)
+    await untilIncludes(stream, "event: hello")
+    writeFileSync(cfg, base)
+    assert.equal(await closedWithin(stream, 1500), true)
+  } finally {
+    for (const stream of streams) stream.close()
+    await web.close()
+  }
+})
+
+test("openboard up --no-opencode with invalid remote.hosts starts read-only", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  writeFileSync(cfg, `${readFileSync(cfg, "utf8")}remote:\n  hosts:\n    - 15\n`)
+  let out = ""
+  const child = spawn(process.execPath, [join(ROOT, "src/main.ts"), "up", "--port", "0", "--no-opencode"], { cwd: p.dir, env: process.env, stdio: ["ignore", "pipe", "pipe"] })
+  child.stdout?.on("data", (chunk) => { out += chunk })
+  child.stderr?.on("data", (chunk) => { out += chunk })
+  try {
+    const deadline = Date.now() + 8_000
+    while (!/web: http/.test(out) && child.exitCode === null && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.match(out, /web: http/)
+    assert.equal(child.exitCode, null)
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGTERM")
+      await new Promise((resolve) => child.once("exit", resolve))
+    }
+  }
+})
+
 test("a loopback SSE client hears write false when remote.hosts breaks and write true when it is restored", async () => {
   const p = tmpProject()
   assert.equal(p.cli(["init"]).code, 0)
@@ -264,6 +370,72 @@ test("a loopback SSE client hears write false when remote.hosts breaks and write
   } finally {
     for (const stream of streams) stream.close()
     await web.close()
+  }
+})
+
+test("a missing config.yaml and a dangling symlink are different stamps", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const cfg = join(p.dir, ".board", "config.yaml")
+  unlinkSync(cfg)
+  const web = await serve(p.dir)
+  try {
+    const origin = `http://127.0.0.1:${web.port}`
+    assert.equal((await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))).status, 202)
+    symlinkSync(join(p.dir, ".board", "missing-target.yaml"), cfg)
+    assert.equal((await post(web.port, "/api/chat", { ...auth(web.token), origin }, JSON.stringify({ text: "hello" }))).status, 403)
+  } finally { await web.close() }
+})
+
+test("an explicit LAN bind is allowed directly and through a proxy when remote.hosts names it", () => {
+  const bound = 4000
+  const lan = "192.168.1.50"
+  const host = `${lan}:${bound}`
+  const direct = (bindHost: string, remoteHosts: string[]) => isAllowedRequest({ host }, bound, bindHost, remoteHosts, "192.168.1.20")
+  const proxied = (bindHost: string, remoteHosts: string[]) => isAllowedRequest({ host, "x-forwarded-for": "203.0.113.8" }, bound, bindHost, remoteHosts, "203.0.113.8")
+  for (const remoteHosts of [[lan], [host]]) {
+    assert.equal(direct(lan, remoteHosts), true)
+    assert.equal(proxied(lan, remoteHosts), true)
+  }
+  assert.equal(direct("0.0.0.0", [lan]), true)
+  assert.equal(proxied("0.0.0.0", [lan]), true)
+  assert.equal(proxied(lan, []), false)
+})
+
+test("plugin setup and watchConfig ignore a malformed remote.hosts list", async () => {
+  const { default: plugin } = await import("../../src/plugin.ts")
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const cfg = join(board, "config.yaml")
+  const base = readFileSync(cfg, "utf8").replace("enabled: true", "enabled: false")
+  writeFileSync(cfg, `${base}remote:\n  hosts:\n    - 15\n`)
+  let failed = false
+  let hosts: string[] | undefined
+  const watcher = watchConfig(board, loadConfig(board, { onRemoteError: () => {} }), {
+    ignoreRemoteError: true,
+    debounceMs: 20,
+    onConfig(next) { hosts = next.remote.hosts },
+    onFailed() { failed = true },
+  })
+  const ctx = {
+    location: { directory: p.dir },
+    tool: { transform: (f: Function) => f({ add() {} }), hook() {} },
+    rpc: { register: async () => ({ events: { emit: async () => {} } }) }, shell: { hook() {} }, permission: { hook() {} },
+    storage: { get: async () => undefined, set: async () => {} },
+    session: { list: async () => [], create: async () => ({ id: "s" }), get: async () => ({}), context: async () => [], form: { create: async () => ({ id: "f" }), cancel: async () => {} } },
+    event: { subscribe: async function* () {} },
+    agent: { get: async () => ({ data: {} }) },
+  }
+  const close = await plugin.setup(ctx)
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(failed, false)
+    assert.deepEqual(hosts ?? [], [])
+    assert.equal(typeof close, "function")
+  } finally {
+    watcher.close()
+    await close?.()
   }
 })
 
@@ -296,6 +468,14 @@ test("openboard up with a fake opencode stays up and read-only when remote.hosts
       await new Promise((resolve) => child.once("exit", resolve))
     }
   }
+})
+
+test("isTrustedAncestorUid accepts root, overflow, and the caller", () => {
+  assert.equal(isTrustedAncestorUid(0, 1000), true)
+  assert.equal(isTrustedAncestorUid(65534, 1000, 0), false)
+  assert.equal(isTrustedAncestorUid(65534, 1000, 65534), true)
+  assert.equal(isTrustedAncestorUid(1000, 1000), true)
+  assert.equal(isTrustedAncestorUid(12345, 1000), false)
 })
 
 test("a stateDir inside a linked worktree is refused", () => {
@@ -336,4 +516,48 @@ test("ensurePrivateDir rejects a world-writable or symlink intermediate before c
   assert.throws(() => loadInstanceIdentity(root, { stateDir: join(link, "state") }))
   assert.deepEqual(readdirSync(target), [])
   assert.equal(lstatSync(link).isSymbolicLink(), true)
+})
+
+test("preview conversion writes nothing under .board when allowWrite flips false", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const heif = Buffer.alloc(16)
+  heif.write("ftyp", 4, "ascii")
+  heif.write("heic", 8, "ascii")
+  const blob = putBytes(board, heif)
+  const script = join(p.dir, "convert-deny.mjs")
+  writeFileSync(script, `import { writeFileSync } from "node:fs"; writeFileSync(process.argv[2], Buffer.from([0xff,0xd8,0xff,0]));\n`)
+  let allow = true
+  const path = await previewPath(board, blob.sha256, [{ bin: process.execPath, args: (_blob: string, out: string) => { allow = false; return [script, out] } }], { allowWrite: () => allow })
+  assert.equal(path, undefined)
+  assert.equal(existsSync(join(board, "cache")), false)
+  assert.equal(existsSync(join(board, "cache", "previews")), false)
+})
+
+test("up log writes observability.log_file when remote.hosts is malformed", async () => {
+  const p = tmpProject()
+  assert.equal(p.cli(["init"]).code, 0)
+  const board = join(p.dir, ".board")
+  const base = readFileSync(join(board, "config.yaml"), "utf8")
+  const cfg = (file: string) => `${base}observability:\n  log_file: ${file}\nremote:\n  hosts:\n    - 15\n`
+  writeFileSync(join(board, "config.yaml"), cfg("logs/up.ndjson"))
+  const logPath = join(p.dir, "events.ndjson")
+  writeFileSync(logPath, "")
+  const ts = "2026-12-21T12:00:00.000Z"
+  const log = startUpLog({ root: p.dir, logPath, level: "normal", pinned: true, out: () => {}, now: () => new Date(ts) })
+  const ev = (id: string) => JSON.stringify({ ts, type: "filed", data: { id, kind: "task", title: id } }) + "\n"
+  const waitFile = async (file: string, id: string) => {
+    const deadline = Date.now() + 2_000
+    while ((!existsSync(file) || !readFileSync(file, "utf8").includes(id)) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.match(readFileSync(file, "utf8"), new RegExp(id))
+  }
+  try {
+    appendFileSync(logPath, ev("T-1"))
+    await waitFile(join(p.dir, "logs/up.ndjson"), "T-1")
+    writeFileSync(join(board, "config.yaml"), cfg("logs/next.ndjson"))
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    appendFileSync(logPath, ev("T-2"))
+    await waitFile(join(p.dir, "logs/next.ndjson"), "T-2")
+  } finally { log.stop() }
 })

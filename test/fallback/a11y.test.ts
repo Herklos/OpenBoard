@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdtempSync } from "node:fs"
+import { mkdtempSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
@@ -162,13 +162,24 @@ function byAttr(root: Node, name: string, value?: string): Node[] {
   return found
 }
 
+function insideControl(node: Node): boolean {
+  let current = node.parentNode
+  while (current) {
+    if (current.nodeName === "BUTTON" || current.nodeName === "A" || current.getAttribute("role") === "link") return true
+    current = current.parentNode
+  }
+  return false
+}
+
 installDom()
 
 const outfile = join(mkdtempSync(join(tmpdir(), "ob-fallback-a11y-")), "ui.mjs")
 await build({
   stdin: {
     contents: `export { render, h } from "preact"
-export { SwitchPopover } from "./src/web/app/fallback/switch-popover.tsx"`,
+export { SwitchPopover } from "./src/web/app/fallback/switch-popover.tsx"
+export { AgentsScreen } from "./src/web/app/agents.tsx"
+export { liveAgents } from "./src/web/app/data.ts"`,
     resolveDir: new URL("../..", import.meta.url).pathname,
     sourcefile: "fallback-a11y.tsx",
     loader: "tsx",
@@ -382,5 +393,198 @@ test("Make default puts the configured model ahead of a live override", async ()
   const chain = changesOf(put?.body).find((change) => change.key === "roles.builder.providers")?.value
   assert.equal(Array.isArray(chain) && chain[0], "anthropic/claude-sonnet-4-5")
   globalThis.fetch = previous
+  ui.render(null, root)
+})
+
+test("Enter on Set up opens settings and the phone sheet gives the link a 44px target", async () => {
+  const css = readFileSync(new URL("../../src/web/app/styles/fallback.css", import.meta.url), "utf8")
+  assert.match(css, /max-width: 479px[\s\S]*\.sw-pop \.sw-setup[\s\S]*min-height: 44px/)
+  const previous = globalThis.fetch
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const path = String(input)
+    const method = init?.method ?? "GET"
+    calls.push({ method, path, ...(typeof init?.body === "string" ? { body: init.body } : {}) })
+    if (path === "/api/settings" && method === "GET") {
+      return new Response(JSON.stringify({ version: "1", path: ".board/config.yaml", versions: {}, values: {}, models: { builder: { model: "" } } }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    if (path === "/api/models") return new Response(JSON.stringify({ models: [], roles: { builder: { model: "" } } }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+  }) as typeof fetch
+  ;(globalThis as { location: { hash: string } }).location = { hash: "" }
+  const root = (globalThis as { document: DocumentNode }).document.createElement("div")
+  ;(globalThis as { document: DocumentNode }).document.body.appendChild(root)
+  calls.length = 0
+  ui.render(ui.h(ui.SwitchPopover, { request: { role: "builder", cause: "quota" }, onClose: () => {}, onDone: () => {} }), root)
+  await flush()
+  let link: (Node & { l?: Record<string, (event: { preventDefault: () => void; key?: string; target?: Node }) => void> }) | undefined
+  walk(root, (node) => { if (node.nodeName === "A" && node.textContent.includes("Set up")) link = node })
+  assert.ok(link)
+  const pop = byAttr(root, "id", "switch-model-pop")[0] as Node & { l?: Record<string, (event: { key?: string; target: Node; preventDefault: () => void }) => void> }
+  let prevented = false
+  const onKey = pop.l?.keydownfalse
+  assert.equal(typeof onKey, "function")
+  onKey!({ key: "Enter", target: link!, preventDefault() { prevented = true } })
+  assert.equal(prevented, false)
+  assert.equal(calls.some((call) => call.path === "/api/action"), false)
+  const onClick = link!.l?.clickfalse ?? link!.l?.click
+  assert.equal(typeof onClick, "function")
+  onClick!({ preventDefault() {} })
+  await flush()
+  assert.match((globalThis as { location: { hash: string } }).location.hash, /settings\?focus=fallbacks/)
+  globalThis.fetch = previous
+  ui.render(null, root)
+})
+
+test("Make default still resumes when the follow-up settings read fails", async () => {
+  const previous = globalThis.fetch
+  let settingsGets = 0
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const path = String(input)
+    const method = init?.method ?? "GET"
+    calls.push({ method, path, ...(typeof init?.body === "string" ? { body: init.body } : {}) })
+    if (path === "/api/action") return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
+    if (path === "/api/settings" && method === "GET") {
+      settingsGets++
+      if (settingsGets > 1) return new Response("no", { status: 500 })
+      return new Response(JSON.stringify({
+        version: "1", path: ".board/config.yaml", versions: { ".board/config.yaml": "1" },
+        values: { providers: ["openai/gpt-5-codex"] },
+        models: { builder: { model: "anthropic/claude-sonnet-4-5" } },
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    if (path === "/api/settings" && method === "PUT") {
+      return new Response(JSON.stringify({ files: [{ path: ".board/config.yaml", version: "put-v2" }] }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    if (path === "/api/models") return new Response(JSON.stringify({ models: ["openai/gpt-5-codex", "google/gemini-2.5-pro"], roles: { builder: { model: "anthropic/claude-sonnet-4-5" } } }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+  }) as typeof fetch
+  const root = (globalThis as { document: DocumentNode }).document.createElement("div")
+  ;(globalThis as { document: DocumentNode }).document.body.appendChild(root)
+  calls.length = 0
+  ui.render(ui.h(ui.SwitchPopover, {
+    request: { role: "builder", until: "2026-12-09T18:00:00.000Z", cause: "quota", model: "anthropic/claude-sonnet-4-5" },
+    onClose: () => {},
+    onDone: () => {},
+  }), root)
+  await flush()
+  byAttr(root, "value", "save")[0]!.dispatch("change")
+  await flush()
+  byAttr(root, "data-switch-submit")[0]!.click()
+  await flush()
+  await flush()
+  const methods = calls.filter((call) => call.method === "PUT" || (call.method === "POST" && call.path === "/api/action")).map((call) => call.method)
+  assert.deepEqual(methods, ["PUT", "POST"])
+  assert.doesNotMatch(root.textContent, /Couldn't resume builder/)
+  globalThis.fetch = previous
+  ui.render(null, root)
+})
+
+test("an inherited role chain shows in the switch dialog and is kept by Make default", async () => {
+  const previous = globalThis.fetch
+  const inherited = ["google/gemini-2.5-pro", "openai/gpt-5"]
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const path = String(input)
+    const method = init?.method ?? "GET"
+    calls.push({ method, path, ...(typeof init?.body === "string" ? { body: init.body } : {}) })
+    if (path === "/api/action") return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { "content-type": "application/json" } })
+    if (path === "/api/settings" && method === "GET") {
+      return new Response(JSON.stringify({
+        version: "1", path: ".board/config.yaml", versions: {},
+        values: { providers: ["openai/gpt-5-codex"] },
+        models: { builder: { model: "anthropic/claude-sonnet-4-5" } },
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    if (path === "/api/settings" && method === "PUT") return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+    if (path === "/api/models") {
+      return new Response(JSON.stringify({
+        models: ["openai/gpt-5-codex", "google/gemini-2.5-pro", "openai/gpt-5"],
+        roles: { builder: { model: "anthropic/claude-sonnet-4-5", providers: inherited } },
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+  }) as typeof fetch
+  const root = (globalThis as { document: DocumentNode }).document.createElement("div")
+  ;(globalThis as { document: DocumentNode }).document.body.appendChild(root)
+  calls.length = 0
+  ui.render(ui.h(ui.SwitchPopover, {
+    request: { role: "builder", until: "2026-12-09T18:00:00.000Z", cause: "quota", model: "anthropic/claude-sonnet-4-5" },
+    onClose: () => {},
+    onDone: () => {},
+  }), root)
+  await flush()
+  let fallbacks = ""
+  walk(root, (node) => { if (node.getAttribute?.("aria-label") === "Fallbacks") fallbacks = node.textContent })
+  assert.match(fallbacks, /gemini-2\.5-pro/)
+  walk(root, (node) => {
+    if (node.getAttribute?.("role") === "option" && node.textContent.includes("gpt-5-codex")) node.click()
+  })
+  byAttr(root, "value", "save")[0]!.dispatch("change")
+  await flush()
+  byAttr(root, "data-switch-submit")[0]!.click()
+  await flush()
+  await flush()
+  const put = calls.find((call) => call.method === "PUT")
+  const chain = changesOf(put?.body).find((change) => change.key === "roles.builder.providers")?.value
+  assert.equal(Array.isArray(chain) && chain.includes("google/gemini-2.5-pro"), true)
+  globalThis.fetch = previous
+  ui.render(null, root)
+})
+
+test("Show all keeps keyboard focus inside the switch dialog", async () => {
+  const previous = globalThis.fetch
+  const catalog = ["openai/gpt-5-codex", "m1/a", "m2/b", "m3/c", "m4/d", "m5/e", "m6/f", "m7/g"]
+  globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
+    const path = String(input)
+    const method = init?.method ?? "GET"
+    calls.push({ method, path, ...(typeof init?.body === "string" ? { body: init.body } : {}) })
+    if (path === "/api/settings" && method === "GET") {
+      return new Response(JSON.stringify({
+        version: "1", path: ".board/config.yaml", versions: {},
+        values: { providers: ["openai/gpt-5-codex"] },
+        models: { builder: { model: "anthropic/claude-sonnet-4-5" } },
+      }), { status: 200, headers: { "content-type": "application/json" } })
+    }
+    if (path === "/api/models") return new Response(JSON.stringify({ models: catalog, roles: { builder: { model: "anthropic/claude-sonnet-4-5" } } }), { status: 200, headers: { "content-type": "application/json" } })
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } })
+  }) as typeof fetch
+  const doc = (globalThis as { document: DocumentNode }).document
+  const root = doc.createElement("div")
+  doc.body.appendChild(root)
+  ui.render(ui.h(ui.SwitchPopover, {
+    request: { role: "builder", cause: "quota", model: "anthropic/claude-sonnet-4-5" },
+    onClose: () => {},
+    onDone: () => {},
+  }), root)
+  await flush()
+  let more: Node | undefined
+  walk(root, (node) => { if (node.nodeName === "BUTTON" && node.textContent.includes("Show all")) more = node })
+  assert.ok(more)
+  more!.click()
+  await flush()
+  const dialog = byAttr(root, "id", "switch-model-pop")[0]!
+  assert.equal(dialog.contains(doc.activeElement!), true)
+  assert.equal(doc.activeElement?.nodeName, "INPUT")
+  globalThis.fetch = previous
+  ui.render(null, root)
+})
+
+test("agents fallback link is a sibling of the row control", async () => {
+  ui.liveAgents.value = [
+    { role: "builder", state: "running", why: "Building", model: "anthropic/claude-sonnet-4-5", provider: "anthropic", card: { id: "T-1", title: "Ledger" } },
+    { role: "reviewer", state: "stopped", why: "Idle", model: "google/gemini-2.5-pro", provider: "google" },
+  ]
+  const root = (globalThis as { document: DocumentNode }).document.createElement("div")
+  ;(globalThis as { document: DocumentNode }).document.body.appendChild(root)
+  ui.render(ui.h(ui.AgentsScreen), root)
+  await flush()
+  await flush()
+  const links = byAttr(root, "data-fallback-link")
+  assert.equal(links.length >= 2, true)
+  for (const link of links) {
+    assert.equal(insideControl(link), false)
+    assert.match(link.getAttribute("href") ?? "", /#\/settings\?focus=fallbacks&role=/)
+  }
+  assert.match(links.map((link) => link.getAttribute("href")).join(" "), /role=builder/)
+  assert.match(links.map((link) => link.getAttribute("href")).join(" "), /role=reviewer/)
   ui.render(null, root)
 })
