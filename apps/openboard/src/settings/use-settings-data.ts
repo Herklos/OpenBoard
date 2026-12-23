@@ -20,7 +20,7 @@ const EMPTY_ROUTING: RoutingSummary = { mode: "", label: "Not set", threshold: n
 const EMPTY_LIMIT: RunnerLimitSummary = { dailyLimit: null, cost: null, startsToday: 0, paused: false }
 
 export function useSettingsData(): SettingsData {
-  const { client, booted, active } = useInstances()
+  const { client, booted, generation } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [writeMode, setWriteMode] = useState(false)
@@ -31,12 +31,12 @@ export function useSettingsData(): SettingsData {
   const [storage, setStorage] = useState<StorageSummary | null>(null)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown> | undefined) | null>(null)
   const jobIdRef = useRef(0)
-  const lastInstanceRef = useRef(active.id)
+  const lastGenRef = useRef(generation)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
-    if (lastInstanceRef.current !== active.id) {
-      lastInstanceRef.current = active.id
+    if (lastGenRef.current !== generation) {
+      lastGenRef.current = generation
       setWriteMode(false)
       setFile(null)
       setRouting(EMPTY_ROUTING)
@@ -99,9 +99,9 @@ export function useSettingsData(): SettingsData {
       off()
       job.stop()
     }
-  }, [active.id, client, booted])
+  }, [generation, client, booted])
 
-  const stale = lastInstanceRef.current !== active.id
+  const stale = lastGenRef.current !== generation
   return {
     loading: stale || loading,
     error: stale ? null : error,

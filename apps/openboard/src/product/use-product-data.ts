@@ -36,7 +36,7 @@ export type ProductData = {
 }
 
 export function useProductData(screen: ProductScreen, signalStatus: string, decisionStatus: string): ProductData {
-  const { client, booted, active } = useInstances()
+  const { client, booted, generation } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [writeMode, setWriteMode] = useState(false)
@@ -62,12 +62,12 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
   const busyRef = useRef<string | null>(null)
   const contextHold = useRef<ContextPayload | null>(null)
   const rulesHold = useRef<RulesPayload | null>(null)
-  const lastInstanceRef = useRef(active.id)
+  const lastGenRef = useRef(generation)
   const refresh = useCallback(() => { loadRef.current?.() }, [])
 
   useEffect(() => {
-    if (lastInstanceRef.current !== active.id) {
-      lastInstanceRef.current = active.id
+    if (lastGenRef.current !== generation) {
+      lastGenRef.current = generation
       contextHold.current = null
       rulesHold.current = null
       setSignals([]); setSignalCounts({}); setDecisions([]); setDecisionCounts({})
@@ -160,7 +160,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
       off()
       job.stop()
     }
-  }, [active.id, client, booted, screen, signalStatus, decisionStatus])
+  }, [generation, client, booted, screen, signalStatus, decisionStatus])
 
   const postBody = useCallback(async (id: string, body: Record<string, unknown>, row = false) => {
     if (busyRef.current) return false
@@ -226,7 +226,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     await postBody(id, { action: "note_delete", id })
   }, [postBody])
 
-  const stale = lastInstanceRef.current !== active.id
+  const stale = lastGenRef.current !== generation
   return stale
     ? { loading: true, error: null, writeMode: false, signals: [], signalCounts: {}, decisions: [], decisionCounts: {}, context: null, rules: [], ruleSuggestions: [], ruleRefused: [], rulesScan: { state: "idle" }, rulesOtherBusy: false, pendingCount: 0, busyId: null, actionError: null, rowErrors: {}, contextVersion: 0, rulesVersion: 0, rulesRev: "0", refresh, decide, deleteNote, postSignal: postBody }
     : { loading, error, writeMode, signals, signalCounts, decisions, decisionCounts, context, rules, ruleSuggestions, ruleRefused, rulesScan, rulesOtherBusy, pendingCount, busyId, actionError, rowErrors, contextVersion, rulesVersion, rulesRev, refresh, decide, deleteNote, postSignal: postBody }
@@ -240,17 +240,17 @@ export type StatsData = {
 }
 
 export function useStatsData(since: StatsSince): StatsData {
-  const { client, booted, active } = useInstances()
+  const { client, booted, generation } = useInstances()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [summary, setSummary] = useState<StatsSummary | null>(null)
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const jobIdRef = useRef(0)
-  const lastInstanceRef = useRef(active.id)
+  const lastGenRef = useRef(generation)
 
   useEffect(() => {
-    if (lastInstanceRef.current !== active.id) {
-      lastInstanceRef.current = active.id
+    if (lastGenRef.current !== generation) {
+      lastGenRef.current = generation
       setSummary(null); setError(null); setLoading(true)
     }
     if (!booted) return
@@ -289,8 +289,8 @@ export function useStatsData(since: StatsSince): StatsData {
       off()
       job.stop()
     }
-  }, [active.id, client, booted, since])
+  }, [generation, client, booted, since])
 
-  const stale = lastInstanceRef.current !== active.id
+  const stale = lastGenRef.current !== generation
   return { loading: stale || loading, error: stale ? null : error, since, summary: stale ? null : summary }
 }

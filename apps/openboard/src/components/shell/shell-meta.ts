@@ -118,5 +118,5 @@ export function useShellMeta(): NeedsBreakdown & { needs: number; write: boolean
   }, [booted, client, token, generation])
   const stale = dataGen !== generation || !booted || !token
   const shown = stale ? emptyNeeds : meta
-  return { ...shown, needs: shown.badgeCount, write: stale ? false : write }
+  return { ...shown, needs: shown.badgeCount, write }
 }

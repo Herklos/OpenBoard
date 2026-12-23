@@ -8,7 +8,6 @@ import { executePairFlow, fetchPairIdentity, preflightPairLink } from "./pair-fl
 import {
   CODE_LENGTH,
   PAIR_ERROR,
-  baseUrlForHost,
   formatCode,
   isValidPairHost,
   parsePairLink,

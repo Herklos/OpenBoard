@@ -17,6 +17,7 @@ type NextItem = { id: string; title: string; reason: string; role?: string }
 export function HomeDashboard() {
   const { theme: t } = useTheme(), r = useRouter(), { client, token, booted, active, generation } = useInstances()
   const { write } = useShellMeta()
+  const [dataGen, setDataGen] = useState(-1)
   const [facts, setFacts] = useState<Facts | null>(null)
   const [handoff, setHandoff] = useState<Handoff | null>(null)
   const [health, setHealth] = useState<Health | null>(null)
@@ -26,7 +27,7 @@ export function HomeDashboard() {
   const loadRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const jobIdRef = useRef(0)
   useEffect(() => {
-    setFacts(null); setHandoff(null); setHealth(null); setNextUp([]); setRunning([]); setError(null)
+    setFacts(null); setHandoff(null); setHealth(null); setNextUp([]); setRunning([]); setError(null); setDataGen(-1)
     if (!booted || !token) { loadRef.current = null; return }
     let live = true
     let reqId = 0
@@ -46,10 +47,12 @@ export function HomeDashboard() {
         setNextUp((views.nextUp as { items?: NextItem[] } | undefined)?.items ?? [])
         setRunning((agents.agents ?? []).filter((row) => row.state === "running"))
         setError(null)
+        setDataGen(generation)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
+        setDataGen(generation)
         if (asRecovery) throw reason
       })
     }
@@ -63,9 +66,16 @@ export function HomeDashboard() {
     jobIdRef.current = job.id
     return () => { off(); job.stop() }
   }, [])
+  const stale = dataGen !== generation || !booted || !token
+  const shownFacts = stale ? null : facts
+  const shownHandoff = stale ? null : handoff
+  const shownHealth = stale ? null : health
+  const shownNext = stale ? [] : nextUp
+  const shownRunning = stale ? [] : running
+  const shownError = stale ? null : error
   const c = t.colors, g = t.space, ink = c.ink, muted = c.ink2, fs = t.typography.meta.fontSize
-  const sessions = facts ? `${facts.sessions ?? 0} / ${facts.limit ?? 0}` : "—"
-  const spend = typeof facts?.spend === "number" ? `$${facts.spend.toFixed(2)}` : (facts?.spend ?? "—")
+  const sessions = shownFacts ? `${shownFacts.sessions ?? 0} / ${shownFacts.limit ?? 0}` : "—"
+  const spend = typeof shownFacts?.spend === "number" ? `$${shownFacts.spend.toFixed(2)}` : (shownFacts?.spend ?? "—")
   const btn = { display: "block" as const, width: "100%" as const, textAlign: "left" as const, background: "none", border: 0, color: ink, cursor: "pointer" as const }
   const h2 = { color: ink, fontWeight: 700 as const, margin: 0 }
   const { cardId, openCard } = useRouteCard("/home")
@@ -75,17 +85,17 @@ export function HomeDashboard() {
       <div style={{ display: "grid", gap: g[3], maxWidth: 960, margin: "0 auto" }}>
         <h1 style={{ ...h2, fontSize: 28 }}>Home</h1>
         <SetupCard write={write} />
-        {error ? <p role="alert" style={{ color: c.danger }}>{error}</p> : null}
+        {shownError ? <p role="alert" style={{ color: c.danger }}>{shownError}</p> : null}
         <a href="/stats" className="card" style={{ padding: g[2], textDecoration: "none", color: "inherit" }} onClick={(e) => go("/stats", e)}>
           <h2 style={h2}>Today</h2>
-          <p style={{ color: ink, margin: 0 }}>{`Sessions ${sessions} · done ${facts?.done ?? "—"} · failed ${facts?.failures ?? "—"} · ${spend}`}</p>
+          <p style={{ color: ink, margin: 0 }}>{`Sessions ${sessions} · done ${shownFacts?.done ?? "—"} · failed ${shownFacts?.failures ?? "—"} · ${spend}`}</p>
         </a>
         <section className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h2 style={h2}>Running now</h2>
             <a href="/agents" style={{ color: c.accent }} onClick={(e) => go("/agents", e)}>Agents</a>
           </div>
-          {running.length ? running.map((a) => (
+          {shownRunning.length ? shownRunning.map((a) => (
             <button key={a.role} type="button" style={{ ...btn, padding: `${g[1]}px 0` }} onClick={() => {
               if (a.session) r.push({ pathname: "/activity", params: a.card?.id ? { session: a.session, card: a.card.id } : { session: a.session } })
               else if (a.card?.id) openCard(a.card.id)
@@ -99,16 +109,16 @@ export function HomeDashboard() {
         <section className="card">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <h2 style={h2}>Board health</h2>
-            {health ? <span data-health-tag className="pill">{health.tag}</span> : null}
+            {shownHealth ? <span data-health-tag className="pill">{shownHealth.tag}</span> : null}
           </div>
           <ul style={{ margin: 0, paddingLeft: g[4] }}>
-            {(health?.checks ?? []).map((check) => <li key={check.id}><b>{check.label}</b> <span>{check.sentence}</span></li>)}
+            {(shownHealth?.checks ?? []).map((check) => <li key={check.id}><b>{check.label}</b> <span>{check.sentence}</span></li>)}
           </ul>
         </section>
         <section className="card">
           <h2 style={h2}>Next up</h2>
           <ol data-next style={{ margin: 0, paddingLeft: g[4] }}>
-            {nextUp.slice(0, 5).map((item) => (
+            {shownNext.slice(0, 5).map((item) => (
               <li key={item.id}>
                 <button type="button" style={btn} onClick={() => openCard(item.id)}>
                   <span><span className="idchip">{item.id}</span> <b>{item.title}</b></span>
@@ -117,15 +127,15 @@ export function HomeDashboard() {
                 </button>
               </li>
             ))}
-            {nextUp.length ? null : <li style={{ color: muted }}>Nothing queued.</li>}
+            {shownNext.length ? null : <li style={{ color: muted }}>Nothing queued.</li>}
           </ol>
         </section>
         <section className="card">
           <h2 style={h2}>Latest handoff</h2>
-          {handoff ? (
-            <button type="button" style={{ ...btn, padding: 0 }} onClick={() => handoff.id && r.push({ pathname: "/board", params: { card: handoff.id } })}>
-              <div style={{ color: muted, fontSize: fs }}>{handoff.role ?? ""}</div>
-              <div>{handoff.text ?? ""}</div>
+          {shownHandoff ? (
+            <button type="button" style={{ ...btn, padding: 0 }} onClick={() => shownHandoff.id && r.push({ pathname: "/board", params: { card: shownHandoff.id } })}>
+              <div style={{ color: muted, fontSize: fs }}>{shownHandoff.role ?? ""}</div>
+              <div>{shownHandoff.text ?? ""}</div>
             </button>
           ) : <p style={{ color: muted }}>No handoff yet.</p>}
         </section>
