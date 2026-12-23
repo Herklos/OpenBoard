@@ -142,7 +142,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <NavButton label="Search" icon={iconOnly ? "⚲" : undefined} iconOnly={iconOnly} data-slot="search" hint={hints && !iconOnly ? "⌘K" : undefined} onPress={() => setPanel("search")} />
   )
   const newBtn = (
-    <NavButton label={phone ? "+" : "+ New"} aria-label="New" data-slot="new" testID="new" title={write ? "New" : "Read-only"} disabled={!write} onPress={() => { if (write) setPanel("new") }} />
+    <NavButton label={phone ? "+" : "+ New"} data-slot="new" testID="new" title={write ? "New" : "Read-only"} disabled={!write} onPress={() => { if (write) setPanel("new") }} />
   )
   const agentsPill = <AgentsPill open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={phone} />
   const needsSummary = `: ${stuckNow} stuck now, ${approvals} approvals, ${rejected} rejected ${rejected === 1 ? "file" : "files"}${unacked > 0 ? `, ${unacked} settled without you` : ""}${suggestions > 0 ? `: ${cards} cards, ${suggestions} suggestions` : ""}`
