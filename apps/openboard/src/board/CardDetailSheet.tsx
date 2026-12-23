@@ -129,7 +129,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
           </View>
         ) : null}
         {detail.status === "missing" ? (
-          <EmptyState title="Card not found" body="This card may have been deleted or moved." />
+          <EmptyState title="This card was not found." body="It may have been deleted or moved." />
         ) : null}
         {detail.status === "error" ? (
           <ErrorState title="Could not load card" message={detail.error!} onRetry={detail.refresh} />
