@@ -380,9 +380,9 @@ test("needs action guard ignores a second call while the first is in flight", as
 
 test("needs data stale-gates on generation until loaded and blocks runAction while stale", () => {
   const hook = readFileSync(new URL("../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
-  assert.match(hook, /const \[dataGen, setDataGen\] = useState\(-1\)/)
-  assert.match(hook, /setDataGen\(generation\)/)
+  assert.match(hook, /const \[dataGen, setDataGen\] = useState\(generation\)/)
+  assert.match(hook, /setDataGen\(gen\)/)
   assert.match(hook, /const stale = dataGen !== generation \|\| !booted/)
   assert.match(hook, /stale\s*\?\s*\{[\s\S]*items: \[\]/)
-  assert.match(hook, /if \(dataGenRef\.current !== genRef\.current\) return Promise\.resolve\(false\)/)
+  assert.match(hook, /dataGenRef\.current === genRef\.current\s*&& epochRef\.current === epoch/)
 })
