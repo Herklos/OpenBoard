@@ -4,7 +4,7 @@ import { createApiClient } from "@openboard/api"
 import { Button, Dialog } from "../components/ui"
 import { useTheme } from "../theme"
 import { useInstances } from "./context"
-import { executePairFlow, fetchPairIdentity } from "./pair-flow"
+import { executePairFlow, fetchPairIdentity, preflightPairLink } from "./pair-flow"
 import {
   CODE_LENGTH,
   PAIR_ERROR,
@@ -57,10 +57,9 @@ export function AddInstanceDialog() {
   const startPreview = async (link: PairLink) => {
     const runId = ++runIdRef.current
     setStep({ at: "pairing", link: { ...link, fingerprint: "" }, board: link.host })
-    const preview = await fetchPairIdentity(link.host)
+    const preview = await preflightPairLink(link)
     if (runIdRef.current !== runId) return
     if (!preview.ok) { setStep({ at: "enter", error: preview.error }); return }
-    if (preview.fingerprint !== link.fingerprint) { setStep({ at: "enter", error: "fingerprint_mismatch" }); return }
     setStep({ at: "fingerprint", link, board: preview.name, https: preview.https, scope: "decide" })
   }
 

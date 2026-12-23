@@ -106,13 +106,20 @@ test("pairLinkKey is stable across distinct object instances with identical para
   assert.equal(pairLinkKey(null), "")
 })
 
-test("shell keeps /pair visible for expired or revoked instances", async () => {
-  const { hidesContent } = await import("../../../apps/openboard/src/components/shell/content-gate.ts")
+test("shell keeps /pair and /pair/ visible for expired or revoked instances", async () => {
+  const { hidesContent, isPairPath } = await import("../../../apps/openboard/src/components/shell/content-gate.ts")
+  const { isPairPath: shared } = await import("../../../apps/openboard/src/pair/pair-link.ts")
+  assert.equal(isPairPath, shared)
   assert.equal(hidesContent("expired", "/board"), true)
   assert.equal(hidesContent("revoked", "/board"), true)
   assert.equal(hidesContent("expired", "/pair"), false)
   assert.equal(hidesContent("revoked", "/pair"), false)
+  assert.equal(hidesContent("expired", "/pair/"), false)
+  assert.equal(hidesContent("revoked", "/pair/"), false)
   assert.equal(hidesContent("connected", "/board"), false)
+  assert.equal(isPairPath("/pair"), true)
+  assert.equal(isPairPath("/pair/"), true)
+  assert.equal(isPairPath("/pairing"), false)
 })
 
 test("native registry has no usable local board and pair routes refuse fragments", async () => {
@@ -121,7 +128,10 @@ test("native registry has no usable local board and pair routes refuse fragments
   assert.deepEqual(forNative(empty, false), empty)
   assert.equal(forNative(empty, true).items[0]?.error, "Pair a board to get started")
   const withRemote = { ...empty, items: [...empty.items, { ...empty.items[0]!, id: "r1", kind: "remote" as const }] }
-  assert.equal(forNative(withRemote, true).activeId, "r1")
+  const nativeRemote = forNative(withRemote, true)
+  assert.equal(nativeRemote.activeId, "r1")
+  assert.equal(nativeRemote.items.find((i) => i.id === "local")?.status, "expired")
+  assert.equal(nativeRemote.items.find((i) => i.id === "local")?.error, "Pair a board to get started")
   assert.equal(forNative(withRemote, false).activeId, "local")
   assert.equal(parsePairRouteParams({ h: "mac.tail.ts.net", c: "7KQM-4F2X", fp: FP, "#": "x" }), null)
   const appJson = JSON.parse(readFileSync(join(ROOT, "apps/openboard/app.json"), "utf8")) as { expo: { plugins: unknown[] } }
@@ -202,4 +212,29 @@ test("native deep links are validated from the original URL and codes are ASCII-
 test("native pair screen reads the cached incoming URL so warm-app links validate", () => {
   const src = readFileSync(join(ROOT, "apps/openboard/src/pair/PairScreen.tsx"), "utf8")
   assert.ok(src.includes("useLinkingURL()") && !/\buseURL\(/.test(src))
+  assert.ok(src.includes("preflightPairLink") && src.includes("mapAddInstanceError"))
+})
+
+test("preflightPairLink checks reachability and fingerprint; mapAddInstanceError maps add failures", async () => {
+  const { preflightPairLink, mapAddInstanceError } = await import("../../../apps/openboard/src/instances/pair-flow.ts")
+  const other = "b1b2c3d4e5f60718deadbeef00112233445566778899aabbccddeeff00112233"
+  const mismatch = await preflightPairLink(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: FP_UPPER },
+    { identity: async () => ({ id: "b9", name: "Studio", fingerprint: other }) },
+  )
+  assert.deepEqual(mismatch, { ok: false, error: "fingerprint_mismatch" })
+  const unreachable = await preflightPairLink(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: FP_UPPER },
+    { identity: async () => { throw new Error("network") } },
+  )
+  assert.deepEqual(unreachable, { ok: false, error: "unreachable" })
+  const ok = await preflightPairLink(
+    { host: "mac.tail.ts.net", code: "7KQM4F2X", fingerprint: FP_UPPER },
+    { identity: async () => ({ id: "b9", name: "Studio", fingerprint: FP }) },
+  )
+  assert.equal(ok.ok, true)
+  assert.equal(mapAddInstanceError("Board fingerprint does not match the saved instance."), "fingerprint_mismatch")
+  assert.equal(mapAddInstanceError("Invalid instance response."), "invalid")
+  assert.equal(mapAddInstanceError("Could not securely store device credential."), "storage_failed")
+  assert.equal(mapAddInstanceError(undefined), "storage_failed")
 })
