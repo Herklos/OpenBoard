@@ -390,4 +390,3 @@ test("plain-HTTP click replay cannot inherit a prior success after policy tighte
     assertErr(await send(web.port, "POST", "/api/action", dev.token, body), "http_read_only")
   } finally { await web.done() }
 })
-

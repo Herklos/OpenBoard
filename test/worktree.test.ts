@@ -369,4 +369,3 @@ test("ensureWorktree passes a hostile title and id as one git argument", () => {
   rmSync(outside, { recursive: true, force: true })
   rmSync(project, { recursive: true, force: true })
 })
-

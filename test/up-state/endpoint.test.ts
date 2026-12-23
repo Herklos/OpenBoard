@@ -53,4 +53,3 @@ test("listenStable falls back to a free port when the saved port is busy and sav
   assert.match(notes.join("\n"), /40001 is busy/)
   assert.equal(upEndpoint(repo, env).port, 40002)
 })
-

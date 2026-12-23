@@ -77,4 +77,3 @@ test("a finished retained child keeps grandchildren off the dead parent", () => 
   assert.equal(runner.directoryOf("grand"), "/trees/card-a")
   assert.equal(runner.tracking("grand"), true)
 })
-

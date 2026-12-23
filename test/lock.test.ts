@@ -310,4 +310,3 @@ test("a live opencode holder is never told to be stopped; any other holder is", 
   })
   assert.match(lockedMessage({ pid: 1, start: "x" }, "node scripts/other.js", 5), /Stop that process/)
 })
-

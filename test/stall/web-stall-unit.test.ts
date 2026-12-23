@@ -293,4 +293,3 @@ test("stuckOrder ranks blockers before placing rows", () => {
   assert.equal(unparked[1]?.causedBy, "suspended")
   assert.equal((unparked[1]?.item as { trigger?: { error?: string } }).trigger?.error, "git")
 })
-

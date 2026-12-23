@@ -405,4 +405,3 @@ test("the live stream pushes a card event and refuses an anonymous listener", as
     await ctx.web.close()
   }
 })
-

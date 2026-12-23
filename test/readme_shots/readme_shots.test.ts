@@ -95,4 +95,3 @@ test("readme-shots encode names gifski and ffmpeg when both are missing", async 
   assert.match(err, /gifski/)
   assert.match(err, /ffmpeg/)
 })
-

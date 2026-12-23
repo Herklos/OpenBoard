@@ -384,4 +384,3 @@ test("home view, tools and /api/health share the health and next-up payloads", a
     assert.ok(Array.isArray(snap.views.nextUp.items))
   } finally { await web.close() }
 })
-

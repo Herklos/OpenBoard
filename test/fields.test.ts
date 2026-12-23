@@ -224,4 +224,3 @@ test("verification persists verdicts and record views expose structured metadata
     assert.deepEqual(rows.items[0].fields, { goal: "Ship", acceptance: 1, risks: 1 })
   } finally { replay.close() }
 })
-

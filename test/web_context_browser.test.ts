@@ -361,6 +361,44 @@ test("empty context generates, a ready draft saves the checked fields, and a sta
   }
 })
 
+test("context rules section declines a rule", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  const boardDir = join(project.dir, ".board")
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0, write: true }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  try {
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&domain=general&dscreen=context` })
+    assert.equal(await waitFor(async () => Boolean(await page.read(`document.body.innerText.includes("Rules agents follow") && Boolean(document.querySelector('[aria-label="Edit OB9"]'))`)), { timeout: 30_000, interval: 50 }), true)
+    await page.read(`document.querySelector('[aria-label="Edit OB9"]').click(); true`)
+    await page.read(`(() => {
+      const node = document.querySelector("#rule-note")
+      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(node, "we batch chores")
+      node.dispatchEvent(new Event("input", { bubbles: true }))
+      return true
+    })()`)
+    await page.read(`document.querySelector('[aria-label="Decline rule"]').click(); true`)
+    let raw = ""
+    assert.equal(await waitFor(async () => {
+      const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
+      try { await drainInbox(board, boardDir) } finally { board.close() }
+      raw = existsSync(join(boardDir, "rules.yaml")) ? readFileSync(join(boardDir, "rules.yaml"), "utf8") : ""
+      return raw.includes("we batch chores")
+    }, { timeout: 30_000, interval: 200 }), true)
+    let chip = ""
+    assert.equal(await waitFor(async () => {
+      chip = String(await page.read(`document.querySelector("[data-rule='OB9']")?.innerText || ""`) ?? "")
+      return chip.includes("Declined") && chip.includes("we batch chores")
+    }, { timeout: 30_000, interval: 100 }), true)
+    assert.match(raw, /OB9/)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
+
 test("save keeps the context version in step with the server", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()
   assert.ok(browser)
@@ -396,6 +434,7 @@ test("save keeps the context version in step with the server", { skip: chromeBro
     assert.equal(await waitFor(async () => contextVersion(boardDir).version === 1, { timeout: 10_000, interval: 50 }), true)
     assert.equal(await waitFor(async () => (await page.read(`window.__seen`)) === 1, { timeout: 10_000, interval: 50 }), true)
     await page.read(`new Promise((resolve) => setTimeout(() => resolve(true), 150))`)
+    assert.equal(await waitFor(async () => (await page.read(`document.querySelector('[aria-label="Save"]').disabled`)) === false, { timeout: 10_000, interval: 50 }), true)
     await type("#pitch", "Second pitch")
     await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
     let rows: { body: { action?: string; baseVersion?: number }; status: number }[] = []

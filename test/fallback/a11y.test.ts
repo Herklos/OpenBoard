@@ -384,4 +384,3 @@ test("Make default puts the configured model ahead of a live override", async ()
   globalThis.fetch = previous
   ui.render(null, root)
 })
-

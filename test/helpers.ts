@@ -449,7 +449,7 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
     targetId = ""
     for (const deadline = Date.now() + 30_000; !webSocketDebuggerUrl && Date.now() < deadline; await new Promise((resolve) => setTimeout(resolve, 100))) {
       try {
-        const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(10_000) })
+        const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, deadline - Date.now()))) })
         const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
         webSocketDebuggerUrl = body.webSocketDebuggerUrl
         targetId = body.id ?? ""

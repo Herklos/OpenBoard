@@ -297,4 +297,3 @@ test("openboard up stops its opencode when the terminal closes (SIGHUP)", async 
   assert.equal(readLock(join(p.dir, ".board/log")), undefined)
   assert.equal(existsSync(join(p.dir, ".board/state/up-serve.json")), false)
 })
-

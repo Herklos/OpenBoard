@@ -226,4 +226,3 @@ test("loop-parked cards expose parked metadata on the board and in Needs me", ()
   assert.equal(tab.blockers.length > 0, true)
   t.board.close()
 })
-

@@ -335,4 +335,3 @@ test("file and repeat commands deposit inbox items and refuse bad values", async
   assert.equal(budget, 1)
   assert.match(hint.join("\n"), /day\|week\|month|usd/)
 })
-
