@@ -56,21 +56,37 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
     assert.equal(await page.read(`document.querySelector("#field-title")?.value`), "Offline board")
     assert.equal(await page.read(`[...document.querySelectorAll("[role=dialog] .segmented button")].find((el) => el.getAttribute("aria-pressed") === "true")?.textContent`), "Spec")
     await page.read(`document.querySelector('[aria-label="Create"]')?.click(); true`)
-    assert.equal(await waitFor(() => inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "spec_row"), { timeout: 30_000, interval: 40 }), true)
+    const filedAt = Date.now()
+    let filed = false
+    while (Date.now() - filedAt < 30_000) {
+      filed = inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "spec_row")
+      if (filed) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.equal(filed, true)
     assert.equal(await pressUntil(page, "c", `document.querySelector("[role=dialog] .segmented")`), true)
     await page.read(`[...document.querySelectorAll("[role=dialog] .segmented button")].find((el) => el.textContent === "Epic")?.click(); true`)
     await page.read(`document.querySelector('[aria-label="Create"]')?.click(); true`)
-    assert.equal(await waitFor(() => inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "epic"), { timeout: 30_000, interval: 40 }), true)
+    const epicAt = Date.now()
+    let epic = false
+    while (Date.now() - epicAt < 30_000) {
+      epic = inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "epic")
+      if (epic) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
+    assert.equal(epic, true)
     await page.read(`document.querySelector('[aria-label="Decline D"]')?.click(); true`)
     assert.equal(await page.until(`document.querySelector("#field-note")`), true)
     await page.read(`document.querySelector("#field-note")?.focus(); document.querySelector("#field-note").value = "next year"; document.querySelector("#field-note").dispatchEvent(new Event("input", { bubbles: true })); true`)
     await page.read(`document.querySelector('[aria-label="Decline"]')?.click(); true`)
+    const declinedAt = Date.now()
     let note = ""
-    await waitFor(() => {
+    while (Date.now() - declinedAt < 30_000) {
       const hit = inboxActions(project.dir).find((item) => item.action === "cancel" && item.args?.id === idea.id)
       note = typeof hit?.args?.note === "string" ? hit.args.note : ""
-      return Boolean(note)
-    }, { timeout: 30_000, interval: 40 })
+      if (note) break
+      await new Promise((resolve) => setTimeout(resolve, 40))
+    }
     assert.equal(note, "Not planned: next year")
     await page.read(`location.hash = "#/product/decisions"; true`)
     assert.equal(await page.until(`document.body.innerText.includes("Keep the journal") && document.body.innerText.includes("Drop sync")`), true)
@@ -95,6 +111,35 @@ const pressUntil = (page: Awaited<ReturnType<typeof openChrome>>, key: string, e
 }, { timeout: 30_000, interval: 250 })
 
 const press = (name: string) => `(() => { const event = new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true }); (document.activeElement || document.body).dispatchEvent(event); return true })()`
+
+test("j moves the signal detail and Enter opens the record", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
+  const browser = findChrome()
+  assert.ok(browser)
+  const project = tmpProject()
+  assert.equal(project.cli(["init"]).code, 0)
+  assert.equal(project.cli(["domain", "install", "product"]).code, 0)
+  const board = Board.open(project.log, loadConfig(`${project.dir}/.board`))
+  const older = board.file({ kind: "idea", title: "Older signal", domain: "product" }, "owner")
+  board.file({ kind: "idea", title: "Newer signal", domain: "product" }, "owner")
+  board.close()
+  const web = await startWeb({ root: project.dir, host: "127.0.0.1", port: 0 }); t.after(() => web.close())
+  const page = await openChrome(browser)
+  try {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}` })
+    assert.equal(await page.until(`document.querySelector("[data-home]")`), true)
+    await page.read(`location.hash = "#/product/signals"; true`)
+    assert.equal(await page.until(`document.querySelector("[data-signal-detail] h2")?.textContent === "Newer signal"`), true)
+    await page.read(press("j"))
+    assert.equal(await page.until(`document.querySelector("[data-signal-detail] h2")?.textContent === "Older signal"`), true)
+    assert.equal(await page.read(`document.querySelector(".signal-row[aria-current='true']")?.getAttribute("data-id")`), older.id)
+    await page.read(press("Enter"))
+    assert.equal(await page.until(`Boolean(document.querySelector(".drawer")) && (document.querySelector("#card-title")?.textContent || "").includes("Older signal")`), true)
+  } finally {
+    await page.close()
+    await web.close()
+  }
+})
 
 test("a read-only link disables signal triage", { skip: chromeBrowserSkip(findChrome(), process.env), timeout: 120_000 }, async (t) => {
   const browser = findChrome()

@@ -51,6 +51,7 @@ test("board and task lists open the styled card drawer", async (t) => {
     const openCard = async (hash: string, selector: string) => {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&${hash}` })
       assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { timeout: 20_000, interval: 50 }), true, selector)
+      await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
       let probe: { head?: boolean; title?: string } = {}
       await waitFor(async () => {
         probe = await page.read(DRAWER) as typeof probe
@@ -140,6 +141,7 @@ test("board and task lists open the styled card drawer", async (t) => {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy${search}#t=${web.token}&${hash}` })
       assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { search, timeout: 20_000, interval: 50 }), true, selector)
       await page.read(stylesReadySource)
+      await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
       let box: { width?: number; bg?: string; font?: string } | null = null
       await waitFor(async () => {
         box = await page.read(measure) as typeof box

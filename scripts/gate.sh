@@ -38,7 +38,8 @@ run_tests() {
     if [ -n "$failed" ]; then
       echo "gate: rerunning failed files once, serially: $failed"
       rc=0
-      node --test --test-concurrency=1 --test-reporter=spec $failed || rc=$?
+      for file in $failed; do [ -f "$file" ] || rc=1; done
+      node --test --test-concurrency=1 --test-reporter=spec $failed || rc=1
     fi
   fi
   node scripts/test-floor.mjs "$MIN_TESTS" <"$log" >"$COUNT_FILE" || rc=1
