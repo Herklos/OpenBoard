@@ -18,10 +18,10 @@ export function mapPairError(error: unknown): PairError {
   if (error instanceof ApiError || (error instanceof Error && error.name === "ApiError")) {
     const status = "status" in error && typeof error.status === "number" ? error.status : undefined
     const msg = error.message.toLowerCase()
-    if (status === 409 || msg.includes("fingerprint_mismatch")) return "fingerprint_mismatch"
-    if (status === 429 || msg.includes("rate_limited")) return "locked"
     if (msg.includes("expired")) return "expired"
     if (msg.includes("used")) return "used"
+    if (status === 409 || msg.includes("fingerprint_mismatch")) return "fingerprint_mismatch"
+    if (status === 429 || msg.includes("rate_limited")) return "locked"
     if (msg.includes("tls_required") || msg.includes("host")) return "host_not_allowed"
     if (status === 400 || status === 401 || status === 404) return "invalid"
   }
@@ -46,6 +46,24 @@ export async function fetchPairIdentity(host: string, transport?: Pick<PairTrans
   if (!id || id === "local" || fp.length !== 64) return { ok: false, error: "invalid" }
   const name = typeof info?.name === "string" && info.name.trim() ? info.name.trim() : host
   return { ok: true, id, name, fingerprint: fp, https }
+}
+
+export async function preflightPairLink(
+  link: PairLink,
+  transport?: Pick<PairTransport, "identity">,
+): Promise<PairIdentityResult> {
+  const preview = await fetchPairIdentity(link.host, transport)
+  if (!preview.ok) return preview
+  const expected = normalizeFingerprint(link.fingerprint)
+  if (expected && preview.fingerprint !== expected) return { ok: false, error: "fingerprint_mismatch" }
+  return preview
+}
+
+export function mapAddInstanceError(error?: string): PairError {
+  const msg = (error ?? "").toLowerCase()
+  if (msg.includes("fingerprint")) return "fingerprint_mismatch"
+  if (msg.includes("invalid")) return "invalid"
+  return "storage_failed"
 }
 
 export type PairFlowResult =
