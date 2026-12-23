@@ -222,7 +222,7 @@ export const stylesReadySource = `(async () => {
     if (timing && (timing.iterations === Infinity || timing.duration === Infinity)) return false
     return anim.playState === "running"
   })
-  while (pendingMotion() && performance.now() < deadline) await new Promise((resolve) => requestAnimationFrame(() => resolve(true)))
+  while (pendingMotion() && performance.now() < deadline) await new Promise((resolve) => { requestAnimationFrame(() => resolve(true)); setTimeout(resolve, 50) })
   return true
 })()`
 
@@ -346,7 +346,7 @@ export async function openChromeSession(url: string, release: () => Promise<void
     const ready = (async () => {
         await send("Runtime.enable")
         await send("Page.enable")
-        for (const [method, params] of [["Network.enable"], ["Network.setCacheDisabled", { cacheDisabled: true }], ["Page.addScriptToEvaluateOnNewDocument", { source: startupErrorTrap }], ...setup] as [string, object?][]) await send(method, params)
+        for (const [method, params] of [["Emulation.setFocusEmulationEnabled", { enabled: true }], ["Network.enable"], ["Network.setCacheDisabled", { cacheDisabled: true }], ["Page.addScriptToEvaluateOnNewDocument", { source: startupErrorTrap }], ...setup] as [string, object?][]) await send(method, params)
       })()
       ready.catch(() => undefined)
       await Promise.race([ready, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("debugger setup timed out")), 10_000) })])
@@ -409,6 +409,8 @@ export async function chromePageList(port: string): Promise<ChromeTarget[]> {
 const chromeByKey = new Map<string, { proc: ChildProcess; port: string; profile: string; pages: number }>()
 const chromeAlloc = new Map<string, Promise<unknown>>()
 
+export const chromeArgs = (profile: string) => ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-dev-shm-usage", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"]
+
 export async function attachChromePage(executable: string, key: string): Promise<{ webSocketDebuggerUrl: string; close: () => Promise<void> }> {
   const previous = chromeAlloc.get(key) ?? Promise.resolve()
   const allocated = previous.then(() => openChromePage(executable, key), () => openChromePage(executable, key))
@@ -420,7 +422,7 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
   let shared = chromeByKey.get(key)
   if (!shared || shared.proc.exitCode !== null) {
     const profile = mkdtempSync(join(tmpdir(), `ob-chrome-${key}-`))
-    const proc = spawn(executable, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+    const proc = spawn(executable, chromeArgs(profile), { stdio: ["ignore", "ignore", "pipe"] })
     let debug = ""
     proc.stderr!.setEncoding("utf8")
     proc.stderr!.on("data", (chunk) => { debug += chunk })
@@ -447,12 +449,14 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
   if (shared.pages > 0 || !webSocketDebuggerUrl) {
     webSocketDebuggerUrl = undefined
     targetId = ""
-    try {
-      const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(10_000) })
-      const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
-      webSocketDebuggerUrl = body.webSocketDebuggerUrl
-      targetId = body.id ?? ""
-    } catch { /* falls through to the no page target cleanup */ }
+    for (const deadline = Date.now() + 30_000; !webSocketDebuggerUrl && Date.now() < deadline;) {
+      try {
+        const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, deadline - Date.now()))) })
+        const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }
+        webSocketDebuggerUrl = body.webSocketDebuggerUrl
+        targetId = body.id ?? ""
+      } catch { await new Promise((resolve) => setTimeout(resolve, 100)) }
+    }
   }
   if (!webSocketDebuggerUrl) {
     if (shared.pages === 0) {
