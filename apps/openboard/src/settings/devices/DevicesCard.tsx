@@ -54,7 +54,7 @@ export function DevicesCard({ writeMode, saving, settingsVersion, onSave }: Devi
         ) : null}
 
         {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
-        {statusMsg ? <Text accessibilityRole="alert" style={muted}>{statusMsg}</Text> : null}
+        {statusMsg ? <Text accessibilityLiveRegion="polite" style={muted}>{statusMsg}</Text> : null}
 
         {data.loading ? <SkeletonList rows={2} /> : null}
 

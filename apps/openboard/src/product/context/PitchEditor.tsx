@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import type { ContextPayload } from "@openboard/api"
 import { waitForAction } from "../../board/card-model"
-import { Button, Icon, Pill, SegmentedControl, SkeletonCard, type IconName } from "../../components/ui"
+import { Button, Icon, Pill, SegmentedControl, SkeletonCard } from "../../components/ui"
 import { useTheme } from "../../theme"
 import { useInstances } from "../../instances/context"
 import { STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,

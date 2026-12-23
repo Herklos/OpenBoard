@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { View } from "react-native"
 import { useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
@@ -22,6 +22,10 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
   const { cardId, openCard } = useRouteCard(path)
   const data = useProductData(screen, signalStatus, decisionStatus)
   const hasData = Boolean(data.signals.length || data.decisions.length || data.context)
+  const [loadedOnce, setLoadedOnce] = useState(false)
+  useEffect(() => { setLoadedOnce(false) }, [screen])
+  useEffect(() => { if (hasData) setLoadedOnce(true) }, [hasData])
+  const keepContent = hasData || loadedOnce
 
   return (
     <View style={{ flex: 1 }}>
@@ -45,9 +49,9 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
             />
           </View>
 
-          {data.error && !hasData ? (
+          {data.error && !keepContent ? (
             <ErrorState message={data.error} onRetry={data.refresh} />
-          ) : data.loading && !hasData ? (
+          ) : data.loading && !keepContent ? (
             <SkeletonCard lines={4} />
           ) : (
             <>
