@@ -14,7 +14,7 @@ import { canDecide } from "../../instances/store"
 import { AgentsToggle, GlobalAgentsRail } from "../../team/AgentsRail"
 import { readRailOpen, setAgentsRail, toggleAgentsRailForWidth, useAgentsRail } from "../../team/rail-pref"
 import { useRailAgents } from "../../team/use-rail-agents"
-import { useTheme, useViewport } from "../../theme"
+import { useViewport } from "../../theme"
 import { HelpDialog, NavButton, RestartStrip } from "./shell-chrome"
 import { getNavItems, resolveActiveTab, resolvePageTitle, type NavItem } from "./nav"
 import { routeModules } from "./route-modules"
@@ -60,7 +60,6 @@ if (typeof window !== "undefined") {
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { theme } = useTheme()
   const viewport = useViewport()
   const insets = useSafeAreaInsets()
   const pathname = usePathname()
@@ -155,7 +154,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           return (
             <button key={item.key} type="button" role="tab" className="tab ob-tab" data-needs aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => go(item.href)}>
               {phoneBar ? <span aria-hidden="true" className="ob-tab-icon">{icon}</span> : null}
-              <span>{item.label}</span>
+              <span className="needs-label">{item.label}</span>
               <span className="vh">{needsSummary}</span>
               {badgeCount > 0 ? (
                 <span
@@ -172,7 +171,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         return (
           <button key={item.key} type="button" role="tab" className="tab ob-tab" aria-label={item.label} aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => go(item.href)}>
             {phoneBar ? <span aria-hidden="true" className="ob-tab-icon">{icon}</span> : null}
-            <span>{item.label}</span>
+            <span className="needs-label">{item.label}</span>
           </button>
         )
       })}

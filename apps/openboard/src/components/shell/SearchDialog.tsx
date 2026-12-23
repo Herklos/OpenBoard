@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from "react"
 import { Platform, Pressable, Text, TextInput, View } from "react-native"
 import { useRouter } from "expo-router"
 import { useInstances } from "../../instances/context"
-import { useTheme } from "../../theme"
 import { Dialog } from "../ui"
 
 type Hit = { group: "cards" | "agents" | "events" | "notes"; id: string; title: string; meta: string; text: string; href: string }
@@ -25,8 +24,6 @@ function parts(text: string, query: string): { text: string; mark: boolean }[] {
 }
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { theme } = useTheme()
-  const { colors } = theme
   const { client } = useInstances()
   const router = useRouter()
   const [q, setQ] = useState("")
