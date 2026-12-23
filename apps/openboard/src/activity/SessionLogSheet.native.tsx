@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Pressable, ScrollView, Text, View } from "react-native"
-import { Button, Dialog, Pill } from "../components/ui"
+import { Button, Dialog, Pill, SkeletonList } from "../components/ui"
 import { useTheme, useViewport } from "../theme"
 import { formatCostUsd, formatDurationMs, LEGACY_SESSION_NOTICE, parseSessionLogEntries, sessionGateNotice, type SessionLogEntry } from "./model"
 import { useSessionLog } from "./use-activity-data"
@@ -31,7 +31,7 @@ export function SessionLogSheet({ sessionId, onClose }: { sessionId: string | nu
         {log.page?.readOnly ? <Text style={muted}>Thinking and tool output are hidden on read-only links.</Text> : null}
         {log.page?.legacy ? <Text style={muted}>{LEGACY_SESSION_NOTICE}</Text> : null}
         {notice ? <Text style={muted}>{notice}</Text> : null}
-        {log.status === "loading" ? <Text style={muted}>Loading…</Text> : null}
+        {log.status === "loading" ? <SkeletonList rows={5} /> : null}
         {log.status === "missing" ? <Text style={ink}>This log is no longer on the board.</Text> : null}
         {log.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={danger}>{log.error}</Text> : null}
         {entries.map((entry) => {

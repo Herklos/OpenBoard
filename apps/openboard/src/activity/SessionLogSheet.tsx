@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Dialog } from "../components/ui"
+import { Dialog, SkeletonList } from "../components/ui"
 import { useViewport } from "../theme"
 import { formatCostUsd, formatDurationMs, LEGACY_SESSION_NOTICE, parseSessionLogEntries, sessionGateNotice, type SessionLogEntry } from "./model"
 import { useSessionLog } from "./use-activity-data"
@@ -63,7 +63,7 @@ export function SessionLogSheet({ sessionId, onClose }: { sessionId: string | nu
         {log.page?.readOnly ? <p className="meta">Thinking and tool output are hidden on read-only links.</p> : null}
         {log.page?.legacy ? <p className="meta">{LEGACY_SESSION_NOTICE}</p> : null}
         {notice ? <p className="meta">{notice}</p> : null}
-        {log.status === "loading" ? <p className="meta">Loading…</p> : null}
+        {log.status === "loading" ? <SkeletonList rows={5} /> : null}
         {log.status === "missing" ? <p>This log is no longer on the board.</p> : null}
         {log.error ? <p role="alert" className="hot">{log.error}</p> : null}
         {entries.map(render)}
