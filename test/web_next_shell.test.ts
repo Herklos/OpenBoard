@@ -65,7 +65,7 @@ const PROBE = `(() => {
   const domainChip = domainBtn?.querySelector(".domain-chip")
   const bottomItems = [...document.querySelectorAll("[data-bottom] a, [data-bottom] button")].map((el) => {
     const box = el.getBoundingClientRect()
-    const copy = el.cloneNode(true); copy.querySelectorAll(".vh").forEach((n) => n.remove())
+    const copy = el.cloneNode(true); copy.querySelectorAll(".vh, .ob-tab-icon").forEach((n) => n.remove())
     return {
       text: (copy.textContent || "").replace(/\\s+/g, " ").trim(),
       svg: Boolean(el.querySelector("svg")),
@@ -122,7 +122,7 @@ test("the expo shell holds at 1440, 820 and 390", async (t) => {
       await browser.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 })
       await new Promise((resolve) => setTimeout(resolve, 40))
       const probe = await browser.read(`(() => {
-        const tabs = [...document.querySelectorAll("[role='tab']")].map((el) => { const copy = el.cloneNode(true); copy.querySelectorAll(".vh").forEach((n) => n.remove()); return { text: (copy.textContent || "").replace(/\\s+/g, " ").trim(), top: el.getBoundingClientRect().top } })
+        const tabs = [...document.querySelectorAll("[role='tab']")].map((el) => { const copy = el.cloneNode(true); copy.querySelectorAll(".vh, .ob-tab-icon").forEach((n) => n.remove()); return { text: (copy.textContent || "").replace(/\\s+/g, " ").trim(), top: el.getBoundingClientRect().top } })
         const bottom = tabs.some((tab) => tab.top > window.innerHeight - 140)
         const nav = tabs.filter((tab) => bottom ? tab.top > window.innerHeight - 140 : tab.top < 72).map((tab) => tab.text)
         return {
@@ -130,7 +130,7 @@ test("the expo shell holds at 1440, 820 and 390", async (t) => {
           bottom,
           overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
           product: Boolean([...document.querySelectorAll("a, button, [role='link'], [role='button']")].find((el) => (el.getAttribute("aria-label") || el.textContent || "").trim() === "Product")),
-          brand: Boolean([...document.querySelectorAll("button, [role='button']")].find((el) => (el.getAttribute("aria-label") || "").trim() === "OpenBoard")),
+          brand: Boolean([...document.querySelectorAll("button, [role='button']")].find((el) => (el.getAttribute("aria-label") || "").trim().split(",")[0] === "OpenBoard")),
         }
       })()`) as { tabs: string[]; bottom: boolean; overflow: boolean; product: boolean; brand: boolean }
       assert.equal(probe.overflow, false, String(width))
@@ -233,7 +233,7 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
         assert.deepEqual(probe.unnamed, [], `names at ${width} ${hash}`)
         assert.ok(probe.screen.length > 0, `placeholder at ${width} ${hash}`)
         assert.equal(probe.domainAria, "", `no domain selector at ${width}`)
-        const surfaces = await browser.read(`[...document.querySelectorAll(".nav-links a")].map((node) => { const copy = node.cloneNode(true); copy.querySelectorAll(".vh").forEach((n) => n.remove()); return (copy.textContent || "").replace(/\\s+/g, " ").trim() })`) as string[]
+        const surfaces = await browser.read(`[...document.querySelectorAll(".nav-links a")].map((node) => { const copy = node.cloneNode(true); copy.querySelectorAll(".vh, .ob-tab-icon").forEach((n) => n.remove()); return (copy.textContent || "").replace(/\\s+/g, " ").trim() })`) as string[]
         assert.deepEqual(surfaces, ["Product", "Board", "Needs me"], `surfaces at ${width} ${hash}`)
         const needsName = String(await browser.read(`([...document.querySelectorAll(".nav-links a")].find((a) => (a.textContent || "").includes("Needs me"))?.textContent || "").replace(/\\s+/g, " ").trim()`) ?? "")
         assert.match(needsName, /^Needs me: \d+ stuck now, \d+ approvals, \d+ rejected files?/, `needs name at ${width} ${hash}`)
