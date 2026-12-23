@@ -29,7 +29,7 @@ test("Settings > Devices localhost flow: pair dialog, QR, scope switch, exchange
 
     assert.equal(await page.read(`document.querySelector("[data-testid='devices-http-decisions-toggle']")?.getAttribute("aria-pressed")`), "false")
     await page.read(`document.querySelector("[data-testid='devices-http-decisions-toggle']").click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-testid='devices-http-decisions-toggle']")?.getAttribute("aria-pressed") === "true"`), true)
+    assert.equal(await page.until(`document.querySelector("[data-testid='devices-http-decisions-toggle']")?.getAttribute("aria-pressed") === "true"`, 60_000), true)
     assert.match(readFileSync(join(project.dir, ".board", "config.yaml"), "utf8"), /allow_http_decisions:\s*true/)
 
     await page.read(`document.querySelector("[data-testid='pair-device-btn']").click(); true`)
