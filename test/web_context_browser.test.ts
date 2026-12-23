@@ -557,7 +557,7 @@ test("save keeps the context version in step with the server", { skip: chromeBro
     const board = Board.open(join(boardDir, "log/events.ndjson"), loadConfig(boardDir))
     try { await drainInbox(board, boardDir) } finally { board.close() }
     assert.equal(await waitFor(async () => contextVersion(boardDir).version === 1, { timeout: 10_000, interval: 50 }), true)
-    await new Promise((resolve) => setTimeout(resolve, 800))
+    assert.equal(await waitFor(async () => (await page.read(`Boolean(document.querySelector("[data-save-receipt]")) && !document.querySelector("[data-save-receipt] svg")`)) === true, { timeout: 10_000, interval: 50 }), true)
     assert.equal(await waitFor(async () => (await page.read(`document.querySelector('[aria-label="Save"]').disabled`)) === false, { timeout: 10_000, interval: 50 }), true)
     await type("#pitch", "Second pitch")
     await page.read(`document.querySelector('[aria-label="Save"]').click(); true`)
