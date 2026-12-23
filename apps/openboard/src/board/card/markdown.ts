@@ -8,7 +8,7 @@ export function parseInlineMarkdown(text: string) {
 }
 
 export function parseMarkdownBlocks(input: string) {
-  const blocks: { kind: string; text: string; items?: string[] }[] = []
+  const blocks: { kind: string; text?: string; items?: string[] }[] = []
   let code: string[] | null = null, open = false
   for (const raw of input.split(/\r?\n/)) {
     const line = raw.trim()
@@ -16,9 +16,9 @@ export function parseMarkdownBlocks(input: string) {
       if (line.startsWith("```")) { blocks.push({ kind: "code", text: code.join("\n") }); code = null } else code.push(raw)
     } else if (line.startsWith("```")) code = []
     else if (!line) open = false
-    else if (/^#{1,6}\s/.test(line)) { blocks.push({ kind: "heading", text: line.replace(/^#+\s*/, "") }); open = false }
+    else if (/^#{1,6}\s/.test(line)) { blocks.push({ kind: "heading", text: line.replace(/^#+\s+/, "") }); open = false }
     else if (LIST_RE.test(line)) {
-      if (!open) blocks.push({ kind: "list", text: "", items: [] })
+      if (blocks.at(-1)?.kind !== "list" || !open) blocks.push({ kind: "list", items: [] })
       blocks.at(-1)!.items!.push(line.replace(LIST_RE, ""))
       open = true
     } else {

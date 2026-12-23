@@ -102,3 +102,11 @@ test("ViewsMenu and SetupCard use shared WS0 button/card styling", () => {
   assert.match(setup, /<Card\b/)
   assert.match(setup, /<Button\b/)
 })
+
+test("markdown parser starts a list right after a paragraph or code fence", () => {
+  for (const src of ["Intro\n- a", "Intro\n1. a", "Intro\n```\nx\n```\n- a"]) {
+    const blocks = parseMarkdownBlocks(src)
+    assert.equal(blocks.at(-1)?.kind, "list", src)
+    assert.deepEqual(blocks.at(-1)?.items, ["a"], src)
+  }
+})

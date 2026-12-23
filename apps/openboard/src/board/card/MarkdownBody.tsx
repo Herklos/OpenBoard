@@ -10,7 +10,7 @@ export function MarkdownBody({ text }: { text: string }) {
     <View ref={domClass("md")}>
       {parseMarkdownBlocks(text).map((block, index) => block.kind === "list"
         ? <View key={index} ref={domClass("md-list")}>{block.items!.map((item, j) => <Text key={j}>{"•  "}{inline(item)}</Text>)}</View>
-        : <Text key={index} accessibilityRole={block.kind === "heading" ? "header" : undefined} ref={domClass(`md-${block.kind}`)}>{block.kind === "code" ? block.text : inline(block.text)}</Text>)}
+        : <Text key={index} accessibilityRole={block.kind === "heading" ? "header" : undefined} ref={domClass(`md-${block.kind}`)}>{block.kind === "code" ? block.text : inline(block.text!)}</Text>)}
     </View>
   )
 }

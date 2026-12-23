@@ -228,7 +228,6 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const download = () => { if (current) void saveAttachment(current.sha256, current.name, token, active.baseUrl) }
   const rm = (file: FileRow) => write ? xBtn(file.name, () => remove(file.sha256)) : null
   void pendingTick
-  const c = theme.colors
   return (
     <div ref={hostRef} aria-label={ATT} tabIndex={0} onKeyDown={undoKey} data-drop={write ? `Drop to attach to ${id}` : undefined} style={{ display: "grid", gap: theme.space[2] }}>
       <div className="att-head">
