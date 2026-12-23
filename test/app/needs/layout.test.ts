@@ -27,7 +27,7 @@ test("needs screen uses shared primitives", () => {
   assert.ok(!view.includes("Loading…"))
   assert.ok(!view.includes("maxWidth: isPhone ? undefined : 960"))
   const card = src("NeedCard.tsx")
-  assert.ok(card.includes('testID="need-commands"'))
+  assert.ok(card.includes('testID="commands-block"'))
   assert.ok(card.includes("fonts.mono"))
   assert.ok(!card.includes("btn btn-danger"))
 })

@@ -97,7 +97,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
         <View style={stack}>{options.map((option) => <Text key={option.id} style={ink}>{option.recommended ? "Recommended · " : ""}{option.label}</Text>)}</View>
       ) : null}
       {(item.commands ?? []).length ? (
-        <View testID="need-commands" style={{ ...mt2, gap: 2, backgroundColor: c.surface2, borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: sp[3], paddingVertical: sp[2] }}>{item.commands?.map((command) => <Text key={command} selectable style={{ color: c.ink, fontFamily: theme.fonts.mono, fontSize: ty.meta.fontSize, lineHeight: ty.meta.lineHeight }}>{command}</Text>)}</View>
+        <View testID="commands-block" style={{ ...mt2, gap: 2, backgroundColor: c.surface2, borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: sp[3], paddingVertical: sp[2] }}>{item.commands?.map((command) => <Text key={command} selectable style={{ color: c.ink, fontFamily: theme.fonts.mono, fontSize: ty.meta.fontSize, lineHeight: ty.meta.lineHeight }}>{command}</Text>)}</View>
       ) : null}
       {blockers.length ? (
         <View style={stack}>{blockers.map((row, index) => <Text key={`${row.kind ?? "blocker"}-${index}`} style={muted}>{row.kind ?? "blocker"} · {row.cause ?? ""}</Text>)}</View>
