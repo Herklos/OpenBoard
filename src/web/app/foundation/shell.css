@@ -300,3 +300,4 @@ mark.ob-mark { background: var(--warn-soft); color: var(--ink); border-radius: 3
 .bottom > .ob-tab[data-phone="true"] { flex: 1 1 0; }
 .dialog:not([data-place="sheet"]):not(:has([data-composer])) { width: min(600px, calc(100vw - 32px)); }
 .dialog[data-place="top"]:has([data-search]) { top: 80px; }
+@media (max-width: 479px) { .dialog[data-place="sheet"]:has([data-search]), .dialog[data-place="sheet"]:has([data-composer]) { top: 0; bottom: 0; height: 100dvh; max-height: none; border-radius: 0; } }

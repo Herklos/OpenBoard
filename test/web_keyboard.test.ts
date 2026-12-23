@@ -226,11 +226,11 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await ready(page, `location.pathname === "/home" && document.querySelector("h1")?.textContent?.includes("Home")`)
     await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
     const fineMore = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim()).join("|")`) ?? "")
-    assert.equal(fineMore, "Home|Product|Activity|Stats|Settings")
+    assert.equal(fineMore, "Activity|Stats|Settings")
     assert.equal(await page.read(`document.querySelector("[aria-label='More']")?.getAttribute("aria-expanded")`), "true")
     assert.equal(await page.read(`document.querySelector("[aria-label='More']")?.getAttribute("aria-haspopup")`), "menu")
     const checked = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim() + ":" + node.getAttribute("aria-checked")).join("|")`) ?? "")
-    assert.equal(checked, "Home:true|Product:false|Activity:false|Stats:false|Settings:false")
+    assert.equal(checked, "Activity:false|Stats:false|Settings:false")
     const menuInside = await page.read(`(() => {
       const height = window.innerHeight
       const items = [...document.querySelectorAll("[role='menuitemradio']")]

@@ -116,7 +116,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
             return (
               <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" aria-selected={on} tabIndex={0} className="search-hit" onClick={() => go(hit.href)}>
                 <span className="ob-hit-title">{hit.id} {hit.title}</span>
-                {hit.meta ? <span className="ob-small ob-muted">{hit.meta}</span> : null}
+                {hit.meta ? <span className="search-meta">{hit.meta}</span> : null}
                 {snip.length ? (
                   <span className="ob-small ob-soft">
                     {snip.map((part, i) => part.mark ? <mark key={i} className="ob-mark">{part.text}</mark> : <span key={i}>{part.text}</span>)}
