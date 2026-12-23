@@ -1,0 +1,180 @@
+import { ApiError, type ApiClient } from "@openboard/api"
+import { actionErrorMessage } from "../board/card-model.ts"
+import { aborted, errMsg } from "../instances/recovery.ts"
+import { shouldKeepClickId } from "./model.ts"
+import { mergedNeedKey, type InstanceNeedsSlice } from "./merged.ts"
+
+export type ActionGuardLike = {
+  start(current: string | null): string | null
+  finish(startedFor: string | null, current: string | null): void
+}
+
+export async function runGuardedNeedsAction<TResolved>(options: {
+  guard: ActionGuardLike
+  key: string
+  resolve: () => Promise<TResolved | null>
+  isCurrent: () => boolean
+  execute: (resolved: TResolved) => Promise<boolean>
+}): Promise<boolean> {
+  const started = options.guard.start(options.key)
+  if (!started) return false
+  try {
+    if (!options.isCurrent()) return false
+    const resolved = await options.resolve()
+    if (!resolved || !options.isCurrent()) return false
+    return await options.execute(resolved)
+  } finally {
+    options.guard.finish(started, options.key)
+  }
+}
+
+export function createLatestRequests() {
+  const latest = new Map<string, Promise<unknown>>()
+  return {
+    track<T>(id: string, work: () => Promise<T>): Promise<T> {
+      const run = work()
+      const wrapped: Promise<T> = run.then(
+        async (v): Promise<T> => { const c = latest.get(id); return c && c !== wrapped ? await c as T : v },
+        async (e: unknown): Promise<T> => { const c = latest.get(id); if (!c || c === wrapped) throw e; return await c as T },
+      )
+      latest.set(id, wrapped)
+      return wrapped
+    },
+    clear(id?: string) { id ? latest.delete(id) : latest.clear() },
+  }
+}
+
+export type SliceCache = { slices: Map<string, InstanceNeedsSlice>; ready: Set<string> }
+
+export function applyBoardInvalidation(cache: SliceCache, dropIds: readonly string[]): SliceCache {
+  if (!dropIds.length) return cache
+  const slices = new Map(cache.slices)
+  const ready = new Set(cache.ready)
+  for (const id of dropIds) { slices.delete(id); ready.delete(id) }
+  return { slices, ready }
+}
+
+export type NeedsActionClient = Pick<ApiClient, "postAction" | "postSettingsPause" | "getSettings" | "putSettings" | "retryRejected" | "dismissRejected" | "cancelQueued">
+
+export type NeedsActionHost = {
+  guard: ActionGuardLike
+  setBusyKey: (key: string | null | ((current: string | null) => string | null)) => void
+  setActionError: (message: string | null) => void
+  resolveClient: (instanceId: string) => Promise<{ client: NeedsActionClient; token: string } | null>
+  tokenOf: (instanceId: string) => string
+  isStillCurrent: (instanceId: string, epoch: number, token: string) => boolean
+  refreshAfter: (instanceId: string) => Promise<unknown>
+  refreshShellMeta: () => void
+  reportInstanceError: (instanceId: string, reason: unknown, expectedToken?: string) => void
+  clickIds: Map<string, string>
+  epochRef: { current: number }
+}
+
+async function runWork(host: NeedsActionHost, instanceId: string, expectedToken: string | undefined, work: () => Promise<unknown>): Promise<boolean> {
+  const epoch = host.epochRef.current
+  try {
+    const result = await work()
+    if (result && typeof result === "object" && "status" in result) {
+      const action = result as { status: number; sentence?: string; outcome: string; code?: string }
+      const failed = actionErrorMessage(action)
+      if (failed) {
+        const kind = action.code === "expired" || action.outcome === "expired" ? "expired"
+          : action.code === "revoked" || action.outcome === "revoked" ? "revoked" : null
+        if (action.status === 401 && kind) host.reportInstanceError(instanceId, new ApiError(kind, false, failed, 401), expectedToken)
+        if (host.epochRef.current !== epoch) return false
+        host.setActionError(failed)
+        return false
+      }
+    }
+    if (host.epochRef.current !== epoch) return false
+    await host.refreshAfter(instanceId)
+    if (host.epochRef.current !== epoch) return false
+    host.refreshShellMeta()
+    return true
+  } catch (reason) {
+    if (aborted(reason)) return false
+    const authStop = reason instanceof ApiError && (reason.kind === "revoked" || reason.kind === "expired")
+    if (authStop || host.epochRef.current === epoch) {
+      host.reportInstanceError(instanceId, reason, expectedToken)
+      if (host.epochRef.current === epoch) host.setActionError(errMsg(reason))
+    }
+    return false
+  }
+}
+
+async function withGuard(
+  host: NeedsActionHost,
+  instanceId: string,
+  key: string,
+  execute: (client: NeedsActionClient, token: string) => Promise<boolean>,
+): Promise<boolean> {
+  const composite = mergedNeedKey(instanceId, key)
+  const epoch = host.epochRef.current
+  const tokenAtStart = host.tokenOf(instanceId)
+  try {
+    return await runGuardedNeedsAction({
+      guard: host.guard,
+      key: composite,
+      resolve: async () => {
+        host.setBusyKey(composite)
+        host.setActionError(null)
+        return host.resolveClient(instanceId)
+      },
+      isCurrent: () => host.isStillCurrent(instanceId, epoch, tokenAtStart),
+      execute: ({ client, token }) => execute(client, token),
+    })
+  } finally {
+    host.setBusyKey((current) => current === composite ? null : current)
+  }
+}
+
+export function runNeedsAction(
+  host: NeedsActionHost,
+  instanceId: string,
+  key: string,
+  payload: Record<string, unknown>,
+  channel?: "pause",
+): Promise<boolean> {
+  return withGuard(host, instanceId, key, async (client, token) => {
+    if (channel === "pause") {
+      return runWork(host, instanceId, token, async () => {
+        const pause = await client.postSettingsPause({ paused: false })
+        const settings = await client.getSettings()
+        const record = settings && typeof settings === "object" ? settings as { path?: string; version?: string; values?: Record<string, unknown> } : null
+        if (record?.values?.["runner.enabled"] !== false) return pause
+        await client.putSettings({ files: { [record.path ?? ""]: record.version ?? "" }, changes: [{ key: "runner.enabled", value: true }] })
+        return pause
+      })
+    }
+    const action = typeof payload.action === "string" ? payload.action : ""
+    const idempotent = action === "approve" || action === "reject" || action === "choose"
+    const clickKey = mergedNeedKey(instanceId, key)
+    return runWork(host, instanceId, token, async () => {
+      const actionEpoch = host.epochRef.current
+      let body = payload
+      if (idempotent) {
+        const given = typeof payload.clickId === "string" && payload.clickId ? payload.clickId : ""
+        const clickId = given || host.clickIds.get(clickKey) || crypto.randomUUID()
+        host.clickIds.set(clickKey, clickId)
+        if (!given) body = { ...payload, clickId }
+      }
+      try {
+        const result = await client.postAction(body)
+        if (host.epochRef.current === actionEpoch && idempotent && !shouldKeepClickId(result.status)) host.clickIds.delete(clickKey)
+        return result
+      } catch (error) {
+        if (host.epochRef.current === actionEpoch && idempotent && !shouldKeepClickId(error)) host.clickIds.delete(clickKey)
+        throw error
+      }
+    })
+  })
+}
+
+export function runNeedsInboxAction(
+  host: NeedsActionHost,
+  instanceId: string,
+  key: string,
+  work: (client: NeedsActionClient) => Promise<unknown>,
+): Promise<boolean> {
+  return withGuard(host, instanceId, key, (client, token) => runWork(host, instanceId, token, () => work(client)))
+}

@@ -269,6 +269,10 @@ export type FetchMergedNeedsOptions = {
   timeoutMs?: number
 }
 
+const DISCONNECTED = "Instance is not connected."
+const NEEDS_UPDATE = "Board needs an update to connect"
+const IDENTITY_MISMATCH = "Instance identity mismatch"
+
 function emptySlice(instance: BoardInstance, error: string | null = null): InstanceNeedsSlice {
   return { instance, writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null, error }
 }
@@ -299,38 +303,46 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
     try {
       return publish(await withBoardTimeout(timeoutMs, signal, async (boardSignal) => {
         const client = await clientFor(instance.id, boardSignal)
-        if (!client) return emptySlice(instance, "Instance is not connected.")
-        const needsProbe = instance.kind === "remote"
-        const probeIdentity = needsProbe && typeof client.getInstance === "function"
-        const probeSelf = needsProbe && typeof client.getSelfStatus === "function"
+        if (!client) return emptySlice(instance, DISCONNECTED)
+        let info: InstanceInfo | null = null
+        if (instance.kind === "remote") {
+          if (typeof client.getSelfStatus === "function") {
+            try { await client.getSelfStatus({ signal: boardSignal }) }
+            catch (reason: unknown) {
+              if (isAuthStop(reason)) throw reason
+              if (isMissingEndpointError(reason)) return emptySlice({ ...instance, status: "version_mismatch" }, NEEDS_UPDATE)
+              throw reason
+            }
+          }
+          if (typeof client.getInstance === "function") {
+            try { info = await client.getInstance({ signal: boardSignal }) }
+            catch (reason: unknown) {
+              if (isAuthStop(reason)) throw reason
+              if (reason instanceof ApiError && reason.retryable) throw reason
+              info = null
+            }
+            if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
+            if (!identityMatches(info, instance.id, normalizeFingerprint(instance.fingerprint))) {
+              if (info) {
+                onInstanceOk?.(instance.id, info, requestToken)
+                return emptySlice({ ...instance, status: "unreachable" }, IDENTITY_MISMATCH)
+              }
+              const prev = previousSlices?.get(instance.id)
+              return prev
+                ? { ...prev, instance: { ...instance, status: "unreachable" }, error: DISCONNECTED }
+                : emptySlice({ ...instance, status: "unreachable" }, DISCONNECTED)
+            }
+          }
+        }
         let snapshot: Awaited<ReturnType<ApiClient["getSnapshot"]>>
         let inbox: Awaited<ReturnType<ApiClient["getInbox"]>>
-        let info: InstanceInfo | null
-        let selfMissing = false
         try {
-          ;[snapshot, inbox, info, selfMissing] = await Promise.all([
+          ;[snapshot, inbox] = await Promise.all([
             client.getSnapshot({ signal: boardSignal }),
             client.getInbox({ signal: boardSignal }),
-            probeIdentity
-              ? client.getInstance({ signal: boardSignal }).catch((reason: unknown) => {
-                  if (isAuthStop(reason)) throw reason
-                  if (reason instanceof ApiError && reason.retryable) throw reason
-                  return null
-                })
-              : Promise.resolve(null),
-            probeSelf
-              ? client.getSelfStatus({ signal: boardSignal }).then(
-                () => false,
-                (reason: unknown) => {
-                  if (isAuthStop(reason)) throw reason
-                  if (isMissingEndpointError(reason)) return true
-                  throw reason
-                },
-              )
-              : Promise.resolve(false),
           ])
         } catch (reason: unknown) {
-          if (!aborted(reason) && !boardSignal.aborted && needsProbe && typeof client.getSelfStatus === "function" && !isAuthStop(reason)) {
+          if (instance.kind === "remote" && !boardSignal.aborted && typeof client.getSelfStatus === "function" && !isAuthStop(reason)) {
             try { await client.getSelfStatus({ signal: boardSignal }) }
             catch (statusErr) { if (isAuthStop(statusErr)) throw statusErr }
           }
@@ -338,20 +350,6 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         }
         if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
         if (staleCred()) return previousSlices?.get(instance.id) ?? emptySlice(instance)
-        if (selfMissing) {
-          return emptySlice({ ...instance, status: "version_mismatch" }, "Board needs an update to connect")
-        }
-        if (probeIdentity && !identityMatches(info, instance.id, normalizeFingerprint(instance.fingerprint))) {
-          if (info) {
-            onInstanceOk?.(instance.id, info, requestToken)
-            return emptySlice({ ...instance, status: "unreachable" }, "Instance identity mismatch")
-          }
-          const prev = previousSlices?.get(instance.id)
-          if (prev) {
-            return { ...prev, instance: { ...instance, status: "unreachable" }, error: "Instance is not connected." }
-          }
-          return emptySlice({ ...instance, status: "unreachable" }, "Instance is not connected.")
-        }
         onInstanceOk?.(instance.id, info, requestToken)
         const view = extractNeedsView(snapshot)
         return {

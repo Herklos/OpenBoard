@@ -107,15 +107,15 @@ test("identity mismatch clears Needs cache and invalidates the active connection
 })
 
 test("action terminal 401 applies against source credential before epoch stale drop", () => {
-  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
-  const run = needs.slice(needs.indexOf("const run = "), needs.indexOf("const decideModeOf"))
+  const actions = readFileSync(new URL("../../../apps/openboard/src/needs/needs-actions.ts", import.meta.url), "utf8")
+  const run = actions.slice(actions.indexOf("async function runWork"), actions.indexOf("async function withGuard"))
   const afterWork = run.slice(run.indexOf("await work()"))
   const reportAt = afterWork.search(/reportInstanceError\(instanceId,\s*new ApiError/)
-  const staleReturn = afterWork.indexOf("if (epochRef.current !== epoch) return false")
+  const staleReturn = afterWork.indexOf("if (host.epochRef.current !== epoch) return false")
   assert.ok(reportAt >= 0)
   assert.ok(staleReturn >= 0)
   assert.ok(reportAt < staleReturn)
-  assert.match(afterWork.slice(reportAt, reportAt + 120), /expectedToken/)
+  assert.match(afterWork.slice(reportAt, reportAt + 160), /expectedToken/)
 })
 
 test("invalidateActiveConnection bumps generation once per verified connection", () => {

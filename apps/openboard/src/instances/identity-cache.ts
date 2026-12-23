@@ -28,3 +28,10 @@ export function invalidateActiveConnection(
   if (activeId !== targetId) return { clear: false, bump: false }
   return { clear: true, bump: verifiedKey != null }
 }
+
+export const refuseUnverifiedActiveClient = (
+  activeId: string,
+  targetId: string,
+  verifiedConnKey: string | null,
+  targetKind?: "local" | "remote",
+): boolean => targetKind !== "local" && activeId === targetId && verifiedConnKey == null

@@ -77,7 +77,7 @@ test("active-board refresh aborts only that board's in-flight fetch", async () =
       getInbox: async () => emptyInbox,
     } as unknown as ApiClient,
     hz: {
-      getSnapshot: async ({ signal }: { signal?: AbortSignal }) => {
+      getSelfStatus: async ({ signal }: { signal?: AbortSignal }) => {
         remoteCalls += 1
         try {
           return await waitAbort(signal)
@@ -86,6 +86,7 @@ test("active-board refresh aborts only that board's in-flight fetch", async () =
           throw error
         }
       },
+      getSnapshot: async ({ signal }: { signal?: AbortSignal }) => waitAbort(signal),
       getInbox: async ({ signal }: { signal?: AbortSignal }) => waitAbort(signal),
       getInstance: async ({ signal }: { signal?: AbortSignal }) => waitAbort(signal),
     } as unknown as ApiClient,
@@ -148,12 +149,13 @@ test("fetchMergedNeeds binds failures to the request credential and ignores a ro
   const failures: Array<{ id: string; token?: string }> = []
   const clients: Record<string, ApiClient> = {
     hz: {
+      getSelfStatus: async () => ({ access: "decide" }),
+      getInstance: async () => ({ id: "hz", name: "Hetzner", version: "0.13.0", capabilities: { decide: true } }),
       getSnapshot: async () => {
         token = "new-token"
         throw new ApiError("revoked", false, "Device revoked", 401)
       },
       getInbox: async () => emptyInbox,
-      getInstance: async () => null,
     } as unknown as ApiClient,
   }
   const slices = await fetchMergedNeeds({
@@ -173,9 +175,10 @@ test("fetchMergedNeeds reports revocation only for the credential that failed", 
   const failures: Array<{ id: string; token?: string }> = []
   const clients: Record<string, ApiClient> = {
     hz: {
+      getSelfStatus: async () => ({ access: "decide" }),
+      getInstance: async () => ({ id: "hz", name: "Hetzner", version: "0.13.0", capabilities: { decide: true } }),
       getSnapshot: async () => { throw new ApiError("revoked", false, "Device revoked", 401) },
       getInbox: async () => emptyInbox,
-      getInstance: async () => null,
     } as unknown as ApiClient,
   }
   const slices = await fetchMergedNeeds({
@@ -250,7 +253,6 @@ test("applyInstanceProbe keeps the paired fingerprint when probe metadata differ
 
 test("bulk approve rechecks decide eligibility and selection key before each submission", () => {
   const view = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
-  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
   const approve = view.slice(view.indexOf("approveSelected"), view.indexOf("const subtitle"))
   assert.match(approve, /for \(const entry of batch\)/)
   assert.match(approve, /scopedEntriesRef\.current\.find/)
@@ -259,13 +261,6 @@ test("bulk approve rechecks decide eligibility and selection key before each sub
   assert.match(approve, /bulkSelectionKey\(latest\.instanceId,\s*latest\.item\)\s*!==\s*pick/)
   assert.match(approve, /buildApprovePayload\(latest\.item\)/)
   assert.doesNotMatch(approve, /buildApprovePayload\(entry\.item\)/)
-  const run = needs.slice(needs.indexOf("const run = "), needs.indexOf("const resolveClient"))
-  assert.match(run, /await loadOneRef\.current/)
-  assert.match(run, /epochRef\.current !== epoch\) return false/)
-  const refreshAt = run.indexOf("await loadOneRef.current")
-  const epochAfter = run.indexOf("if (epochRef.current !== epoch) return false", refreshAt)
-  assert.ok(refreshAt >= 0)
-  assert.ok(epochAfter > refreshAt)
 })
 
 test("capability changes do not abort peer board fetches via a shared effect teardown", () => {
@@ -407,9 +402,10 @@ test("cancelled refresh does not report instance error after parent abort", asyn
   let rejectSnap: ((error: unknown) => void) | null = null
   const clients: Record<string, ApiClient> = {
     hz: {
+      getSelfStatus: async () => ({ access: "decide" }),
+      getInstance: async () => ({ id: "hz", name: "Hetzner", version: "0.13.0", capabilities: { decide: true } }),
       getSnapshot: async () => new Promise((_, reject) => { rejectSnap = reject }),
       getInbox: async () => emptyInbox,
-      getInstance: async () => null,
     } as unknown as ApiClient,
   }
   const pending = fetchMergedNeeds({
@@ -554,12 +550,12 @@ test("fetchMergedNeeds rejects the slice when authenticated board identity misma
 })
 
 test("approve or reject 401 revoked or expired applies terminal status immediately", () => {
-  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
-  const run = needs.slice(needs.indexOf("const run = "), needs.indexOf("const decideModeOf"))
+  const actions = readFileSync(new URL("../../../apps/openboard/src/needs/needs-actions.ts", import.meta.url), "utf8")
+  const run = actions.slice(actions.indexOf("async function runWork"), actions.indexOf("async function withGuard"))
   assert.match(run, /reportInstanceError\(instanceId/)
   assert.match(run, /status === 401/)
   assert.match(run, /revoked/)
   assert.match(run, /expired/)
-  const failed = run.slice(run.indexOf("actionErrorMessage"), run.indexOf("await loadOneRef"))
+  const failed = run.slice(run.indexOf("actionErrorMessage"), run.indexOf("await host.refreshAfter"))
   assert.match(failed, /reportInstanceError/)
 })

@@ -4,6 +4,7 @@ import { clearIdentityCache, invalidateActiveConnection, readIdentityCache, writ
 import { normalizeFingerprint } from "./pairing"
 import { applyInstanceProbe, applyRemoteFailure, identityMatches, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
 import { saveRegistry, type InstanceRegistry } from "./registry"
+import { refuseUnverifiedActiveClient } from "./identity-cache"
 import { createLocalClient, createRemoteClient, mapStatusFromError, stateOf, type BoardInstance } from "./store"
 
 export type InstanceAccess = {
@@ -49,8 +50,7 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
       if (!item || item.kind !== "remote" || item.ended) return false
       return item.baseUrl === baseUrl && normalizeFingerprint(item.fingerprint) === fingerprint && (now.tokens[id] ?? "") === token
     }
-    const activeUnverified = cur.activeId === id && verifiedConnKeyRef.current == null
-    if (activeUnverified) clearIdentityCache(id)
+    if (refuseUnverifiedActiveClient(cur.activeId, id, verifiedConnKeyRef.current, target.kind)) return null
     if (!readIdentityCache(id, key)) {
       try {
         if (!(await verifyRemoteIdentity(baseUrl, id, fingerprint, signal))) {
@@ -71,7 +71,7 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
         throw error
       }
       if (!pairingStillCurrent()) return null
-      if (!activeUnverified) writeIdentityCache(id, key)
+      writeIdentityCache(id, key)
     } else if (!pairingStillCurrent()) {
       clearIdentityCache(id)
       return null
