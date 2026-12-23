@@ -20,7 +20,7 @@ import { initialPairState, pairLinkKey, parsePairLink } from "./pair-link"
 
 type ScreenState =
   | { at: "entry" }
-  | { at: "confirm"; link: PairLink }
+  | { at: "confirm"; link: PairLink; fromEntry?: boolean }
   | { at: "pairing"; link: PairLink }
   | { at: "paired"; board: string }
   | { at: "error"; error: PairError }
@@ -70,7 +70,7 @@ export function PairScreen() {
       return
     }
     setInputError("")
-    setState({ at: "confirm", link })
+    setState({ at: "confirm", link, fromEntry: true })
   }
 
   const confirmPair = async (link: PairLink) => {
@@ -156,7 +156,7 @@ export function PairScreen() {
                   </Text>
                 ) : null}
                 <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space[2] }}>
-                  <Button variant="ghost" onPress={() => { if (initial.at === "entry") { setInputError(""); setState({ at: "entry" }) } else router.replace("/board") }}>Cancel</Button>
+                  <Button variant="ghost" onPress={() => { if (state.fromEntry) { setInputError(""); setState({ at: "entry" }) } else router.replace("/board") }}>Cancel</Button>
                   <Button testID="pair-link-confirm" onPress={() => { void confirmPair(state.link) }}>Confirm & pair</Button>
                 </View>
               </View>
@@ -178,7 +178,7 @@ export function PairScreen() {
 
           {state.at === "scan" ? (
             <QrScanner
-              onScanned={(link) => setState({ at: "confirm", link })}
+              onScanned={(link) => setState({ at: "confirm", link, fromEntry: true })}
               onCancel={() => setState({ at: "entry" })}
             />
           ) : null}

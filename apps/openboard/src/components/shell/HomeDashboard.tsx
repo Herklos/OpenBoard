@@ -17,10 +17,9 @@ type Health = { tag: string; checks: { id: string; label: string; state: string;
 type NextItem = { id: string; title: string; reason: string; role?: string }
 
 function healthTone(tag: string): "ok" | "warn" | "danger" | "neutral" {
-  const low = tag.toLowerCase()
-  if (low.includes("ok") || low.includes("healthy") || low.includes("good")) return "ok"
-  if (low.includes("fail") || low.includes("error") || low.includes("bad")) return "danger"
-  if (low.includes("warn") || low.includes("attention") || low.includes("stale")) return "warn"
+  if (tag === "Unhealthy") return "danger"
+  if (tag === "At risk") return "warn"
+  if (tag === "Healthy") return "ok"
   return "neutral"
 }
 

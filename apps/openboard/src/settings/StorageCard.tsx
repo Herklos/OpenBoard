@@ -77,7 +77,7 @@ export function StorageCard({ storage, onRefresh }: { storage: StorageSummary | 
   })
   return (
     <SettingsSection title="Attachments">
-      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: g[2], flexWrap: "wrap" }}>
+      <View role="group" aria-labelledby="storage-label" style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: g[2], flexWrap: "wrap" }}>
         <View style={{ gap: 2 }}>
           <Text nativeID="storage-label" style={{ color: c.ink2, fontSize: theme.typography.meta.fontSize, fontWeight: "600" }}>Storage</Text>
           <Text style={{ color: c.ink, fontSize: theme.typography.body.fontSize }}>{on ? "Committed with the repo" : "Local only"}</Text>

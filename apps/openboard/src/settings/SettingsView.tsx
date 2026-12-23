@@ -162,6 +162,7 @@ export function SettingsView() {
                           <Field label="Sessions per day">
                             <input
                               id="max_sessions_per_day"
+                              aria-label="Sessions per day"
                               key={`s${data.limit.dailyLimit}`}
                               type="number"
                               min={0}
@@ -175,6 +176,7 @@ export function SettingsView() {
                           <Field label="Usage stop ($)">
                             <input
                               id="usage.stop.cost"
+                              aria-label="Usage stop ($)"
                               key={`c${data.limit.cost}`}
                               type="number"
                               min={0}

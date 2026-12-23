@@ -4,6 +4,7 @@ import { useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { useRouteCard } from "../components/use-route-card"
 import { Button, ErrorState, Page, SegmentedControl, SkeletonCard } from "../components/ui"
+import { useInstances } from "../instances/context"
 import { useTheme } from "../theme"
 import { ContextSection } from "./context/ContextSection"
 import { DecisionsSection } from "./DecisionsSection"
@@ -20,10 +21,11 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
   const [decisionStatus, setDecisionStatus] = useState<DecisionFilter>("all")
   const path = screen === "signals" ? "/product/signals" : screen === "decisions" ? "/product/decisions" : "/product/context"
   const { cardId, openCard } = useRouteCard(path)
+  const { generation } = useInstances()
   const data = useProductData(screen, signalStatus, decisionStatus)
-  const hasData = Boolean(data.signals.length || data.decisions.length || data.context)
+  const hasData = screen === "signals" ? data.signals.length > 0 : screen === "decisions" ? data.decisions.length > 0 : data.context !== null
   const [loadedOnce, setLoadedOnce] = useState(false)
-  useEffect(() => { setLoadedOnce(false) }, [screen])
+  useEffect(() => { setLoadedOnce(false) }, [screen, generation])
   useEffect(() => { if (hasData) setLoadedOnce(true) }, [hasData])
   const keepContent = hasData || loadedOnce
 
