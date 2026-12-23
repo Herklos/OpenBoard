@@ -5,9 +5,10 @@ import { Button, Card, Pill } from "../components/ui"
 import { useTheme } from "../theme"
 import { buildOverrulePayload, buildSettledAckPayload, type ActionBody } from "./model"
 
-export function SettledSection({ view, writeMode, busy, onOpen, onAction }: { view: SettledView | null
+export function SettledSection({ view, writeMode, busy, sourceLabel, onOpen, onAction }: { view: SettledView | null
   writeMode: boolean
   busy: boolean
+  sourceLabel?: string
   onOpen: (id: string) => void
   onAction: (key: string, body: ActionBody) => Promise<boolean>
 }) { const { theme } = useTheme()
@@ -24,7 +25,7 @@ export function SettledSection({ view, writeMode, busy, onOpen, onAction }: { vi
   const settled = week?.settled ?? 0
   const overruled = week?.overruled ?? 0
   const rate = Math.round((week?.overruleRate ?? 0) * 100)
-  const title = "Handled without you"
+  const title = sourceLabel ? `${sourceLabel} · Handled without you` : "Handled without you"
 
   const rowKey = (seq: number) => String(seq)
   const failRow = (seq: number, text: string) => setRowErrors((prev) => ({ ...prev, [rowKey(seq)]: text }))
@@ -49,7 +50,7 @@ export function SettledSection({ view, writeMode, busy, onOpen, onAction }: { vi
   }
 
   return (
-    <View accessibilityLabel="Handled without you" style={{ gap: theme.space[2] }}>
+    <View accessibilityLabel={title} style={{ gap: theme.space[2] }}>
       <Text style={{ ...ink, fontSize: theme.typography.section.fontSize, lineHeight: theme.typography.section.lineHeight, fontWeight: "700" }}>{title}</Text>
       {settled >= 1 ? <Text style={muted}>Last 7 days: {settled} settled · {overruled} overruled ({rate}%)</Text> : null}
       {rows.map((row) => { const shown = open === row.seq

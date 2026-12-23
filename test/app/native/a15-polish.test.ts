@@ -122,6 +122,12 @@ test("native board switcher, remove, and new-card controls meet 44 px with hit s
   assert.match(nativeTask, /style=\{nativeControl\}/)
 })
 
+test("instance filter chips use the shared 32px visual / 44px touch target helpers", () => {
+  assert.equal(ensureTouchTargetSize(32, true), 44)
+  assert.deepEqual(computeHitSlop(32, 32), { top: 6, bottom: 6, left: 6, right: 6 })
+  assert.equal(ensureTouchTargetSize(32, false), 32)
+})
+
 test("native shell insets the route content and agents rail on the left and right", () => {
   const shell = readFileSync(join(ROOT, "apps/openboard/src/components/shell/AppShell.native.tsx"), "utf8")
   assert.match(shell, /flex: 1, flexDirection: "row", paddingLeft: insets\.left, paddingRight: insets\.right/)

@@ -5,15 +5,21 @@ import { Button, Card, Pill } from "../components/ui"
 import { skipShellNeed } from "../components/shell/shell-meta"
 import { triggerHaptic } from "../native/haptics"
 import { useTheme } from "../theme"
-import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
+import { describeReadOnlyReason, isWarnReadOnly, type ReadOnlyReason } from "./merged"
+import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needMeta, needTitle, resolveNeedActions, sectionLabel, visibleNeedWrites, type ActionBody } from "./model"
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
-export function NeedCard({ item, queued, writeMode, decideMode, picked, busy, onPick, onOpen, onAction, onCancel, onNavigate }: {
+export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, instanceId, instanceTag, instanceName, isActiveInstance = true, picked, busy, onPick, onOpen, onAction, onCancel, onNavigate }: {
   item: NeedItem
   queued: InboxItem | null
   writeMode: boolean
   decideMode?: boolean
+  readOnlyReason?: ReadOnlyReason | null
+  instanceId?: string
+  instanceTag?: string
+  instanceName?: string
+  isActiveInstance?: boolean
   picked: boolean
   busy: boolean
   onPick: (id: string) => void
@@ -32,7 +38,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, picked, busy, on
   const section = classifyNeedSection(item)
   const actions = resolveNeedActions(item)
   const canDecideAction = decideMode ?? writeMode
-  const writes = actions.filter((a) => a.verb !== "navigate" && (writeMode || (canDecideAction && (a.verb === "approve" || a.verb === "reject"))))
+  const writes = visibleNeedWrites(actions, writeMode, canDecideAction)
   const jumps = actions.filter((a) => a.verb === "navigate" && a.route)
   const meta = needMeta(item)
   const ink = { color: c.ink }
@@ -60,7 +66,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, picked, busy, on
   }
 
   return (
-    <Card testID={`need-${item.id}`}>
+    <Card testID={instanceId ? `need-${instanceId}-${item.id}` : `need-${item.id}`}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", ...gap2 }}>
         {canDecideAction && isBulkApprovable(item) ? (
           <Pressable accessibilityRole="checkbox" accessibilityLabel={`Select ${item.id}`} accessibilityState={{ checked: picked }} onPress={() => onPick(item.id)}
@@ -70,7 +76,9 @@ export function NeedCard({ item, queued, writeMode, decideMode, picked, busy, on
         ) : null}
         <Pressable accessibilityRole="button" disabled={!openable} onPress={() => { if (openable) onOpen(item.id) }} style={{ flex: 1 }}>
           <View style={{ flexDirection: "row", alignItems: "center", ...gap2, flexWrap: "wrap" }}>
+            {instanceTag ? <Pill tone="neutral">{instanceTag}</Pill> : null}
             <Pill tone="neutral">{item.id}</Pill>
+            {instanceName ? <Text style={muted}>{instanceName}</Text> : null}
             <Pill tone={TONE[section]}>{sectionLabel(section)}</Pill>
             {typeof item.ageSeconds === "number" ? <Text style={muted}>{formatAge(item.ageSeconds)}</Text> : null}
           </View>
@@ -98,8 +106,8 @@ export function NeedCard({ item, queued, writeMode, decideMode, picked, busy, on
         <View style={{ ...mt3, ...gap2 }}>
           <Text style={ink}>{item.question.text}</Text>
           {item.question.why ? <Text style={muted}>{item.question.why}</Text> : null}
-          {canDecideAction ? <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" accessibilityLabel={`Answer ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
-          {canDecideAction ? <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(needActionKey("answer", item.id), buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button> : null}
+          {writeMode ? <TextInput value={answer} onChangeText={setAnswer} placeholder="Your answer" accessibilityLabel={`Answer ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
+          {writeMode ? <Button size="sm" disabled={busy || !answer.trim()} onPress={() => { void send(needActionKey("answer", item.id), buildAnswerPayload(item, answer), true, undefined, "Write an answer.") }}>Answer</Button> : null}
         </View>
       ) : null}
       {jumps.length ? (
@@ -133,7 +141,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, picked, busy, on
                   : action.verb === "resume" ? buildRunnerResumePayload(item)
                   : buildChoosePayload(item, option ?? { id: action.option ?? "", label: action.label }, note)
                 void send(key, payload, action.needsNote, action.channel).then((ok) => {
-                  if (ok && action.verb === "approve") skipShellNeed(item.id)
+                  if (ok && action.verb === "approve" && isActiveInstance) skipShellNeed(item.id)
                 })
               }
               if (Platform.OS === "web") {
@@ -144,7 +152,12 @@ export function NeedCard({ item, queued, writeMode, decideMode, picked, busy, on
           </View>
         </View>
       ) : null}
-      {!canDecideAction ? <Text style={{ ...muted, ...mt2 }}>Read-only. Actions are unavailable.</Text> : null}
+      {!canDecideAction || readOnlyReason ? (
+        <Text testID={instanceId ? `need-readonly-${instanceId}-${item.id}` : `need-readonly-${item.id}`}
+          style={{ color: isWarnReadOnly(readOnlyReason) ? c.warn : c.ink2, fontSize: ty.meta.fontSize, ...mt2 }}>
+          {describeReadOnlyReason(readOnlyReason ?? "local_read_only")}
+        </Text>
+      ) : null}
       {writeMode && queued?.requestId ? (
         <View style={{ ...mt2, flexDirection: "row", alignItems: "center", ...gap2 }}>
           <Pill tone="warn">Pending</Pill>

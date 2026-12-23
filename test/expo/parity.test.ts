@@ -109,7 +109,7 @@ function approveButtonForCardExpr(cardTitle: string) {
     return btns.find((btn) => {
       let cur = btn.parentElement;
       while (cur && cur !== document.body) {
-        if (cur.innerText.includes(${JSON.stringify(cardTitle)}) && cur.querySelectorAll("button, [role=button]").length < 8) return true;
+        if (cur.innerText.includes(${JSON.stringify(cardTitle)})) return cur.querySelectorAll("button, [role=button]").length < 8 && [...cur.querySelectorAll("button, [role=button]")].filter((e) => e.innerText.trim().startsWith("Approve")).length === 1;
         cur = cur.parentElement;
       }
       return false;

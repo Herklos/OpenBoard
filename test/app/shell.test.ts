@@ -199,7 +199,7 @@ test("restart banner stays up after a failed recovery refresh until that job rec
   assert.match(agents, /notifyRecovered\(jobIdRef\.current\)/)
   assert.match(agents, /job\.stop\(\)/)
   const needs = readFileSync(new URL("../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
-  assert.match(needs, /registerRecoveryJob\(\(\) => loadRef\.current\?\.\(true\)/)
+  assert.match(needs, /registerRecoveryJob\(\(\) => loadAllRef\.current\?\.\(true\)/)
   assert.match(needs, /notifyRecovered\(jobIdRef\.current\)/)
   assert.match(needs, /job\.stop\(\)/)
 })

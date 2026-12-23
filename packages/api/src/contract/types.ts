@@ -54,6 +54,7 @@ export type NeedItem = {
   requeueable?: boolean
   blocked?: string
   version?: number
+  sinceUtc?: string
   ageSeconds?: number
   parked?: { reason?: string; attempts?: number; error?: string; last?: string }
   seen?: NeedSeen

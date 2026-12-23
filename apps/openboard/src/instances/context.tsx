@@ -4,9 +4,12 @@ import { bootWebSession, subscribeSessionToken, type WebBoot } from "../auth/has
 import { setRailStorage } from "../team/rail-pref"
 import { isNative, platformStorage, tokenStorage } from "./kv-storage"
 import { normalizeFingerprint } from "./pairing"
-import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isEndedError, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
+import { applyInstanceProbe, applyRemoteFailure, identityMatches, isAuthStop, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
+import { clearIdentityCache, IDENTITY_TTL_MS, invalidateActiveConnection } from "./identity-cache"
+import { forgetRemoteInstance, pairRemoteInstance } from "./instance-actions"
+import { useInstanceAccess, type InstanceAccess } from "./use-instance-access"
 import { noteRecoveryToken, noteStreamReset, noteShellWrite, publishLive } from "./recovery"
-import { addRemoteInstance, createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, forNative, removeRemoteInstance, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
+import { createRegistry, loadRegistry, reconcileSharedRemotes, REGISTRY_STORAGE_KEY, forNative, saveActiveInstanceId, saveRegistry, setRegistryStorage, setTokenStorage, switchActiveInstance, type InstanceRegistry } from "./registry"
 import { APP_VERSION, createLocalClient, createProbeClient, createRemoteClient, createUnverifiedClient, mapStatusFromError, nextTryMs, onFailure, stateOf, type BoardInstance, type InstanceMeta, type InstanceStatus } from "./store"
 
 export type InstancesValue = {
@@ -16,7 +19,10 @@ export type InstancesValue = {
   generation: number
   client: ApiClient
   token: string
+  tokens: Record<string, string>
   booted: boolean
+  sessionBooted: boolean
+  activeVerified: boolean
   redirectPath: string | null
   addOpen: boolean
   setAddOpen: (open: boolean) => void
@@ -24,7 +30,7 @@ export type InstancesValue = {
   addInstance: (meta: InstanceMeta, token: string, force?: boolean) => Promise<{ ok: boolean; error?: string; warning?: string }>
   removeInstance: (id: string, force?: boolean, expectedToken?: string) => Promise<{ ok: boolean; error?: string; failedToken?: string }>
   retry: () => void
-}
+} & InstanceAccess
 
 setRegistryStorage(platformStorage)
 setTokenStorage(tokenStorage)
@@ -41,9 +47,12 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
   const [retryTick, setRetryTick] = useState(0)
   const [generation, setGeneration] = useState(0)
   const [verifiedConnKey, setVerifiedConnKey] = useState<string | null>(null)
+  const verifiedConnKeyRef = useRef<string | null>(null)
+  verifiedConnKeyRef.current = verifiedConnKey
   const localVersionRef = useRef(APP_VERSION)
   const registryRef = useRef(registry)
   const opQueueRef = useRef<Promise<unknown>>(Promise.resolve())
+  const prevVerifiedRef = useRef<string | null>(null)
 
   const runSerialized = useCallback(<T,>(fn: () => Promise<T>): Promise<T> => {
     const next = opQueueRef.current.catch(() => undefined).then(fn)
@@ -64,7 +73,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     setBoot(next)
     setBooted(true)
     const loaded = forNative(loadRegistry(""), isNative)
-    if (!isNative && !next.token && loaded.activeId === "local") {
+    if (!isNative && !next.token) {
       loaded.items = loaded.items.map((item) => item.id === "local" ? { ...item, status: "expired", error: "This link has expired" } : item)
     }
     registryRef.current = loaded
@@ -93,6 +102,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     if (!booted) return
     if (prevConnRef.current === null) { prevConnRef.current = connKey; return }
     if (prevConnRef.current !== connKey) {
+      const prevId = prevConnRef.current.split(":")[0]
+      if (prevId) clearIdentityCache(prevId)
       prevConnRef.current = connKey
       noteShellWrite(false)
       noteRecoveryToken("")
@@ -113,67 +124,40 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     commitRegistry((prev) => ({ ...prev, items: prev.items.map((item) => item.id === targetId ? { ...item, ...patch } : item) }), persist ? { upsertId: targetId } : undefined)
   }, [commitRegistry])
 
+  useLayoutEffect(() => {
+    const prev = prevVerifiedRef.current
+    prevVerifiedRef.current = verifiedConnKey
+    if (prev && !verifiedConnKey) {
+      const id = prev.split(":")[0]
+      if (id) clearIdentityCache(id)
+    }
+  }, [verifiedConnKey])
+
+  const invalidateConnection = useCallback((id: string) => {
+    const decision = invalidateActiveConnection(registryRef.current.activeId, id, verifiedConnKeyRef.current)
+    if (!decision.clear) return
+    clearIdentityCache(id)
+    noteRecoveryToken("")
+    if (!decision.bump) return
+    setVerifiedConnKey(null)
+    setGeneration((g) => g + 1)
+  }, [])
+  const access = useInstanceAccess({ registryRef, bootToken: boot.token, versionRef: localVersionRef, commitRegistry, updateInstance, verifiedConnKeyRef, invalidateConnection })
   const switchInstance = useCallback((id: string) => {
+    clearIdentityCache(registryRef.current.activeId)
     setVerifiedConnKey(null)
     noteRecoveryToken("")
     const next = commitRegistry((prev) => switchActiveInstance(prev, id))
     saveActiveInstanceId(next.activeId)
   }, [commitRegistry])
 
-  const addInstance = useCallback((meta: InstanceMeta, token: string, force = false): Promise<{ ok: boolean; error?: string; warning?: string }> => {
-    if (!meta.id || meta.id === "local" || !token) return Promise.resolve({ ok: false, error: "Invalid instance response." })
-    return runSerialized(async () => {
-      const cur = registryRef.current
-      const existing = cur.items.find((i) => i.id === meta.id)
-      const oldToken = cur.tokens[meta.id]
-      if (existing) {
-        const oldFp = normalizeFingerprint(existing.fingerprint), newFp = normalizeFingerprint(meta.fingerprint)
-        if (oldFp && newFp && oldFp !== newFp) {
-          try { await createProbeClient(meta.baseUrl, token).postRevokeSelf() } catch { /* best-effort */ }
-          return { ok: false, error: "Board fingerprint does not match the saved instance." }
-        }
-      }
-      try { commitRegistry((prev) => addRemoteInstance(prev, meta, token), { upsertId: meta.id, strictTokens: true }) }
-      catch {
-        try { await createProbeClient(meta.baseUrl, token).postRevokeSelf() } catch { /* best-effort */ }
-        return { ok: false, error: "Could not securely store device credential." }
-      }
-      let warning: string | undefined
-      if (existing && oldToken && oldToken !== token && !force) {
-        const oldOk = await verifyRemoteIdentity(existing.baseUrl, existing.id, normalizeFingerprint(existing.fingerprint)).catch(() => false)
-        if (!oldOk) warning = "Paired new device, but could not verify the previous endpoint to revoke the old credential."
-        else {
-          try { await createProbeClient(existing.baseUrl, oldToken).postRevokeSelf() }
-          catch (err) { if (!isEndedError(err)) warning = "Paired new device, but could not revoke the previous device credential on the server." }
-        }
-        if (warning) updateInstance(meta.id, { error: warning })
-      }
-      return warning ? { ok: true, warning } : { ok: true }
-    })
-  }, [commitRegistry, runSerialized, updateInstance])
+  const addInstance = useCallback((meta: InstanceMeta, token: string, force = false) =>
+    runSerialized(() => pairRemoteInstance(registryRef, commitRegistry, updateInstance, meta, token, force)),
+  [commitRegistry, runSerialized, updateInstance])
 
-  const removeInstance = useCallback((id: string, force = false, expectedToken?: string): Promise<{ ok: boolean; error?: string; failedToken?: string }> => {
-    if (id === "local") return Promise.resolve({ ok: false, error: "Cannot remove local board." })
-    return runSerialized(async () => {
-      const cur = registryRef.current
-      const target = cur.items.find((i) => i.id === id)
-      const tok = cur.tokens[id] ?? ""
-      if (force && expectedToken !== undefined && tok !== expectedToken) {
-        return { ok: false, error: "Board credential changed. Try removing again." }
-      }
-      if (target && !force) {
-        if (!tok) {
-          return { ok: false, error: "No active session credential for this board. Confirm local-only removal to forget it here.", failedToken: "" }
-        }
-        const idOk = await verifyRemoteIdentity(target.baseUrl, target.id, normalizeFingerprint(target.fingerprint)).catch(() => false)
-        if (!idOk) return { ok: false, error: "Could not verify board identity before revoking device. Confirm local-only removal to forget it here.", failedToken: tok }
-        try { await createProbeClient(target.baseUrl, tok).postRevokeSelf() }
-        catch (error) { if (!isEndedError(error)) return { ok: false, error: "Could not revoke device on server. Retry or remove locally.", failedToken: tok } }
-      }
-      commitRegistry((prev) => removeRemoteInstance(prev, id, expectedToken ?? tok), { removeId: id })
-      return { ok: true }
-    })
-  }, [commitRegistry, runSerialized])
+  const removeInstance = useCallback((id: string, force = false, expectedToken?: string) =>
+    runSerialized(() => forgetRemoteInstance(registryRef, commitRegistry, id, force, expectedToken)),
+  [commitRegistry, runSerialized])
 
   const retry = useCallback(() => {
     updateInstance(active.id, { status: "connecting", misses: 0, error: undefined })
@@ -225,6 +209,18 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       if (!live) return
       updateInstance(targetId, { status, ...(misses !== undefined ? { misses } : {}), ...(error ? { error } : { error: undefined }) })
     }
+    const dropVerify = (status: InstanceStatus, error: string, opts: { authFail?: boolean; abort?: boolean; idFail?: boolean; note?: boolean } = {}) => {
+      if (opts.idFail) identityOk = false
+      const bump = !!verifiedConnKeyRef.current && /identity/i.test(error)
+      verified = false
+      if (opts.authFail) authFailed = true
+      clearRetry()
+      if (opts.note !== false) noteRecoveryToken("")
+      setVerifiedConnKey((k) => k === probeKey ? null : k)
+      if (opts.abort) ctrl.abort()
+      if (bump) setGeneration((g) => g + 1)
+      apply(status, error)
+    }
     const recordFailure = (error: unknown) => {
       if (!live) return
       const errStatus = error instanceof ApiError ? (error.status ?? 0) : 0
@@ -237,7 +233,7 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           apply(mapStatusFromError(error), errMsg, localMisses)
           scheduleRetry(nextTryMs({ ...active, misses: localMisses }) ?? 2000)
         } else {
-          apply(mapStatusFromError(error), errMsg)
+          apply(mapped, errMsg)
         }
         return
       }
@@ -277,7 +273,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
       if (!live || authFailed || ctrl.signal.aborted) return
       if (targetKind === "remote") {
         if (!identityMatches(info, targetId, expectedFp)) {
-          verified = false; authFailed = true; clearRetry(); ctrl.abort(); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
+          dropVerify("unreachable", "Instance identity mismatch", { authFail: true, abort: true, note: false })
+          return
         }
         verified = true
         noteRecoveryToken(activeToken)
@@ -310,13 +307,15 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
           if (!identityOk || Date.now() >= nextIdentityAfter) {
             try {
               if (!(await verifyRemoteIdentity(active.baseUrl, targetId, expectedFp, ctrl.signal))) {
-                identityOk = false; verified = false; authFailed = true; clearRetry(); ctrl.abort(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("unreachable", "Instance identity mismatch"); return
+                dropVerify("unreachable", "Instance identity mismatch", { authFail: true, abort: true, idFail: true })
+                return
               }
-              identityOk = true; nextIdentityAfter = Date.now() + 60_000
+              identityOk = true; nextIdentityAfter = Date.now() + IDENTITY_TTL_MS
             } catch (idErr) {
-              if (identityOk && idErr instanceof ApiError && idErr.status === 429) nextIdentityAfter = Date.now() + 60_000
+              if (identityOk && idErr instanceof ApiError && idErr.status === 429) nextIdentityAfter = Date.now() + IDENTITY_TTL_MS
               else if (isMissingEndpointError(idErr)) {
-                identityOk = false; verified = false; clearRetry(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("version_mismatch", "Board needs an update to connect"); return
+                dropVerify("version_mismatch", "Board needs an update to connect", { idFail: true })
+                return
               } else {
                 if (!(idErr instanceof ApiError && idErr.kind === "aborted")) {
                   identityOk = false; verified = false; noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k)
@@ -331,7 +330,8 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
               selfAccess = st.access
             } catch (stErr) {
               if (isMissingEndpointError(stErr)) {
-                verified = false; clearRetry(); noteRecoveryToken(""); setVerifiedConnKey((k) => k === probeKey ? null : k); apply("version_mismatch", "Board needs an update to connect"); return
+                dropVerify("version_mismatch", "Board needs an update to connect")
+                return
               }
               throw stErr
             }
@@ -369,25 +369,12 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     return () => { live = false; clearRetry(); ctrl.abort() }
   }, [booted, activationKey, activeToken, active.id, active.baseUrl, active.kind, active.fingerprint, retryTick, updateInstance])
 
-  const value = useMemo<InstancesValue>(
-    () => ({
-      instances: registry.items,
-      active,
-      status: active.status,
-      generation,
-      client,
-      token: effectiveToken,
-      booted: effectiveBooted,
-      redirectPath: boot.redirectPath,
-      addOpen,
-      setAddOpen,
-      switchInstance,
-      addInstance,
-      removeInstance,
-      retry,
-    }),
-    [registry.items, active, generation, client, effectiveToken, effectiveBooted, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry],
-  )
+  const value = useMemo<InstancesValue>(() => ({
+    instances: registry.items, active, status: active.status, generation, client, token: effectiveToken,
+    tokens: { ...registry.tokens, ...(boot.token ? { local: boot.token } : {}) },
+    booted: effectiveBooted, sessionBooted: booted, activeVerified: remoteVerified, redirectPath: boot.redirectPath, addOpen, setAddOpen,
+    switchInstance, addInstance, removeInstance, retry, ...access,
+  }), [registry.items, active, generation, client, effectiveToken, registry.tokens, boot.token, effectiveBooted, remoteVerified, boot.redirectPath, addOpen, switchInstance, addInstance, removeInstance, retry, booted, access])
   return <InstancesContext.Provider value={value}>{children}</InstancesContext.Provider>
 }
 

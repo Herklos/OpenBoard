@@ -104,6 +104,10 @@ export function resolveNeedActions(item: NeedItem): NeedAction[] {
 }
 
 export const isBulkApprovable = (item: NeedItem) => item.gate === true && validSeen(item.seen) !== null
+export const bulkSelectionKey = (instanceId: string, item: NeedItem): string => {
+  const seen = validSeen(item.seen)
+  return `${instanceId}:${item.id}:${seen?.pendingHash ?? ""}:${typeof item.version === "number" ? item.version : ""}`
+}
 const seenBody = (item: NeedItem): Record<string, unknown> => ({
   ...(item.seen ? { seen: item.seen } : {}),
   ...(typeof item.version === "number" ? { baseVersion: item.version } : {}),
@@ -183,4 +187,11 @@ export function oldestAgeSeconds(items: NeedItem[]): number | null {
   let max = -1
   for (const item of items) if (typeof item.ageSeconds === "number" && item.ageSeconds > max) max = item.ageSeconds
   return max >= 0 ? max : null
+}
+
+export const isActionAllowed = (kind: "local" | "remote", action: string) =>
+  kind === "local" || action === "approve" || action === "reject"
+
+export function visibleNeedWrites(actions: NeedAction[], writeMode: boolean, decideMode: boolean): NeedAction[] {
+  return actions.filter((a) => a.verb !== "navigate" && (writeMode || (decideMode && isActionAllowed("remote", a.verb))))
 }
