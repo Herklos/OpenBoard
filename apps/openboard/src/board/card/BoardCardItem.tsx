@@ -16,7 +16,7 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
   const rawAction = card.attention?.action
   const action = rawAction && (write || rawAction.verb === "open") ? rawAction : undefined
   const act = Boolean(write && cardTapMode(action) === "act" && action)
-  const g = t.space[2], meta = { color: t.colors.ink3, fontSize: t.typography.meta.fontSize, lineHeight: "16px" }
+  const meta = { color: t.colors.ink3, fontSize: t.typography.meta.fontSize, lineHeight: "16px" }
   const openLabel = `Open ${card.id} ${card.title}`
   return (
     <Card padding="compact">
