@@ -119,7 +119,8 @@ export function NeedsView() {
     ? `${count} waiting across ${includedInstanceCount} instances · newest first${ageBit}`
     : `${count} waiting${ageBit}`
   const hasContent = visible.length > 0 || scopedRefused.length > 0 || (showSettled && settledCount > 0) || scopedSuggestions.length > 0
-  const viewState = needsViewState({ loading: data.loading, error: data.error, hasContent })
+  const fetchError = data.error ?? (scopedErrors.length ? scopedErrors.map((e) => data.multiInstance ? e.instanceName + ": " + e.message : e.message).join(" · ") : null)
+  const viewState = needsViewState({ loading: data.loading, error: fetchError, hasContent })
   const row = (entry: MergedNeedEntry, showInstance: boolean) => (
     <NeedRow
       key={entry.key}
@@ -139,14 +140,14 @@ export function NeedsView() {
       <Page title="Needs me" subtitle={subtitle} width="wide">
       <View style={{ gap: theme.space[3] }}>
         {data.error && viewState !== "error" ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
-        {data.multiInstance && scopedErrors.map((err) => (
+        {data.multiInstance && viewState !== "error" && scopedErrors.map((err) => (
           <Text key={err.instanceId} accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>
             {err.instanceName}: {err.message}
           </Text>
         ))}
         {data.actionError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.actionError}</Text> : null}
         {viewState === "loading" ? <SkeletonList rows={4} /> : null}
-        {viewState === "error" ? <ErrorState title="Couldn't load needs" message={data.error ?? ""} onRetry={data.refresh} /> : null}
+        {viewState === "error" ? <ErrorState title="Couldn't load needs" message={fetchError ?? ""} onRetry={data.refresh} /> : null}
         <InstanceNeedsBar
           chips={chips}
           selectedId={activeInstFilter}

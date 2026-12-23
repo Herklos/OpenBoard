@@ -30,4 +30,5 @@ test("needs screen uses shared primitives", () => {
   assert.ok(card.includes('testID="commands-block"'))
   assert.ok(card.includes("fonts.mono"))
   assert.ok(!card.includes("btn btn-danger"))
+  assert.ok(!card.includes("reject ? { color: c.danger }"))
 })

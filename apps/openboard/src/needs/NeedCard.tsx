@@ -145,7 +145,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
                 })
               }
               if (Platform.OS === "web") {
-                return <button key={key} type="button" disabled={busy} data-need-action={action.verb} onClick={run} className={accent ? "btn btn-accent" : "btn btn-secondary"} style={reject ? { color: c.danger } : undefined}>{action.label}</button>
+                return <button key={key} type="button" disabled={busy} data-need-action={action.verb} onClick={run} className={accent ? "btn btn-accent" : "btn btn-secondary"}>{action.label}</button>
               }
               return <Button key={key} size="sm" variant={accent ? "accent" : "secondary"} disabled={busy} onPress={run}>{action.label}</Button>
             })}
