@@ -82,6 +82,46 @@ test("transient getInstance 503 preserves last verified cards as stale read-only
   assert.equal(merged.items.some((entry) => entry.item.id === "FRESH-9"), false)
 })
 
+test("soft-fail getInstance null keeps previous cards stale read-only", async () => {
+  const remote = makeInstance({
+    id: "hz", name: "Hetzner", tag: "HZ", kind: "remote",
+    baseUrl: "https://hz.ts.net", host: "hz.ts.net", fingerprint: paired,
+  })
+  const prev: InstanceNeedsSlice = {
+    instance: remote,
+    writeMode: false,
+    items: [makeNeed("K-1"), makeNeed("K-2")],
+    queued: [],
+    refused: [],
+    settled: null,
+    suggestions: null,
+    error: null,
+  }
+  const oks: string[] = []
+  const clients: Record<string, ApiClient> = {
+    hz: {
+      getSnapshot: async () => snap([makeNeed("FRESH-9")]),
+      getInbox: async () => emptyInbox,
+      getInstance: async () => { throw new ApiError("http", false, "not found", 404) },
+    } as unknown as ApiClient,
+  }
+  const slices = await fetchMergedNeeds({
+    instances: [remote],
+    clientFor: (id) => clients[id] ?? null,
+    previousSlices: new Map([["hz", prev]]),
+    tokenFor: () => "live-token",
+    onInstanceOk: (id) => oks.push(id),
+  })
+  assert.deepEqual(oks, [])
+  assert.deepEqual(slices[0]?.items.map((item) => item.id), ["K-1", "K-2"])
+  assert.equal(slices[0]?.instance.status, "unreachable")
+  assert.match(slices[0]?.error ?? "", /not connected/i)
+  const merged = mergeInstanceNeeds(slices)
+  assert.equal(merged.items[0]?.decideMode, false)
+  assert.equal(merged.items[0]?.readOnlyReason, "unreachable")
+  assert.equal(merged.items.some((entry) => entry.item.id === "FRESH-9"), false)
+})
+
 test("NeedCard gates answer controls on decide capability", () => {
   const src = readFileSync(new URL("../../../apps/openboard/src/needs/NeedCard.tsx", import.meta.url), "utf8")
   const question = src.slice(src.indexOf("{item.question ?"), src.indexOf("{jumps.length ?"))

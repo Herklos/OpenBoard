@@ -327,7 +327,11 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
             onInstanceOk?.(instance.id, info, requestToken)
             return emptySlice({ ...instance, status: "unreachable" }, "Instance identity mismatch")
           }
-          return emptySlice(instance, "Instance is not connected.")
+          const prev = previousSlices?.get(instance.id)
+          if (prev) {
+            return { ...prev, instance: { ...instance, status: "unreachable" }, error: "Instance is not connected." }
+          }
+          return emptySlice({ ...instance, status: "unreachable" }, "Instance is not connected.")
         }
         onInstanceOk?.(instance.id, info, requestToken)
         const view = extractNeedsView(snapshot)

@@ -248,7 +248,7 @@ test("applyInstanceProbe keeps the paired fingerprint when probe metadata differ
   assert.match(access, /identityMatches\(info,\s*id,\s*normalizeFingerprint\(item\.fingerprint\)\)/)
 })
 
-test("bulk approve rechecks decide eligibility before each submission", () => {
+test("bulk approve rechecks decide eligibility and selection key before each submission", () => {
   const view = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
   const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
   const approve = view.slice(view.indexOf("approveSelected"), view.indexOf("const subtitle"))
@@ -256,8 +256,9 @@ test("bulk approve rechecks decide eligibility before each submission", () => {
   assert.match(approve, /scopedEntriesRef\.current\.find/)
   assert.match(approve, /decideModeOf\(latest\.instanceId\)/)
   assert.match(approve, /isBulkApprovable\(latest\.item\)/)
-  assert.match(approve, /buildApprovePayload\(entry\.item\)/)
-  assert.doesNotMatch(approve, /buildApprovePayload\(latest\.item\)/)
+  assert.match(approve, /bulkSelectionKey\(latest\.instanceId,\s*latest\.item\)\s*!==\s*pick/)
+  assert.match(approve, /buildApprovePayload\(latest\.item\)/)
+  assert.doesNotMatch(approve, /buildApprovePayload\(entry\.item\)/)
   const run = needs.slice(needs.indexOf("const run = "), needs.indexOf("const resolveClient"))
   assert.match(run, /await loadAllRef\.current/)
 })

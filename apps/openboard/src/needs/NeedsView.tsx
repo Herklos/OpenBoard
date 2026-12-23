@@ -120,7 +120,11 @@ export function NeedsView() {
         failed.push(pick)
         continue
       }
-      const ok = await data.runAction(latest.instanceId, needActionKey("approve", entry.item.id), buildApprovePayload(entry.item))
+      if (bulkSelectionKey(latest.instanceId, latest.item) !== pick) {
+        failed.push(pick)
+        continue
+      }
+      const ok = await data.runAction(latest.instanceId, needActionKey("approve", latest.item.id), buildApprovePayload(latest.item))
       if (!ok) failed.push(pick)
     }
     if (boardEpochRef.current === epoch) setPicked(failed)
