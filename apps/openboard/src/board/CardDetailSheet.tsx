@@ -33,10 +33,9 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const record = detail.record
   const c = theme.colors, f = theme.fonts, ty = theme.typography, sp = theme.space
   const ink = { color: c.ink }
+  const sectionBox = { borderTopWidth: 1, borderTopColor: c.border, paddingTop: sp[3], gap: sp[2] }
   const meta = { color: c.ink2, fontSize: ty.meta.fontSize }
   const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }, bold = { ...ink, fontWeight: "700" as const }
-  const sectionHead = { color: c.ink, fontSize: 13, fontWeight: "600" as const, letterSpacing: 0.2 }
-  const sectionBox = { borderTopWidth: 1, borderTopColor: c.border, paddingTop: sp[3], gap: sp[2] }
   const title = typeof record?.title === "string" ? record.title : cardId ?? "Card"
   const summary = record ? extractCardSummary(record) : ""
   const acceptance = record ? extractAcceptance(record) : []
@@ -90,13 +89,13 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const errText = { color: c.danger }
   const id = String(record?.id ?? cardId)
   const footActions = Platform.OS === "web" && showing && (gate.hold || showRetry || actions.length > 0) ? (
-    <div className="drawer-foot" style={{ borderTop: `1px solid ${c.border}`, paddingTop: sp[3], paddingBottom: sp[4], paddingLeft: sp[4], paddingRight: sp[4], marginTop: sp[2], display: "grid", gap: sp[2] }}>
+    <div className="drawer-foot">
       {gate.hold ? <DecisionHoldView hold={gate.hold} /> : (
         <>
           {!showRetry && actions.length > 0 ? (
-            <div style={{ fontSize: 12, fontWeight: 600, color: c.ink2 }}>Choose an option</div>
+            <div className="drawer-choose">Choose an option</div>
           ) : null}
-          <div className="action-row"><div className="actions" style={{ display: "flex", flexWrap: "wrap", gap: sp[2] }}>
+          <div className="action-row"><div className="actions">
             {showRetry ? (
               <button type="button" className="btn btn-accent" aria-label={gate.retry!.label} onClick={() => run(retryAction!, true)}>{gate.retry!.label}</button>
             ) : null}
@@ -116,12 +115,12 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
     <Dialog open={cardId !== null} className="drawer" asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? id : "Card"} testID="card-detail" focusSelector="#card-title">
       <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ ...gap3, paddingHorizontal: sp[4], paddingTop: sp[4], paddingBottom: sp[4] }}>
         {Platform.OS === "web" ? (
-          <div className="drawer-idrow" style={{ display: "flex", alignItems: "flex-start", gap: sp[2], paddingBottom: sp[2], borderBottom: `1px solid ${c.border}` }}>
-            <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 4 }}>
-              <span className="idchip" style={{ fontFamily: f.mono, fontSize: ty.meta.fontSize, color: c.ink2 }}>{id}</span>
-              <h2 id="card-title" className="drawer-title" tabIndex={-1} style={{ margin: 0, color: c.ink, fontSize: ty.drawer.fontSize, lineHeight: `${ty.drawer.lineHeight}px`, fontWeight: 700, wordBreak: "break-word" }}>{title}</h2>
+          <div className="drawer-idrow">
+            <div>
+              <span className="idchip">{id}</span>
+              <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
             </div>
-            <button type="button" className="btn btn-ghost btn-icon" style={{ fontSize: 20 }} aria-label="Close" onClick={onClose}>×</button>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button>
           </div>
         ) : null}
         {detail.status === "loading" ? (
@@ -181,19 +180,19 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
             <LinkedSection relations={record.relations as Record<string, unknown> | undefined} selfDone={Boolean(selfDone)} onOpen={openLinked} />
             {acceptance.length ? (
               <View style={sectionBox}>
-                <Text style={sectionHead}>Acceptance</Text>
+                <Text style={bold}>Acceptance</Text>
                 {acceptance.map((item) => <Text key={item.text} style={meta}>{`${item.met ? "✓" : "○"} ${item.text}`}</Text>)}
               </View>
             ) : null}
             {usage || files.length ? (
               <View style={sectionBox}>
-                <Text style={sectionHead}>Usage & evidence</Text>
+                <Text style={bold}>Usage & evidence</Text>
                 {usage ? <Text style={meta}>{usage}</Text> : null}
                 {files.map((file) => <Text key={file} style={{ ...meta, fontFamily: f.mono }}>{file}</Text>)}
               </View>
             ) : null}
             <View style={sectionBox}>
-              <Text style={sectionHead}>Timeline</Text>
+              <Text style={bold}>Timeline</Text>
               {timeline.length ? timeline.map((event) => (
                 <Text key={event.seq} style={meta}>{[event.label, formatTimelineAt(event.at)].filter(Boolean).join(" · ")}</Text>
               )) : <Text style={meta}>No events yet.</Text>}

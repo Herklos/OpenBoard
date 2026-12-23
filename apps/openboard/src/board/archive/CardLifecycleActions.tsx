@@ -49,7 +49,7 @@ export function CardLifecycleActions({
         disabled={disabled}
         onPress={() => setConfirmDelete(true)}
       >
-        <Text style={{ color: theme.colors.danger, fontSize: 13, fontWeight: "500" }}>Delete</Text>
+        Delete
       </Button>
       <Dialog open={confirmDelete} title={`Delete ${cardId}?`} onClose={() => setConfirmDelete(false)}>
         <View style={{ gap: theme.space[3] }}>

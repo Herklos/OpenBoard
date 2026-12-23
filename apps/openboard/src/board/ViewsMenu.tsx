@@ -312,7 +312,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   )
   const all = saved.concat(mine)
   return (
-    <div className="view-pop" style={{ position: "relative" }}>
+    <div className="view-pop">
       {b({ "data-marker": "views", ref: viewsBtnRef, "aria-haspopup": "menu", "aria-expanded": open, className: "btn btn-secondary btn-sm", onClick: () => setOpen((v) => !v) }, `View ${label}`)}
       {open ? (
         <ul className="menu" role="menu">
@@ -330,13 +330,13 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
         </ul>
       ) : null}
       <Dialog open={ask} title="Save view" focusSelector="#field-name" asSheet={false} className="dialog" onClose={closeAsk}>
-        <input id="field-name" className="field" aria-label="View name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} style={{ width: "100%" }} />
+        <input id="field-name" className="field" aria-label="View name" value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
         <fieldset className="view-who">
           <legend>Who sees it</legend>
           <label><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
           <label><input type="radio" name="view-who" data-view-who="browser" checked={who === "browser"} onChange={() => setWho("browser")} /> Only in this browser</label>
         </fieldset>
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 12 }}>
+        <div className="view-actions">
           <button type="button" className="btn btn-ghost btn-sm" onClick={closeAsk}>Cancel</button>
           {b({ "data-view-save": "", className: "btn btn-accent btn-sm", onClick: save }, "Save")}
         </div>

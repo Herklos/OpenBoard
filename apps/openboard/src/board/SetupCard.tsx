@@ -71,18 +71,16 @@ export function SetupCard({ write }: { write: boolean }) {
             {mode === "done" ? "Close checklist" : "Dismiss"}
           </Button>
         </View>
-        <View accessibilityRole="progressbar" accessibilityLabel="Setup progress" accessibilityValue={{ min: 0, max: 5, now: count }} aria-valuenow={count} aria-valuemin={0} aria-valuemax={5} style={{ height: 6, borderRadius: theme.radius.pill, backgroundColor: c.surface3, overflow: "hidden" }}>
-          <View style={{ width: `${pct}%`, height: "100%", backgroundColor: mode === "done" ? c.ok : c.accent }} />
-        </View>
+        {Platform.OS === "web" ? <div role="progressbar" aria-label="Setup progress" aria-valuenow={count} aria-valuemin={0} aria-valuemax={5}><div className="setup-fill" data-done={mode === "done" ? "1" : undefined} style={{ width: `${pct}%` }} /></div> : <View accessibilityRole="progressbar" accessibilityLabel="Setup progress" accessibilityValue={{ min: 0, max: 5, now: count }} />}
         {mode === "done" ? (
-          <Text style={{ color: c.ok, fontWeight: "600" }}>All set</Text>
+          <Text {...{ dataSet: { setupPart: "allset" } }}>All set</Text>
         ) : (
           <View style={{ gap: sp[2] }}>
             {ROWS.map((row) => {
               const done = doneOf.get(row.id) === true
-              const label = <Text style={{ color: done ? c.ink2 : c.ink, fontSize: ty.body.fontSize, fontWeight: "500", textDecorationLine: done ? "line-through" : "none" }}>{row.label}</Text>
+              const label = <Text {...{ dataSet: { setupPart: "label" } }}>{row.label}</Text>
               const tail = done || Platform.OS !== "web" ? null : "command" in row ? (
-                <code onClick={() => { void navigator.clipboard?.writeText(row.command) }} style={{ fontFamily: theme.fonts.mono, fontSize: ty.meta.fontSize, color: c.ink2, background: c.surface2, borderRadius: 6, padding: "2px 8px", cursor: "pointer" }}>{row.command}</code>
+                <code onClick={() => { void navigator.clipboard?.writeText(row.command) }}>{row.command}</code>
               ) : row.link === "context" ? (
                 <a href="#/product/context" style={link}>Open Context</a>
               ) : (
@@ -90,7 +88,7 @@ export function SetupCard({ write }: { write: boolean }) {
               )
               return (
                 <View key={row.id} {...{ dataSet: { setupStep: row.id, done: done ? "true" : "false" } }} style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: sp[2], paddingVertical: 2 }}>
-                  <Text style={{ color: done ? c.ok : c.ink3, fontWeight: "700", width: 18, textAlign: "center" }}>{done ? "✓" : "○"}</Text>
+                  <Text {...{ dataSet: { setupPart: "mark" } }}>{done ? "✓" : "○"}</Text>
                   {label}
                   {tail}
                 </View>

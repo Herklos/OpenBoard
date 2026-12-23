@@ -153,8 +153,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
   const chips = buildFilterChips(query, titles)
   const active = columns.find((column) => column.stage === stage) ?? columns[0]
   const boardEmpty = data !== null && boardHasNoCards(data.columns, data.offscreen)
-  const c = theme.colors, ty = theme.typography, sp = theme.space, rad = theme.radius
-  const padX = isPhone ? sp[4] : theme.layout.pagePadX
+  const c = theme.colors, ty = theme.typography, sp = theme.space
   const ink = { color: c.ink }
   const meta = { color: c.ink2, fontSize: ty.meta.fontSize }
   const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }
@@ -204,7 +203,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
 
   return (
     <View {...{ dataSet: { board: "1" } }} style={{ flex: 1, ...gap3 }}>
-      <View style={{ paddingHorizontal: padX, ...gap2, flexGrow: 0, flexShrink: 0 }}>
+      <View ref={domClass("board-pad")} style={{ ...gap2, flexGrow: 0, flexShrink: 0 }}>
         <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: sp[2] }}>
           <Text {...{ dataSet: { boardCount: "1" } }} style={meta}>{countLabel}</Text>
           {hint ? <Text ref={domClass("list-hint")} style={meta}>j k move · Enter open · ? all shortcuts</Text> : null}
@@ -262,7 +261,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           ) : null}
         </ScrollView>
         {doneOpen ? (
-          <View ref={domClass("menu")} {...{ dataSet: { doneMenu: "1" } }} style={{ position: "relative", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: sp[2] }}>
+          <View ref={domClass("menu")} {...{ dataSet: { doneMenu: "1" } }} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: sp[2] }}>
             <Text style={{ ...meta, fontWeight: "700" }}>Done cards shown for</Text>
             {DONE_PERIODS.map((period) => (
               <Pressable key={period} accessibilityRole="menuitemradio" accessibilityState={{ checked: query.done === period }} {...{ dataSet: { donePeriod: period } }} onPress={() => { onQuery({ ...query, done: period }); setDoneOpen(false) }}>
@@ -296,13 +295,13 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
         ) : null}
       </View>
       {data && !isPhone && !boardEmpty ? (
-        <ScrollView horizontal showsHorizontalScrollIndicator={true} style={{ flex: 1 }} contentContainerStyle={{ ...gap3, paddingHorizontal: padX, paddingBottom: sp[4], alignItems: "flex-start" }}>
+        <ScrollView horizontal style={{ flex: 1 }} {...{ dataSet: { boardCols: "1" } }} contentContainerStyle={{ ...gap3, paddingBottom: sp[4], alignItems: "flex-start" }}>
           {columns.map((column) => (
             <View
               key={column.stage}
               ref={domClass("bcol")}
               {...{ dataSet: { stage: column.stage } }}
-              style={{ width: 300, flexGrow: 0, flexShrink: 0, flexBasis: 300, backgroundColor: c.surface2, borderWidth: 0, borderRadius: rad.card, padding: sp[2], ...gap2 }}
+              style={gap2}
             >
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: sp[1], paddingVertical: 2 }}>
                 <Text style={{ ...ink, fontWeight: "700" }}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
@@ -315,7 +314,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
         </ScrollView>
       ) : null}
       {data && isPhone && active && !boardEmpty ? (
-        <View style={{ ...gap2, flex: 1, paddingHorizontal: padX }}>
+        <View ref={domClass("board-pad")} style={{ ...gap2, flex: 1 }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ ...gap2, alignItems: "center", paddingVertical: 2 }} {...{ dataSet: { colSwitch: "1" } }}>
             <View accessibilityRole="tablist" style={{ flexDirection: "row", ...gap2 }}>
               {columns.map((column) => (

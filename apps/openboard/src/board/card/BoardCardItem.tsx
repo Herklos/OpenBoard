@@ -24,13 +24,6 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
         ref={domClass("bcard") as never}
         aria-current={current ? "true" : undefined}
         style={{
-          display: "grid",
-          gap: g,
-          border: "none",
-          padding: 0,
-          margin: 0,
-          background: "transparent",
-          minHeight: 0,
           outline: current ? `2px solid ${t.colors.accent}` : undefined,
           outlineOffset: 2,
         }}
@@ -45,13 +38,13 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
           style={{ textDecoration: "none", color: "inherit", display: "grid", gap: 4 }}
         >
           <div ref={domClass("bcard-id") as never} style={{ ...meta, fontFamily: t.fonts.mono, color: t.colors.ink2 }}>{`${card.id} `}</div>
-          <div ref={domClass("bcard-title") as never} style={{ color: t.colors.ink, fontSize: t.typography.body.fontSize, lineHeight: "20px", fontWeight: 600, wordBreak: "break-word" }}>{card.title}</div>
+          <div ref={domClass("bcard-title") as never}>{card.title}</div>
         </a>
-        <div style={{ display: "grid", gap: g }}>
+        <div ref={domClass("bcard-body") as never}>
           {context ? <div style={meta}>{context}</div> : null}
           {card.attention ? (
-            <div style={{ display: "grid", gap: g, padding: g, borderRadius: t.radius.chip, background: t.colors.surface2 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: g, flexWrap: "wrap" }}>
+            <div ref={domClass("bcard-why") as never}>
+              <div ref={domClass("bcard-whyrow") as never}>
                 <Pill tone={ATTENTION[card.attention.tone]}>{attentionLabel(card.attention.tone)}</Pill>
                 <span style={{ ...meta, color: t.colors.ink, flexShrink: 1 }}>{formatCardReason(card.id, card.attention.text)}</span>
               </div>
@@ -59,13 +52,13 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
           ) : null}
           {card.attachments ? <div ref={domClass("bcard-att") as never} style={meta}>{`${card.attachments} attachment${card.attachments === 1 ? "" : "s"}`}</div> : null}
           {progress ? <div style={meta}>{progress}</div> : null}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: g }}>
+          <div ref={domClass("bcard-foot") as never}>
             <span style={{ ...meta, flex: 1 }}>{footer}</span>
             {cost.show ? <span style={{ ...meta, color: cost.warn ? t.colors.warn : t.colors.ink2 }}>{cost.text}</span> : null}
           </div>
         </div>
         {action || card.attention?.moreOptions ? (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: g, alignItems: "center" }}>
+          <div ref={domClass("bcard-acts") as never}>
             {action ? <Button size="sm" variant="accent" disabled={busy} onPress={() => { if (act) onAct?.(buildOneTapPayload(card.id, action)); else onSelect(card.id) }}>{action.label}</Button> : null}
             {card.attention?.moreOptions ? <Button size="sm" variant="secondary" onPress={() => onSelect(card.id)}>{`or ${card.attention.moreOptions} other ›`}</Button> : null}
           </div>

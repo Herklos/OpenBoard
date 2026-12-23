@@ -230,9 +230,9 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   void pendingTick
   const c = theme.colors
   return (
-    <div ref={hostRef} aria-label={ATT} tabIndex={0} onKeyDown={undoKey} data-drop={write ? `Drop to attach to ${id}` : undefined} style={{ borderTop: `1px solid ${c.border}`, paddingTop: theme.space[3], display: "grid", gap: theme.space[2] }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: theme.space[2] }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: c.ink }}>{ATT}</span>
+    <div ref={hostRef} aria-label={ATT} tabIndex={0} onKeyDown={undoKey} data-drop={write ? `Drop to attach to ${id}` : undefined} style={{ display: "grid", gap: theme.space[2] }}>
+      <div className="att-head">
+        <span>{ATT}</span>
         {write ? <Button variant="secondary" size="sm" onPress={() => fileInputRef.current?.click()}>Add attachment</Button> : null}
       </div>
       {shots.map((file, index) => {
