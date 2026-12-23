@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { ApiError, createApiClient, type FetchLike, type Inbox, type NeedItem, type SettledRow, type Snapshot } from "../../packages/api/src/index.ts"
 import { createActionGuard } from "../../apps/openboard/src/board/card-model.ts"
@@ -375,4 +376,13 @@ test("needs action guard ignores a second call while the first is in flight", as
   assert.equal(await first, true)
   assert.equal(guard.locked(), false)
   assert.equal(await run("approve:SPEC-2"), true)
+})
+
+test("needs data stale-gates on generation until loaded and blocks runAction while stale", () => {
+  const hook = readFileSync(new URL("../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
+  assert.match(hook, /const \[dataGen, setDataGen\] = useState\(-1\)/)
+  assert.match(hook, /setDataGen\(generation\)/)
+  assert.match(hook, /const stale = dataGen !== generation \|\| !booted/)
+  assert.match(hook, /stale\s*\?\s*\{[\s\S]*items: \[\]/)
+  assert.match(hook, /if \(dataGenRef\.current !== genRef\.current\) return Promise\.resolve\(false\)/)
 })
