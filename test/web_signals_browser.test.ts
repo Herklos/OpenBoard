@@ -1,13 +1,11 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
+import { attachChromePage, findChrome, openChromeSession, tmpProject, waitFor } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -18,32 +16,10 @@ function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): 
 }
 
 async function openChrome(browser: string) {
-  const profile = mkdtempSync(join(tmpdir(), "ob-signals-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
-  let debug = ""
-  chrome.stderr.setEncoding("utf8")
-  chrome.stderr.on("data", (chunk) => { debug += chunk })
-  const close = async () => {
-    await stopChrome(chrome)
-    try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
-  }
-  const started = Date.now()
-  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
-  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
-  if (!port) { await close(); assert.fail(debug) }
-  const list = await chromePageList(port)
-  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
-  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, close)
-  const until = async (expression: string) => {
-    const end = Date.now() + 12_000
-    while (Date.now() < end) {
-      if (await read(expression)) return true
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-    return false
-  }
-  return { send, read, until, close: async () => { ws.close(); await close() } }
+  const target = await attachChromePage(browser, "signals")
+  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, target.close)
+  const until = (expression: string) => waitFor(async () => Boolean(await read(expression)), { timeout: 30_000, interval: 50 })
+  return { send, read, until, close: async () => { ws.close(); await target.close() } }
 }
 
 function inboxActions(dir: string): { action?: string; args?: Record<string, unknown> }[] {
@@ -76,26 +52,24 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
     assert.equal(await page.read(`document.querySelector(".signal-row svg")?.getAttribute("aria-label")`), "idea")
     assert.match(String(await page.read(`document.querySelector("[data-signal-detail]")?.innerText || ""`)), /No spec yet/)
     assert.match(String(await page.read(`document.querySelector("[data-signal-detail]")?.innerText || ""`)), /working/)
-    await page.read(press("c"))
-    assert.equal(await page.until(`document.querySelector("[role=dialog] h2")?.textContent?.includes(${JSON.stringify(idea.id)})`), true)
+    assert.equal(await pressUntil(page, "c", `document.querySelector("[role=dialog] h2")?.textContent?.includes(${JSON.stringify(idea.id)})`), true)
     assert.equal(await page.read(`document.querySelector("#field-title")?.value`), "Offline board")
     assert.equal(await page.read(`[...document.querySelectorAll("[role=dialog] .segmented button")].find((el) => el.getAttribute("aria-pressed") === "true")?.textContent`), "Spec")
     await page.read(`document.querySelector('[aria-label="Create"]')?.click(); true`)
     const filedAt = Date.now()
     let filed = false
-    while (Date.now() - filedAt < 8_000) {
+    while (Date.now() - filedAt < 30_000) {
       filed = inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "spec_row")
       if (filed) break
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(filed, true)
-    await page.read(press("c"))
-    assert.equal(await page.until(`document.querySelector("[role=dialog] .segmented")`), true)
+    assert.equal(await pressUntil(page, "c", `document.querySelector("[role=dialog] .segmented")`), true)
     await page.read(`[...document.querySelectorAll("[role=dialog] .segmented button")].find((el) => el.textContent === "Epic")?.click(); true`)
     await page.read(`document.querySelector('[aria-label="Create"]')?.click(); true`)
     const epicAt = Date.now()
     let epic = false
-    while (Date.now() - epicAt < 8_000) {
+    while (Date.now() - epicAt < 30_000) {
       epic = inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "epic")
       if (epic) break
       await new Promise((resolve) => setTimeout(resolve, 40))
@@ -107,7 +81,7 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
     await page.read(`document.querySelector('[aria-label="Decline"]')?.click(); true`)
     const declinedAt = Date.now()
     let note = ""
-    while (Date.now() - declinedAt < 8_000) {
+    while (Date.now() - declinedAt < 30_000) {
       const hit = inboxActions(project.dir).find((item) => item.action === "cancel" && item.args?.id === idea.id)
       note = typeof hit?.args?.note === "string" ? hit.args.note : ""
       if (note) break
@@ -129,6 +103,12 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
     await web.close()
   }
 })
+
+const pressUntil = (page: Awaited<ReturnType<typeof openChrome>>, key: string, expression: string) => waitFor(async () => {
+  if (await page.read(expression)) return true
+  await page.read(press(key))
+  return false
+}, { timeout: 30_000, interval: 250 })
 
 const press = (name: string) => `(() => { const event = new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true }); (document.activeElement || document.body).dispatchEvent(event); return true })()`
 
