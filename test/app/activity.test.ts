@@ -286,10 +286,10 @@ test("legacy session pages keep cursor at 0 and the sheet notices name the gate 
 test("activity and needs filter chips use the visible label as the accessible name", () => {
   const activity = readFileSync(new URL("../../apps/openboard/src/activity/ActivityView.tsx", import.meta.url), "utf8")
   const needs = readFileSync(new URL("../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
-  assert.match(activity, /accessibilityLabel=\{range\.label\}/)
+  assert.match(activity, /<SegmentedControl[\s\S]*?accessibilityLabel="Activity range"[\s\S]*?ACTIVITY_RANGES/)
   assert.match(activity, /accessibilityLabel=\{label\}/)
   assert.match(needs, /accessibilityLabel=\{`\$\{row\.label\} \$\{row\.count\}`\}/)
-  assert.match(activity, /accessibilityState=\{\{ selected: query\.range === range\.id \}\}/)
+  assert.match(activity, /value=\{query\.range\}/)
   assert.match(needs, /accessibilityState=\{\{ selected: active === row\.id \}\}/)
 })
 

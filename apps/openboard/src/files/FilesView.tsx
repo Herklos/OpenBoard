@@ -92,6 +92,7 @@ export function FilesView() {
                         <Button
                           variant="ghost"
                           size="sm"
+                          accessibilityLabel="Delete"
                           disabled={busyKey !== null}
                           onPress={() => setConfirm(row.target)}
                         >

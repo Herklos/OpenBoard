@@ -164,3 +164,17 @@ export function parseSettingsFocus(params: { focus?: string | string[]; role?: s
   const focus = focusRaw === "fallbacks" ? "fallbacks" : daily ? "daily-limit" : null
   return { focus, role: focus === "fallbacks" && roleRaw ? roleRaw : null }
 }
+
+export function settingsInputStyle(theme: { colors: { borderStrong: string; surface2: string; ink: string }; radius: { control: number }; typography: { body: { fontSize: number } } }) {
+  return {
+    width: "100%",
+    boxSizing: "border-box" as const,
+    height: 36,
+    padding: "0 12px",
+    borderRadius: theme.radius.control,
+    border: `1px solid ${theme.colors.borderStrong}`,
+    background: theme.colors.surface2,
+    color: theme.colors.ink,
+    fontSize: theme.typography.body.fontSize,
+  }
+}

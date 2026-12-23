@@ -401,10 +401,11 @@ test("product model computes stats KPIs, throughput peak, time breakdown, and mo
   assert.equal(unreported.models[0]!.costText, "n/a")
 })
 
-test("stats range buttons keep web aria-pressed and native selected semantics", () => {
+test("stats range control uses shared SegmentedControl radio semantics", () => {
   const src = readFileSync(new URL("../../apps/openboard/src/product/StatsView.tsx", import.meta.url), "utf8")
-  assert.match(src, /accessibilityState=\{\{ selected: since === row\.id \}\}/)
-  assert.match(src, /aria-pressed=\{since === row\.id\}/)
+  assert.match(src, /<SegmentedControl\b/)
+  assert.match(src, /accessibilityLabel="Stats range"/)
+  assert.match(src, /value=\{since\}/)
 })
 
 test("api client exposes typed getSignals, getDecisions, getContext, getRules, and getStats", async () => {

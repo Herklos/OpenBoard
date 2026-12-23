@@ -1,7 +1,7 @@
 import { Text, View } from "react-native"
 import { Field, Pill, SettingsSection } from "../components/ui"
 import { useTheme } from "../theme"
-import type { RoutingSummary } from "./model"
+import { settingsInputStyle, type RoutingSummary } from "./model"
 
 type Props = {
   routing: RoutingSummary
@@ -91,17 +91,7 @@ export function RoutingCard({ routing, writeMode, saving, onSave }: Props) {
               defaultValue={mins}
               key={`t${mins}`}
               disabled={saving}
-              style={{
-                width: "100%",
-                boxSizing: "border-box",
-                height: 36,
-                padding: "0 12px",
-                borderRadius: theme.radius.control,
-                border: `1px solid ${c.borderStrong}`,
-                background: c.surface2,
-                color: c.ink,
-                fontSize: theme.typography.body.fontSize,
-              }}
+              style={settingsInputStyle(theme)}
               onBlur={(e) => {
                 const value = Number(e.currentTarget.value)
                 if (!Number.isFinite(value) || value <= 0 || value === routing.threshold) return

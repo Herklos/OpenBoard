@@ -187,8 +187,8 @@ export function HomeDashboard() {
                     <View style={{ gap: g[3] }}>
                       <Text style={secTitle}>Next up</Text>
                       <ol data-next style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: g[2] }}>
-                        {shownNext.slice(0, 5).map((item) => (
-                          <li key={item.id} style={{ borderTop: `1px solid ${c.border}`, paddingTop: g[2] }}>
+                        {shownNext.slice(0, 5).map((item, index) => (
+                          <li key={item.id} style={{ borderTop: index === 0 ? "none" : `1px solid ${c.border}`, paddingTop: index === 0 ? 0 : g[2] }}>
                             <button type="button" style={{ ...btn, display: "grid", gap: 4 }} onClick={() => openCard(item.id)}>
                               <span style={{ display: "flex", alignItems: "center", gap: g[2], flexWrap: "wrap" }}>
                                 <span className="idchip" style={{ fontFamily: t.fonts.mono, fontSize: fs, padding: "2px 6px", borderRadius: 6, background: c.surface2, color: c.ink2 }}>{item.id}</span>
@@ -218,10 +218,10 @@ export function HomeDashboard() {
                       </View>
                       {(shownHealth?.checks ?? []).length ? (
                         <View style={{ gap: g[2] }}>
-                          {(shownHealth?.checks ?? []).map((check) => {
+                          {(shownHealth?.checks ?? []).map((check, index) => {
                             const dot = check.state === "ok" ? c.ok : check.state === "fail" || check.state === "error" ? c.danger : c.warn
                             return (
-                              <View key={check.id} style={{ flexDirection: "row", alignItems: "flex-start", gap: g[2], paddingTop: g[1], borderTopWidth: 1, borderTopColor: c.border }}>
+                              <View key={check.id} style={{ flexDirection: "row", alignItems: "flex-start", gap: g[2], paddingTop: index === 0 ? 0 : g[2], borderTopWidth: index === 0 ? 0 : 1, borderTopColor: c.border }}>
                                 <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot, marginTop: 6 }} />
                                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                                   <Text style={{ color: c.ink, fontSize: t.typography.row.fontSize, fontWeight: "600" }}>{check.label}</Text>

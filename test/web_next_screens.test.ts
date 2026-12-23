@@ -38,7 +38,7 @@ const PROBE = `(() => {
     rail: Boolean(document.querySelector("aside[data-rail], .sidebar, nav.rail")),
     bottom: Boolean(document.querySelector("[data-bottom]") && getComputedStyle(document.querySelector("[data-bottom]")).display !== "none") || [...document.querySelectorAll("[role='tab']")].some((el) => el.getBoundingClientRect().top > window.innerHeight - 140),
     columns: [...document.querySelectorAll("[data-board] [data-stage]")].map((el) => ((el.querySelector("h2") || el.querySelector("span"))?.textContent || "").replace(/\\s+/g, " ").trim()),
-    pressed: [...document.querySelectorAll("[aria-pressed='true'],[aria-selected='true']")].map((el) => (el.textContent || "").trim()),
+    pressed: [...document.querySelectorAll("[aria-pressed='true'],[aria-selected='true'],[aria-checked='true']")].map((el) => (el.textContent || "").trim()),
     names,
     drawer: Boolean(document.querySelector(".drawer")),
     rowTitles: [...document.querySelectorAll(".row-title")].map((el) => (el.textContent || "").trim()),
@@ -346,7 +346,7 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         const statsAt = Date.now()
         let statsText = ""
         while (Date.now() - statsAt < 15_000) {
-          const snap = await browser.read(`(() => ({ text: document.body.innerText, pressed: [...document.querySelectorAll("[aria-pressed='true']")].map((el) => (el.textContent || "").trim()) }))()`) as { text?: string; pressed?: string[] }
+          const snap = await browser.read(`(() => ({ text: document.body.innerText, pressed: [...document.querySelectorAll("[aria-pressed='true'],[aria-checked='true']")].map((el) => (el.textContent || "").trim()) }))()`) as { text?: string; pressed?: string[] }
           statsText = String(snap?.text ?? "")
           const pressed = snap?.pressed ?? []
           if (statsText.includes("Cards finished") && statsText.includes("30 days") && statsText.includes("n/a") && statsText.includes("Cycle time") && pressed.includes("30 days")) break

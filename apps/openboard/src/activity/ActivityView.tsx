@@ -92,6 +92,19 @@ export function ActivityView() {
 
   useEffect(() => {
     if (!WEB) return
+    const bind = () => {
+      const input = document.querySelector(`input[aria-label="${Q_LABEL}"]`) as HTMLInputElement | null
+      if (!input || input.dataset.qbound) return
+      input.dataset.qbound = "1"
+      input.addEventListener("input", () => setText(input.value))
+    }
+    bind()
+    const timer = window.setInterval(bind, 50)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
+    if (!WEB) return
     const openLog = (event: Event) => {
       const session = (event.target instanceof Element ? event.target : null)?.closest("button[data-session]")?.getAttribute("data-session") || ""
       if (session) setSessionId(session)
@@ -164,12 +177,13 @@ export function ActivityView() {
             ))}
           </View>
 
-          {data.error ? (
+          {data.error && !data.rows.length ? (
             <ErrorState message={data.error} onRetry={data.refresh} />
           ) : data.loading && !data.rows.length ? (
             <SkeletonList rows={5} />
           ) : (
             <>
+              {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
               <View {...{ dataSet: { activityChart: "1" } }} style={{ flexDirection: "row", height: 48, alignItems: "flex-end", gap: 2 }}>
                 {activityHourBars(summary).map((bar, hour) => (
                   <View key={hour} {...{ dataSet: { hour: String(hour), stub: bar.stub ? "1" : undefined, minutes: String(bar.minutes) } }} style={{ flex: 1, height: bar.stub ? 2 : Math.max(4, Math.round(bar.height * 0.44)), borderRadius: 2, backgroundColor: bar.stub ? c.surface3 : c.accent }} />

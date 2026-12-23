@@ -129,14 +129,7 @@ export function StatsView() {
                   {TIME.map(([key, label], index) => (
                     <View
                       key={key}
-                      style={{
-                        flexDirection: "row",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        paddingTop: index === 0 ? g[1] : g[2],
-                        borderTopWidth: index === 0 ? 0 : 1,
-                        borderTopColor: c.border,
-                      }}
+                      style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingTop: index ? g[2] : g[1], borderTopWidth: index ? 1 : 0, borderTopColor: c.border }}
                     >
                       <Text style={muted}>{label}</Text>
                       <Text style={{ ...ink, fontFamily: theme.fonts.mono, fontWeight: "600" }}>
@@ -155,15 +148,7 @@ export function StatsView() {
                   ) : isPhone ? (
                     <View style={{ gap: g[2] }}>
                       {(summary?.models ?? []).map((row, index) => (
-                        <View
-                          key={row.name}
-                          style={{
-                            gap: 4,
-                            paddingTop: index === 0 ? g[1] : g[2],
-                            borderTopWidth: index === 0 ? 0 : 1,
-                            borderTopColor: c.border,
-                          }}
-                        >
+                        <View key={row.name} style={{ gap: 4, paddingTop: index ? g[2] : g[1], borderTopWidth: index ? 1 : 0, borderTopColor: c.border }}>
                           <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: g[2] }}>
                             <Text numberOfLines={1} style={{ ...ink, fontWeight: "600", flex: 1, minWidth: 0 }}>{row.model}</Text>
                             <Text style={{ ...ink, fontFamily: theme.fonts.mono, fontWeight: "600" }}>{row.costText}</Text>
@@ -185,17 +170,7 @@ export function StatsView() {
                         <Text style={{ ...muted, width: 64, textAlign: "right", fontWeight: "600" }}>Share</Text>
                       </View>
                       {(summary?.models ?? []).map((row, index) => (
-                        <View
-                          key={row.name}
-                          style={{
-                            flexDirection: "row",
-                            alignItems: "center",
-                            gap: g[3],
-                            paddingTop: g[2],
-                            borderTopWidth: index === 0 ? 0 : 1,
-                            borderTopColor: c.border,
-                          }}
-                        >
+                        <View key={row.name} style={{ flexDirection: "row", alignItems: "center", gap: g[3], paddingTop: g[2], borderTopWidth: index ? 1 : 0, borderTopColor: c.border }}>
                           <Text numberOfLines={1} style={{ ...ink, flex: 2, minWidth: 0, fontWeight: "500" }}>{row.model}</Text>
                           <Text numberOfLines={1} style={{ ...muted, flex: 1, minWidth: 0 }}>{row.provider}</Text>
                           <Text style={{ ...ink, width: 96, textAlign: "right", fontFamily: theme.fonts.mono }}>{row.tokensText}</Text>

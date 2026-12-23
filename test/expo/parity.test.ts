@@ -219,7 +219,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
     await assertNoErrors(chrome, "Expo /?view=roadmap", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/stats?since=30d` })
-    assert.equal(await chrome.until('(() => { const b = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b && b.getAttribute("aria-pressed") === "true"); })()'), true, "Direct load /stats?since=30d hydrates cleanly with 30 days pressed")
+    assert.equal(await chrome.until('(() => { const b = [...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b && b.getAttribute("aria-checked") === "true"); })()'), true, "Direct load /stats?since=30d hydrates cleanly with 30 days pressed")
     await assertNoErrors(chrome, "Expo /stats?since=30d", cdpErrors)
 
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 520, deviceScaleFactor: 1, mobile: false })
@@ -369,7 +369,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
     await assertNoErrors(chrome, "Preact 1440 dark agents->activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/stats` })
-    assert.equal(await chrome.until(`(() => { if (!(${expoFinishedCardsExpr(2)})) return false; const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()`), true, "Expo Stats starts on 7 days with Cards finished = 2")
+    assert.equal(await chrome.until(`(() => { if (!(${expoFinishedCardsExpr(2)})) return false; const b7 = [...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-checked") === "true" && b30?.getAttribute("aria-checked") !== "true"); })()`), true, "Expo Stats starts on 7 days with Cards finished = 2")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')
     assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats switches to 30 days, updates URL, and shows Cards finished = 3")
     await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')

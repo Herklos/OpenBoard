@@ -8,7 +8,7 @@ import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, ErrorState, Field, Page, SegmentedControl, SettingsSection, SkeletonCard } from "../components/ui"
 import { useRouteCard } from "../components/use-route-card"
 import { useTheme, type SchemePreference } from "../theme"
-import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, storedDensity, writeWebPref } from "./model"
+import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, settingsInputStyle, storedDensity, writeWebPref } from "./model"
 import { RoutingCard } from "./RoutingCard"
 import { StorageCard } from "./StorageCard"
 import { DevicesCard } from "./devices"
@@ -104,17 +104,7 @@ export function SettingsView() {
   const { cardId, openCard } = useRouteCard("/settings")
   const c = theme.colors, g = theme.space
   const hi = parsedFocus.focus === "daily-limit" ? { borderWidth: 2, borderColor: c.accent, borderRadius: theme.radius.card } : undefined
-  const numInputStyle = {
-    width: "100%",
-    boxSizing: "border-box" as const,
-    height: 36,
-    padding: "0 12px",
-    borderRadius: theme.radius.control,
-    border: `1px solid ${c.borderStrong}`,
-    background: c.surface2,
-    color: c.ink,
-    fontSize: theme.typography.body.fontSize,
-  }
+  const numInputStyle = settingsInputStyle(theme)
 
   return (
     <div data-settings="" style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
