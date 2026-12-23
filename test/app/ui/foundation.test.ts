@@ -62,6 +62,7 @@ test("inputs use theme tokens: 36px, 12px padding, invalid and disabled states",
 test("segmented control has one ring: the container borders, segments do not", () => {
   const theme = getTheme("dark")
   assert.equal(segmentedStyle(theme).borderWidth, 1)
+  assert.equal(segmentedStyle(theme, { invalid: true }).borderColor, theme.colors.danger)
   assert.equal(segmentStyle(theme, { selected: false }).borderWidth, 0)
   assert.equal(segmentStyle(theme, { selected: true }).borderWidth, 0)
   assert.notEqual(segmentStyle(theme, { selected: true }).backgroundColor, segmentStyle(theme, { selected: false }).backgroundColor)
@@ -107,6 +108,7 @@ test("expo.css is the legacy-free stylesheet: tokens plus foundation only", asyn
   assert.match(expo.body, /ob-shimmer/)
   assert.doesNotMatch(expo.body, /\.screen|\.bcard|\.btn/)
   assert.ok(Buffer.byteLength(expo.body) <= 8_000, `/expo.css is ${Buffer.byteLength(expo.body)} B`)
+  assert.match(pageAssets["/app.css"]!.body, /@keyframes ob-shimmer/)
 })
 
 test("page renders one h1, subtitle, actions and children", () => {
@@ -152,6 +154,12 @@ test("select and segmented control expose options and the current value", () => 
   assert.match(segmented, /role="radiogroup"/)
   assert.equal((segmented.match(/role="radio"/g) ?? []).length, 2)
   assert.match(segmented, /aria-checked="true"[^>]*>(?:(?!role="radio").)*Alpha/)
+  const segField = render("segmentedField")
+  assert.match(segField, /role="radiogroup"/)
+  assert.match(segField, /aria-labelledby="[^"]+-label"/)
+  assert.match(segField, /aria-describedby="[^"]+-message"/)
+  assert.match(segField, /aria-invalid="true"/)
+  assert.match(read("../../../apps/openboard/src/components/ui/form/select.native.tsx"), /invalid=\{invalid\}/)
 })
 
 test("empty and error states are distinct, readable and actionable", () => {

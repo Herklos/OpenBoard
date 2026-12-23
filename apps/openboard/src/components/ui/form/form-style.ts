@@ -34,7 +34,7 @@ export function selectStyle(theme: Theme, options: { invalid?: boolean; disabled
   }
 }
 
-export function segmentedStyle(theme: Theme) {
+export function segmentedStyle(theme: Theme, options: { invalid?: boolean } = {}) {
   return {
     flexDirection: "row" as const,
     alignSelf: "flex-start" as const,
@@ -42,7 +42,7 @@ export function segmentedStyle(theme: Theme) {
     gap: 2,
     padding: 2,
     borderWidth: 1,
-    borderColor: theme.colors.border,
+    borderColor: options.invalid ? theme.colors.danger : theme.colors.border,
     borderRadius: theme.radius.control + 2,
     backgroundColor: theme.colors.surface2,
   }

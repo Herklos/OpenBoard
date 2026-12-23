@@ -20,6 +20,7 @@ const cases: Record<string, () => ReactElement> = {
   textarea: () => <Textarea value="x" onChangeText={noop} />,
   select: () => <Select value="b" options={options} onChange={noop} accessibilityLabel="Pick" />,
   segmented: () => <SegmentedControl value="a" options={options} onChange={noop} accessibilityLabel="Mode" />,
+  segmentedField: () => <Field label="Mode" error="Pick one"><SegmentedControl value="a" options={options} onChange={noop} /></Field>,
   empty: () => <EmptyState title="Nothing needs you" body="All clear" action={<Button>Refresh</Button>} />,
   error: () => <ErrorState message="Failed to fetch" onRetry={noop} />,
   errorNoRetry: () => <ErrorState title="Offline" message="No route" />,
