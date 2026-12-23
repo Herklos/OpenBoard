@@ -32,7 +32,7 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
           background: "transparent",
           minHeight: 0,
           outline: current ? `2px solid ${t.colors.accent}` : undefined,
-          outlineOffset: 4,
+          outlineOffset: 2,
         }}
       >
         <a
@@ -44,7 +44,7 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
           onKeyDown={(e) => { if (e.key === " ") { e.preventDefault(); onSelect(card.id) } }}
           style={{ textDecoration: "none", color: "inherit", display: "grid", gap: 4 }}
         >
-          <div ref={domClass("bcard-id") as never} style={{ ...meta, fontFamily: t.fonts.mono, color: t.colors.ink2 }}>{card.id}</div>
+          <div ref={domClass("bcard-id") as never} style={{ ...meta, fontFamily: t.fonts.mono, color: t.colors.ink2 }}>{`${card.id} `}</div>
           <div ref={domClass("bcard-title") as never} style={{ color: t.colors.ink, fontSize: t.typography.body.fontSize, lineHeight: "20px", fontWeight: 600, wordBreak: "break-word" }}>{card.title}</div>
         </a>
         <div style={{ display: "grid", gap: g }}>
