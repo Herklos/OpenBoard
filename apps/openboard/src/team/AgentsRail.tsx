@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { mergeSafeAreaPadding } from "../native/safe-area"
 import { computeHitSlop, ensureTouchTargetSize } from "../native/touch-target"
 import { useTheme, useViewport } from "../theme"
+import { webAttrs } from "../web-attrs"
 import { PresenceAvatar } from "./PresenceAvatar"
 import { byNeed, presenceTone } from "./presence"
 import { useAgentsRail } from "./rail-pref"
@@ -22,22 +23,25 @@ export function AgentsToggle({ open, onPress, dot, compact = false }: {
   const c = theme.colors
   const dotColor = dot === "danger" ? c.danger : dot === "warn" ? c.warn : dot === "ok" ? c.ok : null
   const touch = Platform.OS !== "web"
-  const side = ensureTouchTargetSize(compact ? 34 : 36, touch)
-  const slop = touch ? computeHitSlop(compact ? 34 : 36, compact ? 34 : 36) : undefined
+  const side = ensureTouchTargetSize(compact ? 32 : 34, touch)
+  const slop = touch ? computeHitSlop(compact ? 32 : 34, compact ? 32 : 34) : undefined
   return (
     <Pressable
       onPress={onPress}
       hitSlop={slop}
       testID="agents-rail-toggle"
       role="button"
-      aria-label="Agents sidebar"
+      aria-label="Agents"
       aria-expanded={open}
       aria-controls="agents-rail"
+      {...webAttrs({ title: open ? "Hide Agents sidebar (a)" : "Show Agents sidebar (a)" })}
       style={{
         position: "relative",
+        flexDirection: "row",
+        gap: 6,
         minWidth: side,
         height: side,
-        paddingHorizontal: 6,
+        paddingHorizontal: compact ? 8 : 10,
         borderRadius: 8,
         borderWidth: 1,
         borderColor: open ? c.accent : c.border,
@@ -47,7 +51,10 @@ export function AgentsToggle({ open, onPress, dot, compact = false }: {
         flexShrink: 0,
       }}
     >
-      <Text aria-hidden style={{ color: open ? c.accent : c.ink2, fontSize: 15, fontWeight: "700", lineHeight: 16 }}>◎</Text>
+      <Text aria-hidden style={{ color: open ? c.accent : c.ink2, fontSize: 14, fontWeight: "700", lineHeight: 16 }}>◎</Text>
+      {!compact ? (
+        <Text numberOfLines={1} style={{ color: open ? c.accent : c.ink2, fontSize: 13, fontWeight: "600", lineHeight: 16 }}>Agents</Text>
+      ) : null}
       {dotColor && !open ? (
         <View style={{ position: "absolute", right: 4, top: 4, width: 7, height: 7, borderRadius: 4, backgroundColor: dotColor, borderWidth: 1, borderColor: c.surface1 }} />
       ) : null}
@@ -150,7 +157,7 @@ export function GlobalAgentsRail({
         </Pressable>
         {!mini ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <Text style={{ color: c.ink3, fontSize: 12 }}>{team.length}</Text>
+            <Text style={{ color: c.ink3, fontSize: 12, fontWeight: "600" }}>{team.length}</Text>
             {drawer ? (
               <Pressable onPress={rail.closeDrawer} role="button" aria-label="Close Agents" testID="agents-rail-close" style={{ minWidth: closeSide, minHeight: closeSide, alignItems: "center", justifyContent: "center", borderRadius: 6 }}>
                 <Text style={{ color: c.ink2, fontSize: 16 }}>×</Text>
@@ -188,7 +195,7 @@ export function GlobalAgentsRail({
               {!mini ? (
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text numberOfLines={1} style={{ color: c.ink, fontSize: 13, lineHeight: 18, fontWeight: "600" }}>{t.agent}</Text>
-                  <Text numberOfLines={1} style={{ color: tone === "danger" ? c.danger : tone === "warn" ? c.warn : c.ink3, fontSize: 12, lineHeight: 16 }}>{t.line}</Text>
+                  <Text numberOfLines={2} style={{ color: tone === "danger" ? c.danger : tone === "warn" ? c.warn : c.ink3, fontSize: 12, lineHeight: 16 }}>{t.line}</Text>
                 </View>
               ) : null}
             </Pressable>
@@ -202,14 +209,14 @@ export function GlobalAgentsRail({
           borderTopWidth: 1,
           borderTopColor: c.border,
           padding: mini ? 8 : 12,
-          gap: 6,
+          gap: 8,
           alignItems: mini ? "center" : "stretch",
         }}
       >
         {!mini ? (
-          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-            <Text style={{ color: c.ink2, fontSize: 12, fontWeight: "600" }}>Runner slots</Text>
-            <Text style={{ color: c.ink3, fontSize: 12 }}>{runner.busy}/{runner.max}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <Text numberOfLines={1} style={{ color: c.ink2, fontSize: 12, fontWeight: "600" }}>Runner slots</Text>
+            <Text numberOfLines={1} style={{ color: c.ink3, fontSize: 12, fontWeight: "600" }}>{runner.busy}/{runner.max}</Text>
           </View>
         ) : (
           <Text aria-label={`Runner slots ${runner.busy} of ${runner.max}`} style={{ color: c.ink3, fontSize: 11, fontWeight: "600" }}>{runner.busy}/{runner.max}</Text>
@@ -223,17 +230,18 @@ export function GlobalAgentsRail({
           hitSlop={runnerSlop}
           style={{
             minHeight: runnerSide,
-            paddingHorizontal: mini ? 6 : 10,
+            paddingHorizontal: mini ? 6 : 12,
+            paddingVertical: 6,
             borderRadius: 8,
             borderWidth: 1,
-            borderColor: c.border,
+            borderColor: c.borderStrong,
             backgroundColor: c.surface2,
             alignItems: "center",
             justifyContent: "center",
             opacity: !canWrite || toggling ? 0.5 : 1,
           }}
         >
-          <Text style={{ color: c.ink, fontSize: 12, fontWeight: "600" }}>
+          <Text numberOfLines={1} style={{ color: c.ink, fontSize: 12, fontWeight: "600", lineHeight: 16 }}>
             {mini ? (runner.paused ? "▶" : "❚❚") : (runner.paused ? "Resume runner" : "Pause runner")}
           </Text>
         </Pressable>
@@ -245,7 +253,7 @@ export function GlobalAgentsRail({
     const overlay = (
       <View ref={drawerRef} role="dialog" aria-modal={true} aria-label="Agents" style={{ position: Platform.OS === "web" ? ("fixed" as unknown as "absolute") : "absolute", top: 0, right: 0, bottom: 0, left: 0, zIndex: 55, flexDirection: "row" }}>
         {body}
-        <Pressable aria-label="Close agents sidebar" onPress={rail.closeDrawer} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.45)" }} />
+        <Pressable aria-label="Close agents sidebar" onPress={rail.closeDrawer} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.48)" }} />
       </View>
     )
     return Platform.OS === "web" ? overlay : <Modal transparent visible animationType="fade" onRequestClose={rail.closeDrawer}>{overlay}</Modal>

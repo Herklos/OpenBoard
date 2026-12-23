@@ -38,6 +38,7 @@ let keptSwitch = false
 
 export function StallBanner() {
   const { client, token } = useInstances()
+  const [dismissed, setDismissed] = useState("")
   const [blockers, setBlockers] = useState<StallBlocker[]>([])
   const [running, setRunning] = useState(0)
   const [tick, setTick] = useState(0)
@@ -140,25 +141,48 @@ export function StallBanner() {
   const fallbackNote = blocker ? stallFallbackNote(blocker) : null
   const pausedInfo = phase !== "resolved" && blocker?.reason === "paused"
   const done = phase === "resolved" || phase === "queued"
+  const key = `${model?.reason ?? ""}:${model?.lead ?? ""}`
+  if (phase === "idle" && dismissed === key) return null
   const fbHref = role ? `#/settings?focus=fallbacks&role=${encodeURIComponent(role)}` : ""
   return (
-    <section className={pausedInfo ? "banner banner-info stall" : "banner banner-warn stall"} data-stall={model?.reason} data-phase={phase === "resolved" ? "resolved" : undefined} id="stall" tabIndex={-1} aria-label="Board stalled">
-      <span className="stall-icon" aria-hidden="true">{pausedInfo ? "‖" : "!"}</span>
+    <section
+      className={pausedInfo ? "banner banner-info stall" : "banner banner-warn stall"}
+      data-stall={model?.reason}
+      data-phase={phase === "resolved" ? "resolved" : undefined}
+      id="stall"
+      tabIndex={-1}
+      aria-label="Board stalled"
+    >
       <div className="stall-copy">
-        {phase === "queued" ? <p><strong>Saved offline.</strong> Will send when back online.</p> : phase === "resolved" ? <p><strong>{switched || "Resumed."}</strong> Starting {n} Ready cards…</p> : <p><strong>{model?.lead}</strong> <Cause text={model?.cause ?? ""} card={trigger?.id} /></p>}
-        {done ? null : fallbackNote ? <p className="stall-also stall-fallback"><Cause text={fallbackNote.text} card={trigger?.id} />{fallbackNote.addLink && role ? <> <a className="fb-link" href={fbHref} onClick={(e) => { e.preventDefault(); goHash(fbHref) }}>Add fallbacks</a></> : null}</p> : model?.note ? <p className="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}
-        {done ? null : model?.also ? <p className="stall-also">Also: <Cause text={model.also} /></p> : null}
-        {done || !model?.more ? null : <p className="stall-also">+{model.more} more in Agents</p>}
-        {phase === "error" ? <p className="stall-err">{err} <button type="button" onClick={() => press(model?.primary?.id ?? "resume_role", "Try again")}>Try again</button></p> : null}
+        <span className="stall-icon"
+          aria-hidden="true">
+          {pausedInfo ? "‖" : "!"}
+        </span>
+        <div className="ob-stack ob-gap-2 ob-min0">
+          {phase === "queued" ? <p><strong>Saved offline.</strong> Will send when back online.</p> : phase === "resolved" ? <p><strong>{switched || "Resumed."}</strong> Starting {n} Ready cards…</p> : <p><strong>{model?.lead}</strong> <span className="ob-soft"><Cause text={model?.cause ?? ""} card={trigger?.id} /></span></p>}
+          {done ? null : fallbackNote ? <p className="stall-also"><Cause text={fallbackNote.text} card={trigger?.id} />{fallbackNote.addLink && role ? <> <a className="fb-link" href={fbHref} onClick={(e) => { e.preventDefault(); goHash(fbHref) }}>Add fallbacks</a></> : null}</p> : model?.note ? <p className="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}
+          {done ? null : model?.also ? <p className="stall-also">Also: <Cause text={model.also} /></p> : null}
+          {done || !model?.more ? null : <p className="stall-also ob-muted">+{model.more} more in Agents</p>}
+          {phase === "error" ? <p className="stall-err">{err} <button type="button" onClick={() => press(model?.primary?.id ?? "resume_role", "Try again")}>Try again</button></p> : null}
+        </div>
       </div>
       <div className="stall-acts">
         {planned && phase !== "resolved" ? <PlannedActs plan={planned} pending={phase === "pending"} onPress={press} open={switchOpen} setOpen={setSwitchOpen} request={request} onClose={closeSwitch} onDone={(text, queued) => { setSwitchOpen(false); if (queued) { setSwitched(""); setPhase("queued"); return } setSwitched(text); setPhase("resolved") }} /> : (
           <>
-            {model?.primary ? <button type="button" className="btn btn-accent" aria-label={phase === "pending" ? pending : model.primary.aria ?? model.primary.label} disabled={phase === "pending"} onClick={() => press(model.primary!.id, model.primary!.label)}>{labelOf(model.primary.id, model.primary.label)}</button> : null}
-            {model?.secondary ? <button type="button" className="btn btn-ghost" aria-label={model.secondary.aria ?? model.secondary.label} disabled={phase === "pending"} onClick={() => press(model.secondary!.id, model.secondary!.label)}>{labelOf(model.secondary.id, model.secondary.label)}</button> : null}
+            {model?.primary ? <button type="button" aria-label={phase === "pending" ? pending : model.primary.aria ?? model.primary.label} disabled={phase === "pending"} onClick={() => press(model.primary!.id, model.primary!.label)} className="btn btn-accent ob-btn ob-btn-accent">{labelOf(model.primary.id, model.primary.label)}</button> : null}
+            {model?.secondary ? <button type="button" aria-label={model.secondary.aria ?? model.secondary.label} disabled={phase === "pending"} onClick={() => press(model.secondary!.id, model.secondary!.label)} className="btn btn-ghost ob-btn">{labelOf(model.secondary.id, model.secondary.label)}</button> : null}
           </>
         )}
-        <a className="stall-link" href="#/agents" onClick={(e) => { e.preventDefault(); goHash("#/agents") }}>Agents ›</a>
+        {phase === "idle" ? (
+          <button
+            type="button"
+            aria-label="Dismiss banner"
+            onClick={() => setDismissed(key)}
+            className="stall-x"
+          >
+            ×
+          </button>
+        ) : null}
       </div>
     </section>
   )

@@ -3,7 +3,7 @@ import { Platform, Pressable, Text, TextInput, View } from "react-native"
 import { ComposerFiles } from "../../board/composer-files"
 import { attachmentSetBlocked, type PendingFile } from "../../board/attach-limits"
 import { actionErrorMessage } from "../../board/card-model"
-import { Button, Dialog } from "../ui"
+import { Button, Dialog, Field, SegmentedControl } from "../ui"
 import { useInstances } from "../../instances/context"
 import { useShellMeta } from "./shell-meta"
 import {
@@ -124,65 +124,110 @@ export function NewCardDialog({ open, onClose }: { open: boolean; onClose: () =>
     }
   }
   const field = (id: string, label: string) => web ? (
-    <label key={id} className="field">{label}<textarea id={`composer-${id}`} value={value(id)} onChange={(event) => setValue(id, event.target.value)} disabled={!write} /></label>
+    <Field key={id} label={label}>
+      <textarea id={`composer-${id}`} value={value(id)} onChange={(event) => setValue(id, event.target.value)} disabled={!write} className="ob-field ob-area" />
+    </Field>
   ) : <TextInput key={id} value={value(id)} onChangeText={(next) => setValue(id, next)} accessibilityLabel={label} editable={write} />
   const pickParent = (id: string) => { if (!write) return; setParent(id); setPicking(false); setNote("") }
   const parentOptions = parents.filter((item) => parentWord === "epic" ? item.id.startsWith("E-") : item.id.startsWith("S-"))
   const fields = (
-    <>
-      {web
-        ? <input id="composer-title" aria-label="Title" value={title} placeholder="Title" disabled={!write} onChange={(event) => setTitle(event.target.value)} />
-        : <TextInput nativeID="composer-title" autoFocus value={title} onChangeText={setTitle} accessibilityLabel="Title" editable={write} />}
-      {web
-        ? <select id="composer-kind" aria-label="Kind" value={kind} disabled={!write} onChange={(event) => choose(event.target.value as KindId)}>
+    <div className="ob-stack ob-gap-12">
+      {web ? (
+        <Field label="Title">
+          <input id="composer-title" aria-label="Title" value={title} placeholder="Card title" disabled={!write} onChange={(event) => setTitle(event.target.value)} className="ob-field" />
+        </Field>
+      ) : (
+        <TextInput nativeID="composer-title" autoFocus value={title} onChangeText={setTitle} accessibilityLabel="Title" editable={write} />
+      )}
+      {web ? (
+        <Field label="Kind">
+          <select id="composer-kind" aria-label="Kind" value={kind} disabled={!write} onChange={(event) => choose(event.target.value as KindId)} className="ob-field">
             {KIND_ROWS.map((item) => <option key={item.id} value={item.id}>{item.id}</option>)}
           </select>
-        : <View>{KIND_ROWS.map((item) => <Pressable key={item.id} accessibilityRole="button" disabled={!write} onPress={() => choose(item.id)} style={nativeControl}><Text>{item.id}</Text></Pressable>)}</View>}
-      {kind === "task" && row.taskTypes ? (web
-        ? <div className="segmented" role="group" aria-label="Type">{row.taskTypes.map((id) => <button key={id} type="button" aria-pressed={taskType === id} disabled={!write} onClick={() => setTaskType(id)}>{id}</button>)}</div>
-        : <View>{row.taskTypes.map((id) => <Pressable key={id} accessibilityRole="button" disabled={!write} onPress={() => setTaskType(id)} style={nativeControl}><Text>{id}</Text></Pressable>)}</View>
-      ) : null}
+        </Field>
+      ) : (
+        <View>{KIND_ROWS.map((item) => <Pressable key={item.id} accessibilityRole="button" disabled={!write} onPress={() => choose(item.id)} style={nativeControl}><Text>{item.id}</Text></Pressable>)}</View>
+      )}
+      {kind === "task" && row.taskTypes ? (web ? (
+        <Field label="Type">
+          <SegmentedControl
+            accessibilityLabel="Type"
+            value={taskType}
+            disabled={!write}
+            options={row.taskTypes.map((id) => ({ value: id, label: id }))}
+            onChange={(next) => setTaskType(next as TaskType)}
+          />
+        </Field>
+      ) : (
+        <View>{row.taskTypes.map((id) => <Pressable key={id} accessibilityRole="button" disabled={!write} onPress={() => setTaskType(id)} style={nativeControl}><Text>{id}</Text></Pressable>)}</View>
+      )) : null}
       {row.fields.map((id) => field(id, HEADINGS[id] ?? id))}
-      {row.accept ? (web
-        ? <label className="field">Must be true when done<textarea id="composer-acceptance" aria-label="Must be true when done" value={value("acceptance")} disabled={!write} onChange={(event) => setValue("acceptance", event.target.value)} /></label>
-        : <TextInput value={value("acceptance")} onChangeText={(next) => setValue("acceptance", next)} accessibilityLabel="Must be true when done" multiline editable={write} />
-      ) : null}
-      {parentWord ? (parent
-        ? (web ? <button type="button" aria-label={`Remove parent ${parent}`} disabled={!write} onClick={() => setParent("")}>{parent}</button>
-          : <Pressable accessibilityRole="button" disabled={!write} onPress={() => setParent("")}><Text>{parent}</Text></Pressable>)
-        : (web ? <button type="button" className="composer-add" disabled={!write} onClick={() => setPicking(true)}>{`Add ${parentWord}`}</button>
-          : <Pressable accessibilityRole="button" disabled={!write} onPress={() => setPicking(true)}><Text>{`Add ${parentWord}`}</Text></Pressable>)
-      ) : null}
+      {row.accept ? (web ? (
+        <Field label="Must be true when done">
+          <textarea id="composer-acceptance" aria-label="Must be true when done" value={value("acceptance")} disabled={!write} onChange={(event) => setValue("acceptance", event.target.value)} className="ob-field ob-area" />
+        </Field>
+      ) : (
+        <TextInput value={value("acceptance")} onChangeText={(next) => setValue("acceptance", next)} accessibilityLabel="Must be true when done" multiline editable={write} />
+      )) : null}
+      {parentWord ? (parent ? (
+        web ? (
+          <button
+            type="button"
+            aria-label={`Remove parent ${parent}`}
+            disabled={!write}
+            onClick={() => setParent("")} className="ob-btn ob-btn-chip"
+          >
+            {parent} ×
+          </button>
+        ) : <Pressable accessibilityRole="button" disabled={!write} onPress={() => setParent("")}><Text>{parent}</Text></Pressable>
+      ) : (
+        web ? (
+          <button
+            type="button"
+            disabled={!write}
+            onClick={() => setPicking(true)} className="ob-btn ob-btn-chip"
+          >
+            {`+ Add ${parentWord}`}
+          </button>
+        ) : <Pressable accessibilityRole="button" disabled={!write} onPress={() => setPicking(true)}><Text>{`Add ${parentWord}`}</Text></Pressable>
+      )) : null}
       {picking ? (web ? (
-        <div role="listbox" aria-label={`${parentWord}s`}>
-          {parentOptions.map((item) => (
+        <div
+          role="listbox"
+          aria-label={`${parentWord}s`} className="ob-list ob-list-sm"
+        >
+          {parentOptions.map((item, idx) => (
             <button
-              key={item.id} type="button" role="option" aria-selected={parent === item.id}
+              key={item.id}
+              type="button"
+              role="option"
+              aria-selected={parent === item.id}
               onMouseDown={(event) => { event.preventDefault(); pickParent(item.id) }}
               onClick={() => pickParent(item.id)}
-              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickParent(item.id) } }}
-            >{`${item.id} ${item.title}`}</button>
+              onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); pickParent(item.id) } }} className="ob-parent-option"
+            >
+              {`${item.id} ${item.title}`}
+            </button>
           ))}
         </div>
       ) : (
         <View>{parentOptions.map((item) => <Pressable key={item.id} accessibilityRole="button" onPress={() => pickParent(item.id)}><Text>{`${item.id} ${item.title}`}</Text></Pressable>)}</View>
       )) : null}
-      {note ? (web ? <p>{note}</p> : <Text>{note}</Text>) : null}
+      {note ? (web ? <p className="ob-m0 ob-small ob-muted">{note}</p> : <Text>{note}</Text>) : null}
       {write && web ? <ComposerFiles onChange={setPendingFiles} onBusy={setUploading} /> : null}
-      {!write ? (web ? <p role="status">{READ_ONLY}</p> : <Text>{READ_ONLY}</Text>) : null}
-      {error ? (web ? <p role="alert">{error}</p> : <Text>{error}</Text>) : null}
+      {!write ? (web ? <p role="status" className="ob-m0 ob-soft">{READ_ONLY}</p> : <Text>{READ_ONLY}</Text>) : null}
+      {error ? (web ? <p role="alert" className="ob-m0 ob-danger">{error}</p> : <Text>{error}</Text>) : null}
       {web ? (
-        <>
-          <button type="submit" className="btn btn-accent" disabled={busy || uploading || !write}>Create</button>
-          <button type="button" className="btn" onClick={onClose}>Close</button>
-        </>
+        <div className="ob-row ob-end ob-gap-8 ob-form-foot">
+          <button type="submit" disabled={busy || uploading || !write} className="ob-btn ob-btn-accent ob-btn-lg">Create</button>
+        </div>
       ) : (
         <>
           <Button disabled={busy || uploading || !write} onPress={() => { void submit() }}>Create</Button>
           <Button onPress={onClose}>Close</Button>
         </>
       )}
-    </>
+    </div>
   )
   return (
     <Dialog open={open} onClose={onClose} title="New card" testID="composer" focusSelector="#composer-title">

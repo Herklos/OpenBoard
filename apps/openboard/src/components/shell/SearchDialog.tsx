@@ -26,6 +26,7 @@ function parts(text: string, query: string): { text: string; mark: boolean }[] {
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { theme } = useTheme()
+  const { colors } = theme
   const { client } = useInstances()
   const router = useRouter()
   const [q, setQ] = useState("")
@@ -100,23 +101,35 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     )
   }
   return (
-    <Dialog open={open} onClose={onClose} title="Search" testID="search" className="dialog" focusSelector="#search-q" placement="top">
-      <div data-search className="search-panel">
-        <input id="search-q" className="field" aria-label="Search" placeholder="Search" value={q} onInput={(event) => setQ((event.target as HTMLInputElement).value)} onKeyDown={onKey} />
-        <div role="tablist" className="segmented">{tabs.map((tab) => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === group} onClick={() => setPicked(tab.id)}>{tab.label}</button>)}</div>
-        <div role="listbox" aria-label="Search results">
-          {shown.map((hit, index) => {
+    <Dialog open={open} onClose={onClose} title="Search" testID="search" focusSelector="#search-q" placement="top">
+      <div data-search className="ob-stack ob-gap-12">
+        <input id="search-q" className="ob-field" aria-label="Search" placeholder="Search cards, agents, events, notes…" value={q} onInput={(event) => setQ((event.target as HTMLInputElement).value)} onKeyDown={onKey} />
+        {tabs.length > 0 ? (
+          <div role="tablist" className="ob-seg">
+            {tabs.map((tab) => (
+              <button key={tab.id} type="button" role="tab" aria-selected={tab.id === group} onClick={() => setPicked(tab.id)}>{tab.label}</button>
+            ))}
+          </div>
+        ) : null}
+        <div role="listbox" aria-label="Search results" className="ob-list" style={{ maxHeight: 340 }}>
+          {shown.length === 0 ? (
+            <p className="ob-m0 ob-muted" style={{ padding: "16px 12px", fontSize: 13 }}>No matching results.</p>
+          ) : shown.map((hit, index) => {
             const snip = parts(hit.text, q), on = index === active
             return (
-              <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" aria-selected={on} tabIndex={0} className={on ? "search-hit on" : "search-hit"} onClick={() => go(hit.href)} style={{ display: "grid", gap: 2, width: "100%", textAlign: "left", padding: "8px 10px", border: 0, borderRadius: 8, background: on ? theme.colors.surface3 : "transparent", color: theme.colors.ink }}>
-                <span>{`${hit.id} ${hit.title}`}</span>
-                {hit.meta ? <span className="search-meta" style={{ color: theme.colors.ink2 }}>{` ${hit.meta}`}</span> : null}
-                {snip.length ? <span className="search-snip" style={{ color: theme.colors.ink2 }}> {snip.map((part, i) => part.mark ? <mark key={i} style={{ background: theme.colors.warnSoft, color: theme.colors.ink }}>{part.text}</mark> : <span key={i}>{part.text}</span>)}</span> : null}
+              <button key={`${hit.group}:${hit.id}:${hit.title}`} type="button" role="option" aria-selected={on} tabIndex={0} className="search-hit" onClick={() => go(hit.href)}>
+                <span className="ob-hit-title">{hit.id} {hit.title}</span>
+                {hit.meta ? <span className="ob-small ob-muted">{hit.meta}</span> : null}
+                {snip.length ? (
+                  <span className="ob-small ob-soft">
+                    {snip.map((part, i) => part.mark ? <mark key={i} className="ob-mark">{part.text}</mark> : <span key={i}>{part.text}</span>)}
+                  </span>
+                ) : null}
               </button>
             )
           })}
         </div>
-        <p className="search-count">{`Searching ${loaded} loaded items`}</p>
+        <p className="ob-m0 ob-small ob-muted">{`Searching ${loaded} loaded items`}</p>
       </div>
     </Dialog>
   )
