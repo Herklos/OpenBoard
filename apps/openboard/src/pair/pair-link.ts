@@ -40,3 +40,28 @@ export function resolvePairParams(params: Record<string, string | string[] | und
   const direct = parsePairLink(incomingUrl)
   return direct && pairLinkKey(direct) === pairLinkKey(routed) ? direct : null
 }
+
+function hasRawPairParams(params: Record<string, string | string[] | undefined>): boolean {
+  if ("#" in params) return true
+  return Object.entries(params).some(([, value]) =>
+    Array.isArray(value) ? value.some((v) => v.trim() !== "") : Boolean(value && value.trim() !== ""),
+  )
+}
+
+export type InitialPairState =
+  | { at: "entry" }
+  | { at: "confirm"; link: PairLink }
+  | { at: "error"; error: "not_a_link" }
+
+export function initialPairState(
+  params: Record<string, string | string[] | undefined>,
+  incomingUrl: string | null,
+  native = false,
+): InitialPairState {
+  const parsed = resolvePairParams(params, incomingUrl, native)
+  if (parsed) return { at: "confirm", link: parsed }
+  if (hasRawPairParams(params) || (native && Boolean(incomingUrl))) {
+    return { at: "error", error: "not_a_link" }
+  }
+  return { at: "entry" }
+}

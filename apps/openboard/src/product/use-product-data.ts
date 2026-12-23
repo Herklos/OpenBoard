@@ -237,6 +237,7 @@ export type StatsData = {
   error: string | null
   since: StatsSince
   summary: StatsSummary | null
+  refresh: () => void
 }
 
 export function useStatsData(since: StatsSince): StatsData {
@@ -291,6 +292,7 @@ export function useStatsData(since: StatsSince): StatsData {
     }
   }, [generation, client, booted, since])
 
+  const refresh = useCallback(() => { void loadRef.current?.() }, [])
   const stale = lastGenRef.current !== generation
-  return { loading: stale || loading, error: stale ? null : error, since, summary: stale ? null : summary }
+  return { loading: stale || loading, error: stale ? null : error, since, summary: stale ? null : summary, refresh }
 }

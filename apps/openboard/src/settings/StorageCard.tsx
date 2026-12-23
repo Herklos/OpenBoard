@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from "react"
+import { Text, View } from "react-native"
+import { SettingsSection } from "../components/ui"
 import { useInstances } from "../instances/context"
+import { useTheme } from "../theme"
 import type { StorageSummary } from "./model"
 
 const LFS = 'git lfs track ".board/attachments/**"'
@@ -8,6 +11,8 @@ const hideHint = () => { try { return localStorage.getItem(HINT) === "hidden" } 
 const focusMode = () => queueMicrotask(() => document.getElementById("storage-mode")?.focus())
 
 export function StorageCard({ storage, onRefresh }: { storage: StorageSummary | null; onRefresh: () => void }) {
+  const { theme } = useTheme()
+  const c = theme.colors, g = theme.space
   const { token, active } = useInstances()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -26,7 +31,7 @@ export function StorageCard({ storage, onRefresh }: { storage: StorageSummary | 
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
   }, [open, busy])
-  if (!row) return <div className="card"><h2>Attachments</h2></div>
+  if (!row) return <SettingsSection title="Attachments" />
   const on = row.commit === true
   const save = async () => {
     if (!row.version) return
@@ -57,34 +62,71 @@ export function StorageCard({ storage, onRefresh }: { storage: StorageSummary | 
     setHide(next)
     queueMicrotask(() => document.getElementById(next ? "lfs-show" : "lfs-hide")?.focus())
   }
+  const btnStyle = (ghost: boolean) => ({
+    display: "inline-flex",
+    alignItems: "center",
+    height: 32,
+    padding: "0 12px",
+    borderRadius: theme.radius.control,
+    border: ghost ? "1px solid transparent" : `1px solid ${c.borderStrong}`,
+    background: ghost ? "transparent" : c.surface2,
+    color: c.ink,
+    fontSize: theme.typography.meta.fontSize,
+    fontWeight: 500,
+    cursor: "pointer",
+  })
   return (
-    <div className="card">
-      <h2>Attachments</h2>
-      <div className="field"><span className="label" id="storage-label">Storage</span>
-        <div className="store-row" role="group" aria-labelledby="storage-label">
-          <span className="store-val">{on ? "Committed with the repo" : "Local only"}</span>
-          {row.write ? <button type="button" id="storage-mode" className={on ? "btn btn-ghost" : "btn btn-secondary"} aria-haspopup="dialog" onClick={() => setOpen(true)}>{on ? "Stop committing…" : "Commit to git…"}</button> : null}
-        </div>
-      </div>
-      <div className="field"><span className="label">Usage</span><span className="store-val">{row.usageText}</span></div>
-      {on ? <div className="field"><span className="label" id="lfs-label">Git LFS</span>
-        {row.lfs ? <span className="store-val">Set up</span> : hide
-          ? <button type="button" id="lfs-show" className="btn btn-ghost" onClick={() => tip(false)}>Show how</button>
-          : <div className="callout callout-info" role="group" aria-labelledby="lfs-title">
-            <p className="store-ct"><span id="lfs-title">Use Git LFS for these files</span>
-              <button type="button" id="lfs-hide" className="btn btn-ghost" onClick={() => tip(true)}>Hide</button></p>
-            <div className="store-cmd"><code>{LFS}</code></div>
-          </div>}
-      </div> : null}
-      <p className="clip" aria-live="polite">{live}</p>
-      {open ? <dialog open className="dialog" aria-labelledby="store-title" aria-describedby="store-body" onClick={(e) => { if (!busy && e.target === e.currentTarget) setOpen(false) }}>
-        <h2 id="store-title">{on ? "Stop committing attachments?" : "Commit attachments to git?"}</h2>
-        <div id="store-body"><p>{on ? "New files stay local." : "Files join git history."}</p></div>
-        <div className="dialog-actions">
-          <button ref={cancelRef} type="button" className="btn btn-secondary" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
-          <button type="button" className="btn btn-accent" disabled={busy} onClick={() => { void save() }}>{on ? "Stop committing" : "Commit attachments"}</button>
-        </div>
-      </dialog> : null}
-    </div>
+    <SettingsSection title="Attachments">
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: g[2], flexWrap: "wrap" }}>
+        <View style={{ gap: 2 }}>
+          <Text nativeID="storage-label" style={{ color: c.ink2, fontSize: theme.typography.meta.fontSize, fontWeight: "600" }}>Storage</Text>
+          <Text style={{ color: c.ink, fontSize: theme.typography.body.fontSize }}>{on ? "Committed with the repo" : "Local only"}</Text>
+        </View>
+        {row.write ? (
+          <button type="button" id="storage-mode" aria-haspopup="dialog" style={btnStyle(on)} onClick={() => setOpen(true)}>
+            {on ? "Stop committing…" : "Commit to git…"}
+          </button>
+        ) : null}
+      </View>
+
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: g[2], paddingTop: g[2], borderTopWidth: 1, borderTopColor: c.border }}>
+        <Text style={{ color: c.ink2, fontSize: theme.typography.meta.fontSize, fontWeight: "600" }}>Usage</Text>
+        <Text style={{ color: c.ink, fontSize: theme.typography.body.fontSize, fontFamily: theme.fonts.mono }}>{row.usageText}</Text>
+      </View>
+
+      {on ? (
+        <View style={{ gap: g[2], paddingTop: g[2], borderTopWidth: 1, borderTopColor: c.border }}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: g[2] }}>
+            <Text nativeID="lfs-label" style={{ color: c.ink2, fontSize: theme.typography.meta.fontSize, fontWeight: "600" }}>Git LFS</Text>
+            {row.lfs ? (
+              <Text style={{ color: c.ok, fontSize: theme.typography.body.fontSize }}>Set up</Text>
+            ) : hide ? (
+              <button type="button" id="lfs-show" style={btnStyle(true)} onClick={() => tip(false)}>Show how</button>
+            ) : (
+              <button type="button" id="lfs-hide" style={btnStyle(true)} onClick={() => tip(true)}>Hide</button>
+            )}
+          </View>
+          {!row.lfs && !hide ? (
+            <div role="group" aria-labelledby="lfs-title" style={{ padding: g[3], borderRadius: theme.radius.control, background: c.surface2, border: `1px solid ${c.border}`, display: "grid", gap: g[1] }}>
+              <span id="lfs-title" style={{ color: c.ink, fontSize: theme.typography.meta.fontSize, fontWeight: 600 }}>Use Git LFS for these files</span>
+              <code style={{ color: c.ink2, fontSize: 12, fontFamily: theme.fonts.mono }}>{LFS}</code>
+            </div>
+          ) : null}
+        </View>
+      ) : null}
+
+      {live ? <p aria-live="polite" style={{ margin: 0, color: c.ink2, fontSize: theme.typography.meta.fontSize }}>{live}</p> : null}
+
+      {open ? (
+        <dialog open className="dialog" aria-labelledby="store-title" aria-describedby="store-body" onClick={(e) => { if (!busy && e.target === e.currentTarget) setOpen(false) }}>
+          <h2 id="store-title">{on ? "Stop committing attachments?" : "Commit attachments to git?"}</h2>
+          <div id="store-body"><p>{on ? "New files stay local." : "Files join git history."}</p></div>
+          <div className="dialog-actions">
+            <button ref={cancelRef} type="button" className="btn btn-secondary" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+            <button type="button" className="btn btn-accent" disabled={busy} onClick={() => { void save() }}>{on ? "Stop committing" : "Commit attachments"}</button>
+          </div>
+        </dialog>
+      ) : null}
+    </SettingsSection>
   )
 }
