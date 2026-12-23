@@ -103,8 +103,8 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     const sheet = await page.read(`(() => {
       const dialog = document.querySelector(".dialog")
       const text = dialog?.innerText ?? ""
-      const groups = [...document.querySelectorAll(".shortcuts h3")].map((node) => (node.textContent || "").trim())
-      const lists = document.querySelectorAll(".shortcuts dl").length
+      const groups = [...document.querySelectorAll(".ob-help h3")].map((node) => (node.textContent || "").trim())
+      const lists = document.querySelectorAll(".ob-help dl").length
       const width = dialog ? Math.round(dialog.getBoundingClientRect().width) : 0
       const close = document.querySelector(".dialog [aria-label='Close']")
       const shell = document.querySelector(".shell")?.getBoundingClientRect()
@@ -113,7 +113,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
       return { text, groups, lists, width, close: Boolean(close), above }
     })()`) as { text: string; groups: string[]; lists: number; width: number; close: boolean; above: boolean }
     assert.equal(sheet.lists, 3)
-    assert.deepEqual(sheet.groups, ["Anywhere", "Lists", "Dialogs and drawers"])
+    assert.deepEqual(sheet.groups, ["ANYWHERE", "LISTS", "DIALOGS AND DRAWERS"])
     assert.match(sheet.text, /Keyboard shortcuts/)
     assert.match(sheet.text, /New card/)
     assert.match(sheet.text, /⌘\s*K\s*or\s*\//)

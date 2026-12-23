@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { mergeSafeAreaPadding } from "../native/safe-area"
 import { computeHitSlop, ensureTouchTargetSize } from "../native/touch-target"
 import { useTheme, useViewport } from "../theme"
-import { webAttrs } from "../web-attrs"
+import { domClass, webAttrs } from "../web-attrs"
 import { PresenceAvatar } from "./PresenceAvatar"
 import { byNeed, presenceTone } from "./presence"
 import { useAgentsRail } from "./rail-pref"
@@ -30,6 +30,7 @@ export function AgentsToggle({ open, onPress, dot, compact = false }: {
       onPress={onPress}
       hitSlop={slop}
       testID="agents-rail-toggle"
+      ref={domClass("agents-pill")}
       role="button"
       aria-label="Agents"
       aria-expanded={open}
@@ -61,6 +62,8 @@ export function AgentsToggle({ open, onPress, dot, compact = false }: {
     </Pressable>
   )
 }
+
+
 
 export function GlobalAgentsRail({
   seed,
@@ -157,6 +160,7 @@ export function GlobalAgentsRail({
         </Pressable>
         {!mini ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            {Platform.OS === "web" ? <a href="/activity" ref={domClass("rail-activity")} onClick={() => { if (drawer) rail.closeDrawer() }}>Activity {"›"}</a> : null}
             <Text style={{ color: c.ink3, fontSize: 12, fontWeight: "600" }}>{team.length}</Text>
             {drawer ? (
               <Pressable onPress={rail.closeDrawer} role="button" aria-label="Close Agents" testID="agents-rail-close" style={{ minWidth: closeSide, minHeight: closeSide, alignItems: "center", justifyContent: "center", borderRadius: 6 }}>

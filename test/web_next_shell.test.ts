@@ -74,7 +74,7 @@ const PROBE = `(() => {
       current: el.getAttribute("aria-current") === "page",
     }
   })
-  const tabs = [...document.querySelectorAll(".tabs-inline .tab")].map((el) => (el.textContent || "").trim())
+  const tabs = [...document.querySelectorAll(".tabs-inline .tab")].map((el) => { const copy = el.cloneNode(true); copy.querySelectorAll(".ob-tab-icon").forEach((n) => n.remove()); return (copy.textContent || "").trim() })
   const unnamed = [...document.querySelectorAll("button, a")].filter((el) => {
     const text = (el.textContent || "").replace(/\\s+/g, " ").trim()
     const iconic = Boolean(el.querySelector("svg")) && text.length === 0
@@ -123,10 +123,11 @@ test("the expo shell holds at 1440, 820 and 390", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 40))
       const probe = await browser.read(`(() => {
         const tabs = [...document.querySelectorAll("[role='tab']")].map((el) => { const copy = el.cloneNode(true); copy.querySelectorAll(".vh, .ob-tab-icon").forEach((n) => n.remove()); return { text: (copy.textContent || "").replace(/\\s+/g, " ").trim(), top: el.getBoundingClientRect().top } })
-        const bottom = tabs.some((tab) => tab.top > window.innerHeight - 140)
+        const bottom = tabs.some((tab) => tab.top > window.innerHeight - 140);
+        const more = [...document.querySelectorAll("[data-bottom] button[aria-label='More']")].filter((el) => el.getBoundingClientRect().right <= window.innerWidth).map((el) => "More")
         const nav = tabs.filter((tab) => bottom ? tab.top > window.innerHeight - 140 : tab.top < 72).map((tab) => tab.text)
         return {
-          tabs: nav,
+          tabs: bottom ? [...nav, ...more] : nav,
           bottom,
           overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
           product: Boolean([...document.querySelectorAll("a, button, [role='link'], [role='button']")].find((el) => (el.getAttribute("aria-label") || el.textContent || "").trim() === "Product")),
@@ -136,7 +137,7 @@ test("the expo shell holds at 1440, 820 and 390", async (t) => {
       assert.equal(probe.overflow, false, String(width))
       assert.equal(probe.brand, true, String(width))
       assert.equal(probe.bottom, width < 600, String(width))
-      assert.deepEqual(probe.tabs, ["Needs me", "Board"])
+      assert.deepEqual(probe.tabs, width < 600 ? ["Product", "Board", "Needs me", "Ask", "More"] : ["Product", "Board", "Needs me"])
       if (width >= 600) assert.equal(probe.product, true)
     }
     await browser.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })

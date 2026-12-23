@@ -263,7 +263,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
           } else {
             const desktopNav = JSON.parse(String(await chrome.read(`JSON.stringify((() => {
               const tabs = [...document.querySelectorAll('[role=tab]')].map((e) => (e.getAttribute('aria-label') || e.querySelector('.needs-label')?.textContent || e.textContent || '').trim());
-              const product = [...document.querySelectorAll('[role=link], a')].some((e) => (e.getAttribute('aria-label') || e.textContent || '').trim() === 'Product');
+              const product = tabs.includes('Product');
               const agents = Boolean(document.querySelector('[data-testid="agents-rail-toggle"]')); return { agents, board: tabs.includes('Board'), product, stage: tabs.some((t) => /^(Needs me|Draft|Ready|Running|Review|Done) \\(\\d+\\)$/.test(t)) };
             })())`))) as { agents: boolean; board: boolean; product: boolean; stage: boolean }
             assert.equal(desktopNav.agents && desktopNav.board && desktopNav.product, true, `Expo ${vp.name} ${scheme.name} ${route.name} top navigation present`)

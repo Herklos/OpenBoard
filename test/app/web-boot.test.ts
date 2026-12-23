@@ -456,7 +456,8 @@ test("a fresh hash token recovers an already-open expired tab", { skip: process.
     assert.equal(await waitFor(async () => {
       const text = String(await read("document.body?.innerText || ''"))
       const hash = String(await read("location.hash"))
-      return text.includes("Connected") && !hash.includes("t=")
+      const label = String(await read("document.querySelector('[data-testid=instance-switcher]')?.getAttribute('aria-label') || ''"))
+      return (text.includes("Connected") || label.includes("Connected")) && !hash.includes("t=")
     }, { timeout: 30_000, interval: 50 }), true)
   } finally {
     ws.close()

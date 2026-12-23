@@ -11,12 +11,12 @@ import { InstanceBanner } from "../../instances/InstanceBanner"
 import { InstanceSwitcher } from "../../instances/InstanceSwitcher"
 import { useInstances } from "../../instances/context"
 import { canDecide } from "../../instances/store"
-import { AgentsToggle, GlobalAgentsRail } from "../../team/AgentsRail"
+import { AgentsToggle as AgentsPill, GlobalAgentsRail } from "../../team/AgentsRail"
 import { readRailOpen, setAgentsRail, toggleAgentsRailForWidth, useAgentsRail } from "../../team/rail-pref"
 import { useRailAgents } from "../../team/use-rail-agents"
 import { useViewport } from "../../theme"
 import { HelpDialog, NavButton, RestartStrip } from "./shell-chrome"
-import { getNavItems, resolveActiveTab, resolvePageTitle, type NavItem } from "./nav"
+import { resolveActiveTab, type NavItem } from "./nav"
 import { routeModules } from "./route-modules"
 import { hidesContent } from "./content-gate"
 
@@ -132,76 +132,76 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (node) node.setAttribute("title", write ? "New" : "Read-only")
   }, [write])
   const tab = resolveActiveTab(pathname)
-  const pageTitle = resolvePageTitle(pathname)
-  const items = getNavItems(viewport.navMode, "web")
   const phone = viewport.navMode === "tabs"
-  const compact = !phone && viewport.width < 1120
   const go = (href: NavItem["href"]) => router.replace(href)
-  const tools = (
-    <div className="ob-tools" data-phone={phone ? "true" : undefined}>
-      <NavButton label="Search" data-slot="search" compact={compact || phone} hint={!compact && !phone ? "⌘K" : undefined} onPress={() => setPanel("search")} />
-      <NavButton label="New" data-slot="new" testID="new" title={write ? "New" : "Read-only"} disabled={!write} compact={compact || phone} onPress={() => { if (write) setPanel("new") }} />
-      <NavButton label="Ask" aria-label="Ask the orchestrator" data-slot="orchestrator" className="ask-bar" secondary compact={compact || phone} hint={!compact && !phone ? "⌘J" : undefined} onPress={() => setPanel("orchestrator")} />
-    </div>
+  const hints = viewport.width >= 1280
+  const iconTools = !phone && viewport.width < 1024
+  const toolBtn = (iconOnly: boolean, ask: boolean) => ask ? (
+    <NavButton label="Ask" aria-label="Ask the orchestrator" icon={iconOnly ? "✦" : undefined} iconOnly={iconOnly} data-slot="orchestrator" className="ask-bar" hint={hints && !iconOnly ? "⌘J" : undefined} onPress={() => setPanel("orchestrator")} />
+  ) : (
+    <NavButton label="Search" icon={iconOnly ? "⚲" : undefined} iconOnly={iconOnly} data-slot="search" hint={hints && !iconOnly ? "⌘K" : undefined} onPress={() => setPanel("search")} />
   )
+  const newBtn = (
+    <NavButton label={phone ? "+" : "+ New"} aria-label="New" data-slot="new" testID="new" title={write ? "New" : "Read-only"} disabled={!write} onPress={() => { if (write) setPanel("new") }} />
+  )
+  const agentsPill = <AgentsPill open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={phone} />
   const needsSummary = `: ${stuckNow} stuck now, ${approvals} approvals, ${rejected} rejected ${rejected === 1 ? "file" : "files"}${unacked > 0 ? `, ${unacked} settled without you` : ""}${suggestions > 0 ? `: ${cards} cards, ${suggestions} suggestions` : ""}`
-  const tabRow = (phoneBar: boolean) => (
-    <div role="tablist" className="ob-tabs" data-phone={phoneBar ? "true" : undefined} data-compact={compact ? "true" : undefined}>
-      {items.map((item) => {
-        const selected = item.key === tab
-        const icon = item.key === "needs" ? "◉" : "▦"
-        if (item.key === "needs") {
-          return (
-            <button key={item.key} type="button" role="tab" className="tab ob-tab" data-needs aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => go(item.href)}>
-              {phoneBar ? <span aria-hidden="true" className="ob-tab-icon">{icon}</span> : null}
-              <span className="needs-label">{item.label}</span>
-              <span className="vh">{needsSummary}</span>
-              {badgeCount > 0 ? (
-                <span
-                  className="needs-badge"
-                  data-tone={stuckNow > 0 ? "warn" : undefined}
-                  aria-hidden="true"
-                >
-                  {badgeCount}
-                </span>
-              ) : null}
-            </button>
-          )
-        }
+  const productOn = tab === null && pathname.includes("/product")
+  const tabRow = (phoneBar: boolean) => {
+    const order: { key: string; label: string; href: string; }[] = [{ key: "product", label: "Product", href: "/product/signals" as const }, { key: "board", label: "Board", href: "/board" as const }, { key: "needs", label: "Needs me", href: "/needs" as const }]
+    return (
+    <div role="tablist" className="ob-tabs" data-phone={phoneBar ? "true" : undefined}>
+      {order.map((item) => {
+        const selected = item.key === "product" ? productOn : item.key === tab
+        const needs = item.key === "needs"
         return (
-          <button key={item.key} type="button" role="tab" className="tab ob-tab" aria-label={item.label} aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => go(item.href)}>
-            {phoneBar ? <span aria-hidden="true" className="ob-tab-icon">{icon}</span> : null}
+          <button key={item.key} type="button" role="tab" className="tab ob-tab" data-phone={phoneBar ? "true" : undefined} data-needs={needs ? true : undefined} aria-selected={selected} aria-current={selected ? "page" : undefined} onClick={() => go(item.href as NavItem["href"])}>
+            {phoneBar ? <span aria-hidden="true" className="ob-tab-icon" data-tab={item.key} /> : null}
             <span className="needs-label">{item.label}</span>
+            {needs ? <span className="vh">{needsSummary}</span> : null}
+            {needs && badgeCount > 0 ? (
+              <>{" "}<span className="needs-badge" data-tone={stuckNow > 0 ? "warn" : undefined} aria-hidden="true">{badgeCount}</span></>
+            ) : null}
           </button>
         )
       })}
+      {phoneBar ? (
+        <button type="button" role="tab" className="tab ob-tab" data-phone="true" aria-label="Ask the orchestrator" aria-selected={panel === "orchestrator"} onClick={() => setPanel("orchestrator")}>
+          <span aria-hidden="true" className="ob-tab-icon">{"✦"}</span>
+          <span>Ask</span>
+        </button>
+      ) : null}
     </div>
-  )
-  const homeOn = tab === null && pathname.includes("/home")
-  const productOn = tab === null && pathname.includes("/product")
+    )
+  }
   return (
     <div {...(hydrated ? { "data-testid": "app-shell" } : {})} className="shell">
       <title>OpenBoard</title>
-      <header className="shell bar" data-phone={phone ? "true" : undefined} data-compact={compact ? "true" : undefined} style={insets.top ? { paddingTop: insets.top, height: 56 + insets.top, minHeight: 56 + insets.top } : undefined} {...(rail.mode === "drawer" ? { inert: true } : {})}>
-        <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={compact || phone} />
-        <button
-          type="button"
-          aria-label={phone ? "OpenBoard, " + pageTitle : "OpenBoard"}
-          onClick={() => go("/board")} className="ob-brand"
-        >
-          {phone ? pageTitle : "OpenBoard"}
+      <header className="shell bar" data-phone={phone ? "true" : undefined} style={insets.top ? { paddingTop: insets.top, height: 56 + insets.top, minHeight: 56 + insets.top } : undefined} {...(rail.mode === "drawer" ? { inert: true } : {})}>
+        <button type="button" aria-label="OpenBoard" onClick={() => router.push("/home")} className="ob-brand">
+          <span aria-hidden="true" className="ob-brand-mark" />
+          {phone ? null : <span>OpenBoard</span>}
         </button>
-        {phone ? <div className="ob-bar-end" data-phone={phone ? "true" : undefined}>{tools}<span aria-hidden="true" className="ob-divider" /><InstanceSwitcher compact iconOnly /></div> : (
+        <InstanceSwitcher phone={phone} />
+        {phone ? (
+          <div className="ob-bar-end">
+            {toolBtn(true, false)}
+            {agentsPill}
+            {newBtn}
+          </div>
+        ) : (
           <>
-            <InstanceSwitcher compact={compact} />
+            <span aria-hidden="true" className="ob-divider" />
             {tabRow(false)}
-            <div className="ob-bar-end" data-phone={phone ? "true" : undefined}>
-              {tools}
+            <div className="ob-bar-end">
+              <div className="ob-tools">
+                {toolBtn(iconTools, false)}
+                {toolBtn(iconTools, true)}
+                {newBtn}
+              </div>
               <span aria-hidden="true" className="ob-divider" />
-              <NavButton label="Home" role="link" compact={compact} active={homeOn} onPress={() => router.push("/home")} />
-              <NavButton label="Product" role="link" compact={compact} active={productOn} onPress={() => router.push("/product/signals")} />
-              <NavButton label="Activity" role="link" testID="util-activity" aria-current={tab === "activity" ? "page" : undefined} compact={compact} active={tab === "activity"} onPress={() => go("/activity")} />
-              <NavButton label="Settings" role="link" testID="util-settings" aria-current={tab === "settings" ? "page" : undefined} compact={compact} active={tab === "settings"} onPress={() => go("/settings")} />
+              {agentsPill}
+              <NavButton label="Settings" icon="⚙" iconOnly aria-label="Settings" role="link" testID="util-settings" aria-current={tab === "settings" ? "page" : undefined} active={tab === "settings"} onPress={() => go("/settings")} />
             </div>
           </>
         )}
@@ -242,8 +242,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span aria-hidden="true" className="ob-tab-icon">⋯</span>
             <span>More</span>
           </button>
-          {more ? <div ref={moreMenuRef} role="menu" onKeyDown={onMoreKey} onBlur={(e) => { if (!moreMenuRef.current?.contains(e.relatedTarget as Node) && e.relatedTarget !== moreRef.current) setMore(false) }} className="ob-more-menu" style={insets.bottom ? { bottom: 66 + insets.bottom } : undefined}>{([["Home", "/home"], ["Product", "/product/signals"], ["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => {
-            const checked = href === "/product/signals" ? pathname.startsWith("/product") : pathname === href
+          {more ? <div ref={moreMenuRef} role="menu" onKeyDown={onMoreKey} onBlur={(e) => { if (!moreMenuRef.current?.contains(e.relatedTarget as Node) && e.relatedTarget !== moreRef.current) setMore(false) }} className="ob-more-menu" style={insets.bottom ? { bottom: 66 + insets.bottom } : undefined}>{([["Activity", "/activity"], ["Stats", "/stats"], ["Settings", "/settings"]] as const).map(([label, href]) => {
+            const checked = pathname === href
             return (
               <button key={label} type="button" role="menuitemradio" tabIndex={-1} aria-checked={checked} onClick={() => { setMore(false); router.push(href) }} className="ob-more-item">{label}</button>
             )

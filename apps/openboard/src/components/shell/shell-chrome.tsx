@@ -23,34 +23,28 @@ export function NavButton(props: {
   title?: string
   disabled?: boolean
   active?: boolean
-  secondary?: boolean
   hint?: string
+  icon?: string
+  iconOnly?: boolean
   className?: string
-  color?: string
   role?: "button" | "link"
-  compact?: boolean
 }) {
   const btn = (
     <button
       type="button"
       role={props.role}
-      aria-label={props.hint ? (props.label + " " + props.hint) : props["aria-label"]}
+      aria-label={props.iconOnly ? (props["aria-label"] ?? props.label) : props.hint ? props.label + " " + props.hint : props["aria-label"]}
       aria-current={props["aria-current"]}
       data-testid={props.testID}
       title={props.title}
       disabled={props.disabled}
-      className={["ob-nav", props.secondary ? "ob-btn-secondary" : "", props.className ?? ""].filter(Boolean).join(" ")}
-      data-compact={props.compact ? "true" : undefined}
+      className={["ob-nav", props.iconOnly ? "ob-nav-icononly" : "", props.className ?? ""].filter(Boolean).join(" ")}
       data-active={props.active ? "true" : undefined}
       onClick={props.onPress}
-      style={props.color ? { color: props.color } : undefined}
     >
-      <span>{props.label}</span>
-      {props.hint ? (
-        <kbd aria-hidden="true" className="ob-kbd">
-          {props.hint}
-        </kbd>
-      ) : null}
+      {props.icon ? <span aria-hidden="true" className="ob-nav-icon">{props.icon}</span> : null}
+      {props.iconOnly ? null : <span>{props.label}</span>}
+      {props.hint ? <kbd aria-hidden="true" className="ob-kbd">{props.hint}</kbd> : null}
     </button>
   )
   return props["data-slot"] ? <span data-slot={props["data-slot"]} className="ob-slot">{btn}</span> : btn

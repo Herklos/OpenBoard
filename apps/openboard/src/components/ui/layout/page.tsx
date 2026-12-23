@@ -1,3 +1,4 @@
+import { domClass } from "../../../web-attrs"
 import type { ReactNode } from "react"
 import { ScrollView, Text, View } from "react-native"
 import { useTheme, useViewport } from "../../../theme"
@@ -19,7 +20,7 @@ export function Page({ title, subtitle, actions, width = "wide", scrollable = tr
   const { isPhone } = useViewport()
   const m = pageMetrics(theme, { width, isPhone })
   const header = title || actions ? (
-    <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: theme.space[3], paddingHorizontal: m.padX, paddingBottom: theme.space[4] }}>
+    <View style={{ flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: theme.space[3], paddingHorizontal: m.padX, paddingBottom: theme.space[4] }} ref={domClass("ob-page-pad")}>
       <View style={{ flex: 1, minWidth: 0, gap: theme.space[1] }}>
         {title ? <Text accessibilityRole="header" aria-level={1} style={pageTitleStyle(theme)}>{title}</Text> : null}
         {subtitle ? <Text style={textStyle(theme, "body", theme.colors.ink2)}>{subtitle}</Text> : null}
@@ -30,7 +31,7 @@ export function Page({ title, subtitle, actions, width = "wide", scrollable = tr
   const body = (
     <View testID={testID} style={{ width: "100%", maxWidth: m.maxWidth, alignSelf: "center", flexGrow: 1, paddingTop: m.padTop, paddingBottom: m.padBottom }}>
       {header}
-      <View style={{ flexGrow: 1, paddingHorizontal: m.bodyPadX }}>{children}</View>
+      <View ref={m.bodyPadX ? domClass("ob-page-pad") : undefined} style={{ flexGrow: 1, paddingHorizontal: m.bodyPadX }}>{children}</View>
     </View>
   )
   return scrollable ? (
