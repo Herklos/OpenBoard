@@ -1,14 +1,13 @@
 import { useEffect, useRef, useState } from "react"
 import { Pressable, ScrollView, Text, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Card, Pill } from "../components/ui"
 import { statusBadge } from "../instances/store"
 import { useInstances } from "../instances/context"
 import { triggerHaptic } from "../native/haptics"
 import { MIN_TOUCH_TARGET } from "../native/touch-target"
 import { useInstanceNotificationTier, type NotificationTier } from "../notifications"
-import { useTheme, useViewport, type SchemePreference } from "../theme"
+import { useTheme, type SchemePreference } from "../theme"
 import { parseSettingsFocus } from "./model"
 import { useSettingsData } from "./use-settings-data"
 
@@ -22,9 +21,6 @@ const NOTIF_TIERS: { tier: NotificationTier; label: string }[] = [
 export function SettingsView() {
   const { theme, preference, setPreference } = useTheme()
   const { active } = useInstances()
-  const insets = useSafeAreaInsets()
-  const viewport = useViewport()
-  const bottomPad = theme.space[4] + (viewport.navMode === "tabs" ? 0 : insets.bottom)
   const notif = useInstanceNotificationTier(active.id)
   const router = useRouter()
   const rawFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
@@ -60,7 +56,7 @@ export function SettingsView() {
   )
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
-      <ScrollView ref={scrollRef} contentContainerStyle={{ paddingTop: theme.space[4], paddingBottom: bottomPad, paddingLeft: theme.space[4] + insets.left, paddingRight: theme.space[4] + insets.right, gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
+      <ScrollView ref={scrollRef} contentContainerStyle={{ paddingTop: theme.space[4], paddingBottom: theme.space[4], paddingLeft: theme.space[4], paddingRight: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
         <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Settings</Text>
         {data.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
 
