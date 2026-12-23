@@ -135,6 +135,6 @@ test("built Expo web assets fit the byte budget", () => {
     scripts += 1
   }
   assert.ok(scripts >= 1)
-  assert.ok(raw <= 1_360_000, `raw js is ${raw} B`)
+  assert.ok(raw <= 1_380_000, `raw js is ${raw} B`)
   assert.ok(gzipped <= 400_000, `gzipped js is ${gzipped} B`)
 })

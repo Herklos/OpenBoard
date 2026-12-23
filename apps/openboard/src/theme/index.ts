@@ -7,6 +7,7 @@ export type {
   ColorPalette,
   ShadowTokens,
   TypographyScale,
+  PageTitleToken,
   SpaceScale,
   RadiusScale,
   LayoutTokens,

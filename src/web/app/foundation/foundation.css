@@ -1,0 +1,52 @@
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+html { overflow-y: scroll; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 400 var(--t-body) var(--font-sans);
+}
+[dir] { font-family: var(--font-sans); }
+a { color: inherit; text-decoration: none; }
+:where(button) {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"], [type="button"], [type="submit"]), select, textarea) {
+  font: inherit;
+  color: inherit;
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-control);
+  min-height: var(--control-h);
+  padding: 0 12px;
+}
+:where(textarea) { min-height: 88px; padding: 8px 12px; resize: vertical; }
+:where(input[type="file"]) { font: inherit; color: inherit; }
+::file-selector-button {
+  background: var(--surface-2);
+  color: var(--ink);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-control);
+  padding: 4px 12px;
+  margin-right: 12px;
+  font: inherit;
+  cursor: pointer;
+}
+::placeholder { color: var(--ink-3); }
+:disabled { opacity: 0.6; cursor: not-allowed; }
+:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 58%, transparent);
+  outline-offset: -2px;
+}
+@keyframes ob-shimmer {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

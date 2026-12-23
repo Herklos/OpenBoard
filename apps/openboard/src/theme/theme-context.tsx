@@ -120,30 +120,6 @@ export function ThemeProvider({
     document.body.style.backgroundColor = theme.colors.bg
     document.body.style.color = theme.colors.ink
   }, [scheme, theme])
-  useEffect(() => {
-    if (Platform.OS !== "web" || typeof document === "undefined") return
-    const sel = "button, [href], input, select, textarea, [tabindex]:not([tabindex='-1']), [role='button']"
-    const accent = theme.colors.accent
-    const paint = (node: EventTarget | null, on: boolean) => {
-      if (!(node instanceof HTMLElement) || !node.matches(sel)) return
-      if (on) {
-        node.style.outline = `2px solid ${accent}`
-        node.style.outlineOffset = "2px"
-      } else {
-        node.style.outline = ""
-        node.style.outlineOffset = ""
-      }
-    }
-    const onIn = (event: FocusEvent) => paint(event.target, true)
-    const onOut = (event: FocusEvent) => paint(event.target, false)
-    document.addEventListener("focusin", onIn)
-    document.addEventListener("focusout", onOut)
-    paint(document.activeElement, true)
-    return () => {
-      document.removeEventListener("focusin", onIn)
-      document.removeEventListener("focusout", onOut)
-    }
-  }, [theme.colors.accent])
   const value = useMemo<ThemeContextValue>(
     () => ({ theme, scheme, preference: active, setPreference }),
     [theme, scheme, active, setPreference],
