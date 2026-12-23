@@ -46,13 +46,13 @@ export function RoadmapView({ release, released, onChange }: {
       </ScrollView>
       {loading && !data ? <SkeletonList rows={3} /> : null}
       {error ? <ErrorState title="Could not load roadmap" message={error} onRetry={refresh} /> : null}
-      {!error && !loading && data && filtered.shown.length === 0 ? (
+      {!loading && data && filtered.shown.length === 0 ? (
         <EmptyState
           title="No releases to show"
           body={released ? "There are no releases on this board yet." : "All releases are already shipped, or none have been created yet."}
         />
       ) : null}
-      {!error ? (
+      {data ? (
         <ScrollView contentContainerStyle={{ gap: theme.space[3], paddingBottom: theme.space[6] }}>
           {filtered.shown.map((row) => {
             const stages = roadmapStageCounts(row)

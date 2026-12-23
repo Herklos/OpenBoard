@@ -52,7 +52,7 @@ test("markdown parser handles headings, lists, code fences, inline formatting, a
 test("board screen uses full-bleed Page and segmented Board/Roadmap tabs", () => {
   const src = read("../../apps/openboard/src/app/board.tsx")
   assert.match(src, /<Page\b[^>]*width="full"/)
-  assert.match(src, /scrollable=\{false\}/)
+  assert.match(src, /<Page width="full">/)
   assert.match(src, /segmentedStyle/)
   assert.match(src, /accessibilityRole="tab"/)
 })
