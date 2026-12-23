@@ -3,6 +3,7 @@ import { Platform, Pressable, Text, TextInput, View } from "react-native"
 import type { InboxItem, NeedItem } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import { skipShellNeed } from "../components/shell/shell-meta"
+import { triggerHaptic } from "../native/haptics"
 import { useTheme } from "../theme"
 import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needMeta, needTitle, resolveNeedActions, sectionLabel, type ActionBody } from "./model"
 
@@ -52,6 +53,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, picked, busy, on
     if (!payload) return false
     setLocalError("")
     const ok = await onAction(key, payload, channel)
+    void triggerHaptic(ok ? "success" : "error")
     if (!ok) return false
     setNote(""); setNoteFor(""); setConfirmFor(""); setAnswer("")
     return true

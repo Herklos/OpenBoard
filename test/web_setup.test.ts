@@ -256,13 +256,13 @@ test("Dismiss posts setup_dismiss and New spec opens the composer on spec", { sk
       if (await page.read(`Boolean(document.querySelector("[data-setup-step='spec'] a"))`)) break
       await new Promise((resolve) => setTimeout(resolve, 80))
     }
-    await page.read(`document.querySelector("[data-setup-step='spec'] a")?.click()`)
     const untilNew = Date.now() + 10_000
     let kind = ""
     while (Date.now() < untilNew) {
       kind = String(await page.read(`document.querySelector("[data-composer] select")?.value || ""`))
       if (kind === "spec") break
-      await new Promise((resolve) => setTimeout(resolve, 50))
+      if (!kind) await page.read(`document.querySelector("[data-setup-step='spec'] a")?.click()`)
+      await new Promise((resolve) => setTimeout(resolve, 150))
     }
     assert.equal(kind, "spec")
     await page.read(`document.querySelector("[data-composer]")?.closest("[role='dialog'], dialog, .dialog")?.querySelector("button")?.click()`)

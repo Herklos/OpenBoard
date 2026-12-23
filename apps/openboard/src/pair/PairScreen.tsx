@@ -12,6 +12,7 @@ import {
   type PairError,
   type PairLink,
 } from "../instances/pairing"
+import { triggerHaptic } from "../native/haptics"
 import { useTheme } from "../theme"
 import { QrScanner, canScanQr } from "./QrScanner"
 import { useLinkingURL } from "expo-linking"
@@ -74,6 +75,7 @@ export function PairScreen() {
     try {
       res = await executePairFlow(link, { platform, deviceName, browserOrigin })
     } catch {
+      void triggerHaptic("error")
       if (runIdRef.current === runId) setState({ at: "error", error: "unreachable" })
       return
     }
@@ -82,15 +84,18 @@ export function PairScreen() {
       return
     }
     if (!res.ok) {
+      void triggerHaptic("error")
       setState({ at: "error", error: res.error })
       return
     }
     const added = await addInstance(res.meta, res.token)
     if (runIdRef.current !== runId) return
     if (!added.ok) {
+      void triggerHaptic("error")
       setState({ at: "error", error: mapAddInstanceError(added.error) })
       return
     }
+    void triggerHaptic("success")
     setState({ at: "paired", board: res.meta.name })
   }
 

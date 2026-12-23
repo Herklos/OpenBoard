@@ -167,3 +167,46 @@ export type StatsPayload = {
   requeued?: number | string
   usage?: { byModel?: Record<string, StatsUsageRow>; total?: StatsUsageRow } | string
 }
+export type NotificationTier = 0 | 1 | 2
+
+export type NotificationKind =
+  | "approval_needed"
+  | "card_held"
+  | "question_open"
+  | "question_escalated"
+  | "runner_suspended"
+  | "runner_breaker_tripped"
+  | "session_failed"
+  | "runner_refused"
+  | "card_blocked"
+  | "card_failed"
+  | "lease_expired"
+
+export type NotificationItem = {
+  seq: number
+  ts: string
+  tier: 1 | 2
+  kind: NotificationKind
+  category: "needs_you" | "problem"
+}
+
+export type NotificationsPayload = {
+  version: 1
+  board: string
+  tier: NotificationTier
+  cursor: number
+  has_more: boolean
+  counts: {
+    needs_you: number
+    problems: number
+    total: number
+  }
+  items: NotificationItem[]
+  error?: string
+}
+
+export type NotificationsQuery = {
+  since?: number | string
+  tier?: NotificationTier
+  limit?: number
+}
