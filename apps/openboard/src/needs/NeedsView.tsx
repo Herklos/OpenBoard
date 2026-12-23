@@ -1,19 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "expo-router"
-import { Pressable, ScrollView, Text, View } from "react-native"
+import { Pressable, Text, View } from "react-native"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { takePendingForActive, type PendingInstanceIntent } from "../components/route-card-query"
 import { useRouteCard } from "../components/use-route-card"
-import { Button, Card, Pill } from "../components/ui"
+import { Button, Card, EmptyState, ErrorState, Page, Pill, SkeletonList } from "../components/ui"
 import { useInstances } from "../instances/context"
 import { showsData } from "../instances/store"
-import { useTheme, useViewport } from "../theme"
+import { useTheme } from "../theme"
 import { InstanceNeedsBar } from "./InstanceNeedsBar"
 import { NeedCard } from "./NeedCard"
 import { RejectedSection } from "./RejectedSection"
 import { SettledSection } from "./SettledSection"
 import { buildInstanceChips, filterMergedNeeds, type MergedNeedEntry, type MergedRefusedEntry } from "./merged"
-import { buildApprovePayload, buildNeedFilters, bulkSelectionKey, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, oldestAgeSeconds, sectionLabel, type NeedSection } from "./model"
+import { buildApprovePayload, buildNeedFilters, bulkSelectionKey, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needsViewState, oldestAgeSeconds, sectionLabel, type NeedSection } from "./model"
 import { useNeedsData, type NeedsData } from "./use-needs-data"
 
 const SECTIONS: NeedSection[] = ["stuck", "approval", "blocked", "question"]
@@ -30,7 +30,6 @@ function groupRefusedByInstance(rows: MergedRefusedEntry[]): Array<[string, Merg
 
 export function NeedsView() {
   const { theme } = useTheme()
-  const { isPhone } = useViewport()
   const router = useRouter()
   const data = useNeedsData()
   const { instances, active: activeInstance, generation, switchInstance, setAddOpen } = useInstances()
@@ -119,6 +118,8 @@ export function NeedsView() {
   const subtitle = data.multiInstance && activeInstFilter === "all" && includedInstanceCount > 1
     ? `${count} waiting across ${includedInstanceCount} instances · newest first${ageBit}`
     : `${count} waiting${ageBit}`
+  const hasContent = visible.length > 0 || scopedRefused.length > 0 || (showSettled && settledCount > 0) || scopedSuggestions.length > 0
+  const viewState = needsViewState({ loading: data.loading, error: data.error, hasContent })
   const row = (entry: MergedNeedEntry, showInstance: boolean) => (
     <NeedRow
       key={entry.key}
@@ -135,24 +136,17 @@ export function NeedsView() {
 
   return (
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: isPhone ? theme.space[4] : theme.layout.pagePadX, paddingVertical: theme.layout.pagePadY, gap: theme.space[3], maxWidth: isPhone ? undefined : 960, width: "100%", alignSelf: "center" }}>
-        <View style={{ gap: 4 }}>
-          <Text
-            accessibilityRole="header"
-            style={{ ...ink, fontSize: theme.typography.section.fontSize + (isPhone ? 4 : 8), lineHeight: theme.typography.section.lineHeight + 8, fontWeight: "700" }}
-          >
-            Needs me
-          </Text>
-          <Text style={muted}>{subtitle}</Text>
-        </View>
-        {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
+      <Page title="Needs me" subtitle={subtitle} width="wide">
+      <View style={{ gap: theme.space[3] }}>
+        {data.error && viewState !== "error" ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
         {data.multiInstance && scopedErrors.map((err) => (
           <Text key={err.instanceId} accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>
             {err.instanceName}: {err.message}
           </Text>
         ))}
         {data.actionError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.actionError}</Text> : null}
-        {data.loading && !data.merged.items.length ? <Text style={muted}>Loading…</Text> : null}
+        {viewState === "loading" ? <SkeletonList rows={4} /> : null}
+        {viewState === "error" ? <ErrorState title="Couldn't load needs" message={data.error ?? ""} onRetry={data.refresh} /> : null}
         <InstanceNeedsBar
           chips={chips}
           selectedId={activeInstFilter}
@@ -189,7 +183,10 @@ export function NeedsView() {
           if (!rows.length || (active !== "all" && active !== section)) return null
           return (
             <View key={section} style={{ gap: theme.space[2] }}>
-              <Text style={{ ...ink, fontWeight: "700" }}>{sectionLabel(section)} {rows.length}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
+                <Text accessibilityRole="header" style={{ ...ink, fontWeight: "700" }}>{sectionLabel(section)}</Text>
+                <Pill tone="neutral">{String(rows.length)}</Pill>
+              </View>
               {rows.map((entry) => row(entry, false))}
             </View>
           )
@@ -228,13 +225,9 @@ export function NeedsView() {
             onDismiss={(id) => { void data.dismissRejected(instId, id) }}
           />
         ))}
-        {!data.loading && !visible.length && !scopedRefused.length && !(showSettled && settledCount > 0) && !scopedSuggestions.length ? (
-          <Card>
-            <Text style={{ ...ink, fontWeight: "700" }}>Nothing needs you</Text>
-            <Text style={muted}>Approvals, questions, and blocked cards show up here.</Text>
-          </Card>
-        ) : null}
-      </ScrollView>
+        {viewState === "empty" ? <EmptyState title="Nothing needs you" body="Approvals, questions, and blocked cards show up here." /> : null}
+      </View>
+      </Page>
       <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
     </View>
   )
