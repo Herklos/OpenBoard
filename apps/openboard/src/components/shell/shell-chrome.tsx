@@ -34,7 +34,7 @@ export function NavButton(props: {
     <button
       type="button"
       role={props.role}
-      aria-label={props["aria-label"] ?? props.label}
+      aria-label={props.hint ? (props.label + " " + props.hint) : props["aria-label"]}
       aria-current={props["aria-current"]}
       data-testid={props.testID}
       title={props.title}

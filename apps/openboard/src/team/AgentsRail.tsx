@@ -179,7 +179,7 @@ export function GlobalAgentsRail({
               onPress={() => pick(t.agent)}
               role="link"
               aria-current={on ? "page" : undefined}
-              aria-label={`${t.agent}, ${t.line}`}
+              aria-label={mini ? t.agent + ", " + t.line : undefined}
               style={({ pressed }) => ({
                 flexDirection: "row",
                 alignItems: "center",

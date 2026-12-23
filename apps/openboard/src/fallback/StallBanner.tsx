@@ -160,7 +160,7 @@ export function StallBanner() {
         </span>
         <div className="ob-stack ob-gap-2 ob-min0">
           {phase === "queued" ? <p><strong>Saved offline.</strong> Will send when back online.</p> : phase === "resolved" ? <p><strong>{switched || "Resumed."}</strong> Starting {n} Ready cards…</p> : <p><strong>{model?.lead}</strong> <span className="ob-soft"><Cause text={model?.cause ?? ""} card={trigger?.id} /></span></p>}
-          {done ? null : fallbackNote ? <p className="stall-also"><Cause text={fallbackNote.text} card={trigger?.id} />{fallbackNote.addLink && role ? <> <a className="fb-link" href={fbHref} onClick={(e) => { e.preventDefault(); goHash(fbHref) }}>Add fallbacks</a></> : null}</p> : model?.note ? <p className="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}
+          {done ? null : fallbackNote ? <p className="stall-also stall-fallback"><Cause text={fallbackNote.text} card={trigger?.id} />{fallbackNote.addLink && role ? <> <a className="fb-link" href={fbHref} onClick={(e) => { e.preventDefault(); goHash(fbHref) }}>Add fallbacks</a></> : null}</p> : model?.note ? <p className="stall-also"><Cause text={model.note} card={trigger?.id} /></p> : null}
           {done ? null : model?.also ? <p className="stall-also">Also: <Cause text={model.also} /></p> : null}
           {done || !model?.more ? null : <p className="stall-also ob-muted">+{model.more} more in Agents</p>}
           {phase === "error" ? <p className="stall-err">{err} <button type="button" onClick={() => press(model?.primary?.id ?? "resume_role", "Try again")}>Try again</button></p> : null}

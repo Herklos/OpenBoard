@@ -186,7 +186,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={compact || phone} />
         <button
           type="button"
-          aria-label="OpenBoard"
+          aria-label={phone ? pageTitle : "OpenBoard"}
           onClick={() => go("/board")} className="ob-brand"
         >
           {phone ? pageTitle : "OpenBoard"}

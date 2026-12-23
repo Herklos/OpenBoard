@@ -49,7 +49,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
         {!iconOnly ? <Text numberOfLines={1} style={{ color: colors.ink2, fontSize: 13 }}>{active.name}</Text> : null}
         <Text aria-hidden style={{ color: colors.ink3, fontSize: 11 }}>▾</Text>
       </Pressable>
-      <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
+      <Pill tone={badge.tone}>{iconOnly ? badge.glyph : `${badge.glyph} ${badge.label}`}</Pill>
       <Dialog open={open} onClose={() => { setOpen(false); setRemoveFail(null) }} title="Boards" testID="instance-menu">
         <View style={{ gap: 6 }}>
           {instances.filter((i) => !isNative || i.kind !== "local").map((item) => {
