@@ -73,7 +73,7 @@ test("getTheme mirrors tokens.css for dark and light", () => {
     const theme = getTheme(scheme)
     const palette = scheme === "dark" ? dark : light
     assert.equal(theme.scheme, scheme)
-    assert.deepEqual(Object.keys(theme).sort(), ["colors", "fonts", "layout", "radius", "scheme", "shadows", "space", "typography"])
+    assert.deepEqual(Object.keys(theme).sort(), ["colors", "fonts", "layout", "pageTitle", "radius", "scheme", "shadows", "space", "typography"])
     for (const [cssName, key] of Object.entries(colorKeys)) {
       assert.equal(theme.colors[key], palette[cssName], `${scheme} ${cssName}`)
     }

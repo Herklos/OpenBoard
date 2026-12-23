@@ -32,6 +32,8 @@ export type ShadowTokens = {
 
 export type TypeStep = { fontSize: number; lineHeight: number }
 
+export type PageTitleToken = TypeStep & { fontWeight: "700" }
+
 export type TypographyScale = {
   section: TypeStep
   meta: TypeStep
@@ -73,6 +75,7 @@ export type Theme = {
   shadows: ShadowTokens
   fonts: FontTokens
   typography: TypographyScale
+  pageTitle: PageTitleToken
   space: SpaceScale
   radius: RadiusScale
   layout: LayoutTokens
@@ -154,6 +157,8 @@ const typography: TypographyScale = {
   metric: { fontSize: 24, lineHeight: 32 },
 }
 
+const pageTitle: PageTitleToken = { ...typography.page, fontWeight: "700" }
+
 const space: SpaceScale = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 7: 28, 8: 32 }
 
 const radius: RadiusScale = { chip: 6, control: 8, banner: 10, card: 12, dialog: 14, pill: 999 }
@@ -173,6 +178,7 @@ export function getTheme(scheme: Scheme): Theme {
     shadows: palette.shadows,
     fonts,
     typography,
+    pageTitle,
     space,
     radius,
     layout,

@@ -21,6 +21,7 @@ h1 { margin: 0; font: 650 var(--t-page) var(--font-sans); }
   :root { --page-pad-x: 16px; }
   .screen { padding-bottom: calc(24px + 64px); }
 }
+@keyframes ob-shimmer { 50% { opacity: 0.5; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

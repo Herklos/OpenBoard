@@ -63,9 +63,17 @@ const logCssBundle = await build({
   minifyWhitespace: true,
   logLevel: "warning",
 })
+const expoCssBundle = await build({
+  entryPoints: [join(root, "src/web/app/foundation/expo.css")],
+  bundle: true,
+  write: false,
+  minifyWhitespace: true,
+  logLevel: "warning",
+})
 const appJs = pageFiles.find(([name]) => name === "app.js")[1]
 const appCss = cssBundle.outputFiles[0].text
 const logCss = logCssBundle.outputFiles[0].text
+const expoCss = expoCssBundle.outputFiles[0].text
 const html = `<!DOCTYPE html>
 <html lang="${shellLang}">
 <head>
@@ -90,6 +98,7 @@ const assets = {
   ...Object.fromEntries(pageFiles.filter(([name]) => name !== "app.js").map(([name, body]) => [`/${name}`, { type: "text/javascript; charset=utf-8", body }])),
   "/theme.js": { type: "text/javascript; charset=utf-8", body: theme.outputFiles[0].text },
   "/app.css": { type: "text/css; charset=utf-8", body: appCss },
+  "/expo.css": { type: "text/css; charset=utf-8", body: expoCss },
   "/log.css": { type: "text/css; charset=utf-8", body: logCss },
   "/manifest.webmanifest": { type: "application/manifest+json; charset=utf-8", body: manifest },
 }
@@ -119,6 +128,7 @@ try {
   writeFileSync(join(stage, "app.js"), appJs)
   for (const [name, body] of pageFiles) if (name !== "app.js") writeFileSync(join(stage, name), body)
   writeFileSync(join(stage, "app.css"), appCss)
+  writeFileSync(join(stage, "expo.css"), expoCss)
   writeFileSync(join(stage, "log.css"), logCss)
   await build({
     entryPoints: { plugin: join(root, "src/plugin.ts"), cli: join(root, "src/main.ts"), tui: join(root, "clients/tui/index.ts") },
