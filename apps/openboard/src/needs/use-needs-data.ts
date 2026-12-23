@@ -28,6 +28,7 @@ export type NeedsData = {
 
 export function useNeedsData(): NeedsData {
   const { client, booted, active, status, generation } = useInstances()
+  const [dataGen, setDataGen] = useState(-1)
   const [writeMode, setWriteMode] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -43,6 +44,10 @@ export function useNeedsData(): NeedsData {
   const clickIds = useRef<Map<string, string>>(new Map())
   const guard = useRef(createActionGuard())
   const epochRef = useRef(0)
+  const genRef = useRef(generation)
+  const dataGenRef = useRef(dataGen)
+  genRef.current = generation
+  dataGenRef.current = dataGen
   const refresh = useCallback(() => { void loadRef.current?.() }, [])
 
   useEffect(() => {
@@ -57,6 +62,7 @@ export function useNeedsData(): NeedsData {
     setRefused([])
     setError(null)
     setActionError(null)
+    setDataGen(-1)
     if (!booted) { loadRef.current = null; setLoading(false); return }
     setLoading(true)
     let live = true
@@ -82,11 +88,13 @@ export function useNeedsData(): NeedsData {
         setRefused(extractRefusedItems(inbox))
         setError(null)
         setLoading(false)
+        setDataGen(generation)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
+        setDataGen(generation)
         if (asRecovery) throw reason
       })
     }
@@ -137,6 +145,7 @@ export function useNeedsData(): NeedsData {
   }, [])
 
   const runAction = useCallback((key: string, payload: Record<string, unknown>, channel?: "pause") => {
+    if (dataGenRef.current !== genRef.current) return Promise.resolve(false)
     if (channel === "pause") {
       return run(key, async () => {
         const pause = await client.postSettingsPause({ paused: false })
@@ -176,9 +185,9 @@ export function useNeedsData(): NeedsData {
   const cancelQueued = useCallback(async (id: string) => { await run(`cancel:${id}`, () => client.cancelQueued(id)) }, [client, run])
 
   const decideMode = writeMode || (active.kind === "remote" && canDecide(status) && active.serverCanDecide !== false)
-  return {
-    writeMode, decideMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused,
-    refresh, runAction, retryRejected, dismissRejected, cancelQueued,
-    actionsLocked: () => guard.current.locked(),
-  }
+  const stale = dataGen !== generation || !booted
+  const locked = () => guard.current.locked()
+  return stale
+    ? { writeMode: false, decideMode: false, loading: true, error: null, busyKey: null, actionError: null, items: [], suggestions: null, settled: null, queued: [], refused: [], refresh, runAction, retryRejected, dismissRejected, cancelQueued, actionsLocked: locked }
+    : { writeMode, decideMode, loading, error, busyKey, actionError, items, suggestions, settled, queued, refused, refresh, runAction, retryRejected, dismissRejected, cancelQueued, actionsLocked: locked }
 }
