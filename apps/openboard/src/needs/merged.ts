@@ -1,6 +1,6 @@
 import { ApiError, type ApiClient, type InboxItem, type InstanceInfo, type NeedItem, type NeedsSuggestions, type SettledView } from "@openboard/api"
 import { normalizeFingerprint } from "../instances/pairing.ts"
-import { identityMatches, isAuthStop } from "../instances/probe-helpers.ts"
+import { identityMatches, isAuthStop, isMissingEndpointError } from "../instances/probe-helpers.ts"
 import { canDecide, mapStatusFromError, showsData, type BoardInstance, type InstanceStatus } from "../instances/store.ts"
 import { aborted, errMsg } from "../instances/recovery.ts"
 import { extractNeedsView, extractQueuedItems, extractRefusedItems, type RefusedItem } from "./model.ts"
@@ -148,7 +148,7 @@ export function mergeInstanceNeeds(slices: InstanceNeedsSlice[]): MergedNeedsRes
     const slice = slices[sliceIdx]!
     const { instance } = slice
     if (!showsData(instance.status)) {
-      excluded.push(excludedNotice(instance))
+      if (instance.kind !== "local") excluded.push(excludedNotice(instance))
       continue
     }
     const readOnlyReason = resolveReadOnlyReason(instance, instance.kind === "local" && slice.writeMode)
@@ -298,11 +298,13 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         if (!client) return emptySlice(instance, "Instance is not connected.")
         const needsProbe = instance.kind === "remote"
         const probeIdentity = needsProbe && typeof client.getInstance === "function"
+        const probeSelf = needsProbe && typeof client.getSelfStatus === "function"
         let snapshot: Awaited<ReturnType<ApiClient["getSnapshot"]>>
         let inbox: Awaited<ReturnType<ApiClient["getInbox"]>>
         let info: InstanceInfo | null
+        let selfMissing = false
         try {
-          ;[snapshot, inbox, info] = await Promise.all([
+          ;[snapshot, inbox, info, selfMissing] = await Promise.all([
             client.getSnapshot({ signal: boardSignal }),
             client.getInbox({ signal: boardSignal }),
             probeIdentity
@@ -312,6 +314,16 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
                   return null
                 })
               : Promise.resolve(null),
+            probeSelf
+              ? client.getSelfStatus({ signal: boardSignal }).then(
+                () => false,
+                (reason: unknown) => {
+                  if (isAuthStop(reason)) throw reason
+                  if (isMissingEndpointError(reason)) return true
+                  throw reason
+                },
+              )
+              : Promise.resolve(false),
           ])
         } catch (reason: unknown) {
           if (!aborted(reason) && !boardSignal.aborted && needsProbe && typeof client.getSelfStatus === "function" && !isAuthStop(reason)) {
@@ -322,6 +334,9 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         }
         if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
         if (staleCred()) return previousSlices?.get(instance.id) ?? emptySlice(instance)
+        if (selfMissing) {
+          return emptySlice({ ...instance, status: "version_mismatch" }, "Board needs an update to connect")
+        }
         if (probeIdentity && !identityMatches(info, instance.id, normalizeFingerprint(instance.fingerprint))) {
           if (info) {
             onInstanceOk?.(instance.id, info, requestToken)

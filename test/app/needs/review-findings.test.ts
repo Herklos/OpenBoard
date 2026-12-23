@@ -38,8 +38,8 @@ test("clientFor identity mismatch invalidates the active connection after pairin
   const mismatch = clientFor.slice(clientFor.indexOf("verifyRemoteIdentity"), clientFor.indexOf("isMissingEndpointError"))
   assert.match(mismatch, /pairingStillCurrent\(\)/)
   assert.match(mismatch, /updateInstance\(id,\s*\{\s*status:\s*"unreachable"/)
-  assert.match(mismatch, /invalidateConnection\?\.\(id\)/)
-  assert.match(clientFor, /invalidateConnection/)
+  assert.match(mismatch, /withdraw\(id\)/)
+  assert.match(clientFor, /withdraw/)
 })
 
 test("transient getInstance 503 preserves last verified cards as stale read-only", async () => {

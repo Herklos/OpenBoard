@@ -96,6 +96,24 @@ test("mergeInstanceNeeds hides items from revoked and expired instances and emit
   assert.equal(merged.excluded[1]!.actionLabel, "Pair again")
 })
 
+test("mergeInstanceNeeds excludes the native local expired placeholder from Pair again notices", () => {
+  const local = makeInstance({
+    id: "local", name: "This board", tag: "TB", kind: "local",
+    status: "expired", error: "Pair a board to get started",
+  })
+  const remote = makeInstance({
+    id: "hz", name: "Hetzner", tag: "HZ", kind: "remote", status: "connected",
+    baseUrl: "https://hz.ts.net", host: "hz.ts.net",
+  })
+  const merged = mergeInstanceNeeds([
+    { instance: local, writeMode: false, items: [makeNeed("L-1", 10)], queued: [], refused: [], settled: null, suggestions: null, error: null },
+    { instance: remote, writeMode: false, items: [makeNeed("T-1", 20)], queued: [], refused: [], settled: null, suggestions: null, error: null },
+  ])
+  assert.deepEqual(merged.items.map((e) => e.item.id), ["T-1"])
+  assert.equal(merged.excluded.length, 0)
+  assert.equal(merged.excluded.some((row) => row.instanceId === "local"), false)
+})
+
 test("stale local slice and remote that cannot decide stay read-only", () => {
   const local = makeInstance({ status: "reconnecting" })
   const remote = makeInstance({ id: "hz", kind: "remote", status: "connected", https: true, serverCanDecide: false })

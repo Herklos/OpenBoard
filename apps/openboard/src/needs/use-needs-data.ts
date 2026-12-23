@@ -211,7 +211,10 @@ export function useNeedsData(): NeedsData {
         }
       }
       if (epochRef.current !== epoch) return false
-      await loadAllRef.current?.()
+      const source = instancesRef.current.find((row) => row.id === instanceId)
+      if (source) await loadOneRef.current?.(source)
+      else await loadAllRef.current?.()
+      if (epochRef.current !== epoch) return false
       refreshShellMeta()
       return true
     } catch (reason) {

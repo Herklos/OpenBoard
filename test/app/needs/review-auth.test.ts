@@ -2,8 +2,14 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { ApiError, type ApiClient, type Inbox, type NeedItem, type Snapshot } from "@openboard/api"
+import {
+  clearIdentityCache,
+  invalidateActiveConnection,
+  readIdentityCache,
+  writeIdentityCache,
+} from "../../../apps/openboard/src/instances/identity-cache.ts"
 import type { BoardInstance } from "../../../apps/openboard/src/instances/store.ts"
-import { fetchMergedNeeds } from "../../../apps/openboard/src/needs/merged.ts"
+import { fetchMergedNeeds, mergeInstanceNeeds } from "../../../apps/openboard/src/needs/merged.ts"
 
 const makeInstance = (over: Partial<BoardInstance> = {}): BoardInstance => ({
   id: "local",
@@ -89,15 +95,15 @@ test("identity mismatch clears Needs cache and invalidates the active connection
   const access = readFileSync(new URL("../../../apps/openboard/src/instances/use-instance-access.ts", import.meta.url), "utf8")
   const ctx = readFileSync(new URL("../../../apps/openboard/src/instances/context.tsx", import.meta.url), "utf8")
   const body = access.slice(access.indexOf("const reportInstanceOk"), access.indexOf("const reportInstanceError"))
-  assert.match(body, /identityRef\.current\.delete\(id\)/)
-  assert.match(body, /invalidateConnection\?\.\(id\)/)
+  assert.match(body, /clearIdentityCache\(id\)/)
+  assert.match(body, /withdraw\(id\)/)
   assert.match(access, /invalidateConnection\?:/)
   assert.match(ctx, /const invalidateConnection = useCallback/)
   assert.match(ctx, /useInstanceAccess\(\{[^}]*invalidateConnection/)
   const invalidator = ctx.slice(ctx.indexOf("const invalidateConnection"), ctx.indexOf("const access = useInstanceAccess"))
+  assert.match(invalidator, /invalidateActiveConnection/)
   assert.match(invalidator, /setVerifiedConnKey\(null\)/)
   assert.match(invalidator, /setGeneration/)
-  assert.match(invalidator, /activeId !== id/)
 })
 
 test("action terminal 401 applies against source credential before epoch stale drop", () => {
@@ -110,4 +116,62 @@ test("action terminal 401 applies against source credential before epoch stale d
   assert.ok(staleReturn >= 0)
   assert.ok(reportAt < staleReturn)
   assert.match(afterWork.slice(reportAt, reportAt + 120), /expectedToken/)
+})
+
+test("invalidateActiveConnection bumps generation once per verified connection", () => {
+  assert.deepEqual(invalidateActiveConnection("hz", "lp", "hz:url:tok"), { clear: false, bump: false })
+  assert.deepEqual(invalidateActiveConnection("hz", "hz", "hz:url:tok"), { clear: true, bump: true })
+  assert.deepEqual(invalidateActiveConnection("hz", "hz", null), { clear: true, bump: false })
+})
+
+test("identity cache clears on invalidation and rejects stale keys", () => {
+  clearIdentityCache()
+  writeIdentityCache("hz", "url|fp|tok", 1_000, 60_000)
+  assert.equal(readIdentityCache("hz", "url|fp|tok", 1_500), true)
+  assert.equal(readIdentityCache("hz", "url|fp|other", 1_500), false)
+  writeIdentityCache("hz", "url|fp|tok", 1_000, 60_000)
+  assert.equal(readIdentityCache("hz", "url|fp|tok", 70_000), false)
+  writeIdentityCache("hz", "url|fp|tok", 1_000, 60_000)
+  clearIdentityCache("hz")
+  assert.equal(readIdentityCache("hz", "url|fp|tok", 1_500), false)
+  writeIdentityCache("hz", "url|fp|tok", 1_000, 60_000)
+  writeIdentityCache("lp", "url|fp|tok", 1_000, 60_000)
+  clearIdentityCache()
+  assert.equal(readIdentityCache("hz", "url|fp|tok", 1_500), false)
+  assert.equal(readIdentityCache("lp", "url|fp|tok", 1_500), false)
+})
+
+test("fetchMergedNeeds treats missing getSelfStatus as version mismatch without enabling decide", async () => {
+  const remote = makeInstance({
+    id: "hz", name: "Hetzner", tag: "HZ", kind: "remote",
+    baseUrl: "https://hz.ts.net", host: "hz.ts.net", fingerprint: paired,
+  })
+  const oks: string[] = []
+  const failures: string[] = []
+  const clients: Record<string, ApiClient> = {
+    hz: {
+      getSnapshot: async () => snap([makeNeed("T-1")]),
+      getInbox: async () => emptyInbox,
+      getInstance: async () => ({ id: "hz", name: "Hetzner", fingerprint: paired, version: "0.13.0", capabilities: { decide: true, http_decisions: true } }),
+      getSelfStatus: async () => { throw new ApiError("http", false, "Not found", 404) },
+    } as unknown as ApiClient,
+  }
+  const slices = await fetchMergedNeeds({
+    instances: [remote],
+    clientFor: (id) => clients[id] ?? null,
+    tokenFor: () => "live-token",
+    onInstanceOk: (id) => oks.push(id),
+    onInstanceError: (id) => failures.push(id),
+  })
+  assert.deepEqual(oks, [])
+  assert.deepEqual(failures, [])
+  assert.equal(slices[0]?.instance.status, "version_mismatch")
+  assert.equal(slices[0]?.items.length, 0)
+  assert.match(slices[0]?.error ?? "", /update/i)
+  const merged = mergeInstanceNeeds(slices.map((slice) => ({
+    ...slice,
+    items: [makeNeed("ghost")],
+  })))
+  assert.equal(merged.items[0]?.decideMode, false)
+  assert.equal(merged.items[0]?.readOnlyReason, "version_mismatch")
 })

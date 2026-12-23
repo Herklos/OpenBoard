@@ -1,5 +1,6 @@
-import { useCallback, useMemo, useRef, type MutableRefObject } from "react"
+import { useCallback, useMemo, type MutableRefObject } from "react"
 import { ApiError, type ApiClient, type InstanceInfo } from "@openboard/api"
+import { clearIdentityCache, invalidateActiveConnection, readIdentityCache, writeIdentityCache } from "./identity-cache"
 import { normalizeFingerprint } from "./pairing"
 import { applyInstanceProbe, applyRemoteFailure, identityMatches, isMissingEndpointError, verifyRemoteIdentity } from "./probe-helpers"
 import { saveRegistry, type InstanceRegistry } from "./registry"
@@ -17,17 +18,20 @@ type Deps = {
   versionRef: MutableRefObject<string>
   commitRegistry: (updater: (cur: InstanceRegistry) => InstanceRegistry, persist?: Parameters<typeof saveRegistry>[3]) => InstanceRegistry
   updateInstance: (id: string, patch: Partial<BoardInstance>) => void
+  verifiedConnKeyRef: MutableRefObject<string | null>
   invalidateConnection?: (id: string) => void
 }
 
-const IDENTITY_TTL_MS = 60_000
 const SHARED_KEYS = ["status", "misses", "error", "scope", "allowHttpDecisions", "serverCanDecide", "ended", "name", "version", "fingerprint"] as const
 const AUTH_OR_PERMISSION = new Set(["revoked", "expired", "unauthorized", "scope", "http_read_only", "http_decisions_disabled"])
 
 const unchanged = (a: BoardInstance, b: BoardInstance) => SHARED_KEYS.every((key) => a[key] === b[key])
 
-export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRegistry, updateInstance, invalidateConnection }: Deps): InstanceAccess {
-  const identityRef = useRef(new Map<string, { key: string; until: number }>())
+export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRegistry, updateInstance, verifiedConnKeyRef, invalidateConnection }: Deps): InstanceAccess {
+  const withdraw = useCallback((id: string) => {
+    clearIdentityCache(id)
+    invalidateConnection?.(id)
+  }, [invalidateConnection])
 
   const clientFor = useCallback(async (id: string, signal?: AbortSignal): Promise<ApiClient | null> => {
     const cur = registryRef.current
@@ -45,32 +49,35 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
       if (!item || item.kind !== "remote" || item.ended) return false
       return item.baseUrl === baseUrl && normalizeFingerprint(item.fingerprint) === fingerprint && (now.tokens[id] ?? "") === token
     }
-    const seen = identityRef.current.get(id)
-    if (seen?.key !== key || seen.until < Date.now()) {
-      identityRef.current.delete(id)
+    const activeUnverified = cur.activeId === id && verifiedConnKeyRef.current == null
+    if (activeUnverified) clearIdentityCache(id)
+    if (!readIdentityCache(id, key)) {
       try {
         if (!(await verifyRemoteIdentity(baseUrl, id, fingerprint, signal))) {
           if (pairingStillCurrent()) {
             updateInstance(id, { status: "unreachable", error: "Instance identity mismatch" })
-            invalidateConnection?.(id)
+            withdraw(id)
           }
           return null
         }
       } catch (error) {
         if (isMissingEndpointError(error)) {
-          if (pairingStillCurrent()) updateInstance(id, { status: "version_mismatch", error: "Board needs an update to connect" })
+          if (pairingStillCurrent()) {
+            updateInstance(id, { status: "version_mismatch", error: "Board needs an update to connect" })
+            withdraw(id)
+          }
           return null
         }
         throw error
       }
       if (!pairingStillCurrent()) return null
-      identityRef.current.set(id, { key, until: Date.now() + IDENTITY_TTL_MS })
+      if (!activeUnverified) writeIdentityCache(id, key)
     } else if (!pairingStillCurrent()) {
-      identityRef.current.delete(id)
+      clearIdentityCache(id)
       return null
     }
     return createRemoteClient(baseUrl, token)
-  }, [registryRef, updateInstance, bootToken, invalidateConnection])
+  }, [registryRef, updateInstance, bootToken, verifiedConnKeyRef, withdraw])
 
   const reportInstanceOk = useCallback((id: string, info?: InstanceInfo | null, expectedToken?: string) => {
     const cur = registryRef.current
@@ -78,15 +85,15 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
     if (!item || item.ended) return
     if (expectedToken !== undefined && item.kind === "remote" && (cur.tokens[id] ?? "") !== expectedToken) return
     if (item.kind === "remote" && info && !identityMatches(info, id, normalizeFingerprint(item.fingerprint))) {
-      identityRef.current.delete(id)
+      clearIdentityCache(id)
       updateInstance(id, { status: "unreachable", error: "Instance identity mismatch" })
-      invalidateConnection?.(id)
+      withdraw(id)
       return
     }
     const after = applyInstanceProbe(cur, id, item.kind, info ?? null, versionRef.current).items.find((i) => i.id === id)
     if (!after || unchanged(item, after)) return
     commitRegistry((prev) => applyInstanceProbe(prev, id, item.kind, info ?? null, versionRef.current), item.kind === "remote" ? { upsertId: id, onlyIfPresent: true } : undefined)
-  }, [registryRef, versionRef, commitRegistry, updateInstance, invalidateConnection])
+  }, [registryRef, versionRef, commitRegistry, updateInstance, withdraw])
 
   const reportInstanceError = useCallback((id: string, error: unknown, expectedToken?: string) => {
     const cur = registryRef.current
@@ -122,3 +129,5 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
 
   return useMemo(() => ({ clientFor, reportInstanceOk, reportInstanceError }), [clientFor, reportInstanceOk, reportInstanceError])
 }
+
+export { invalidateActiveConnection, clearIdentityCache }

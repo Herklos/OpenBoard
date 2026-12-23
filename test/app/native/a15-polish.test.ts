@@ -120,6 +120,12 @@ test("native board switcher, remove, and new-card controls meet 44 px with hit s
   assert.match(nativeKind, /style=\{nativeControl\}/)
   const nativeTask = dialog.slice(dialog.indexOf("row.taskTypes.map"))
   assert.match(nativeTask, /style=\{nativeControl\}/)
+
+  const needsBar = readFileSync(join(ROOT, "apps/openboard/src/needs/InstanceNeedsBar.tsx"), "utf8")
+  assert.match(needsBar, /ensureTouchTargetSize\(32/)
+  assert.match(needsBar, /hitSlop=\{chipSlop\}/)
+  assert.match(needsBar, /minHeight: chipSide/)
+  assert.match(needsBar, /minWidth: chipSide/)
 })
 
 test("native shell insets the route content and agents rail on the left and right", () => {
