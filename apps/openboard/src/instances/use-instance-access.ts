@@ -79,13 +79,14 @@ export function useInstanceAccess({ registryRef, bootToken, versionRef, commitRe
     if (expectedToken !== undefined && item.kind === "remote" && (cur.tokens[id] ?? "") !== expectedToken) return
     if (item.kind === "remote" && info && !identityMatches(info, id, normalizeFingerprint(item.fingerprint))) {
       identityRef.current.delete(id)
+      updateInstance(id, { status: "unreachable", error: "Instance identity mismatch" })
       invalidateConnection?.(id)
       return
     }
     const after = applyInstanceProbe(cur, id, item.kind, info ?? null, versionRef.current).items.find((i) => i.id === id)
     if (!after || unchanged(item, after)) return
     commitRegistry((prev) => applyInstanceProbe(prev, id, item.kind, info ?? null, versionRef.current), item.kind === "remote" ? { upsertId: id, onlyIfPresent: true } : undefined)
-  }, [registryRef, versionRef, commitRegistry, invalidateConnection])
+  }, [registryRef, versionRef, commitRegistry, updateInstance, invalidateConnection])
 
   const reportInstanceError = useCallback((id: string, error: unknown, expectedToken?: string) => {
     const cur = registryRef.current

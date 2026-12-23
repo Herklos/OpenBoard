@@ -37,7 +37,8 @@ const boardKey = (instance: BoardInstance, token: string) =>
   `${instance.id}:${instance.baseUrl}:${instance.ended ?? ""}:${token}`
 
 export function useNeedsData(): NeedsData {
-  const { instances, active, sessionBooted: booted, clientFor, reportInstanceOk, reportInstanceError, tokens } = useInstances()
+  const { instances, active, sessionBooted: booted, clientFor, reportInstanceOk, reportInstanceError, tokens, generation } = useInstances()
+  const [dataGen, setDataGen] = useState(-1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [busyKey, setBusyKey] = useState<string | null>(null)
@@ -60,6 +61,10 @@ export function useNeedsData(): NeedsData {
   const guard = useRef(createActionGuard())
   const epochRef = useRef(0)
   const liveRef = useRef(false)
+  const genRef = useRef(generation)
+  const dataGenRef = useRef(dataGen)
+  genRef.current = generation
+  dataGenRef.current = dataGen
   const refresh = useCallback(() => { void loadAllRef.current?.() }, [])
 
   const instanceSig = useMemo(
@@ -68,8 +73,16 @@ export function useNeedsData(): NeedsData {
   )
 
   useEffect(() => {
-    if (!booted) return
     epochRef.current += 1
+    clickIds.current.clear()
+    setBusyKey(null)
+    setActionError(null)
+    setError(null)
+    setSlices([])
+    slicesRef.current.clear()
+    setDataGen(-1)
+    if (!booted) { loadOneRef.current = null; loadAllRef.current = null; setLoading(false); return }
+    setLoading(true)
     liveRef.current = true
     const publish = (slice: InstanceNeedsSlice) => {
       if (!liveRef.current) return
@@ -81,6 +94,7 @@ export function useNeedsData(): NeedsData {
       const included = ordered.filter((row) => showsData(row.instance.status))
       setError(included.length === 1 ? included[0]!.error : null)
       setLoading(false)
+      setDataGen(generation)
     }
     const tokenFor = (id: string) => tokensRef.current[id]
     const loadOne = (instance: BoardInstance, asRecovery = false) => {
@@ -115,6 +129,7 @@ export function useNeedsData(): NeedsData {
         if (!liveRef.current || boardReq.current.get(id) !== req || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         setError(errMsg(reason))
         setLoading(false)
+        setDataGen(generation)
         if (asRecovery) throw reason
       })
     }
@@ -134,7 +149,7 @@ export function useNeedsData(): NeedsData {
       boardCtl.current.clear()
       boardKeys.current.clear()
     }
-  }, [booted, clientFor, reportInstanceOk, reportInstanceError])
+  }, [booted, clientFor, reportInstanceOk, reportInstanceError, generation])
 
   useEffect(() => {
     if (!booted || !loadOneRef.current) return
@@ -234,6 +249,7 @@ export function useNeedsData(): NeedsData {
   }, [clientFor, reportInstanceError])
 
   const runAction = useCallback(async (instanceId: string, key: string, payload: Record<string, unknown>, channel?: "pause") => {
+    if (dataGenRef.current !== genRef.current) return Promise.resolve(false)
     const resolved = await resolveClient(instanceId)
     if (!resolved) return false
     const { client: targetClient, token: expectedToken } = resolved
@@ -297,21 +313,9 @@ export function useNeedsData(): NeedsData {
   )
 
   const merged = useMemo(() => mergeInstanceNeeds(syncedSlices), [syncedSlices])
-
-  return {
-    loading,
-    error,
-    busyKey,
-    actionError,
-    multiInstance: instances.filter((i) => showsData(i.status)).length > 1,
-    slices: syncedSlices,
-    merged,
-    refresh,
-    runAction,
-    retryRejected,
-    dismissRejected,
-    cancelQueued,
-    actionsLocked: () => guard.current.locked(),
-    decideModeOf,
-  }
+  const locked = () => guard.current.locked()
+  const stale = dataGen !== generation || !booted
+  return stale
+    ? { loading: true, error: null, busyKey: null, actionError: null, multiInstance: false, slices: [], merged: { items: [], excluded: [], refused: [], settled: [], suggestions: [], errors: [] }, refresh, runAction, retryRejected, dismissRejected, cancelQueued, actionsLocked: locked, decideModeOf }
+    : { loading, error, busyKey, actionError, multiInstance: instances.filter((i) => showsData(i.status)).length > 1, slices: syncedSlices, merged, refresh, runAction, retryRejected, dismissRejected, cancelQueued, actionsLocked: locked, decideModeOf }
 }

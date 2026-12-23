@@ -323,8 +323,11 @@ export async function fetchMergedNeeds(options: FetchMergedNeedsOptions): Promis
         if (boardSignal.aborted) throw Object.assign(new Error("aborted"), { kind: "aborted" })
         if (staleCred()) return previousSlices?.get(instance.id) ?? emptySlice(instance)
         if (probeIdentity && !identityMatches(info, instance.id, normalizeFingerprint(instance.fingerprint))) {
-          if (info) onInstanceOk?.(instance.id, info, requestToken)
-          return emptySlice(instance, info ? "Instance identity mismatch" : "Instance is not connected.")
+          if (info) {
+            onInstanceOk?.(instance.id, info, requestToken)
+            return emptySlice({ ...instance, status: "unreachable" }, "Instance identity mismatch")
+          }
+          return emptySlice(instance, "Instance is not connected.")
         }
         onInstanceOk?.(instance.id, info, requestToken)
         const view = extractNeedsView(snapshot)

@@ -55,7 +55,7 @@ export function applyInstanceProbe(
       ...item,
       name: targetKind === "local" ? item.name : (info?.name || item.name),
       version: info?.version || item.version,
-      fingerprint: info?.fingerprint || item.fingerprint,
+      fingerprint: item.fingerprint || info?.fingerprint,
       allowHttpDecisions: httpDecisions,
       scope: selfAccess ?? item.scope,
       misses: 0,
