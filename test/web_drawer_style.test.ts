@@ -1,35 +1,18 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome, stylesReadySource, waitForMounted } from "./helpers.ts"
+import { attachChromePage, findChrome, openChromeSession, stylesReadySource, tmpProject, waitFor, waitForMounted } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
 async function openChrome(browser: string) {
-  const profile = mkdtempSync(join(tmpdir(), "ob-drawer-style-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
-  let debug = ""
-  chrome.stderr.setEncoding("utf8")
-  chrome.stderr.on("data", (chunk) => { debug += chunk })
-  const close = async () => {
-    await stopChrome(chrome)
-    try { rmSync(profile, { recursive: true, force: true }) } catch { /* profile may still be open */ }
-  }
-  const started = Date.now()
-  while (!/ws:\/\/127\.0\.0\.1:\d+/.test(debug) && Date.now() - started < 30_000) await new Promise((resolve) => setTimeout(resolve, 30))
-  const port = /ws:\/\/127\.0\.0\.1:(\d+)/.exec(debug)?.[1]
-  if (!port) { await close(); assert.fail(debug) }
-  const list = await chromePageList(port)
-  const target = list.find((item) => item.type === "page" && item.webSocketDebuggerUrl)
-  if (!target?.webSocketDebuggerUrl) { await close(); assert.fail("no page target") }
-  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, close)
-  return { send, read, close: async () => { ws.close(); await close() } }
+  const target = await attachChromePage(browser, "drawer")
+  const { ws, send, read } = await openChromeSession(target.webSocketDebuggerUrl, target.close)
+  return { send, read, close: async () => { ws.close(); await target.close() } }
 }
 
 const ORDER = ["search", "new", "agents", "settings"]
@@ -69,13 +52,13 @@ test("board and task lists open the styled card drawer", async (t) => {
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy#t=${web.token}&${hash}` })
       assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { timeout: 20_000, interval: 50 }), true, selector)
       await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
-      const drawerAt = Date.now()
       let probe: { head?: boolean; title?: string } = {}
-      while (Date.now() - drawerAt < 8_000) {
+      await waitFor(async () => {
         probe = await page.read(DRAWER) as typeof probe
-        if (probe.head && probe.title === "Drawer card") break
-        await new Promise((resolve) => setTimeout(resolve, 40))
-      }
+        if (probe.head && probe.title === "Drawer card") return true
+        await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
+        return false
+      }, { timeout: 15_000, interval: 250 })
       return probe as {
         head: boolean
         body: boolean
@@ -152,20 +135,20 @@ test("board and task lists open the styled card drawer", async (t) => {
       return { width: Math.round(drawer.getBoundingClientRect().width), bg: style.backgroundColor, font: style.fontFamily }
     })()`
     let navSeq = 0
-    const openFrom = async (hash: string, selector: string) => {
+    const openFrom = async (hash: string, selector: string): Promise<{ width?: number; bg?: string; font?: string } | null> => {
       navSeq += 1
       const search = `?v=${navSeq}`
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy${search}#t=${web.token}&${hash}` })
       assert.equal(await waitForMounted(page, `Boolean(document.querySelector(${JSON.stringify(selector)}))`, { search, timeout: 20_000, interval: 50 }), true, selector)
       await page.read(stylesReadySource)
       await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
-      const drawerAt = Date.now()
       let box: { width?: number; bg?: string; font?: string } | null = null
-      while (Date.now() - drawerAt < 8_000) {
+      await waitFor(async () => {
         box = await page.read(measure) as typeof box
-        if (box?.width) break
-        await new Promise((resolve) => setTimeout(resolve, 40))
-      }
+        if (box?.width) return true
+        await page.read(`document.querySelector(${JSON.stringify(selector)})?.click(); true`)
+        return false
+      }, { timeout: 15_000, interval: 250 })
       return box
     }
     const activityOpener = "[data-activity-rows] li .linkish"

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
-import { tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
+import { tmpProject, chromePageList, openChromeSession, stopChrome, chromeArgs } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 
@@ -27,7 +27,7 @@ function skipReason(chrome: string | undefined): string | false {
 
 async function openChrome(browser: string) {
   const profile = mkdtempSync(join(tmpdir(), "ob-next-chrome-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+  const chrome = spawn(browser, chromeArgs(profile), { stdio: ["ignore", "ignore", "pipe"] })
   let debug = ""
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })
