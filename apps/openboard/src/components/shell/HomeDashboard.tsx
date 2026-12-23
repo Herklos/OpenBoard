@@ -89,6 +89,7 @@ export function HomeDashboard() {
   const shownNext = stale ? [] : nextUp
   const shownRunning = stale ? [] : running
   const shownError = stale ? null : error
+  const hasLoaded = Boolean(shownFacts || shownHealth || shownNext.length || shownRunning.length || shownHandoff)
   const c = t.colors, g = t.space
   const fs = t.typography.meta.fontSize
   const isWide = width >= 1040
@@ -109,7 +110,7 @@ export function HomeDashboard() {
       <Page title="Home" width="wide">
         <View style={{ gap: g[4] }}>
           <SetupCard write={write} />
-          {shownError ? (
+          {shownError && !hasLoaded ? (
             <ErrorState message={shownError} onRetry={() => { void loadRef.current?.() }} />
           ) : stale ? (
             <View style={{ gap: g[4] }}>
@@ -121,6 +122,7 @@ export function HomeDashboard() {
             </View>
           ) : (
             <>
+              {shownError ? <ErrorState message={shownError} onRetry={() => { void loadRef.current?.() }} /> : null}
               <Card onPress={() => r.push("/stats")} accessibilityLabel="Today stats">
                 <View style={{ gap: g[3] }}>
                   <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>

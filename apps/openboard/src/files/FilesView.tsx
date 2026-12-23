@@ -54,11 +54,14 @@ export function FilesView() {
             </View>
           </View>
 
-          {error ? (
+          {error && !data ? (
             <ErrorState message={error} onRetry={refresh} />
           ) : loading && !data ? (
             <SkeletonList rows={5} />
-          ) : rows.length === 0 ? (
+          ) : (
+            <>
+              {error ? <ErrorState message={error} onRetry={refresh} /> : null}
+              {rows.length === 0 ? (
             <EmptyState
               title={tab === "active" ? "No matching files" : "No archived files"}
               body={q ? "Try adjusting your path filter." : tab === "active" ? "Files tracked by this board will appear here." : "Archived files can be restored here."}
@@ -104,6 +107,8 @@ export function FilesView() {
                 </Card>
               ))}
             </View>
+              )}
+            </>
           )}
         </View>
       </Page>
