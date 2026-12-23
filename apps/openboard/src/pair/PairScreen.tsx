@@ -156,7 +156,7 @@ export function PairScreen() {
                   </Text>
                 ) : null}
                 <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space[2] }}>
-                  <Button variant="ghost" onPress={() => router.replace("/board")}>Cancel</Button>
+                  <Button variant="ghost" onPress={() => { if (initial.at === "entry") { setInputError(""); setState({ at: "entry" }) } else router.replace("/board") }}>Cancel</Button>
                   <Button testID="pair-link-confirm" onPress={() => { void confirmPair(state.link) }}>Confirm & pair</Button>
                 </View>
               </View>

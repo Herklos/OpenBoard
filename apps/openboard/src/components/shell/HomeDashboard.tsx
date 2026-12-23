@@ -123,10 +123,10 @@ export function HomeDashboard() {
           ) : (
             <>
               {shownError ? <ErrorState message={shownError} onRetry={() => { void loadRef.current?.() }} /> : null}
-              <Card onPress={() => r.push("/stats")} accessibilityLabel="Today stats">
+              <section><Card onPress={() => r.push("/stats")} accessibilityLabel="Today stats">
                 <View style={{ gap: g[3] }}>
                   <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                    <Text style={secTitle}>Today</Text>
+                    <Text accessibilityRole="header" aria-level={2} style={secTitle}>Today</Text>
                     <Text style={{ color: c.accent, fontSize: fs, fontWeight: "500" }}>View stats</Text>
                   </View>
                   <View style={{ flexDirection: "row", flexWrap: "wrap", gap: g[2] }}>
@@ -149,14 +149,14 @@ export function HomeDashboard() {
                     ))}
                   </View>
                 </View>
-              </Card>
+              </Card></section>
 
               <div style={{ display: "grid", gridTemplateColumns: isWide ? "1fr 1fr" : "1fr", gap: g[4], alignItems: "start" }}>
                 <View style={{ gap: g[4] }}>
-                  <Card>
+                  <section><Card>
                     <View style={{ gap: g[3] }}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-                        <Text style={secTitle}>Running now</Text>
+                        <Text accessibilityRole="header" aria-level={2} style={secTitle}>Running now</Text>
                         <Button variant="ghost" size="sm" onPress={() => r.push("/agents")}>Agents</Button>
                       </View>
                       {shownRunning.length ? (
@@ -183,11 +183,11 @@ export function HomeDashboard() {
                         <Text style={{ color: c.ink2, fontSize: t.typography.row.fontSize }}>No agents running.</Text>
                       )}
                     </View>
-                  </Card>
+                  </Card></section>
 
-                  <Card>
+                  <section><Card>
                     <View style={{ gap: g[3] }}>
-                      <Text style={secTitle}>Next up</Text>
+                      <Text accessibilityRole="header" aria-level={2} style={secTitle}>Next up</Text>
                       <ol data-next style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: g[2] }}>
                         {shownNext.slice(0, 5).map((item, index) => (
                           <li key={item.id} style={{ borderTop: index === 0 ? "none" : `1px solid ${c.border}`, paddingTop: index === 0 ? 0 : g[2] }}>
@@ -204,14 +204,14 @@ export function HomeDashboard() {
                         {shownNext.length ? null : <li style={{ color: c.ink2, fontSize: t.typography.row.fontSize }}>Nothing queued.</li>}
                       </ol>
                     </View>
-                  </Card>
+                  </Card></section>
                 </View>
 
                 <View style={{ gap: g[4] }}>
-                  <Card>
+                  <section><Card>
                     <View style={{ gap: g[3] }}>
                       <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: g[2] }}>
-                        <Text style={secTitle}>Board health</Text>
+                        <Text accessibilityRole="header" aria-level={2} style={secTitle}>Board health</Text>
                         {shownHealth ? (
                           <span data-health-tag="">
                             <Pill tone={healthTone(shownHealth.tag)}>{shownHealth.tag}</Pill>
@@ -237,11 +237,11 @@ export function HomeDashboard() {
                         <Text style={{ color: c.ink2, fontSize: t.typography.row.fontSize }}>No health checks reported.</Text>
                       )}
                     </View>
-                  </Card>
+                  </Card></section>
 
-                  <Card>
+                  <section><Card>
                     <View style={{ gap: g[3] }}>
-                      <Text style={secTitle}>Latest handoff</Text>
+                      <Text accessibilityRole="header" aria-level={2} style={secTitle}>Latest handoff</Text>
                       {shownHandoff ? (
                         <button
                           type="button"
@@ -255,7 +255,7 @@ export function HomeDashboard() {
                         <Text style={{ color: c.ink2, fontSize: t.typography.row.fontSize }}>No handoff yet.</Text>
                       )}
                     </View>
-                  </Card>
+                  </Card></section>
                 </View>
               </div>
             </>

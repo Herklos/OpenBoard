@@ -134,7 +134,7 @@ export function DevicesCard({ writeMode, saving, settingsVersion, onSave }: Devi
                     >
                       <View style={{ minWidth: 0, flex: 1, gap: 2 }}>
                         <View style={{ flexDirection: "row", alignItems: "center", gap: g[2], flexWrap: "wrap" }}>
-                          <Text style={{ color: c.ink, fontWeight: "600" }}>{device.name}</Text>
+                          <Text style={{ color: c.ink, fontWeight: "600", flexShrink: 1 }}>{device.name}</Text>
                           <Pill tone="neutral">{accessLabel(device.access)}</Pill>
                         </View>
                         <Text style={muted}>
