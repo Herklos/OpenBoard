@@ -118,7 +118,7 @@ export function SettingsView() {
               onRetry={() => { setSaveErr(""); data.refresh() }}
             />
           ) : null}
-          {toast ? <Text accessibilityLiveRegion="polite" style={{ color: c.ok, fontSize: theme.typography.meta.fontSize }}>{toast}</Text> : null}
+          {toast ? <p className="toast" role="status" style={{ margin: 0, color: c.ok, fontSize: theme.typography.meta.fontSize }}>{toast}</p> : null}
           {!data.writeMode && !data.loading && !data.error ? (
             <Text style={{ color: c.ink2, fontSize: theme.typography.meta.fontSize }}>Read-only.</Text>
           ) : null}

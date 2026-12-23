@@ -82,7 +82,9 @@ export function RoutingCard({ routing, writeMode, saving, onSave }: Props) {
 
         <View style={{ maxWidth: 240 }}>
           <Field label="Planner timeout (minutes)">
-            <input
+            <label style={{ display: "block" }}>
+              <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clipPath: "inset(50%)" }}>Planner timeout (minutes)</span>
+              <input
               type="number"
               min={1}
               step={1}
@@ -98,6 +100,7 @@ export function RoutingCard({ routing, writeMode, saving, onSave }: Props) {
                 onSave("routing.timeout_minutes", value, `${value} minutes`)
               }}
             />
+            </label>
           </Field>
         </View>
       </SettingsSection>

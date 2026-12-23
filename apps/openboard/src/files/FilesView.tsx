@@ -105,8 +105,8 @@ export function FilesView() {
                     ) : null}
                   </View>
                 </Card>
-              ))}
-            </View>
+                ))}
+              </View>
               )}
             </>
           )}
