@@ -1,0 +1,110 @@
+import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { test } from "node:test"
+import { fileURLToPath } from "node:url"
+import { parseInlineMarkdown, parseMarkdownBlocks } from "../../apps/openboard/src/board/card/markdown.ts"
+
+const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8")
+
+test("markdown parser handles headings, lists, code fences, inline formatting, and paragraphs", () => {
+  const blocks = parseMarkdownBlocks([
+    "## Question",
+    "Should we use `SQLite FTS5` or **JSON index**?",
+    "",
+    "### Findings",
+    "- Fast *prefix* lookup",
+    "- Zero extra deps",
+    "",
+    "1. Benchmark first",
+    "2. Ship behind flag",
+    "",
+    "```sql",
+    "SELECT * FROM cards;",
+    "```",
+  ].join("\n"))
+
+  assert.equal(blocks[0]?.kind, "heading")
+  assert.equal(blocks[0]?.kind === "heading" ? blocks[0].level : 0, 2)
+  assert.equal(blocks[0]?.kind === "heading" ? blocks[0].text : "", "Question")
+  assert.equal(blocks[1]?.kind, "paragraph")
+  assert.equal(blocks[2]?.kind, "heading")
+  assert.equal(blocks[2]?.kind === "heading" ? blocks[2].level : 0, 3)
+  assert.equal(blocks[3]?.kind, "list")
+  assert.equal(blocks[3]?.kind === "list" ? blocks[3].ordered : true, false)
+  assert.equal(blocks[3]?.kind === "list" ? blocks[3].items.length : 0, 2)
+  assert.equal(blocks[4]?.kind, "list")
+  assert.equal(blocks[4]?.kind === "list" ? blocks[4].ordered : false, true)
+  assert.equal(blocks[5]?.kind, "code")
+  assert.equal(blocks[5]?.kind === "code" ? blocks[5].text : "", "SELECT * FROM cards;")
+
+  const inline = parseInlineMarkdown("Use `FTS5` for **fast** and *clean* search")
+  assert.deepEqual(inline, [
+    { kind: "text", text: "Use " },
+    { kind: "code", text: "FTS5" },
+    { kind: "text", text: " for " },
+    { kind: "bold", text: "fast" },
+    { kind: "text", text: " and " },
+    { kind: "italic", text: "clean" },
+    { kind: "text", text: " search" },
+  ])
+})
+
+test("board screen uses full-bleed Page and segmented Board/Roadmap tabs", () => {
+  const src = read("../../apps/openboard/src/app/board.tsx")
+  assert.match(src, /<Page\b[^>]*width="full"/)
+  assert.match(src, /scrollable=\{false\}/)
+  assert.match(src, /segmentedStyle/)
+  assert.match(src, /accessibilityRole="tab"/)
+})
+
+test("BoardView fixes dead gaps, column widths, WS0 Input, done Pill, SkeletonBoard, and ErrorState", () => {
+  const src = read("../../apps/openboard/src/board/BoardView.tsx")
+  const flexZero = src.match(/flexGrow:\s*0,\s*flexShrink:\s*0/g) ?? []
+  assert.ok(flexZero.length >= 3, "filter bar, desktop columns, and mobile switcher must set flexGrow: 0, flexShrink: 0")
+  assert.match(src, /width:\s*300/)
+  assert.doesNotMatch(src, /width:\s*290,\s*flexShrink:\s*0,\s*flex:\s*1,\s*height:\s*"100%"/)
+  assert.match(src, /<Input\b/)
+  assert.match(src, /dataSet:\s*\{\s*doneLine:\s*"1"\s*\}[\s\S]{0,120}<Pill\b/)
+  assert.match(src, /<SkeletonBoard\b/)
+  assert.doesNotMatch(src, /Loading board…/)
+  assert.match(src, /<ErrorState\b/)
+  assert.match(src, /<EmptyState\b/)
+})
+
+test("BoardCardItem resets nested bcard box so cards have a single border", () => {
+  const src = read("../../apps/openboard/src/board/card/BoardCardItem.tsx")
+  assert.match(src, /<Card padding="compact">/)
+  assert.match(src, /border:\s*"none"/)
+  assert.match(src, /margin:\s*0/)
+  assert.match(src, /padding:\s*0/)
+})
+
+test("RoadmapView uses SkeletonList, ErrorState, EmptyState, and non-growing filter scroll", () => {
+  const src = read("../../apps/openboard/src/board/RoadmapView.tsx")
+  assert.match(src, /<SkeletonList\b/)
+  assert.doesNotMatch(src, /Loading roadmap…/)
+  assert.match(src, /<ErrorState\b/)
+  assert.match(src, /<EmptyState\b/)
+  assert.match(src, /flexGrow:\s*0,\s*flexShrink:\s*0/)
+})
+
+test("CardDetailSheet deduplicates title, renders markdown, moves attachments below body, and uses skeletons", () => {
+  const src = read("../../apps/openboard/src/board/CardDetailSheet.tsx")
+  assert.match(src, /<SkeletonCard\b/)
+  assert.doesNotMatch(src, /Loading card…/)
+  assert.match(src, /<ErrorState\b/)
+  assert.match(src, /<MarkdownBody\b/)
+  assert.match(src, /Platform\.OS !== "web" \? <Text[^>]*>\{title\}<\/Text> : null/)
+  const summaryIdx = src.indexOf("<MarkdownBody")
+  const attachIdx = src.indexOf("<AttachmentList")
+  assert.ok(summaryIdx > 0 && attachIdx > summaryIdx, "AttachmentList must render below MarkdownBody")
+  assert.match(src, /Choose an option/)
+})
+
+test("ViewsMenu and SetupCard use shared WS0 button/card styling", () => {
+  const views = read("../../apps/openboard/src/board/ViewsMenu.tsx")
+  assert.match(views, /className: "btn btn-secondary btn-sm"/)
+  const setup = read("../../apps/openboard/src/board/SetupCard.tsx")
+  assert.match(setup, /<Card\b/)
+  assert.match(setup, /<Button\b/)
+})

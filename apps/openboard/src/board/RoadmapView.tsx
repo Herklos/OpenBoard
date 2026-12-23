@@ -1,28 +1,35 @@
 import { Pressable, ScrollView, Text, View } from "react-native"
-import type { Theme } from "../theme"
-import { Button, Card, Pill } from "../components/ui"
+import { Card, EmptyState, ErrorState, Pill, SkeletonList } from "../components/ui"
 import { useTheme } from "../theme"
+import type { Theme } from "../theme"
 import { filterRoadmapRows, roadmapStageCounts } from "./model"
 import { useRoadmapData } from "./use-board-data"
 
-const STAGE_COLOR: Record<string, (colors: Theme["colors"]) => string> = { done: (colors) => colors.ok,
-  review: (colors) => colors.info,
-  running: (colors) => colors.accent,
-  ready: (colors) => colors.info,
-  needs_you: (colors) => colors.warn,
-  draft: (colors) => colors.ink3,
+const STAGE_COLOR: Record<string, (c: Theme["colors"]) => string> = {
+  done: (c) => c.ok,
+  running: (c) => c.accent,
+  review: (c) => c.info,
+  ready: (c) => c.ink2,
+  draft: (c) => c.ink3,
+  needs_you: (c) => c.warn,
+  blocked: (c) => c.warn,
+  failed: (c) => c.danger,
 }
 
-export function RoadmapView({ release, released, onChange }: { release: string; released: boolean; onChange: (next: { release: string; released: boolean }) => void }) { const { theme } = useTheme()
+export function RoadmapView({ release, released, onChange }: {
+  release: string
+  released: boolean
+  onChange: (next: { release: string; released: boolean }) => void
+}) {
+  const { theme } = useTheme()
   const { data, loading, error, refresh } = useRoadmapData()
-  const rows = data?.releases ?? []
-  const filtered = filterRoadmapRows(rows, released, release)
+  const filtered = filterRoadmapRows(data?.releases ?? [], released, release)
   const ink = { color: theme.colors.ink }
   const meta = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
 
   return (
-    <View style={{ flex: 1, gap: theme.space[3] }}>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: theme.space[2], alignItems: "center" }}>
+    <View {...{ dataSet: { roadmap: "1" } }} style={{ flex: 1, gap: theme.space[3] }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ gap: theme.space[2], alignItems: "center", paddingVertical: 2 }}>
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: released }} aria-checked={released} onPress={() => onChange({ release, released: !released })}>
           <Pill tone={released ? "accent" : "neutral"}>{`Show released (${filtered.releasedCount})`}</Pill>
         </Pressable>
@@ -37,42 +44,43 @@ export function RoadmapView({ release, released, onChange }: { release: string; 
           ))}
         </View>
       </ScrollView>
-      {loading && !data ? <Text style={ink}>Loading roadmap…</Text> : null}
-      {error ? (
-        <Card tone="danger" padding="compact">
-          <View style={{ gap: theme.space[2] }}>
-            <Text style={{ color: theme.colors.danger }}>{error}</Text>
-            <Button variant="secondary" onPress={refresh}>Retry</Button>
-          </View>
-        </Card>
+      {loading && !data ? <SkeletonList rows={3} /> : null}
+      {error ? <ErrorState title="Could not load roadmap" message={error} onRetry={refresh} /> : null}
+      {!error && !loading && data && filtered.shown.length === 0 ? (
+        <EmptyState
+          title="No releases to show"
+          body={released ? "There are no releases on this board yet." : "All releases are already shipped, or none have been created yet."}
+        />
       ) : null}
-      {!loading && data && filtered.shown.length === 0 ? <Text style={meta}>No releases to show.</Text> : null}
-      <ScrollView contentContainerStyle={{ gap: theme.space[3], paddingBottom: theme.space[6] }}>
-        {filtered.shown.map((row) => { const stages = roadmapStageCounts(row)
-          const total = stages.reduce((sum, stage) => sum + stage.count, 0) || 1
-          return (
-            <Card key={row.id}>
-              <View {...{ dataSet: { releaseCard: row.id } }} style={{ gap: theme.space[2] }}>
-                <View style={{ flexDirection: "row", justifyContent: "space-between", gap: theme.space[2], alignItems: "center" }}>
-                  <Text style={{ ...ink, fontSize: theme.typography.card.fontSize, fontWeight: "700", flex: 1 }}>{row.title}</Text>
-                  {row.released ? <Pill tone="ok">Released</Pill> : <Pill tone="info">{`${row.toGo} to go`}</Pill>}
+      {!error ? (
+        <ScrollView contentContainerStyle={{ gap: theme.space[3], paddingBottom: theme.space[6] }}>
+          {filtered.shown.map((row) => {
+            const stages = roadmapStageCounts(row)
+            const total = stages.reduce((sum, stage) => sum + stage.count, 0) || 1
+            return (
+              <Card key={row.id}>
+                <View {...{ dataSet: { releaseCard: row.id } }} style={{ gap: theme.space[2] }}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: theme.space[2], alignItems: "center" }}>
+                    <Text style={{ ...ink, fontSize: theme.typography.card.fontSize, fontWeight: "700", flex: 1 }}>{row.title}</Text>
+                    {row.released ? <Pill tone="ok">Released</Pill> : <Pill tone="info">{`${row.toGo} to go`}</Pill>}
+                  </View>
+                  <View style={{ flexDirection: "row", height: 8, borderRadius: theme.radius.pill, overflow: "hidden", backgroundColor: theme.colors.surface3 }}>
+                    {stages.map((stage) => (
+                      <View key={stage.stage} style={{ flex: stage.count / total, backgroundColor: (STAGE_COLOR[stage.stage] ?? STAGE_COLOR.draft)!(theme.colors) }} />
+                    ))}
+                  </View>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
+                    {stages.map((stage) => (
+                      <Pill key={stage.stage}>{`${stage.label} ${stage.count}`}</Pill>
+                    ))}
+                    {stages.length === 0 ? <Text style={meta}>No stage counts</Text> : null}
+                  </View>
                 </View>
-                <View style={{ flexDirection: "row", height: 8, borderRadius: theme.radius.pill, overflow: "hidden", backgroundColor: theme.colors.surface3 }}>
-                  {stages.map((stage) => (
-                    <View key={stage.stage} style={{ flex: stage.count / total, backgroundColor: (STAGE_COLOR[stage.stage] ?? STAGE_COLOR.draft)!(theme.colors) }} />
-                  ))}
-                </View>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
-                  {stages.map((stage) => (
-                    <Pill key={stage.stage}>{`${stage.label} ${stage.count}`}</Pill>
-                  ))}
-                  {stages.length === 0 ? <Text style={meta}>No stage counts</Text> : null}
-                </View>
-              </View>
-            </Card>
-          )
-        })}
-      </ScrollView>
+              </Card>
+            )
+          })}
+        </ScrollView>
+      ) : null}
     </View>
   )
 }

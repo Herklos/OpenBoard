@@ -9,18 +9,25 @@ import { parseBoardQuery, serializeBoardParams } from "../board/model"
 import { SetupCard } from "../board/SetupCard"
 import { ViewsMenu } from "../board/ViewsMenu"
 import { useShellMeta } from "../components/shell/shell-meta"
+import { Page } from "../components/ui"
+import { segmentStyle, segmentedStyle } from "../components/ui/form/form-style"
+import { textStyle } from "../components/ui/text-style"
 import { useInstances } from "../instances/context"
-import { useTheme } from "../theme"
+import { useTheme, useViewport } from "../theme"
 
-function one(value: string | string[] | undefined): string { return Array.isArray(value) ? value[0] ?? "" : value ?? ""
+function one(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? value[0] ?? "" : value ?? ""
 }
 
-export default function BoardScreen() { const params = useLocalSearchParams()
+export default function BoardScreen() {
+  const params = useLocalSearchParams()
   const router = useRouter()
   const { theme } = useTheme()
+  const { isPhone } = useViewport()
   const { write } = useShellMeta()
   const { generation } = useInstances()
-  const paramQuery = parseBoardQuery({ scope: one(params.scope),
+  const paramQuery = parseBoardQuery({
+    scope: one(params.scope),
     q: one(params.q),
     epic: one(params.epic),
     agent: one(params.agent),
@@ -44,23 +51,23 @@ export default function BoardScreen() { const params = useLocalSearchParams()
   const [roadmap, setRoadmap] = useState({ release: "", released: false })
   const prevParamFilterKeyRef = useRef(defaultFilterKey)
   const prevRoadmapKeyRef = useRef("|0")
-  const ink = { color: theme.colors.ink, fontSize: theme.typography.body.fontSize }
 
-  useEffect(() => { if (prevParamFilterKeyRef.current !== paramFilterKey) { prevParamFilterKeyRef.current = paramFilterKey
+  useEffect(() => {
+    if (prevParamFilterKeyRef.current !== paramFilterKey) {
+      prevParamFilterKeyRef.current = paramFilterKey
       setQuery(paramQuery)
     }
   }, [paramFilterKey])
 
-  useEffect(() => { if (prevRoadmapKeyRef.current !== roadmapKey) { prevRoadmapKeyRef.current = roadmapKey
+  useEffect(() => {
+    if (prevRoadmapKeyRef.current !== roadmapKey) {
+      prevRoadmapKeyRef.current = roadmapKey
       setRoadmap(paramRoadmap)
     }
   }, [roadmapKey])
 
-  useEffect(() => { setView(paramView)
-  }, [paramView])
-
-  useEffect(() => { setCardId(paramCard || null)
-  }, [paramCard])
+  useEffect(() => { setView(paramView) }, [paramView])
+  useEffect(() => { setCardId(paramCard || null) }, [paramCard])
 
   const prevGenRef = useRef(generation)
   useEffect(() => {
@@ -70,14 +77,17 @@ export default function BoardScreen() { const params = useLocalSearchParams()
     if (paramCard) router.setParams({ card: undefined, "#": undefined })
   }, [generation, paramCard, router])
 
-  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query, nextRoadmap: typeof roadmap = roadmap) => { router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard, nextRoadmap) })
+  const syncRoute = (nextView: "board" | "roadmap", nextCard: string | null, nextQuery: typeof query, nextRoadmap: typeof roadmap = roadmap) => {
+    router.replace({ pathname: "/board", params: serializeBoardParams(nextQuery, nextView, nextCard, nextRoadmap) })
   }
 
-  const updateQuery = (nextQuery: typeof query) => { setQuery(nextQuery)
+  const updateQuery = (nextQuery: typeof query) => {
+    setQuery(nextQuery)
     syncRoute(view, cardId, nextQuery)
   }
 
-  const selectCard = (id: string | null) => { setCardId(id)
+  const selectCard = (id: string | null) => {
+    setCardId(id)
     router.setParams({ card: id ?? undefined, "#": undefined })
   }
 
@@ -85,27 +95,31 @@ export default function BoardScreen() { const params = useLocalSearchParams()
     router.push({ pathname: "/board", params: serializeBoardParams(query, view, id, roadmap) })
   }
 
-  const switchView = (id: "board" | "roadmap") => { setView(id)
+  const switchView = (id: "board" | "roadmap") => {
+    setView(id)
     syncRoute(id, cardId, query)
   }
 
-  const applyView = (queryText: string) => { const params = new URLSearchParams(queryText)
-    const nextView = params.get("view") === "roadmap" || params.get("tab") === "roadmap" ? "roadmap" : "board"
-    params.delete("view")
-    params.delete("tab")
-    const nextQuery = parseBoardQuery({ scope: params.get("scope") ?? "",
-      q: params.get("q") ?? "",
-      epic: params.get("epic") ?? "",
-      agent: params.get("agent") ?? "",
-      type: params.get("type") ?? "",
-      blocked: params.get("blocked") ?? "",
-      done: params.get("done") ?? "",
-      archived: params.get("archived") ?? "",
+  const applyView = (queryText: string) => {
+    const p = new URLSearchParams(queryText)
+    const nextView = p.get("view") === "roadmap" || p.get("tab") === "roadmap" ? "roadmap" : "board"
+    p.delete("view")
+    p.delete("tab")
+    const nextQuery = parseBoardQuery({
+      scope: p.get("scope") ?? "",
+      q: p.get("q") ?? "",
+      epic: p.get("epic") ?? "",
+      agent: p.get("agent") ?? "",
+      type: p.get("type") ?? "",
+      blocked: p.get("blocked") ?? "",
+      done: p.get("done") ?? "",
+      archived: p.get("archived") ?? "",
     })
-    const nextRoadmap = { release: params.get("release") ?? roadmap.release,
-      released: params.get("released") === "1" || params.get("released") === "true" ? true : params.has("released") ? false : roadmap.released,
+    const nextRoadmap = {
+      release: p.get("release") ?? roadmap.release,
+      released: p.get("released") === "1" || p.get("released") === "true" ? true : p.has("released") ? false : roadmap.released,
     }
-    const nextCard = params.get("card") || cardId
+    const nextCard = p.get("card") || cardId
     setView(nextView)
     setQuery(nextQuery)
     setRoadmap(nextRoadmap)
@@ -113,26 +127,51 @@ export default function BoardScreen() { const params = useLocalSearchParams()
     syncRoute(nextView, nextCard, nextQuery, nextRoadmap)
   }
 
+  const padX = isPhone ? theme.space[4] : theme.layout.pagePadX
+  const titleStyle = { color: theme.colors.ink, fontSize: theme.pageTitle.fontSize, lineHeight: `${theme.pageTitle.lineHeight}px`, fontWeight: 700, margin: 0 }
+
   return (
-    <View ref={domClass("surface")} style={{ flex: 1, backgroundColor: theme.colors.bg, paddingHorizontal: theme.layout.pagePadX, paddingTop: theme.layout.pagePadY, gap: theme.space[3] }}>
-      {Platform.OS === "web" ? (
-        <header {...webAttrs({ className: "page-head" })} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          {heading ? <h1 style={{ color: theme.colors.ink, fontSize: 28, margin: 0 }}>{view === "roadmap" ? "Roadmap" : "Board"}</h1> : <span style={{ color: theme.colors.ink, fontSize: 28 }}>{view === "roadmap" ? "Roadmap" : "Board"}</span>}
-          <ViewsMenu write={write} onApply={applyView} />
-        </header>
-      ) : null}
-      <SetupCard write={write} />
-      <View accessibilityRole="tablist" style={{ flexDirection: "row", gap: theme.space[4], borderBottomWidth: 1, borderBottomColor: theme.colors.border }}>
-        {(["board", "roadmap"] as const).map((id) => { const on = view === id
-          return (
-            <Pressable key={id} accessibilityRole="tab" accessibilityState={{ selected: on }} aria-selected={on} onPress={() => switchView(id)} style={{ paddingBottom: theme.space[2], borderBottomWidth: 2, borderBottomColor: on ? theme.colors.accent : "transparent" }}>
-              <Text style={{ ...ink, fontWeight: on ? "700" : "500", color: on ? theme.colors.ink : theme.colors.ink2 }}>{id === "board" ? "Board" : "Roadmap"}</Text>
-            </Pressable>
-          )
-        })}
+    <Page width="full" scrollable={false}>
+      <View ref={domClass("surface")} style={{ flex: 1, backgroundColor: theme.colors.bg, gap: theme.space[3] }}>
+        {Platform.OS === "web" ? (
+          <header {...webAttrs({ className: "page-head" })} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingLeft: padX, paddingRight: padX }}>
+            {heading ? <h1 style={titleStyle}>{view === "roadmap" ? "Roadmap" : "Board"}</h1> : <span style={titleStyle}>{view === "roadmap" ? "Roadmap" : "Board"}</span>}
+            <ViewsMenu write={write} onApply={applyView} />
+          </header>
+        ) : null}
+        <View style={{ paddingHorizontal: padX, gap: theme.space[3], flexGrow: 0, flexShrink: 0 }}>
+          <SetupCard write={write} />
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <View accessibilityRole="tablist" accessibilityLabel="Board view" style={segmentedStyle(theme)}>
+              {(["board", "roadmap"] as const).map((id) => {
+                const on = view === id
+                return (
+                  <Pressable
+                    key={id}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: on }}
+                    aria-selected={on}
+                    onPress={() => switchView(id)}
+                    style={segmentStyle(theme, { selected: on, isPhone })}
+                  >
+                    <Text style={textStyle(theme, "row", on ? theme.colors.ink : theme.colors.ink2, on ? "600" : "500")}>
+                      {id === "board" ? "Board" : "Roadmap"}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          </View>
+        </View>
+        {view === "board" ? (
+          <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} selectedCardId={cardId} />
+        ) : (
+          <View style={{ flex: 1, paddingHorizontal: padX }}>
+            <RoadmapView release={roadmap.release} released={roadmap.released} onChange={(next) => { setRoadmap(next); syncRoute(view, cardId, query, next) }} />
+          </View>
+        )}
+        <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} onOpen={openLinked} />
       </View>
-      {view === "board" ? <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} selectedCardId={cardId} /> : <RoadmapView release={roadmap.release} released={roadmap.released} onChange={(next) => { setRoadmap(next); syncRoute(view, cardId, query, next) }} />}
-      <CardDetailSheet cardId={cardId} onClose={() => selectCard(null)} onOpen={openLinked} />
-    </View>
+    </Page>
   )
 }

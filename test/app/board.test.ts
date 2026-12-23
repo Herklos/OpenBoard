@@ -350,8 +350,8 @@ test("card detail record error leaves loading for error so Retry shows after abo
   assert.match(hook, /setStatus\(\(prev\) => \(prev === "ready" \? prev : "error"\)\)/)
   assert.match(hook, /const initial = first && !asRecovery/)
   const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
-  assert.match(sheet, /detail\.status === "error" \? errBanner\(detail\.error!\)/)
-  assert.match(sheet, /detail\.status === "loading" \? <Text style=\{ink\}>Loading card/)
+  assert.match(sheet, /detail\.status === "error" \? \(\s*<ErrorState/)
+  assert.match(sheet, /detail\.status === "loading" \? \(\s*<View[^>]*>\s*<SkeletonCard/)
 })
 
 test("board data waits for session boot before treating an empty token as expired", () => {
