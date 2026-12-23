@@ -135,7 +135,7 @@ test("board and task lists open the styled card drawer", async (t) => {
       return { width: Math.round(drawer.getBoundingClientRect().width), bg: style.backgroundColor, font: style.fontFamily }
     })()`
     let navSeq = 0
-    const openFrom = async (hash: string, selector: string) => {
+    const openFrom = async (hash: string, selector: string): Promise<{ width?: number; bg?: string; font?: string } | null> => {
       navSeq += 1
       const search = `?v=${navSeq}`
       await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/legacy${search}#t=${web.token}&${hash}` })
