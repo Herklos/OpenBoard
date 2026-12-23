@@ -48,6 +48,24 @@ export async function fetchPairIdentity(host: string, transport?: Pick<PairTrans
   return { ok: true, id, name, fingerprint: fp, https }
 }
 
+export async function preflightPairLink(
+  link: PairLink,
+  transport?: Pick<PairTransport, "identity">,
+): Promise<PairIdentityResult> {
+  const preview = await fetchPairIdentity(link.host, transport)
+  if (!preview.ok) return preview
+  const expected = normalizeFingerprint(link.fingerprint)
+  if (expected && preview.fingerprint !== expected) return { ok: false, error: "fingerprint_mismatch" }
+  return preview
+}
+
+export function mapAddInstanceError(error?: string): PairError {
+  const msg = (error ?? "").toLowerCase()
+  if (msg.includes("fingerprint")) return "fingerprint_mismatch"
+  if (msg.includes("invalid")) return "invalid"
+  return "storage_failed"
+}
+
 export type PairFlowResult =
   | { ok: true; meta: InstanceMeta; token: string }
   | { ok: false; error: PairError }

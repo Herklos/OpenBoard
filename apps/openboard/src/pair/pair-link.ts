@@ -2,6 +2,8 @@ import { hasForbiddenPairParam, parsePairLink, type PairLink } from "../instance
 
 export { parsePairLink, type PairLink }
 
+export const isPairPath = (p: string) => /^\/pair\/?$/.test(p)
+
 export function parseQrPairPayload(raw: string): PairLink | null {
   return parsePairLink(raw)
 }

@@ -1,3 +1,5 @@
+import { isPairPath } from "../pair/pair-link.ts"
+
 const TOKEN_KEY = "openboard-token"
 export const DROP_FILTERS = ["scope", "q", "epic", "agent", "type", "blocked", "done", "view", "tab", "card", "release", "released", "session", "range", "filter", "since"]
 const DROP_Q = DROP_FILTERS.slice(0, 9)
@@ -10,8 +12,6 @@ export type BootEnv = {
   history: { replaceState: (data: unknown, title: string, url: string) => void }
   storage: { getItem: (key: string) => string | null; setItem: (key: string, value: string) => void; removeItem?: (key: string) => void }
 }
-
-const isPairPath = (p: string) => /^\/pair\/?$/.test(p)
 const gwin = () => (globalThis as { window?: Window }).window
 const hashBody = (h: string) => (h.startsWith("#") || h === "" ? h : `#${h}`)
 const qTail = (p: string | null | undefined) => (p?.includes("?") ? p.slice(p.indexOf("?") + 1) : "")

@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from "expo-router"
 import { createApiClient } from "@openboard/api"
 import { Button } from "../components/ui"
 import { useInstances } from "../instances/context"
-import { executePairFlow } from "../instances/pair-flow"
+import { executePairFlow, mapAddInstanceError, preflightPairLink } from "../instances/pair-flow"
 import {
   PAIR_ERROR,
   baseUrlForHost,
@@ -64,6 +64,12 @@ export function PairScreen() {
   const confirmPair = async (link: PairLink) => {
     const runId = ++runIdRef.current
     setState({ at: "pairing", link })
+    const preview = await preflightPairLink(link)
+    if (runIdRef.current !== runId) return
+    if (!preview.ok) {
+      setState({ at: "error", error: preview.error })
+      return
+    }
     let res: Awaited<ReturnType<typeof executePairFlow>>
     try {
       res = await executePairFlow(link, { platform, deviceName, browserOrigin })
@@ -82,7 +88,7 @@ export function PairScreen() {
     const added = await addInstance(res.meta, res.token)
     if (runIdRef.current !== runId) return
     if (!added.ok) {
-      setState({ at: "error", error: "storage_failed" })
+      setState({ at: "error", error: mapAddInstanceError(added.error) })
       return
     }
     setState({ at: "paired", board: res.meta.name })

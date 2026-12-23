@@ -287,7 +287,8 @@ export function saveRegistry(
 
 export function forNative(reg: InstanceRegistry, native: boolean): InstanceRegistry {
   if (!native) return reg
-  const remote = reg.items.find((i) => i.kind === "remote")
-  if (reg.activeId === "local" && remote) return { ...reg, activeId: remote.id }
-  return { ...reg, items: reg.items.map((i) => i.kind === "local" ? { ...i, status: "expired", error: "Pair a board to get started" } : i) }
+  const items = reg.items.map((i) => i.kind === "local" ? { ...i, status: "expired" as const, error: "Pair a board to get started" } : i)
+  const remote = items.find((i) => i.kind === "remote")
+  if (reg.activeId === "local" && remote) return { ...reg, activeId: remote.id, items }
+  return { ...reg, items }
 }
