@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react"
-import { Platform, ScrollView, Text, TextInput, View } from "react-native"
+import { Platform, ScrollView, Text, View } from "react-native"
 import type { ButtonVariant } from "../components/ui"
-import { Button, Card, Dialog, Pill } from "../components/ui"
+import { Button, Card, Dialog, EmptyState, ErrorState, Input, Pill, SkeletonCard } from "../components/ui"
 import { useShellMeta } from "../components/shell/shell-meta"
 import { useInstances } from "../instances/context"
 import { useTheme, useViewport } from "../theme"
 import { CardLifecycleActions } from "./archive/CardLifecycleActions"
 import { AttachmentList } from "./attachments"
+import { MarkdownBody } from "./card/MarkdownBody"
 import { DecisionCalloutView, DecisionHoldView } from "./decision/chrome"
 import { decisionBadge } from "./decision/badge"
 import { useDecision } from "./decision/use-decision"
@@ -22,7 +23,8 @@ const noteNeed = (a: { verb: string; option?: string; needsNote: boolean }) => a
 const actKey = (a: Act) => a.option ? `${a.verb}:${a.option}` : a.verb
 const failedReject = new Map<string, string>()
 
-export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | null; onClose: () => void; onOpen?: (id: string) => void }) { const { theme } = useTheme()
+export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | null; onClose: () => void; onOpen?: (id: string) => void }) {
+  const { theme } = useTheme()
   const { detailMode } = useViewport()
   const { write } = useShellMeta()
   const { active } = useInstances()
@@ -33,6 +35,8 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const ink = { color: c.ink }
   const meta = { color: c.ink2, fontSize: ty.meta.fontSize }
   const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }, bold = { ...ink, fontWeight: "700" as const }
+  const sectionHead = { color: c.ink, fontSize: 13, fontWeight: "600" as const, letterSpacing: 0.2 }
+  const sectionBox = { borderTopWidth: 1, borderTopColor: c.border, paddingTop: sp[3], gap: sp[2] }
   const title = typeof record?.title === "string" ? record.title : cardId ?? "Card"
   const summary = record ? extractCardSummary(record) : ""
   const acceptance = record ? extractAcceptance(record) : []
@@ -51,7 +55,8 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const gate = useDecision(cardId && showing ? cardId : "", badge)
   const [noteFor, setNoteFor] = useState("")
   const [note, setNote] = useState("")
-  useEffect(() => { setNoteFor("")
+  useEffect(() => {
+    setNoteFor("")
     setNote(rejectKey ? failedReject.get(rejectKey) ?? "" : "")
   }, [rejectKey])
   useEffect(() => { if (actions.length === 0) { setNoteFor(""); setNote(rejectKey ? failedReject.get(rejectKey) ?? "" : "") } }, [actions.length, rejectKey])
@@ -62,7 +67,8 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   }, [rejectKey, showing, gate.retry, gate.hold, badge])
   const openLinked = onOpen ?? (() => {})
   const noteTrim = note.trim()
-  const run = (action: Act, asRetry = false) => { if (!cardId || detail.busy) return
+  const run = (action: Act, asRetry = false) => {
+    if (!cardId || detail.busy) return
     const key = keyOf(action)
     const remembered = rejectKey ? failedReject.get(rejectKey) ?? "" : ""
     const stored = noteTrim || (asRetry && noteNeed(action) ? remembered : "")
@@ -82,48 +88,60 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const showRetry = Boolean(write && gate.retry && retryAction)
   const locked = (a: Act) => detail.busy !== null || (noteFor === keyOf(a) && noteNeed(a) && !noteTrim)
   const errText = { color: c.danger }
-  const errBanner = (msg: string, sm?: boolean) => (
-    <View style={gap2}>
-      <Text style={errText}>{msg}</Text>
-      <Button variant="secondary" size={sm ? "sm" : undefined} onPress={detail.refresh}>Retry</Button>
-    </View>
-  )
   const id = String(record?.id ?? cardId)
-  const footActions = Platform.OS === "web" && showing ? (
-    <div className="drawer-foot">
+  const footActions = Platform.OS === "web" && showing && (gate.hold || showRetry || actions.length > 0) ? (
+    <div className="drawer-foot" style={{ borderTop: `1px solid ${c.border}`, paddingTop: sp[3], paddingBottom: sp[4], paddingLeft: sp[4], paddingRight: sp[4], marginTop: sp[2], display: "grid", gap: sp[2] }}>
       {gate.hold ? <DecisionHoldView hold={gate.hold} /> : (
-        <div className="action-row"><div className="actions">
-          {showRetry ? (
-            <button type="button" className="btn btn-accent" aria-label={gate.retry!.label} onClick={() => run(retryAction!, true)}>{gate.retry!.label}</button>
+        <>
+          {!showRetry && actions.length > 0 ? (
+            <div style={{ fontSize: 12, fontWeight: 600, color: c.ink2 }}>Choose an option</div>
           ) : null}
-          {!showRetry && actions.map((a) => (
-            <button key={actKey(a)} type="button" className={a.tone === "primary" ? "btn btn-accent" : a.tone === "danger" ? "btn btn-danger" : "btn btn-ghost"} aria-label={a.label} disabled={locked(a)} onClick={() => run(a)}>{detail.busy === a.verb ? "…" : a.label}</button>
-          ))}
-        </div></div>
+          <div className="action-row"><div className="actions" style={{ display: "flex", flexWrap: "wrap", gap: sp[2] }}>
+            {showRetry ? (
+              <button type="button" className="btn btn-accent" aria-label={gate.retry!.label} onClick={() => run(retryAction!, true)}>{gate.retry!.label}</button>
+            ) : null}
+            {!showRetry && actions.map((a) => {
+              const dis = locked(a)
+              return (
+                <button key={actKey(a)} type="button" className={a.tone === "primary" ? "btn btn-accent" : a.tone === "danger" ? "btn btn-danger" : "btn btn-secondary"} aria-label={a.label} disabled={dis} onClick={() => run(a)}>{detail.busy === a.verb ? "…" : a.label}</button>
+              )
+            })}
+          </div></div>
+        </>
       )}
     </div>
   ) : null
 
   return (
     <Dialog open={cardId !== null} className="drawer" asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? id : "Card"} testID="card-detail" focusSelector="#card-title">
-      <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ ...gap3, paddingBottom: sp[4] }}>
+      <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ ...gap3, paddingHorizontal: sp[4], paddingTop: sp[4], paddingBottom: sp[4] }}>
         {Platform.OS === "web" ? (
-          <div className="drawer-idrow">
-            <span className="idchip">{id}</span>
-            <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button>
+          <div className="drawer-idrow" style={{ display: "flex", alignItems: "flex-start", gap: sp[2], paddingBottom: sp[2], borderBottom: `1px solid ${c.border}` }}>
+            <div style={{ flex: 1, minWidth: 0, display: "grid", gap: 4 }}>
+              <span className="idchip" style={{ fontFamily: f.mono, fontSize: ty.meta.fontSize, color: c.ink2 }}>{id}</span>
+              <h2 id="card-title" className="drawer-title" tabIndex={-1} style={{ margin: 0, color: c.ink, fontSize: ty.drawer.fontSize, lineHeight: `${ty.drawer.lineHeight}px`, fontWeight: 700, wordBreak: "break-word" }}>{title}</h2>
+            </div>
+            <button type="button" className="btn btn-ghost btn-icon" style={{ fontSize: 20 }} aria-label="Close" onClick={onClose}>×</button>
           </div>
         ) : null}
-        {detail.status === "loading" ? <Text style={ink}>Loading card…</Text> : null}
-        {detail.status === "missing" ? <Text style={ink}>This card was not found.</Text> : null}
-        {detail.status === "error" ? errBanner(detail.error!) : null}
-        {showing && detail.error ? <Card tone="warn" padding="compact">{errBanner(detail.error, true)}</Card> : null}
-        {showing && record && cardId ? <AttachmentList id={cardId} files={Array.isArray(record.attachments) ? record.attachments as { sha256: string; name: string; type?: string; bytes?: number }[] : []} /> : null}
+        {detail.status === "loading" ? (
+          <View style={gap3}>
+            <SkeletonCard lines={4} />
+          </View>
+        ) : null}
+        {detail.status === "missing" ? (
+          <EmptyState title="Card not found" body="This card may have been deleted or moved." />
+        ) : null}
+        {detail.status === "error" ? (
+          <ErrorState title="Could not load card" message={detail.error!} onRetry={detail.refresh} />
+        ) : null}
+        {showing && detail.error ? (
+          <ErrorState title="Refresh failed" message={detail.error} onRetry={detail.refresh} />
+        ) : null}
         {showing && record ? (
           <View style={gap3}>
             {Platform.OS === "web" ? <p className="vh" role="status" aria-live="polite">{gate.live}</p> : null}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", ...gap2 }}>
-              <Pill>{id}</Pill>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", ...gap2 }}>
               {kind ? <Pill tone="info">{kind}</Pill> : null}
               {Platform.OS === "web" ? (
                 <span className={`pill pill-${gate.pill?.tone ?? (danger ? "danger" : "neutral")}`}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</span>
@@ -131,9 +149,8 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
                 <Pill tone={gate.pill?.tone ?? (danger ? "danger" : "neutral")}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</Pill>
               )}
             </View>
-            <Text style={{ ...bold, fontSize: ty.drawer.fontSize, lineHeight: ty.drawer.lineHeight }}>{title}</Text>
-            <CardLifecycleActions cardId={id} title={title} archived={Boolean(record.archivedAt)} running={stage === "running" || record.phase === "leased"} write={write} busy={detail.busy !== null} onAction={async (act, body) => { const res = await detail.runAction({ action: act, id, ...body }); return res.ok }} onDeleted={onClose} />
-            {summary ? <Text style={{ ...ink, fontSize: ty.body.fontSize }}>{summary}</Text> : null}
+            {Platform.OS !== "web" ? <Text style={{ ...bold, fontSize: ty.drawer.fontSize, lineHeight: ty.drawer.lineHeight }}>{title}</Text> : null}
+            {summary ? <MarkdownBody text={summary} /> : null}
             {gate.callout ? (Platform.OS === "web" ? <DecisionCalloutView callout={gate.callout} /> : (
               <Card tone="warn" padding="compact">
                 <Text style={bold}>{gate.callout.title}</Text>
@@ -150,9 +167,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
               </Card>
             ) : null}
             {noteFor ? (
-              <TextInput value={note} onChangeText={setNote} accessibilityLabel="Note" placeholder="Note" placeholderTextColor={c.ink3} style={{ minHeight: theme.layout.controlH, borderWidth: 1, borderColor: c.border, borderRadius: theme.radius.control,
-                paddingHorizontal: sp[3], paddingVertical: sp[2], color: c.ink, backgroundColor: c.surface1, fontSize: ty.body.fontSize,
-              }} />
+              <Input value={note} onChangeText={setNote} accessibilityLabel="Note" placeholder="Add a note" />
             ) : null}
             {Platform.OS !== "web" && actions.length ? (
               <View style={{ flexDirection: "row", flexWrap: "wrap", ...gap2 }}>
@@ -162,27 +177,33 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
               </View>
             ) : null}
             {detail.actionError ? <Text style={errText}>{detail.actionError}</Text> : null}
+            {cardId ? <AttachmentList id={cardId} files={Array.isArray(record.attachments) ? record.attachments as { sha256: string; name: string; type?: string; bytes?: number }[] : []} /> : null}
             <LinkedSection relations={record.relations as Record<string, unknown> | undefined} selfDone={Boolean(selfDone)} onOpen={openLinked} />
             {acceptance.length ? (
-              <View style={gap2}>
-                <Text style={bold}>Acceptance</Text>
+              <View style={sectionBox}>
+                <Text style={sectionHead}>Acceptance</Text>
                 {acceptance.map((item) => <Text key={item.text} style={meta}>{`${item.met ? "✓" : "○"} ${item.text}`}</Text>)}
               </View>
             ) : null}
             {usage || files.length ? (
-              <View style={{ gap: sp[1] }}>
-                <Text style={bold}>Usage & evidence</Text>
+              <View style={sectionBox}>
+                <Text style={sectionHead}>Usage & evidence</Text>
                 {usage ? <Text style={meta}>{usage}</Text> : null}
                 {files.map((file) => <Text key={file} style={{ ...meta, fontFamily: f.mono }}>{file}</Text>)}
               </View>
             ) : null}
-            <View style={gap2}>
-              <Text style={bold}>Timeline</Text>
+            <View style={sectionBox}>
+              <Text style={sectionHead}>Timeline</Text>
               {timeline.length ? timeline.map((event) => (
                 <Text key={event.seq} style={meta}>{[event.label, formatTimelineAt(event.at)].filter(Boolean).join(" · ")}</Text>
               )) : <Text style={meta}>No events yet.</Text>}
               {detail.truncated ? <Button variant="secondary" size="sm" onPress={detail.loadOlder}>Load older</Button> : null}
             </View>
+            {write ? (
+              <View style={sectionBox}>
+                <CardLifecycleActions cardId={id} title={title} archived={Boolean(record.archivedAt)} running={stage === "running" || record.phase === "leased"} write={write} busy={detail.busy !== null} onAction={async (act, body) => { const res = await detail.runAction({ action: act, id, ...body }); return res.ok }} onDeleted={onClose} />
+              </View>
+            ) : null}
           </View>
         ) : null}
       </ScrollView>

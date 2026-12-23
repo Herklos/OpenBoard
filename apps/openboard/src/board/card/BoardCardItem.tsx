@@ -16,14 +16,36 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
   const rawAction = card.attention?.action
   const action = rawAction && (write || rawAction.verb === "open") ? rawAction : undefined
   const act = Boolean(write && cardTapMode(action) === "act" && action)
-  const g = t.space[2], meta = { color: t.colors.ink3, fontSize: t.typography.meta.fontSize }
+  const g = t.space[2], meta = { color: t.colors.ink3, fontSize: t.typography.meta.fontSize, lineHeight: "16px" }
   const openLabel = `Open ${card.id} ${card.title}`
   return (
     <Card padding="compact">
-      <div ref={domClass("bcard") as never} aria-current={current ? "true" : undefined} style={{ display: "grid", gap: g, outline: current ? `2px solid ${t.colors.accent}` : undefined, outlineOffset: 2 }}>
-        <a {...webAttrs({ className: "st" })} role="button" aria-label={openLabel} href={`?card=${card.id}`} onClick={(e) => { e.preventDefault(); onSelect(card.id) }} onKeyDown={(e) => { if (e.key === " ") { e.preventDefault(); onSelect(card.id) } }} style={{ textDecoration: "none", color: "inherit", display: "grid", gap: g }}>
-          <div ref={domClass("bcard-id") as never} style={{ ...meta, fontFamily: t.fonts.mono, color: t.colors.ink2 }}>{`${card.id} `}</div>
-          <div ref={domClass("bcard-title") as never} style={{ color: t.colors.ink, fontSize: t.typography.body.fontSize, fontWeight: 600 }}>{card.title}</div>
+      <div
+        ref={domClass("bcard") as never}
+        aria-current={current ? "true" : undefined}
+        style={{
+          display: "grid",
+          gap: g,
+          border: "none",
+          padding: 0,
+          margin: 0,
+          background: "transparent",
+          minHeight: 0,
+          outline: current ? `2px solid ${t.colors.accent}` : undefined,
+          outlineOffset: 4,
+        }}
+      >
+        <a
+          {...webAttrs({ className: "st" })}
+          role="button"
+          aria-label={openLabel}
+          href={`?card=${card.id}`}
+          onClick={(e) => { e.preventDefault(); onSelect(card.id) }}
+          onKeyDown={(e) => { if (e.key === " ") { e.preventDefault(); onSelect(card.id) } }}
+          style={{ textDecoration: "none", color: "inherit", display: "grid", gap: 4 }}
+        >
+          <div ref={domClass("bcard-id") as never} style={{ ...meta, fontFamily: t.fonts.mono, color: t.colors.ink2 }}>{card.id}</div>
+          <div ref={domClass("bcard-title") as never} style={{ color: t.colors.ink, fontSize: t.typography.body.fontSize, lineHeight: "20px", fontWeight: 600, wordBreak: "break-word" }}>{card.title}</div>
         </a>
         <div style={{ display: "grid", gap: g }}>
           {context ? <div style={meta}>{context}</div> : null}
@@ -37,7 +59,7 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
           ) : null}
           {card.attachments ? <div ref={domClass("bcard-att") as never} style={meta}>{`${card.attachments} attachment${card.attachments === 1 ? "" : "s"}`}</div> : null}
           {progress ? <div style={meta}>{progress}</div> : null}
-          <div style={{ display: "flex", justifyContent: "space-between", gap: g }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: g }}>
             <span style={{ ...meta, flex: 1 }}>{footer}</span>
             {cost.show ? <span style={{ ...meta, color: cost.warn ? t.colors.warn : t.colors.ink2 }}>{cost.text}</span> : null}
           </div>

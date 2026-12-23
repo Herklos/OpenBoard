@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
-import { Platform, Pressable, Text, View } from "react-native"
+import { Platform, Text, View } from "react-native"
 import { openComposer } from "../components/shell/NewCardDialog"
+import { Button, Card, Pill } from "../components/ui"
 import { useInstances } from "../instances/context"
 import { subscribeBoardLive } from "../instances/recovery"
 import { useTheme } from "../theme"
@@ -15,7 +16,8 @@ const ROWS = [
 
 type Payload = { steps?: { id?: string; done?: boolean }[]; done?: boolean; dismissed?: boolean }
 
-export function SetupCard({ write }: { write: boolean }) { const { theme } = useTheme()
+export function SetupCard({ write }: { write: boolean }) {
+  const { theme } = useTheme()
   const { client, token, active, generation } = useInstances()
   const [payload, setPayload] = useState<Payload | null>(null)
   const [hide, setHide] = useState(false)
@@ -45,7 +47,8 @@ export function SetupCard({ write }: { write: boolean }) { const { theme } = use
   const count = ROWS.filter((row) => doneOf.get(row.id)).length
   if (hide || !payload || payload.dismissed) return null
   const mode = payload.done || count === ROWS.length ? "done" : "steps"
-  const dismiss = () => { if (!write) return
+  const dismiss = () => {
+    if (!write) return
     const gen = genRef.current
     void client.postAction({ action: "setup_dismiss" }).then((result) => {
       if (genRef.current !== gen || (result.status !== 202 && result.status !== 200)) return
@@ -53,39 +56,56 @@ export function SetupCard({ write }: { write: boolean }) { const { theme } = use
       load()
     })
   }
-  const ink = { color: theme.colors.ink }
-  const link = { color: theme.colors.accent, textDecorationLine: "underline" as const }
+  const c = theme.colors, sp = theme.space, ty = theme.typography
+  const ink = { color: c.ink, fontSize: ty.body.fontSize }
+  const link = { color: c.accent, fontWeight: 500 as const, textDecoration: "none" }
+  const pct = Math.round((count / ROWS.length) * 100)
   return (
-    <View {...{ dataSet: { setup: mode } }} style={{ gap: 8, padding: 12, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 12, backgroundColor: theme.colors.surface1 }}>
-      <Text accessibilityRole="header" style={{ ...ink, fontWeight: "700" }}>Set up this board</Text>
-      <Text style={ink}>{`${count} of 5`}</Text>
-      {Platform.OS === "web" ? <div role="progressbar" aria-label="Setup progress" aria-valuenow={count} aria-valuemin={0} aria-valuemax={5} /> : <View accessibilityRole="progressbar" accessibilityLabel="Setup progress" accessibilityValue={{ min: 0, max: 5, now: count }} />}
-      {mode === "done" ? (
-        <View>
-          <Text style={ink}>All set</Text>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close checklist" disabled={!write} onPress={dismiss}><Text style={ink}>Close checklist</Text></Pressable>
-        </View>
-      ) : ROWS.map((row) => { const done = doneOf.get(row.id) === true
-        return (
-          <View key={row.id} {...{ dataSet: { setupStep: row.id, done: done ? "true" : "false" } }}>
-            {Platform.OS === "web" ? (
-              done ? <b style={ink}>{row.label}</b> : "command" in row ? (
-                <button type="button" onClick={() => { void navigator.clipboard?.writeText(row.command) }} style={{ ...ink, background: "transparent", border: "none", padding: 0, textAlign: "left", cursor: "pointer" }}><b style={ink}>{row.label}</b>{" "}<code style={{ whiteSpace: "normal", color: theme.colors.ink2 }}>{row.command}</code></button>
-              ) : row.link === "context" ? (
-                <span style={ink}><b style={ink}>{row.label}</b> <a href="#/product/context" style={link}>Open Context</a></span>
-              ) : (
-                <span style={ink}><b style={ink}>{row.label}</b> <a href="#screen=home" style={link} aria-disabled={write ? undefined : "true"} onClick={(event) => { event.preventDefault(); if (write) openComposer("spec") }}>New spec</a></span>
-              )
-            ) : <Text style={ink}>{row.label}</Text>}
+    <Card padding="compact">
+      <View {...{ dataSet: { setup: mode } }} style={{ gap: sp[3] }}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: sp[2], flexWrap: "wrap" }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: sp[2] }}>
+            <Text accessibilityRole="header" style={{ color: c.ink, fontSize: ty.card.fontSize, fontWeight: "700" }}>Set up this board</Text>
+            <Pill tone={mode === "done" ? "ok" : "neutral"}>{`${count} of 5`}</Pill>
           </View>
-        )
-      })}
-      {Platform.OS === "web" ? (
-        <button type="button" aria-label="Dismiss" disabled={!write} onClick={dismiss} style={{ ...ink, background: "transparent", border: "none", padding: 0, textAlign: "left", cursor: write ? "pointer" : "default" }}>Dismiss</button>
-      ) : (
-        <Pressable accessibilityRole="button" accessibilityLabel="Dismiss" disabled={!write} onPress={dismiss}><Text style={ink}>Dismiss</Text></Pressable>
-      )}
-      {write ? null : <Text {...{ dataSet: { setupNote: "1" } }} style={ink}>Read-only link: commands still copy; Dismiss needs a page opened without --read-only.</Text>}
-    </View>
+          <Button variant="ghost" size="sm" accessibilityLabel={mode === "done" ? "Close checklist" : "Dismiss"} disabled={!write} onPress={dismiss}>
+            {mode === "done" ? "Close checklist" : "Dismiss"}
+          </Button>
+        </View>
+        <View accessibilityRole="progressbar" accessibilityLabel="Setup progress" accessibilityValue={{ min: 0, max: 5, now: count }} style={{ height: 6, borderRadius: theme.radius.pill, backgroundColor: c.surface3, overflow: "hidden" }}>
+          <View style={{ width: `${pct}%`, height: "100%", backgroundColor: mode === "done" ? c.ok : c.accent }} />
+        </View>
+        {mode === "done" ? (
+          <Text style={{ color: c.ok, fontWeight: "600" }}>All set</Text>
+        ) : (
+          <View style={{ gap: sp[2] }}>
+            {ROWS.map((row) => {
+              const done = doneOf.get(row.id) === true
+              const mark = (
+                <Text style={{ color: done ? c.ok : c.ink3, fontWeight: "700", width: 18, textAlign: "center" }}>
+                  {done ? "✓" : "○"}
+                </Text>
+              )
+              const label = <Text style={{ color: done ? c.ink2 : c.ink, fontSize: ty.body.fontSize, fontWeight: "500", textDecorationLine: done ? "line-through" : "none" }}>{row.label}</Text>
+              const tail = done || Platform.OS !== "web" ? null : "command" in row ? (
+                <Text onPress={() => { void navigator.clipboard?.writeText(row.command) }} style={{ fontFamily: theme.fonts.mono, fontSize: ty.meta.fontSize, color: c.ink2, backgroundColor: c.surface2, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 2 }}>{row.command}</Text>
+              ) : row.link === "context" ? (
+                <a href="#/product/context" style={link}>Open Context</a>
+              ) : (
+                <a href="#screen=home" style={link} aria-disabled={write ? undefined : "true"} onClick={(event) => { event.preventDefault(); if (write) openComposer("spec") }}>New spec</a>
+              )
+              return (
+                <View key={row.id} {...{ dataSet: { setupStep: row.id, done: done ? "true" : "false" } }} style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: sp[2], paddingVertical: 2 }}>
+                  <Text style={{ color: done ? c.ok : c.ink3, fontWeight: "700", width: 18, textAlign: "center" }}>{done ? "✓" : "○"}</Text>
+                  {label}
+                  {tail}
+                </View>
+              )
+            })}
+          </View>
+        )}
+        {write ? null : <Text {...{ dataSet: { setupNote: "1" } }} style={{ color: c.ink2, fontSize: ty.meta.fontSize }}>Read-only link: commands still copy; Dismiss needs a page opened without --read-only.</Text>}
+      </View>
+    </Card>
   )
 }

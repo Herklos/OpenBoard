@@ -34,7 +34,7 @@ export function CardLifecycleActions({
     }
   }
   return (
-    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center", justifyContent: "space-between" }}>
       <Button
         variant="secondary"
         size="sm"
@@ -44,12 +44,12 @@ export function CardLifecycleActions({
         {archived ? "Restore" : "Archive"}
       </Button>
       <Button
-        variant="danger"
+        variant="ghost"
         size="sm"
         disabled={disabled}
         onPress={() => setConfirmDelete(true)}
       >
-        Delete
+        <Text style={{ color: theme.colors.danger, fontSize: 13, fontWeight: "500" }}>Delete</Text>
       </Button>
       <Dialog open={confirmDelete} title={`Delete ${cardId}?`} onClose={() => setConfirmDelete(false)}>
         <View style={{ gap: theme.space[3] }}>
