@@ -13,3 +13,5 @@ release-out/
 .gitignore.bak-*
 .board/log/*.tmp
 .board/log/.lock
+apps/openboard/ios/
+apps/openboard/android/

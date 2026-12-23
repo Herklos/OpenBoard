@@ -4,7 +4,7 @@ import { createApiClient } from "@openboard/api"
 import { Button, Dialog } from "../components/ui"
 import { useTheme } from "../theme"
 import { useInstances } from "./context"
-import { executePairFlow, fetchPairIdentity } from "./pair-flow"
+import { executePairFlow, fetchPairIdentity, preflightPairLink } from "./pair-flow"
 import {
   CODE_LENGTH,
   PAIR_ERROR,
@@ -15,6 +15,7 @@ import {
   type PairLink,
   type PairStep,
 } from "./pairing"
+import { QrScanner, canScanQr } from "../pair/QrScanner"
 
 function currentPlatform(): "web" | "ios" | "android" {
   if (Platform.OS === "ios") return "ios"
@@ -31,6 +32,7 @@ export function AddInstanceDialog() {
   const [codeInput, setCodeInput] = useState("")
   const [step, setStep] = useState<PairStep>({ at: "enter" })
   const [replaceError, setReplaceError] = useState<string | null>(null)
+  const [scanning, setScanning] = useState(false)
   const runIdRef = useRef(0)
   const confirmingRunRef = useRef<number | null>(null)
   useEffect(() => () => { runIdRef.current += 1 }, [])
@@ -42,6 +44,7 @@ export function AddInstanceDialog() {
   const reset = () => {
     runIdRef.current += 1
     confirmingRunRef.current = null
+    setScanning(false)
     setStep({ at: "enter" })
     setReplaceError(null)
     setLinkInput("")
@@ -50,18 +53,21 @@ export function AddInstanceDialog() {
   }
   const close = () => { reset(); setAddOpen(false) }
 
+  const startPreview = async (link: PairLink) => {
+    const runId = ++runIdRef.current
+    setStep({ at: "pairing", link: { ...link, fingerprint: "" }, board: link.host })
+    const preview = await preflightPairLink(link)
+    if (runIdRef.current !== runId) return
+    if (!preview.ok) { setStep({ at: "enter", error: preview.error }); return }
+    setStep({ at: "fingerprint", link, board: preview.name, https: preview.https, scope: "decide" })
+  }
+
   const onContinue = async () => {
     setReplaceError(null)
     if (linkInput.trim()) {
       const link = parsePairLink(linkInput)
       if (!link) { setStep({ at: "enter", error: "not_a_link" }); return }
-      const runId = ++runIdRef.current
-      setStep({ at: "pairing", link: { ...link, fingerprint: "" }, board: link.host })
-      const preview = await fetchPairIdentity(link.host)
-      if (runIdRef.current !== runId) return
-      if (!preview.ok) { setStep({ at: "enter", error: preview.error }); return }
-      if (preview.fingerprint !== link.fingerprint) { setStep({ at: "enter", error: "fingerprint_mismatch" }); return }
-      setStep({ at: "fingerprint", link, board: preview.name, https: preview.https, scope: "decide" })
+      await startPreview(link)
       return
     }
     const host = hostInput.trim()
@@ -132,8 +138,20 @@ export function AddInstanceDialog() {
 
   return (
     <Dialog open={addOpen} onClose={close} title="Add instance" testID="add-instance-dialog">
-      {step.at === "enter" ? (
+      {step.at === "enter" && scanning ? (
+        <QrScanner
+          onScanned={(link) => {
+            setScanning(false)
+            void startPreview(link)
+          }}
+          onCancel={() => setScanning(false)}
+        />
+      ) : null}
+      {step.at === "enter" && !scanning ? (
         <View style={{ gap: space[3] }}>
+          {canScanQr ? (
+            <Button testID="pair-scan-qr" variant="ghost" onPress={() => setScanning(true)}>Scan QR code</Button>
+          ) : null}
           <View style={{ gap: 4 }}>
             <Text style={{ fontSize: 13, color: colors.ink2 }}>Paste pairing link</Text>
             <TextInput
