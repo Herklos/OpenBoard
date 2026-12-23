@@ -400,7 +400,7 @@ export async function chromePageList(port: string): Promise<ChromeTarget[]> {
     try {
       const remaining = Math.max(1, deadline - Date.now())
       list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal: AbortSignal.timeout(remaining) })).json() as ChromeTarget[]
-    } catch { /* retry until the deadline */ }
+    } catch { await new Promise((resolve) => setTimeout(resolve, 100)) }
     if (list.some((item) => item.type === "page" && item.webSocketDebuggerUrl) || Date.now() >= deadline) return list
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
@@ -408,6 +408,8 @@ export async function chromePageList(port: string): Promise<ChromeTarget[]> {
 
 const chromeByKey = new Map<string, { proc: ChildProcess; port: string; profile: string; pages: number }>()
 const chromeAlloc = new Map<string, Promise<unknown>>()
+
+export const chromeArgs = (profile: string) => ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-dev-shm-usage", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"]
 
 export async function attachChromePage(executable: string, key: string): Promise<{ webSocketDebuggerUrl: string; close: () => Promise<void> }> {
   const previous = chromeAlloc.get(key) ?? Promise.resolve()
@@ -420,7 +422,7 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
   let shared = chromeByKey.get(key)
   if (!shared || shared.proc.exitCode !== null) {
     const profile = mkdtempSync(join(tmpdir(), `ob-chrome-${key}-`))
-    const proc = spawn(executable, ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-backgrounding-occluded-windows", "--disable-dev-shm-usage", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+    const proc = spawn(executable, chromeArgs(profile), { stdio: ["ignore", "ignore", "pipe"] })
     let debug = ""
     proc.stderr!.setEncoding("utf8")
     proc.stderr!.on("data", (chunk) => { debug += chunk })
@@ -447,7 +449,7 @@ async function openChromePage(executable: string, key: string): Promise<{ webSoc
   if (shared.pages > 0 || !webSocketDebuggerUrl) {
     webSocketDebuggerUrl = undefined
     targetId = ""
-    for (const deadline = Date.now() + 30_000; !webSocketDebuggerUrl && Date.now() < deadline; await new Promise((resolve) => setTimeout(resolve, 100))) {
+    for (const deadline = Date.now() + 30_000; !webSocketDebuggerUrl && Date.now() < deadline;) {
       try {
         const created = await fetch(`http://127.0.0.1:${shared.port}/json/new?about:blank`, { method: "PUT", signal: AbortSignal.timeout(Math.max(1, Math.min(10_000, deadline - Date.now()))) })
         const body = await created.json() as { id?: string; webSocketDebuggerUrl?: string }

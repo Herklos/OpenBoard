@@ -52,14 +52,12 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
     assert.equal(await page.read(`document.querySelector(".signal-row svg")?.getAttribute("aria-label")`), "idea")
     assert.match(String(await page.read(`document.querySelector("[data-signal-detail]")?.innerText || ""`)), /No spec yet/)
     assert.match(String(await page.read(`document.querySelector("[data-signal-detail]")?.innerText || ""`)), /working/)
-    await page.read(press("c"))
-    assert.equal(await page.until(`document.querySelector("[role=dialog] h2")?.textContent?.includes(${JSON.stringify(idea.id)})`), true)
+    assert.equal(await pressUntil(page, "c", `document.querySelector("[role=dialog] h2")?.textContent?.includes(${JSON.stringify(idea.id)})`), true)
     assert.equal(await page.read(`document.querySelector("#field-title")?.value`), "Offline board")
     assert.equal(await page.read(`[...document.querySelectorAll("[role=dialog] .segmented button")].find((el) => el.getAttribute("aria-pressed") === "true")?.textContent`), "Spec")
     await page.read(`document.querySelector('[aria-label="Create"]')?.click(); true`)
     assert.equal(await waitFor(() => inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "spec_row"), { timeout: 30_000, interval: 40 }), true)
-    await page.read(press("c"))
-    assert.equal(await page.until(`document.querySelector("[role=dialog] .segmented")`), true)
+    assert.equal(await pressUntil(page, "c", `document.querySelector("[role=dialog] .segmented")`), true)
     await page.read(`[...document.querySelectorAll("[role=dialog] .segmented button")].find((el) => el.textContent === "Epic")?.click(); true`)
     await page.read(`document.querySelector('[aria-label="Create"]')?.click(); true`)
     assert.equal(await waitFor(() => inboxActions(project.dir).some((item) => item.action === "file" && Array.isArray(item.args?.refs) && (item.args.refs as string[]).includes(idea.id) && item.args.kind === "epic"), { timeout: 30_000, interval: 40 }), true)
@@ -89,6 +87,12 @@ test("signals and decisions screens triage and filter", { skip: chromeBrowserSki
     await web.close()
   }
 })
+
+const pressUntil = (page: Awaited<ReturnType<typeof openChrome>>, key: string, expression: string) => waitFor(async () => {
+  if (await page.read(expression)) return true
+  await page.read(press(key))
+  return false
+}, { timeout: 30_000, interval: 250 })
 
 const press = (name: string) => `(() => { const event = new KeyboardEvent("keydown", { key: ${JSON.stringify(name)}, bubbles: true }); (document.activeElement || document.body).dispatchEvent(event); return true })()`
 

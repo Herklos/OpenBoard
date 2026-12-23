@@ -7,7 +7,7 @@ import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome } from "./helpers.ts"
+import { findChrome, tmpProject, chromePageList, openChromeSession, stopChrome, chromeArgs } from "./helpers.ts"
 
 const { startWeb } = await import("../src/web/server.ts")
 const axeSource = readFileSync(new URL("../node_modules/axe-core/axe.min.js", import.meta.url), "utf8")
@@ -20,7 +20,7 @@ function chromeBrowserSkip(chrome: string | undefined, env: NodeJS.ProcessEnv): 
 
 async function openChrome(browser: string) {
   const profile = mkdtempSync(join(tmpdir(), "ob-keys-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+  const chrome = spawn(browser, chromeArgs(profile), { stdio: ["ignore", "ignore", "pipe"] })
   let debug = ""
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })

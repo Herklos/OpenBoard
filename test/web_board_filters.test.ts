@@ -6,7 +6,7 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { loadConfig } from "../src/config.ts"
 import { Board } from "../src/store.ts"
-import { findChrome, readyTask, tmpProject, chromePageList, openChromeSession, stopChrome, waitForMounted } from "./helpers.ts"
+import { findChrome, readyTask, tmpProject, chromePageList, openChromeSession, stopChrome, waitForMounted, chromeArgs } from "./helpers.ts"
 import { SB_ARGS, SB_PROFILE } from "../src/sandbox.ts"
 
 function chromeBrowserSkip(): string | false {
@@ -17,7 +17,7 @@ function chromeBrowserSkip(): string | false {
 
 async function openChrome(browser: string) {
   const profile = mkdtempSync(join(tmpdir(), "ob-filter-chrome-"))
-  const chrome = spawn(browser, ["--headless=new", "--disable-gpu", "--no-first-run", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"], { stdio: ["ignore", "ignore", "pipe"] })
+  const chrome = spawn(browser, chromeArgs(profile), { stdio: ["ignore", "ignore", "pipe"] })
   let debug = ""
   chrome.stderr.setEncoding("utf8")
   chrome.stderr.on("data", (chunk) => { debug += chunk })
