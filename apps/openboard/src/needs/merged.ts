@@ -218,18 +218,23 @@ export function filterMergedNeeds<T extends { instanceId: string }>(items: T[], 
 
 export function syncNeedsSlice(instance: BoardInstance, existing?: InstanceNeedsSlice | null): InstanceNeedsSlice {
   if (!existing) return emptySlice(instance)
-  if (!existing.error || !showsData(instance.status) || !canDecide(instance.status) || existing.instance.status === instance.status) {
-    return { ...existing, instance }
-  }
+  const keepFail = !!existing.error && showsData(instance.status) && existing.instance.status !== instance.status
+    && (canDecide(instance.status) || instance.status === "connecting")
   return {
     ...existing,
-    instance: {
-      ...instance,
-      status: existing.instance.status,
-      ...(existing.instance.ended ? { ended: existing.instance.ended } : {}),
-    },
+    instance: keepFail
+      ? { ...instance, status: existing.instance.status, ...(existing.instance.ended ? { ended: existing.instance.ended } : {}) }
+      : instance,
   }
 }
+
+export const unverifiedActiveLoadMode = (
+  activeId: string,
+  instance: { id: string; kind: "local" | "remote"; status: string },
+  verified: boolean,
+): "fetch" | "wait" | "unreadable" =>
+  instance.id !== activeId || instance.kind !== "remote" || verified ? "fetch"
+    : instance.status.startsWith("connect") ? "wait" : "unreadable"
 
 export const NEEDS_FETCH_TIMEOUT_MS = 10_000
 export const NEEDS_IDLE_REFRESH_MS = 15_000

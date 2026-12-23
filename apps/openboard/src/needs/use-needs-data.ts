@@ -11,12 +11,14 @@ import {
   NEEDS_IDLE_REFRESH_MS,
   resolveReadOnlyReason,
   syncNeedsSlice,
+  unverifiedActiveLoadMode,
   type InstanceNeedsSlice,
   type MergedNeedsResult,
 } from "./merged"
 import {
+  activeRefreshFollowUp,
   applyBoardInvalidation,
-  createLatestRequests,
+  createCoalescedFetches,
   runNeedsAction,
   runNeedsInboxAction,
   type NeedsActionHost,
@@ -63,10 +65,8 @@ export function useNeedsData(): NeedsData {
   tokensRef.current = tokens
   const loadAllRef = useRef<((asRecovery?: boolean) => Promise<unknown>) | null>(null)
   const loadOneRef = useRef<((instance: BoardInstance, asRecovery?: boolean) => Promise<unknown>) | null>(null)
-  const boardCtl = useRef(new Map<string, AbortController>())
-  const boardReq = useRef(new Map<string, number>())
   const boardKeys = useRef(new Map<string, string>())
-  const latestReq = useRef(createLatestRequests())
+  const fetchGate = useRef(createCoalescedFetches())
   const jobIdRef = useRef(0)
   const clickIds = useRef(new Map<string, string>())
   const guard = useRef(createActionGuard())
@@ -98,10 +98,7 @@ export function useNeedsData(): NeedsData {
 
   const dropBoards = useCallback((ids: string[]) => {
     for (const id of ids) {
-      boardCtl.current.get(id)?.abort()
-      boardCtl.current.delete(id)
-      boardReq.current.delete(id)
-      latestReq.current.clear(id)
+      fetchGate.current.cancel(id)
       boardKeys.current.delete(id)
     }
     const next = applyBoardInvalidation({ slices: slicesRef.current, ready: readyRef.current }, ids)
@@ -134,38 +131,33 @@ export function useNeedsData(): NeedsData {
       const keyAtStart = boardKey(instance, tokensRef.current[id] ?? "")
       const finish = (work: Promise<InstanceNeedsSlice | undefined>) => work.then((slice) => {
         if (!liveRef.current || slice === undefined) { staleRecovery(asRecovery); return }
-        if (slice.error) {
-          if (asRecovery) throw Object.assign(new Error(slice.error), { kind: "needs_refresh" })
-          return
-        }
-        if (id === activeIdRef.current) notifyRecovered(jobIdRef.current)
+        const follow = activeRefreshFollowUp(slice, asRecovery)
+        if (follow === "refresh_failed") throw Object.assign(new Error(slice.error ?? "needs_refresh"), { kind: "needs_refresh" })
+        if (follow === "recovered" && id === activeIdRef.current) notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!liveRef.current || aborted(reason)) { staleRecovery(asRecovery, reason); return }
         if (asRecovery) throw reason
       })
-      if (id === activeIdRef.current && instance.kind === "remote" && !activeVerifiedRef.current) {
-        const slice = instance.status.startsWith("connect") ? undefined : emptySlice(instance, instance.error ?? null)
-        if (slice) publish(slice, keyAtStart)
+      const mode = unverifiedActiveLoadMode(activeIdRef.current, instance, activeVerifiedRef.current)
+      if (mode === "wait") return finish(Promise.resolve(undefined))
+      if (mode === "unreadable") {
+        const slice = emptySlice(instance, instance.error ?? null)
+        publish(slice, keyAtStart)
         return finish(Promise.resolve(slice))
       }
-      return finish(latestReq.current.track(id, async () => {
-        const req = (boardReq.current.get(id) ?? 0) + 1
-        boardReq.current.set(id, req)
-        boardCtl.current.get(id)?.abort()
-        const request = new AbortController()
-        boardCtl.current.set(id, request)
+      return finish(fetchGate.current.run(id, async (signal) => {
         try {
           const nextSlices = await fetchMergedNeeds({
-            instances: [instance], clientFor, signal: request.signal, previousSlices: slicesRef.current, tokenFor,
+            instances: [instance], clientFor, signal, previousSlices: slicesRef.current, tokenFor,
             onInstanceOk: reportInstanceOk, onInstanceError: reportInstanceError,
-            onSlice: (slice) => { if (liveRef.current && boardReq.current.get(id) === req) publish(slice, keyAtStart) },
+            onSlice: (slice) => { if (liveRef.current) publish(slice, keyAtStart) },
           })
-          if (!liveRef.current || boardReq.current.get(id) !== req) return undefined
+          if (!liveRef.current) return undefined
           const slice = nextSlices[0]
           if (slice) publish(slice, keyAtStart)
           return slice
         } catch (reason: unknown) {
-          if (!liveRef.current || boardReq.current.get(id) !== req || aborted(reason)) throw reason
+          if (!liveRef.current || aborted(reason)) throw reason
           setError(errMsg(reason)); setLoading(false); setDataGen(genRef.current)
           throw reason
         }
@@ -189,9 +181,7 @@ export function useNeedsData(): NeedsData {
       liveRef.current = false
       loadOneRef.current = null
       loadAllRef.current = null
-      latestReq.current.clear()
-      for (const ctl of boardCtl.current.values()) ctl.abort()
-      boardCtl.current.clear()
+      fetchGate.current.cancel()
     }
   }, [booted, clientFor, reportInstanceOk, reportInstanceError, syncPublishState, dropAndSync])
 
@@ -285,6 +275,7 @@ export function useNeedsData(): NeedsData {
       && activeWritesReady(instanceId)
     ),
     refreshAfter: async (instanceId) => {
+      fetchGate.current.cancel(instanceId)
       const source = instancesRef.current.find((row) => row.id === instanceId)
       if (source) await loadOneRef.current?.(source)
       else await loadAllRef.current?.()

@@ -3,27 +3,27 @@ import { test } from "node:test"
 import { ApiError, type ApiClient, type Inbox, type NeedItem, type Snapshot } from "@openboard/api"
 import { createActionGuard } from "../../../apps/openboard/src/board/card-model.ts"
 import type { BoardInstance } from "../../../apps/openboard/src/instances/store.ts"
-import { fetchMergedNeeds, includedBoardsPending, type InstanceNeedsSlice } from "../../../apps/openboard/src/needs/merged.ts"
+import {
+  fetchMergedNeeds,
+  includedBoardsPending,
+  mergeInstanceNeeds,
+  syncNeedsSlice,
+  unverifiedActiveLoadMode,
+  type InstanceNeedsSlice,
+} from "../../../apps/openboard/src/needs/merged.ts"
 import { refuseUnverifiedActiveClient } from "../../../apps/openboard/src/instances/identity-cache.ts"
 import { isActionAllowed } from "../../../apps/openboard/src/needs/model.ts"
 import {
+  activeRefreshFollowUp,
   applyBoardInvalidation,
-  createLatestRequests,
+  applyVerificationLossToCache,
+  createCoalescedFetches,
   runGuardedNeedsAction,
   runNeedsAction,
   type NeedsActionClient,
   type NeedsActionHost,
   type SliceCache,
 } from "../../../apps/openboard/src/needs/needs-actions.ts"
-
-function unverifiedActiveLoadMode(activeId: string, instance: { id: string; kind: "local" | "remote"; status: string }, verified: boolean) {
-  if (instance.id !== activeId || instance.kind !== "remote" || verified) return "fetch" as const
-  return instance.status.startsWith("connect") ? "wait" as const : "unreadable" as const
-}
-function activeRefreshFollowUp(slice: { error: string | null } | null | undefined, asRecovery: boolean) {
-  if (!slice) return "idle" as const
-  return slice.error ? (asRecovery ? "refresh_failed" as const : "idle" as const) : "recovered" as const
-}
 
 const makeInstance = (over: Partial<BoardInstance> = {}): BoardInstance => ({
   id: "local",
@@ -265,22 +265,6 @@ test("eligibility lost during client lookup aborts approve submission", async ()
   assert.equal(posts.length, 0)
 })
 
-test("same card on two boards: approve refreshes only the source board client", async () => {
-  const calls: string[] = []
-  const mkClient = (id: string) => ({
-    postAction: async (body: unknown) => { calls.push(`${id}:post:${(body as { action: string }).action}`); return { status: 200, outcome: "ok" } },
-  }) as NeedsActionClient
-  const refreshed: string[] = []
-  const host = fakeHost({
-    canAct: () => true,
-    resolveClient: async (id) => ({ client: mkClient(id), token: "tok" }),
-    refreshAfter: async (id) => { refreshed.push(id) },
-  })
-  assert.equal(await runNeedsAction(host, "hz", "approve:T-1", { action: "approve", id: "T-1" }), true)
-  assert.deepEqual(calls, ["hz:post:approve"])
-  assert.deepEqual(refreshed, ["hz"])
-})
-
 test("approve clickId falls back when crypto.randomUUID is unavailable", async () => {
   const original = globalThis.crypto
   Object.defineProperty(globalThis, "crypto", { value: {}, configurable: true })
@@ -430,68 +414,102 @@ test("unverified active remote that cannot be read is unreadable; connecting wai
   assert.equal(includedBoardsPending(["hz"], ready), false)
 })
 
-test("createLatestRequests waits for the superseding refresh before resolving the first awaiter", async () => {
-  const latest = createLatestRequests()
-  const firstWork = deferred<string>()
-  const secondWork = deferred<string>()
-  const order: string[] = []
-
-  const first = latest.track("hz", async () => {
-    order.push("first-start")
-    const value = await firstWork.promise
-    order.push("first-end")
-    return value
+test("coalesced fetches survive faster poll ticks and abort only on cancel or timeout", async () => {
+  const gate = createCoalescedFetches(10_000)
+  let starts = 0
+  let aborts = 0
+  const first = deferred<string>()
+  const pending = gate.run("hz", async (signal) => {
+    starts += 1
+    signal.addEventListener("abort", () => { aborts += 1 }, { once: true })
+    return first.promise
   })
-  const firstDone = first.then((value) => { order.push(`first-resolved:${value}`) })
-
-  await new Promise((resolve) => setTimeout(resolve, 5))
-  const second = latest.track("hz", async () => {
-    order.push("second-start")
-    const value = await secondWork.promise
-    order.push("second-end")
-    return value
-  })
-
-  firstWork.resolve("stale")
-  await new Promise((resolve) => setTimeout(resolve, 5))
-  assert.equal(order.includes("first-resolved:stale"), false)
-
-  secondWork.resolve("fresh")
-  assert.equal(await first, "fresh")
-  assert.equal(await second, "fresh")
-  await firstDone
-  assert.ok(order.indexOf("second-end") < order.indexOf("first-resolved:fresh"))
-})
-
-test("recovery superseded by ordinary error refresh still reports failure", async () => {
-  const latest = createLatestRequests()
-  const ordinary = deferred<{ error: string | null }>()
-  let recovered = false
-
-  const recovery = latest.track("hz", async () => {
-    await new Promise((r) => setTimeout(r, 20))
-    return { error: null as string | null }
-  }).then((slice) => {
-    const follow = activeRefreshFollowUp(slice, true)
-    if (follow === "refresh_failed") throw Object.assign(new Error(slice?.error ?? "needs_refresh"), { kind: "needs_refresh" })
-    if (follow === "recovered") recovered = true
-    return follow
-  })
-
   await new Promise((r) => setTimeout(r, 5))
-  const live = latest.track("hz", async () => ordinary.promise).then((slice) => activeRefreshFollowUp(slice, false))
-
-  ordinary.resolve({ error: "boom" })
-  await assert.rejects(recovery, (err: Error & { kind?: string }) => err.kind === "needs_refresh" || /boom|needs_refresh/.test(err.message))
-  assert.equal(await live, "idle")
-  assert.equal(recovered, false)
+  const poll2 = gate.run("hz", async () => "replaced")
+  const poll3 = gate.run("hz", async () => "replaced-again")
+  assert.equal(starts, 1)
+  assert.equal(aborts, 0)
+  first.resolve("fresh")
+  assert.equal(await pending, "fresh")
+  assert.equal(await poll2, "fresh")
+  assert.equal(await poll3, "fresh")
+  assert.equal(aborts, 0)
+  const short = createCoalescedFetches(5)
+  const slow = deferred<string>()
+  const aged = short.run("hz", async (signal) => {
+    signal.addEventListener("abort", () => slow.reject(new ApiError("aborted", false, "aborted")), { once: true })
+    return slow.promise
+  })
+  await new Promise((r) => setTimeout(r, 10))
+  const next = short.run("hz", async () => "after-timeout")
+  await assert.rejects(() => aged)
+  assert.equal(await next, "after-timeout")
+  const doomed = gate.run("lp", async (signal) => new Promise<never>((_, reject) => {
+    signal.addEventListener("abort", () => reject(new ApiError("aborted", false, "aborted")), { once: true })
+  }))
+  await new Promise((r) => setTimeout(r, 5))
+  gate.cancel("lp")
+  await assert.rejects(() => doomed)
 })
 
-test("createLatestRequests clear does not leave awaiters hanging after teardown", async () => {
-  const latest = createLatestRequests()
-  const work = deferred<string>()
-  const pending = latest.track("hz", () => work.promise)
-  latest.clear("hz")
-  work.resolve("done")
-  assert.equal(await pending, "done")
+test("error slices keep recovery from clearing the banner", () => {
+  assert.equal(activeRefreshFollowUp({ error: "boom" }, true), "refresh_failed")
+  assert.equal(activeRefreshFollowUp({ error: "boom" }, false), "idle")
+  assert.equal(activeRefreshFollowUp({ error: null }, true), "recovered")
+  assert.equal(activeRefreshFollowUp(undefined, true), "idle")
+})
+
+test("identity mismatch drops cached rows; ordinary network failure keeps them", () => {
+  const slice = {
+    instance: remoteHz(), writeMode: false, items: [makeNeed("K-1"), makeNeed("K-2")],
+    queued: [], refused: [], settled: null, suggestions: null, error: null,
+  }
+  const cache: SliceCache = { slices: new Map([["hz", slice]]), ready: new Set(["hz"]) }
+  assert.equal(applyVerificationLossToCache(cache, "hz", "Failed to fetch").slices.get("hz")?.items.length, 2)
+  const dropped = applyVerificationLossToCache(cache, "hz", "Instance identity mismatch")
+  assert.equal(dropped.slices.has("hz"), false)
+  assert.equal(dropped.ready.has("hz"), false)
+})
+
+test("syncNeedsSlice keeps version_mismatch for an inactive connecting peer", () => {
+  const registry = makeInstance({
+    id: "hz", kind: "remote", status: "connecting",
+    baseUrl: "https://hz.ts.net", host: "hz.ts.net", fingerprint: paired,
+  })
+  const synced = syncNeedsSlice(registry, {
+    instance: { ...registry, status: "version_mismatch" },
+    writeMode: false, items: [], queued: [], refused: [], settled: null, suggestions: null,
+    error: "Board needs an update to connect",
+  })
+  assert.equal(synced.instance.status, "version_mismatch")
+  assert.match(synced.error ?? "", /update/i)
+  assert.ok(mergeInstanceNeeds([synced]).errors[0]?.message.includes("update"))
+})
+
+test("approve unlocks guard before source refresh; duplicate ids stay board-scoped", async () => {
+  const refresh = deferred<void>()
+  const posts: string[] = []
+  const refreshed: string[] = []
+  const mk = (id: string) => ({
+    postAction: async (body: unknown) => {
+      posts.push(`${id}:${(body as { id?: string }).id}`)
+      return { status: 200, outcome: "ok" }
+    },
+  }) as NeedsActionClient
+  const host = fakeHost({
+    canAct: () => true,
+    resolveClient: async (id) => ({ client: mk(id), token: "tok" }),
+    refreshAfter: async (id) => { refreshed.push(id); await refresh.promise },
+  })
+  const pending = runNeedsAction(host, "hz", "approve:SAME", { action: "approve", id: "SAME" })
+  await new Promise((r) => setTimeout(r, 5))
+  assert.equal(host.guard.locked(), false)
+  assert.deepEqual(posts, ["hz:SAME"])
+  const peer = runNeedsAction(host, "lp", "approve:SAME", { action: "approve", id: "SAME" })
+  await new Promise((r) => setTimeout(r, 5))
+  refresh.resolve()
+  assert.equal(await pending, true)
+  assert.equal(await peer, true)
+  assert.deepEqual(posts, ["hz:SAME", "lp:SAME"])
+  assert.deepEqual(refreshed, ["hz", "lp"])
 })

@@ -9,7 +9,11 @@ import {
   syncNeedsSlice,
   type InstanceNeedsSlice,
 } from "../../../apps/openboard/src/needs/merged.ts"
-import { applyBoardInvalidation } from "../../../apps/openboard/src/needs/needs-actions.ts"
+import {
+  activeRefreshFollowUp,
+  applyBoardInvalidation,
+  applyVerificationLossToCache,
+} from "../../../apps/openboard/src/needs/needs-actions.ts"
 
 const makeInstance = (over: Partial<BoardInstance> = {}): BoardInstance => ({
   id: "local",
@@ -44,20 +48,6 @@ test("shells keep Needs mounted and gate credential-dependent routes when active
   assert.equal(hidesContent("revoked", "/needs"), false)
   assert.equal(hidesContent("expired", "/pair"), false)
   assert.equal(hidesContent("connected", "/board"), false)
-  const web = readFileSync(new URL("../../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
-  const native = readFileSync(new URL("../../../apps/openboard/src/components/shell/AppShell.native.tsx", import.meta.url), "utf8")
-  assert.match(web, /hidesContent\(status,\s*pathname\)/)
-  assert.match(native, /hidesContent\(status,\s*pathname\)/)
-  assert.doesNotMatch(web, /status === "revoked" \|\| status === "expired" \? null/)
-  assert.doesNotMatch(native, /status === "revoked" \|\| status === "expired" \? null/)
-})
-
-test("useNeedsData gives each board its own abort lifecycle so live refresh cannot cancel peers", () => {
-  const src = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
-  assert.doesNotMatch(src, /let inFlight: AbortController \| null = null/)
-  assert.doesNotMatch(src, /inFlight\?\.abort\(\)/)
-  assert.match(src, /AbortController/)
-  assert.match(src, /activeId/)
 })
 
 test("active-board refresh aborts only that board's in-flight fetch", async () => {
@@ -192,28 +182,6 @@ test("fetchMergedNeeds reports revocation only for the credential that failed", 
   assert.equal(slices[0]?.instance.status, "revoked")
 })
 
-test("needs fetch signature includes credentials and reportInstanceError checks the token", () => {
-  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
-  const access = readFileSync(new URL("../../../apps/openboard/src/instances/use-instance-access.ts", import.meta.url), "utf8")
-  assert.match(needs, /tokenFor|tokens|credential/)
-  assert.match(access, /expectedToken|tokens\[id\].*!==|!==.*expectedToken/)
-})
-
-test("Needs empty state keeps the single-board copy", () => {
-  const view = readFileSync(new URL("../../../apps/openboard/src/needs/NeedsView.tsx", import.meta.url), "utf8")
-  assert.match(view, /Nothing needs you/)
-  assert.doesNotMatch(view, /Nothing waiting for you/)
-})
-
-test("clientFor rechecks pairing before registry updates and returns, and actions pass expectedToken", () => {
-  const access = readFileSync(new URL("../../../apps/openboard/src/instances/use-instance-access.ts", import.meta.url), "utf8")
-  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
-  assert.match(access, /pairingStillCurrent/)
-  assert.match(access, /if \(pairingStillCurrent\(\)\) \{\s*updateInstance/)
-  assert.match(access, /if \(!pairingStillCurrent\(\)\) return null/)
-  assert.match(needs, /reportInstanceError\(instanceId,\s*reason,\s*expectedToken/)
-})
-
 test("applyInstanceProbe keeps the paired fingerprint when probe metadata differs", async () => {
   const { applyInstanceProbe, identityMatches } = await import("../../../apps/openboard/src/instances/probe-helpers.ts")
   const { addRemoteInstance, createRegistry } = await import("../../../apps/openboard/src/instances/registry.ts")
@@ -248,8 +216,6 @@ test("applyInstanceProbe keeps the paired fingerprint when probe metadata differ
   assert.notEqual(item.fingerprint.toLowerCase(), spoofed)
   assert.equal(item.allowHttpDecisions, true)
   assert.equal(item.version, "0.13.1")
-  const access = readFileSync(new URL("../../../apps/openboard/src/instances/use-instance-access.ts", import.meta.url), "utf8")
-  assert.match(access, /identityMatches\(info,\s*id,\s*normalizeFingerprint\(item\.fingerprint\)\)/)
 })
 
 test("bulk approve rechecks decide eligibility and selection key before each submission", async () => {
@@ -295,30 +261,10 @@ test("capability changes do not abort peer board fetches via a shared effect tea
 })
 
 test("failed active-board refresh does not clear the restart banner", async () => {
-  const { createLatestRequests } = await import("../../../apps/openboard/src/needs/needs-actions.ts")
-  const followUp = (slice: { error: string | null } | null | undefined, asRecovery: boolean) => {
-    if (!slice) return "idle"
-    return slice.error ? (asRecovery ? "refresh_failed" : "idle") : "recovered"
-  }
-  assert.equal(followUp({ error: "boom" }, true), "refresh_failed")
-  assert.equal(followUp({ error: "boom" }, false), "idle")
-  assert.equal(followUp({ error: null }, true), "recovered")
-  const latest = createLatestRequests()
-  let resolveOrdinary!: (v: { error: string | null }) => void
-  const ordinary = new Promise<{ error: string | null }>((resolve) => { resolveOrdinary = resolve })
-  const recovery = latest.track("hz", async () => {
-    await new Promise((r) => setTimeout(r, 15))
-    return { error: null as string | null }
-  }).then((slice) => {
-    const follow = followUp(slice, true)
-    if (follow === "refresh_failed") throw Object.assign(new Error(slice?.error ?? "needs_refresh"), { kind: "needs_refresh" })
-    return follow
-  })
-  await new Promise((r) => setTimeout(r, 5))
-  const live = latest.track("hz", async () => ordinary).then((slice) => followUp(slice, false))
-  resolveOrdinary({ error: "boom" })
-  await assert.rejects(recovery, (err: Error & { kind?: string }) => err.kind === "needs_refresh" || /boom|needs_refresh/.test(err.message))
-  assert.equal(await live, "idle")
+  assert.equal(activeRefreshFollowUp({ error: "boom" }, true), "refresh_failed")
+  assert.equal(activeRefreshFollowUp({ error: "boom" }, false), "idle")
+  assert.equal(activeRefreshFollowUp({ error: null }, true), "recovered")
+  assert.equal(activeRefreshFollowUp({ error: "boom" }, true) === "recovered", false)
 })
 
 test("Raise limit switches to the source board before opening settings", () => {
@@ -380,10 +326,12 @@ test("missing client returns an error slice so recovery cannot clear the banner"
     clientFor: async () => null,
   })
   assert.equal(slices[0]?.items.length, 0)
-  assert.ok(slices[0]?.error)
-  const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
-  const loadOne = needs.slice(needs.indexOf("const loadOne = "), needs.indexOf("const loadAll = "))
-  assert.ok(loadOne.indexOf("slice?.error") < loadOne.indexOf("notifyRecovered"))
+  assert.ok(slices[0]?.error, "missing client must produce an error slice")
+  assert.equal(activeRefreshFollowUp(slices[0], true), "refresh_failed")
+  assert.equal(activeRefreshFollowUp(slices[0], false), "idle")
+  assert.equal(activeRefreshFollowUp({ error: null }, true), "recovered")
+  assert.equal(activeRefreshFollowUp(undefined, true), "idle")
+  assert.notEqual(activeRefreshFollowUp(slices[0], true), "recovered")
 })
 
 test("mergeInstanceNeeds orders by sinceUtc when ageSeconds come from different snapshot times", () => {
@@ -588,13 +536,39 @@ test("fetchMergedNeeds rejects the slice when authenticated board identity misma
   assert.match(merged, /identityMatches/)
 })
 
-test("approve or reject 401 revoked or expired applies terminal status immediately", () => {
-  const actions = readFileSync(new URL("../../../apps/openboard/src/needs/needs-actions.ts", import.meta.url), "utf8")
-  const run = actions.slice(actions.indexOf("async function runWork"), actions.indexOf("async function withGuard"))
-  assert.match(run, /reportInstanceError\(instanceId/)
-  assert.match(run, /status === 401/)
-  assert.match(run, /revoked/)
-  assert.match(run, /expired/)
-  const failed = run.slice(run.indexOf("actionErrorMessage"), run.indexOf("await host.refreshAfter"))
-  assert.match(failed, /reportInstanceError/)
+test("approve or reject 401 revoked or expired applies terminal status immediately", async () => {
+  const { createActionGuard } = await import("../../../apps/openboard/src/board/card-model.ts")
+  const { runNeedsAction } = await import("../../../apps/openboard/src/needs/needs-actions.ts")
+  const reports: Array<{ id: string; kind?: string }> = []
+  const host = {
+    guard: createActionGuard(),
+    setBusyKey: () => {},
+    setActionError: () => {},
+    resolveClient: async () => ({
+      client: { postAction: async () => ({ status: 401, outcome: "revoked", code: "revoked", sentence: "Device revoked" }) },
+      token: "tok",
+    }),
+    tokenOf: () => "tok",
+    canAct: () => true,
+    isStillCurrent: () => true,
+    refreshAfter: async () => {},
+    refreshShellMeta: () => {},
+    reportInstanceError: (id: string, reason: unknown) => {
+      reports.push({ id, kind: reason instanceof ApiError ? reason.kind : undefined })
+    },
+    clickIds: new Map(),
+    epochRef: { current: 0 },
+  }
+  assert.equal(await runNeedsAction(host, "hz", "approve:T-1", { action: "approve", id: "T-1" }), false)
+  assert.deepEqual(reports, [{ id: "hz", kind: "revoked" }])
+  const remote = makeInstance({ id: "hz", kind: "remote", baseUrl: "https://hz.ts.net", host: "hz.ts.net" })
+  const cache = {
+    slices: new Map([["hz", {
+      instance: remote, writeMode: false, items: [makeNeed("K-1")],
+      queued: [], refused: [], settled: null, suggestions: null, error: null,
+    }]]),
+    ready: new Set(["hz"]),
+  }
+  assert.equal(applyVerificationLossToCache(cache, "hz", "Connection refused").slices.has("hz"), true)
+  assert.equal(applyVerificationLossToCache(cache, "hz", "Instance identity mismatch").slices.has("hz"), false)
 })

@@ -28,19 +28,26 @@ export async function runGuardedNeedsAction<TResolved>(options: {
   }
 }
 
-export function createLatestRequests() {
-  const latest = new Map<string, Promise<unknown>>()
+export function createCoalescedFetches(timeoutMs = 10_000) {
+  const slots = new Map<string, { ctl: AbortController; t: number; p: Promise<unknown> }>()
   return {
-    track<T>(id: string, work: () => Promise<T>): Promise<T> {
-      const run = work()
-      const wrapped: Promise<T> = run.then(
-        (v) => { const c = latest.get(id); return (c && c !== wrapped ? c : v) as T },
-        (e: unknown) => { const c = latest.get(id); if (!c || c === wrapped) throw e; return c as T },
-      )
-      latest.set(id, wrapped)
-      return wrapped
+    run<T>(id: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+      const cur = slots.get(id)
+      if (cur && Date.now() - cur.t < timeoutMs) return cur.p as Promise<T>
+      cur?.ctl.abort()
+      const ctl = new AbortController()
+      const p = work(ctl.signal).finally(() => { if (slots.get(id)?.p === p) slots.delete(id) })
+      slots.set(id, { ctl, t: Date.now(), p })
+      return p as Promise<T>
     },
-    clear(id?: string) { id ? latest.delete(id) : latest.clear() },
+    cancel(id?: string) {
+      for (const key of id ? [id] : [...slots.keys()]) {
+        const cur = slots.get(key)
+        if (!cur) continue
+        cur.ctl.abort()
+        slots.delete(key)
+      }
+    },
   }
 }
 
@@ -52,6 +59,15 @@ export function applyBoardInvalidation(cache: SliceCache, dropIds: readonly stri
   const ready = new Set(cache.ready)
   for (const id of dropIds) { slices.delete(id); ready.delete(id) }
   return { slices, ready }
+}
+
+export function applyVerificationLossToCache(cache: SliceCache, boardId: string, reason: string | null | undefined): SliceCache {
+  return typeof reason === "string" && /identity/i.test(reason) ? applyBoardInvalidation(cache, [boardId]) : cache
+}
+
+export function activeRefreshFollowUp(slice: { error: string | null } | null | undefined, asRecovery: boolean) {
+  if (!slice) return "idle"
+  return slice.error ? (asRecovery ? "refresh_failed" : "idle") : "recovered"
 }
 
 const newClickId = () =>
@@ -89,11 +105,7 @@ async function runWork(host: NeedsActionHost, instanceId: string, expectedToken:
         return false
       }
     }
-    if (host.epochRef.current !== epoch) return false
-    await host.refreshAfter(instanceId)
-    if (host.epochRef.current !== epoch) return false
-    host.refreshShellMeta()
-    return true
+    return host.epochRef.current === epoch
   } catch (reason) {
     if (aborted(reason)) return false
     const authStop = reason instanceof ApiError && (reason.kind === "revoked" || reason.kind === "expired")
@@ -115,8 +127,9 @@ async function withGuard(
   const composite = mergedNeedKey(instanceId, key)
   const epoch = host.epochRef.current
   const tokenAtStart = host.tokenOf(instanceId)
+  let ok = false
   try {
-    return await runGuardedNeedsAction({
+    ok = await runGuardedNeedsAction({
       guard: host.guard,
       key: composite,
       resolve: async () => {
@@ -130,6 +143,10 @@ async function withGuard(
   } finally {
     host.setBusyKey((current) => current === composite ? null : current)
   }
+  if (!ok || host.epochRef.current !== epoch) return ok
+  await host.refreshAfter(instanceId)
+  if (host.epochRef.current === epoch) host.refreshShellMeta()
+  return host.epochRef.current === epoch
 }
 
 export function runNeedsAction(

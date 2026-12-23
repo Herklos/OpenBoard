@@ -106,16 +106,37 @@ test("identity mismatch clears Needs cache and invalidates the active connection
   assert.match(invalidator, /setGeneration/)
 })
 
-test("action terminal 401 applies against source credential before epoch stale drop", () => {
-  const actions = readFileSync(new URL("../../../apps/openboard/src/needs/needs-actions.ts", import.meta.url), "utf8")
-  const run = actions.slice(actions.indexOf("async function runWork"), actions.indexOf("async function withGuard"))
-  const afterWork = run.slice(run.indexOf("await work()"))
-  const reportAt = afterWork.search(/reportInstanceError\(instanceId,\s*new ApiError/)
-  const staleReturn = afterWork.indexOf("if (host.epochRef.current !== epoch) return false")
-  assert.ok(reportAt >= 0)
-  assert.ok(staleReturn >= 0)
-  assert.ok(reportAt < staleReturn)
-  assert.match(afterWork.slice(reportAt, reportAt + 160), /expectedToken/)
+test("action terminal 401 applies against source credential before epoch stale drop", async () => {
+  const { createActionGuard } = await import("../../../apps/openboard/src/board/card-model.ts")
+  const { runNeedsAction } = await import("../../../apps/openboard/src/needs/needs-actions.ts")
+  const reports: Array<{ id: string; token?: string; kind?: string }> = []
+  const epochRef = { current: 0 }
+  const host = {
+    guard: createActionGuard(),
+    setBusyKey: () => {},
+    setActionError: () => {},
+    resolveClient: async () => ({
+      client: {
+        postAction: async () => {
+          epochRef.current = 1
+          return { status: 401, outcome: "expired", code: "expired", sentence: "Device expired" }
+        },
+      },
+      token: "tok-a",
+    }),
+    tokenOf: () => "tok-a",
+    canAct: () => true,
+    isStillCurrent: () => true,
+    refreshAfter: async () => {},
+    refreshShellMeta: () => {},
+    reportInstanceError: (id: string, reason: unknown, token?: string) => {
+      reports.push({ id, token, kind: reason instanceof ApiError ? reason.kind : undefined })
+    },
+    clickIds: new Map(),
+    epochRef,
+  }
+  assert.equal(await runNeedsAction(host, "hz", "approve:T-1", { action: "approve", id: "T-1" }), false)
+  assert.deepEqual(reports, [{ id: "hz", token: "tok-a", kind: "expired" }])
 })
 
 test("invalidateActiveConnection bumps generation once per verified connection", () => {

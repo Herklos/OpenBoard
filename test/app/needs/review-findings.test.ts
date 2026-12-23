@@ -198,16 +198,11 @@ test("settled and rejected sections keep source labels in the merged view", () =
 })
 
 test("recovery loadAll clears the banner when the active board succeeds", async () => {
-  const { createLatestRequests } = await import("../../../apps/openboard/src/needs/needs-actions.ts")
-  const follow = (slice: { error: string | null } | undefined, asRecovery: boolean) => {
-    if (slice === undefined) return "idle"
-    if (slice.error) return asRecovery ? "refresh_failed" : "idle"
-    return "recovered"
-  }
-  const latest = createLatestRequests()
+  const { activeRefreshFollowUp, createCoalescedFetches } = await import("../../../apps/openboard/src/needs/needs-actions.ts")
+  const gate = createCoalescedFetches(10_000)
   let recovered = false
-  const recovery = latest.track("hz", async () => ({ error: null as string | null })).then((slice) => {
-    const next = follow(slice, true)
+  const recovery = gate.run("hz", async () => ({ error: null as string | null })).then((slice) => {
+    const next = activeRefreshFollowUp(slice, true)
     if (next === "recovered") recovered = true
     if (next === "refresh_failed") throw Object.assign(new Error(slice?.error ?? "needs_refresh"), { kind: "needs_refresh" })
     return next
@@ -217,7 +212,8 @@ test("recovery loadAll clears the banner when the active board succeeds", async 
   const needs = readFileSync(new URL("../../../apps/openboard/src/needs/use-needs-data.ts", import.meta.url), "utf8")
   const loadOne = needs.slice(needs.indexOf("const loadOne = "), needs.indexOf("const loadAll = "))
   const loadAll = needs.slice(needs.indexOf("const loadAll = "), needs.indexOf("loadOneRef.current = loadOne"))
-  assert.match(loadOne, /id === activeIdRef\.current\) notifyRecovered/)
+  assert.match(loadOne, /activeRefreshFollowUp/)
+  assert.match(loadOne, /notifyRecovered/)
   assert.match(loadAll, /asRecovery/)
   assert.match(loadAll, /activeLoad/)
   assert.doesNotMatch(loadAll, /notifyRecovered/)

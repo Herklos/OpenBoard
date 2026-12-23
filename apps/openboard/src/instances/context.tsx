@@ -211,12 +211,14 @@ export function InstanceProvider({ children }: { children: ReactNode }) {
     }
     const dropVerify = (status: InstanceStatus, error: string, opts: { authFail?: boolean; abort?: boolean; idFail?: boolean; note?: boolean } = {}) => {
       if (opts.idFail) identityOk = false
+      const bump = !!verifiedConnKeyRef.current && /identity/i.test(error)
       verified = false
       if (opts.authFail) authFailed = true
       clearRetry()
       if (opts.note !== false) noteRecoveryToken("")
       setVerifiedConnKey((k) => k === probeKey ? null : k)
       if (opts.abort) ctrl.abort()
+      if (bump) setGeneration((g) => g + 1)
       apply(status, error)
     }
     const recordFailure = (error: unknown) => {
