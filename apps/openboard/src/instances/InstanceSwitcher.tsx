@@ -43,14 +43,14 @@ export function InstanceSwitcher({ phone = false }: { compact?: boolean; iconOnl
         role="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Board: ${active.name}, ${badge.label}`}
+        aria-label={`Board: ${active.name}, ${state.word ? `${state.word}, ` : ""}${badge.label}`}
         onPress={() => setOpen(true)}
         hitSlop={slop}
         style={{ flexDirection: "row", alignItems: "center", minWidth: side, minHeight: side }}
         ref={domClass("ob-inst")}
       >
         <View aria-hidden style={{ width: 8, height: 8, borderRadius: 4, ...(touch ? state.tone === "warn" ? { borderWidth: 2, borderColor: colors.warn } : { backgroundColor: state.tone === "danger" ? colors.danger : state.tone === "info" ? colors.ink3 : colors.ok } : {}) }} ref={domClass("ob-inst-dot")} {...webAttrs({ dataSet: { tone: state.tone } })} />
-        <Text ref={domClass("ob-inst-name")} numberOfLines={1} style={touch ? { color: colors.ink, fontSize: 13, fontWeight: "600" } : undefined}>{active.name}</Text>
+        <Text ref={domClass("ob-inst-name")} numberOfLines={1} style={touch ? { color: colors.ink, fontSize: 13, fontWeight: "600" } : undefined}>{active.name}{" "}</Text>
         {state.word && !phone ? <Text ref={domClass("ob-inst-word")} style={touch ? { fontSize: 12, fontWeight: "600", color: state.tone === "danger" ? colors.danger : colors.warn } : undefined} {...webAttrs({ dataSet: { tone: state.tone } })}>{state.word}</Text> : null}
         <Text aria-hidden ref={domClass("ob-inst-chev")} style={touch ? { color: colors.ink3, fontSize: 11 } : undefined}>{touch ? "▾" : null}</Text>
       </Pressable>

@@ -336,7 +336,7 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
       return true
     })()`)
     assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='orchestrator'], [data-orchestrator]"))`), true)
-    assert.equal(await page.until(`(document.querySelector("[data-testid='orchestrator']")?.innerText || document.querySelector("[data-orchestrator]")?.innerText || document.querySelector(".drawer")?.innerText || "").includes("Board · Cancel S-1")`), true)
+    assert.equal(await page.until(`(document.querySelector("[data-testid='orchestrator']")?.innerText || document.querySelector("[data-orchestrator]")?.innerText || document.querySelector(".drawer")?.innerText || "").includes("Board · Cancel S-1") && [...document.querySelectorAll(".orch-foot p")].some((node) => /J to close/.test(node.textContent || ""))`), true)
     await page.read(stylesReadySource)
     await page.read(axeSource)
     for (const width of [1280, 390] as const) {
@@ -431,7 +431,7 @@ test("the orchestrator drawer is above the bar and axe-clean at 1280 and 390", {
   const reset = () => { rmSync(join(boardDir, "chat/primary.ndjson"), { force: true }); return new ChatStore(boardDir) }
   try {
     await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
-    assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='app-shell']")) && (document.body?.innerText || "").includes("Board")`), true)
+    assert.equal(await page.until(`Boolean(document.querySelector(".ask-bar")) && (document.body?.innerText || "").includes("Board")`), true)
     await page.read(`document.querySelector(".ask-bar")?.click(); true`)
     assert.equal(await page.until(`document.activeElement?.tagName === "TEXTAREA"`), true)
     await page.read(`document.querySelector("[data-slot='search'] button")?.click(); true`)

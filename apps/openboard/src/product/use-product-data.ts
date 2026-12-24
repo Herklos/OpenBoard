@@ -79,7 +79,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = (asRecovery = false) => {
+    const load = (asRecovery = false, attempt = 0): Promise<unknown> => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
@@ -140,7 +140,9 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
-        if (!live || id !== reqId || aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        if (!live || id !== reqId) { staleRecovery(asRecovery, reason); return }
+        if (aborted(reason)) { staleRecovery(asRecovery, reason); return }
+        if ((reason as { kind?: string } | null)?.kind === "network" && attempt < 3) { return load(asRecovery, attempt + 1) }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason

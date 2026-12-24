@@ -542,11 +542,14 @@ test("a malformed saved-view entry does not crash Board", { skip: chromeBrowserS
     await page.send("Page.navigate", { url: `${web.url}&domain=engineering&dscreen=board` })
     const until = Date.now() + 30_000
     while (Date.now() < until && !await page.read(`Boolean(document.querySelector("h1")?.textContent?.includes("Board"))`)) await new Promise((resolve) => setTimeout(resolve, 80))
-    await page.read(`localStorage.setItem("openboard.views", "[null,{},{\\"name\\":1}]"); location.reload(); true`)
+    await page.read(`window.__obReloadGuard = 1; localStorage.setItem("openboard.views", "[null,{},{\\"name\\":1}]"); location.reload(); true`)
     const again = Date.now() + 30_000
-    while (Date.now() < again && !await page.read(`Boolean(document.querySelector("h1")?.textContent?.includes("Board") && document.querySelector("[data-marker='views']"))`)) await new Promise((resolve) => setTimeout(resolve, 80))
-    assert.equal(await page.read(`Boolean(document.querySelector("h1")?.textContent?.includes("Board") && document.querySelector("[data-marker='views']"))`), true)
+    const reloaded = `Boolean(!window.__obReloadGuard && document.querySelector("h1")?.textContent?.includes("Board") && document.querySelector("[data-marker='views']"))`
+    while (Date.now() < again && !await page.read(reloaded)) await new Promise((resolve) => setTimeout(resolve, 80))
+    assert.equal(await page.read(reloaded), true)
     await page.read(`document.querySelector("[data-marker='views']")?.click(); true`)
+    const menuUntil = Date.now() + 5_000
+    while (Date.now() < menuUntil && !await page.read(`Boolean(document.querySelector("[role='menu']"))`)) await new Promise((resolve) => setTimeout(resolve, 50))
     assert.equal(await page.read(`Boolean(document.querySelector("[role='menu']"))`), true)
   } finally {
     await page.close()
