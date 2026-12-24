@@ -94,6 +94,12 @@ const tagBodies = (html, tag) => {
 
 const sha = (body) => `'sha256-${createHash("sha256").update(body, "utf8").digest("base64")}'`
 
+const recompress = (abs) => {
+  const run = spawnSync(join(root, "node_modules", ".bin", "terser"), [abs, "--compress", "--output", abs], { encoding: "utf8" })
+  if (run.error) throw run.error
+  if (run.status !== 0) throw new Error(`terser failed for ${abs}: ${run.stderr}`)
+}
+
 const pack = (tmpOut, inputHash) => {
   const files = []
   walkOut(tmpOut, "", files)
@@ -103,6 +109,7 @@ const pack = (tmpOut, inputHash) => {
   const styleHashes = new Set()
   for (const file of files) {
     const ext = file.rel.includes(".") ? file.rel.slice(file.rel.lastIndexOf(".") + 1).toLowerCase() : ""
+    if (ext === "js") recompress(file.abs)
     const bytes = readFileSync(file.abs)
     const text = TEXT.has(ext)
     if (ext === "html") {
