@@ -3,9 +3,63 @@ import type { ContextPayload, ContextSuggestion, RuleItem } from "@openboard/api
 import { Button, Card } from "../../components/ui"
 import { useTheme } from "../../theme"
 import { PitchEditor } from "./PitchEditor"
-import { SuggestionRows } from "../SuggestionRows"
-import { ruleStatusMark } from "../model"
+import { ruleStatusMark, suggestionSummary } from "../model"
 import type { ContextExtra } from "../context-model"
+
+function SuggestionRows({ mode = "context", rows, refused = [], write, busyId, version, errors = {}, onAct }: {
+  mode?: "context" | "rules"
+  rows: ContextSuggestion[]
+  refused?: ContextSuggestion[]
+  write: boolean
+  busyId?: string | null
+  version: number
+  errors?: Record<string, string>
+  onAct: (id: string, action: string, body?: Record<string, unknown>) => void | Promise<boolean>
+}) {
+  const { theme } = useTheme()
+  const ink = { color: theme.colors.ink }, muted = { color: theme.colors.ink2 }
+  const busy = Boolean(busyId)
+  const expect = (row: ContextSuggestion) => ({ target: row.target || (mode === "rules" ? "rule" : "context"), version })
+  const kindLabel = (row: ContextSuggestion) => {
+    if (row.target !== "rule") return ""
+    if (row.kind === "add") return "Add"
+    if (row.kind === "change") return "Change"
+    if (row.kind === "decline") return "Decline"
+    return ""
+  }
+  const approveLabel = (row: ContextSuggestion) => {
+    if (row.target === "rule" && row.kind === "decline") return "Approve decline"
+    if (row.target === "rule" && row.kind === "change") return "Approve change"
+    return "Accept"
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      {rows.map((row) => {
+        const op = mode === "rules" ? kindLabel(row) : ""
+        return (
+          <View key={row.id} style={{ gap: 4 }}>
+            <Text style={ink}>{[op, suggestionSummary(row)].filter(Boolean).join(" · ")}</Text>
+            {mode === "rules" && row.kind === "add" ? <Text style={muted}>id on approve</Text> : null}
+            {mode === "rules" && row.kind !== "add" && row.ref ? <Text style={muted}>{row.kind === "decline" ? `Decline ${row.ref}` : row.ref}</Text> : null}
+            {errors[row.id] ? <Text style={{ color: theme.colors.danger }}>{errors[row.id]}</Text> : null}
+            {write ? (
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Button size="sm" disabled={busy} onPress={() => onAct(row.id, "suggestion.approve", { expect: expect(row) })}>{approveLabel(row)}</Button>
+                <Button size="sm" variant="secondary" disabled={busy} onPress={() => onAct(row.id, "suggestion.refuse")}>Refuse</Button>
+              </View>
+            ) : <Text style={muted}>Read-only.</Text>}
+          </View>
+        )
+      })}
+      {refused.map((row) => (
+        <View key={row.id} style={{ gap: 4 }}>
+          <Text style={muted}>{suggestionSummary(row)}</Text>
+          {write ? <Button size="sm" variant="secondary" disabled={busy} onPress={() => onAct(row.id, "suggestion.restore")}>Restore</Button> : null}
+        </View>
+      ))}
+    </View>
+  )
+}
 
 export function ContextSection({ context, rules, ruleSuggestions, ruleRefused, writeMode, busyId, rowErrors, contextVersion, rulesVersion, onDecide, onDeleteNote, onSaved }: {
   context: (ContextPayload & ContextExtra) | null
