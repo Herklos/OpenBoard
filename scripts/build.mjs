@@ -81,7 +81,7 @@ const shellCssBundle = await build({
   minifyWhitespace: true,
   logLevel: "warning",
 })
-const shellCss = shellCssBundle.outputFiles[0].text
+const shellCss = shellCssBundle.outputFiles[0].text + readFileSync(join(root, "apps/openboard/src/board/card/board.css"), "utf8")
 const html = `<!DOCTYPE html>
 <html lang="${shellLang}">
 <head>
