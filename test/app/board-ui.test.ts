@@ -124,13 +124,13 @@ test("phone column tabs wrap instead of clipping at the right edge", () => {
   const phone = css.slice(css.indexOf("@media (max-width: 599px) {"))
   assert.match(phone, /:is\([^)]*\[data-col-switch\][^)]*\) \{ overflow: visible; \}/)
   assert.match(phone, /:is\([^)]*\[data-col-switch\][^)]*\) > div \{[^}]*flex-wrap: wrap; width: 100%/)
-  assert.match(phone, /\[data-col-switch\] \[role="tablist"\] \{ flex-wrap: wrap; \}/)
+  assert.match(phone, /\[data-col-switch\] \[role="tablist"\] \{ flex-wrap: wrap;/)
 })
 
 test("nested bcard reset outranks legacy .bcard rules loaded later in shell.css", () => {
   const css = read("../../src/web/app/foundation/foundation.css")
-  assert.match(css, /\.bcard\[data-obc~="bcard"\] \{ border: 0/)
-  assert.match(css, /\.bcard\[data-obc~="bcard"\]:hover \{ box-shadow: none; \}/)
+  assert.match(css, /\[class~="bcard"\]\[data-obc~="bcard"\] \{ border: 0/)
+  assert.match(css, /\[class~="bcard"\]\[data-obc~="bcard"\]:hover \{ box-shadow: none; \}/)
   assert.doesNotMatch(css, /^\[data-obc~="bcard"\](:hover)? \{ (border|box-shadow): (0|none)/m)
 })
 
@@ -170,4 +170,10 @@ test("native row styles are not shadowed by map callback parameters", () => {
       assert.doesNotMatch(text, new RegExp(`\\.map\\(\\(\\s*${name}\\b`), `${name} in ${file} is a row style and a map parameter`)
     }
   }
+})
+
+test("phone column tab list is width-bounded so its wrapped tabs stay inside the viewport", () => {
+  const css = read("../../src/web/app/foundation/foundation.css")
+  const phone = css.slice(css.indexOf("@media (max-width: 599px) {"))
+  assert.match(phone, /\[data-col-switch\] \[role="tablist"\] \{[^}]*max-width: 100%[^}]*min-width: 0/)
 })

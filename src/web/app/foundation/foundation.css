@@ -51,8 +51,8 @@ a { color: inherit; text-decoration: none; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-.bcard[data-obc~="bcard"] { border: 0; padding: 0; margin: 0; background: transparent; min-height: 0; box-shadow: none; }
-.bcard[data-obc~="bcard"]:hover { box-shadow: none; }
+[class~="bcard"][data-obc~="bcard"] { border: 0; padding: 0; margin: 0; background: transparent; min-height: 0; box-shadow: none; }
+[class~="bcard"][data-obc~="bcard"]:hover { box-shadow: none; }
 .drawer .drawer-idrow { align-items: flex-start; padding: 0 0 8px; border-bottom: 1px solid var(--border); }
 .drawer .drawer-idrow > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .drawer .drawer-idrow [class~="btn-icon"] { font-size: 20px; }
@@ -88,7 +88,8 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 599px) {
   :is([data-filter-sheet], [data-col-switch]) { overflow: visible; }
   :is([data-filter-sheet], [data-col-switch]) > div { flex-wrap: wrap; width: 100%; }
-  [data-filter-sheet] [role="radiogroup"], [data-col-switch] [role="tablist"] { flex-wrap: wrap; }
+  [data-filter-sheet] [role="radiogroup"] { flex-wrap: wrap; }
+  [data-col-switch] [role="tablist"] { flex-wrap: wrap; max-width: 100%; min-width: 0; }
 }
 [data-obc~="bcard"], [data-obc~="bcard-body"], [data-obc~="bcard-why"] { display: grid; gap: 8px; }
 [data-obc~="bcard-foot"], [data-obc~="bcard-acts"], [data-obc~="bcard-whyrow"] { display: flex; align-items: center; gap: 8px; }
