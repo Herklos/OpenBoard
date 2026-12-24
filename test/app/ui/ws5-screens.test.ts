@@ -105,3 +105,7 @@ test("Product signal/decision EmptyState is suppressed while data.error is set",
   assert.match(signals, /error \? null :\s*\(\s*<EmptyState\b/)
   assert.match(decisions, /error \? null :\s*\(\s*<EmptyState\b/)
 })
+
+test("Files paths are middle-truncated on one line on web", () => {
+  assert.match(read("files/FilesView.tsx"), /<Text numberOfLines=\{1\} ellipsizeMode="middle">\{row\.path\}<\/Text>/)
+})

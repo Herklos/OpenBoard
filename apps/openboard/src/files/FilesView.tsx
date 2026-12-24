@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { Text } from "react-native"
 import { Button, Card, Dialog, EmptyState, ErrorState, Input, Page, SegmentedControl, SkeletonList } from "../components/ui"
 import { filterActiveFiles, filterArchivedFiles, formatBytes, type FilesTab } from "./model"
 import { useFilesData } from "./use-files-data"
@@ -72,7 +73,7 @@ export function FilesView() {
                       <Card key={row.key} padding="compact">
                         <div className="files-row">
                           <div className="files-pb">
-                            <div className="files-path">{row.path}</div>
+                            <Text numberOfLines={1} ellipsizeMode="middle">{row.path}</Text>
                             <div className="files-meta">{`${row.area} · ${formatBytes(row.bytes)}`}</div>
                           </div>
                           {write ? (
