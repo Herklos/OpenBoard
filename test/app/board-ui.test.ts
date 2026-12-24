@@ -118,3 +118,11 @@ test("board padding follows the shared --page-pad-x and phone filter chips wrap 
   assert.doesNotMatch(css, /padding-inline: (28|16)px/)
   assert.match(css, /@media \(max-width: 599px\) \{[^@]*\[data-filter-sheet\][^@]*flex-wrap: wrap/)
 })
+
+test("phone column tabs wrap instead of clipping at the right edge", () => {
+  const css = read("../../src/web/app/foundation/foundation.css")
+  const phone = css.slice(css.indexOf("@media (max-width: 599px) {"))
+  assert.match(phone, /:is\([^)]*\[data-col-switch\][^)]*\) \{ overflow: visible; \}/)
+  assert.match(phone, /:is\([^)]*\[data-col-switch\][^)]*\) > div \{[^}]*flex-wrap: wrap; width: 100%/)
+  assert.match(phone, /\[data-col-switch\] \[role="tablist"\] \{ flex-wrap: wrap; \}/)
+})
