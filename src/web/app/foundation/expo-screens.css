@@ -158,7 +158,7 @@
 [data-files] .files-row{display:flex;justify-content:space-between;align-items:center;gap:8px}
 @media(max-width:479px){[data-files] .files-row{flex-direction:column;align-items:stretch}}
 [data-files] .files-meta{color:var(--ink-2);font:400 var(--t-meta) var(--font-sans)}
-[data-files] .files-path{color:var(--ink);font:400 var(--t-body) var(--font-mono);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+[data-files] .files-path{display:flex;color:var(--ink);font:400 var(--t-body) var(--font-mono);white-space:nowrap}[data-files] .files-path span{overflow:hidden;text-overflow:ellipsis;min-width:0}[data-files] .files-path span:last-child{flex-shrink:0;max-width:100%}
 [data-files] .files-ac{display:flex;align-items:center;gap:8px;flex-shrink:0}
 [data-files] .files-del{color:var(--danger);font:600 var(--t-meta) var(--font-sans)}
 [data-files] .files-dg{display:grid;gap:12px}

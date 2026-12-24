@@ -271,7 +271,7 @@ function Stat({ label, value, isPhone, onPress }: { label: string; value: string
     : { flex: 1, minWidth: 0 }
   const body = (
     <Card padding="compact" style={{ flex: 1 }}>
-      <Text numberOfLines={1} style={{ color: t.colors.ink2, fontSize: t.typography.meta.fontSize }}>{label}</Text>
+      <Text style={{ color: t.colors.ink2, fontSize: t.typography.meta.fontSize }}>{label}</Text>
       <Text numberOfLines={1} style={{ color: t.colors.ink, fontWeight: "700", fontSize: 18, marginTop: 2 }}>{value}</Text>
     </Card>
   )

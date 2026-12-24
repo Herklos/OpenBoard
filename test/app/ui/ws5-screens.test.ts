@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
 import * as pairLink from "../../../apps/openboard/src/pair/pair-link.ts"
+import { splitFilePath } from "../../../apps/openboard/src/files/model.ts"
 
 const ROOT = join(import.meta.dirname, "..", "..", "..", "apps", "openboard", "src")
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8")
@@ -106,6 +107,10 @@ test("Product signal/decision EmptyState is suppressed while data.error is set",
   assert.match(decisions, /error \? null :\s*\(\s*<EmptyState\b/)
 })
 
-test("Files paths are middle-truncated on one line on web", () => {
-  assert.match(read("files/FilesView.tsx"), /<Text numberOfLines=\{1\} ellipsizeMode="middle">\{row\.path\}<\/Text>/)
+test("Files paths keep the file name visible: the directory part truncates, the name stays", () => {
+  assert.deepEqual(splitFilePath("apps/openboard/src/files/FilesView.tsx"), ["apps/openboard/src/files/", "FilesView.tsx"])
+  assert.deepEqual(splitFilePath("README.md"), ["", "README.md"])
+  const files = read("files/FilesView.tsx")
+  assert.match(files, /className="files-path" title=\{row\.path\}/)
+  assert.doesNotMatch(files, /className="files-path">\{row\.path\}/)
 })

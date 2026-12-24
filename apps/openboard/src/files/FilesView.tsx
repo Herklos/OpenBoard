@@ -1,7 +1,6 @@
 import { useState } from "react"
-import { Text } from "react-native"
 import { Button, Card, Dialog, EmptyState, ErrorState, Input, Page, SegmentedControl, SkeletonList } from "../components/ui"
-import { filterActiveFiles, filterArchivedFiles, formatBytes, type FilesTab } from "./model"
+import { filterActiveFiles, filterArchivedFiles, formatBytes, splitFilePath, type FilesTab } from "./model"
 import { useFilesData } from "./use-files-data"
 
 type DeleteTarget = { kind: "active"; path: string } | { kind: "archived"; id: string; path: string }
@@ -73,7 +72,7 @@ export function FilesView() {
                       <Card key={row.key} padding="compact">
                         <div className="files-row">
                           <div className="files-pb">
-                            <Text numberOfLines={1} ellipsizeMode="middle">{row.path}</Text>
+                            <div className="files-path" title={row.path}>{splitFilePath(row.path).map((part, i) => <span key={i}>{part}</span>)}</div>
                             <div className="files-meta">{`${row.area} · ${formatBytes(row.bytes)}`}</div>
                           </div>
                           {write ? (
