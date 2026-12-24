@@ -70,11 +70,11 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: sp[3] }}>
         {canDecideAction && isBulkApprovable(item) ? (
           <Pressable accessibilityRole="checkbox" accessibilityLabel={`Select ${item.id}`} accessibilityState={{ checked: picked }} onPress={() => onPick(item.id)}
-            style={{ width: 20, height: 20, marginTop: 2, borderRadius: 6, borderWidth: 1.5, borderColor: picked ? c.accent : c.borderStrong, backgroundColor: picked ? c.accent : c.surface2, alignItems: "center", justifyContent: "center" }}>
-            {picked ? <Text style={{ color: c.accentInk, fontSize: 12, fontWeight: "700", lineHeight: 14 }}>✓</Text> : null}
+            style={{ width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: picked ? c.accent : c.borderStrong, backgroundColor: picked ? c.accent : c.surface2, alignItems: "center", justifyContent: "center" }}>
+            {picked ? <Text style={{ color: c.accentInk, fontSize: 12 }}>✓</Text> : null}
           </Pressable>
         ) : null}
-        <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flex: 1 }}>
         <Pressable accessibilityRole="button" disabled={!openable} onPress={() => { if (openable) onOpen(item.id) }}>
           <View style={{ flexDirection: "row", alignItems: "center", ...gap2, flexWrap: "wrap" }}>
             {instanceTag ? <Pill tone="neutral">{instanceTag}</Pill> : null}
@@ -97,7 +97,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
         <View style={stack}>{options.map((option) => <Text key={option.id} style={ink}>{option.recommended ? "Recommended · " : ""}{option.label}</Text>)}</View>
       ) : null}
       {(item.commands ?? []).length ? (
-        <View testID="commands-block" style={{ ...mt2, gap: 2, backgroundColor: c.surface2, borderWidth: 1, borderColor: c.border, borderRadius: 8, paddingHorizontal: sp[3], paddingVertical: sp[2] }}>{item.commands?.map((command) => <Text key={command} selectable style={{ color: c.ink, fontFamily: theme.fonts.mono, fontSize: ty.meta.fontSize, lineHeight: ty.meta.lineHeight }}>{command}</Text>)}</View>
+        <View testID="commands-block" style={{ ...stack, ...input, gap: 2, backgroundColor: c.surface2 }}>{item.commands?.map((command) => <Text key={command} style={{ ...muted, color: c.ink, fontFamily: theme.fonts.mono }}>{command}</Text>)}</View>
       ) : null}
       {blockers.length ? (
         <View style={stack}>{blockers.map((row, index) => <Text key={`${row.kind ?? "blocker"}-${index}`} style={muted}>{row.kind ?? "blocker"} · {row.cause ?? ""}</Text>)}</View>
@@ -127,7 +127,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
             {writes.map((action) => {
               const option = options.find((row) => row.id === action.option)
               const key = needActionKey(action.verb, item.id, action.option)
-              const reject = action.verb === "reject", accent = action.verb === "approve" || action.verb === "choose"
+              const accent = action.verb === "approve" || action.verb === "choose"
               const run = () => {
                 if (!canDecideAction) return
                 if ((action.needsNote || action.optionalNote === true) && noteFor !== key) { setNoteFor(key); setLocalError(""); return }

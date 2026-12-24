@@ -139,15 +139,11 @@ export function NeedsView() {
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
       <Page title="Needs me" subtitle={subtitle} width="wide">
       <View style={{ gap: theme.space[3] }}>
-        {data.error && viewState !== "error" ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
-        {data.multiInstance && viewState !== "error" && scopedErrors.map((err) => (
-          <Text key={err.instanceId} accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>
-            {err.instanceName}: {err.message}
-          </Text>
+        {[...(viewState === "error" ? [] : [...(data.error ? [data.error] : []), ...(data.multiInstance ? scopedErrors.map((err) => err.instanceName + ": " + err.message) : [])]), ...(data.actionError ? [data.actionError] : [])].map((message) => (
+          <Text key={message} accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{message}</Text>
         ))}
-        {data.actionError ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.actionError}</Text> : null}
         {viewState === "loading" ? <SkeletonList rows={4} /> : null}
-        {viewState === "error" ? <ErrorState title="Couldn't load needs" message={fetchError ?? ""} onRetry={data.refresh} /> : null}
+        {viewState === "error" ? <ErrorState title="Couldn't load needs" message={fetchError!} onRetry={data.refresh} /> : null}
         <InstanceNeedsBar
           chips={chips}
           selectedId={activeInstFilter}
@@ -186,7 +182,7 @@ export function NeedsView() {
             <View key={section} style={{ gap: theme.space[2] }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: theme.space[2] }}>
                 <Text accessibilityRole="header" style={{ ...ink, fontWeight: "700" }}>{sectionLabel(section)}</Text>
-                <Pill tone="neutral">{String(rows.length)}</Pill>
+                <Pill tone="neutral">{rows.length}</Pill>
               </View>
               {rows.map((entry) => row(entry, false))}
             </View>

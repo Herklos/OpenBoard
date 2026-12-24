@@ -196,15 +196,9 @@ export function visibleNeedWrites(actions: NeedAction[], writeMode: boolean, dec
   return actions.filter((a) => a.verb !== "navigate" && (writeMode || (decideMode && isActionAllowed("remote", a.verb))))
 }
 export function needDetailLines(item: NeedItem): string[] {
-  const seen = new Set([needTitle(item).trim().toLowerCase()])
-  const out: string[] = []
-  for (const raw of (item.summary ?? "").split("\n")) {
-    const line = raw.trim(), key = line.toLowerCase()
-    if (!line || seen.has(key)) continue
-    seen.add(key)
-    out.push(line)
-  }
-  return out
+  const title = needTitle(item).trim().toLowerCase()
+  const lines = (item.summary ?? "").split(/\n/).map((line) => line.trim()).filter((line) => line && line.toLowerCase() !== title)
+  return [...new Map(lines.map((line) => [line.toLowerCase(), line])).values()]
 }
 export function needsViewState({ loading, error, hasContent }: { loading: boolean; error: string | null; hasContent: boolean }): "loading" | "error" | "empty" | "content" {
   if (hasContent) return "content"
