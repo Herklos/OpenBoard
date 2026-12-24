@@ -6,7 +6,7 @@ import { skipShellNeed } from "../components/shell/shell-meta"
 import { triggerHaptic } from "../native/haptics"
 import { useTheme } from "../theme"
 import { describeReadOnlyReason, isWarnReadOnly, type ReadOnlyReason } from "./merged"
-import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needMeta, needTitle, resolveNeedActions, sectionLabel, visibleNeedWrites, type ActionBody } from "./model"
+import { buildAnswerPayload, buildApprovePayload, buildCancelPayload, buildChoosePayload, buildRejectPayload, buildRequeuePayload, buildRunnerResumePayload, classifyNeedSection, formatAge, isBulkApprovable, needActionKey, needDetailLines, needMeta, needTitle, resolveNeedActions, sectionLabel, visibleNeedWrites, type ActionBody } from "./model"
 
 const TONE = { stuck: "warn", approval: "info", blocked: "danger", question: "accent" } as const
 
@@ -67,14 +67,15 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
 
   return (
     <Card testID={instanceId ? `need-${instanceId}-${item.id}` : `need-${item.id}`}>
-      <View style={{ flexDirection: "row", alignItems: "flex-start", ...gap2 }}>
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: sp[3] }}>
         {canDecideAction && isBulkApprovable(item) ? (
           <Pressable accessibilityRole="checkbox" accessibilityLabel={`Select ${item.id}`} accessibilityState={{ checked: picked }} onPress={() => onPick(item.id)}
-            style={{ width: 22, height: 22, borderRadius: 4, borderWidth: 1, borderColor: c.borderStrong, backgroundColor: picked ? c.accent : c.surface1, alignItems: "center", justifyContent: "center" }}>
-            {picked ? <Text style={{ color: c.accentInk, fontSize: 14 }}>✓</Text> : null}
+            style={{ width: 20, height: 20, borderRadius: 6, borderWidth: 1.5, borderColor: picked ? c.accent : c.borderStrong, backgroundColor: picked ? c.accent : c.surface2, alignItems: "center", justifyContent: "center" }}>
+            {picked ? <Text style={{ color: c.accentInk, fontSize: 12 }}>✓</Text> : null}
           </Pressable>
         ) : null}
-        <Pressable accessibilityRole="button" disabled={!openable} onPress={() => { if (openable) onOpen(item.id) }} style={{ flex: 1 }}>
+        <View style={{ flex: 1 }}>
+        <Pressable accessibilityRole="button" disabled={!openable} onPress={() => { if (openable) onOpen(item.id) }}>
           <View style={{ flexDirection: "row", alignItems: "center", ...gap2, flexWrap: "wrap" }}>
             {instanceTag ? <Pill tone="neutral">{instanceTag}</Pill> : null}
             <Pill tone="neutral">{item.id}</Pill>
@@ -83,10 +84,9 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
             {typeof item.ageSeconds === "number" ? <Text style={muted}>{formatAge(item.ageSeconds)}</Text> : null}
           </View>
           <Text style={{ ...ink, fontSize: ty.card.fontSize, lineHeight: ty.card.lineHeight, fontWeight: "700", ...mt2 }}>{needTitle(item)}</Text>
-          {item.summary ? <Text style={{ ...muted, marginTop: 4 }}>{item.summary}</Text> : null}
+          {needDetailLines(item).map((line) => <Text key={line} style={{ ...muted, marginTop: 4 }}>{line}</Text>)}
           {meta ? <Text style={{ ...muted, marginTop: 4 }}>{meta}</Text> : null}
         </Pressable>
-      </View>
       {goal || acceptance.length ? (
         <View style={stack}>
           {goal ? <Text style={ink}>Goal: {goal}</Text> : null}
@@ -97,7 +97,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
         <View style={stack}>{options.map((option) => <Text key={option.id} style={ink}>{option.recommended ? "Recommended · " : ""}{option.label}</Text>)}</View>
       ) : null}
       {(item.commands ?? []).length ? (
-        <View style={stack}>{item.commands?.map((command) => <Text key={command} style={muted}>{command}</Text>)}</View>
+        <View testID="commands-block" style={{ ...stack, ...input, gap: 2, backgroundColor: c.surface2 }}>{item.commands?.map((command) => <Text key={command} style={{ ...muted, color: c.ink, fontFamily: theme.fonts.mono }}>{command}</Text>)}</View>
       ) : null}
       {blockers.length ? (
         <View style={stack}>{blockers.map((row, index) => <Text key={`${row.kind ?? "blocker"}-${index}`} style={muted}>{row.kind ?? "blocker"} · {row.cause ?? ""}</Text>)}</View>
@@ -127,7 +127,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
             {writes.map((action) => {
               const option = options.find((row) => row.id === action.option)
               const key = needActionKey(action.verb, item.id, action.option)
-              const reject = action.verb === "reject", accent = action.verb === "approve" || action.verb === "choose"
+              const accent = action.verb === "approve" || action.verb === "choose"
               const run = () => {
                 if (!canDecideAction) return
                 if ((action.needsNote || action.optionalNote === true) && noteFor !== key) { setNoteFor(key); setLocalError(""); return }
@@ -145,9 +145,9 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
                 })
               }
               if (Platform.OS === "web") {
-                return <button key={key} type="button" disabled={busy} data-need-action={action.verb} onClick={run} className={reject ? "btn btn-danger" : accent ? "btn btn-accent" : "btn btn-secondary"}>{action.label}</button>
+                return <button key={key} type="button" disabled={busy} data-need-action={action.verb} onClick={run} className={accent ? "btn btn-accent" : "btn btn-secondary"}>{action.label}</button>
               }
-              return <Button key={key} size="sm" variant={reject ? "danger" : accent ? "accent" : "secondary"} disabled={busy} onPress={run}>{action.label}</Button>
+              return <Button key={key} size="sm" variant={accent ? "accent" : "secondary"} disabled={busy} onPress={run}>{action.label}</Button>
             })}
           </View>
         </View>
@@ -164,6 +164,8 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
           <Button size="sm" variant="ghost" disabled={busy} onPress={() => onCancel(String(queued.requestId))}>Cancel</Button>
         </View>
       ) : null}
+        </View>
+      </View>
     </Card>
   )
 }
