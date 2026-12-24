@@ -6,7 +6,6 @@ import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, s
 import type { ContextScan } from "./context-model"
 import { actionResultError, buildStatsSummary, normalizeStatsSince, summarizeContextRules, type ProductScreen, type StatsSince, type StatsSummary } from "./model"
 
-
 type RulesBody = RulesPayload & { scan?: ContextScan; otherScanBusy?: boolean }
 
 export type ProductData = {
@@ -80,8 +79,7 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    let retries = 0
-    const load = (asRecovery = false): Promise<unknown> => {
+    const load = (asRecovery = false, attempt = 0): Promise<unknown> => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
@@ -138,14 +136,13 @@ export function useProductData(screen: ProductScreen, signalStatus: string, deci
       }
       return Promise.all(jobs).then(() => {
         if (!live || id !== reqId) { staleRecovery(asRecovery); return }
-        retries = 0
         setError(null)
         setLoading(false)
         notifyRecovered(jobIdRef.current)
       }).catch((reason: unknown) => {
         if (!live || id !== reqId) { staleRecovery(asRecovery, reason); return }
         if (aborted(reason)) { staleRecovery(asRecovery, reason); return }
-        if ((reason as { kind?: string } | null)?.kind === "network" && retries < 3) { retries += 1; return load(asRecovery) }
+        if ((reason as { kind?: string } | null)?.kind === "network" && attempt < 3) { return load(asRecovery, attempt + 1) }
         setError(errMsg(reason))
         setLoading(false)
         if (asRecovery) throw reason

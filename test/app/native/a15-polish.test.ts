@@ -152,4 +152,5 @@ test("instance switcher accessible name includes the visible status word", () =>
   const switcher = readFileSync(join(ROOT, "apps/openboard/src/instances/InstanceSwitcher.tsx"), "utf8")
   const label = switcher.match(/aria-label=\{`Board: [^`]*`/)?.[0] ?? ""
   assert.match(label, /state\.word/)
+  assert.match(switcher, /\{active\.name\}\{" "\}<\/Text>/)
 })
