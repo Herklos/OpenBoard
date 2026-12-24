@@ -202,7 +202,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
 
     await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__boardDelayMs = 1500;" })
     await chrome.send("Page.navigate", { url: `${base}/#t=${web.token}` })
-    assert.equal(await chrome.until('(() => { const text = document.body?.innerText || ""; if (text.includes("This link has expired")) return false; return text.includes("Loading board…") || text.includes("Loading…"); })()'), true, "Expo root with delayed Board stays loading without a false expired error")
+    assert.equal(await chrome.until('(() => { const text = document.body?.innerText || ""; if (text.includes("This link has expired")) return false; return text.includes("Loading board…") || text.includes("Loading…") || Boolean(document.querySelector("[role=progressbar][aria-busy=true]")); })()'), true, "Expo root with delayed Board stays loading without a false expired error")
     assert.equal(await chrome.until('document.body && document.body.innerText.includes("Implement bounded retry helper")'), true, "Expo root /#t=<token> renders live Board cards")
     await chrome.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.__boardDelayMs = 0;" })
     const href = String(await chrome.read("location.href"))

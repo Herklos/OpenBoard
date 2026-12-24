@@ -150,7 +150,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     assert.match(marks.withFile, /^2\b/)
     assert.equal(marks.empty, false)
     await page.read(`document.querySelector("[data-slot=new] button")?.click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-attach]")`), true)
+    assert.equal(await page.until(`document.querySelector("[data-composer] [data-attach]")`), true)
     await page.read(`(() => {
       const origOpen = XMLHttpRequest.prototype.open
       const origSend = XMLHttpRequest.prototype.send
@@ -294,6 +294,7 @@ test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip
       }
       return true
     })()`)
+    assert.equal(await page.until(`Boolean(document.querySelector(".att-c .att-x"))`), true)
     await page.read(`document.querySelector(".att-c .att-x")?.click(); true`)
     assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 0`), true)
     await page.read(`document.querySelector("[aria-label=Attachments]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })); true`)
