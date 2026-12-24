@@ -160,7 +160,7 @@ export function GlobalAgentsRail({
         </Pressable>
         {!mini ? (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            {Platform.OS === "web" ? <a href="/activity" ref={domClass("rail-activity")} onClick={() => { if (drawer) rail.closeDrawer() }}>Activity {"›"}</a> : null}
+            {Platform.OS === "web" ? <a href="/activity" ref={domClass("rail-activity")} onClick={() => { if (drawer) rail.closeDrawer() }}>Activity</a> : null}
             <Text style={{ color: c.ink3, fontSize: 12, fontWeight: "600" }}>{team.length}</Text>
             {drawer ? (
               <Pressable onPress={rail.closeDrawer} role="button" aria-label="Close Agents" testID="agents-rail-close" style={{ minWidth: closeSide, minHeight: closeSide, alignItems: "center", justifyContent: "center", borderRadius: 6 }}>

@@ -46,13 +46,13 @@ export function InstanceSwitcher({ phone = false }: { compact?: boolean; iconOnl
         aria-label={`Board: ${active.name}, ${badge.label}`}
         onPress={() => setOpen(true)}
         hitSlop={slop}
-        style={{ minWidth: side, minHeight: side }}
+        style={{ flexDirection: "row", alignItems: "center", minWidth: side, minHeight: side }}
         ref={domClass("ob-inst")}
       >
-        <View aria-hidden ref={domClass("ob-inst-dot")} {...webAttrs({ dataSet: { tone: state.tone } })} />
-        <Text numberOfLines={1} ref={domClass("ob-inst-name")}>{active.name}</Text>
-        {state.word && !phone ? <Text numberOfLines={1} ref={domClass("ob-inst-word")} {...webAttrs({ dataSet: { tone: state.tone } })}>{state.word}</Text> : null}
-        <View aria-hidden ref={domClass("ob-inst-chev")} />
+        <View aria-hidden style={{ width: 8, height: 8, borderRadius: 4 }} ref={domClass("ob-inst-dot")} {...webAttrs({ dataSet: { tone: state.tone } })} />
+        <Text ref={domClass("ob-inst-name")}>{active.name}</Text>
+        {state.word && !phone ? <Text ref={domClass("ob-inst-word")} {...webAttrs({ dataSet: { tone: state.tone } })}>{state.word}</Text> : null}
+        <Text aria-hidden ref={domClass("ob-inst-chev")} />
       </Pressable>
       <Dialog open={open} onClose={() => { setOpen(false); setRemoveFail(null) }} title="Instances" testID="instance-menu">
         <View style={{ gap: 6 }}>
