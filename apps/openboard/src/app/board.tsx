@@ -130,7 +130,7 @@ export default function BoardScreen() {
 
   return (
     <Page width="full">
-      <View ref={domClass("surface")} style={{ flex: 1, backgroundColor: theme.colors.bg, gap: theme.space[3] }}>
+      <View ref={domClass("surface")} style={{ flex: 1, backgroundColor: theme.colors.bg, ...(Platform.OS === "web" ? null : { gap: theme.space[3] }) }}>
         {Platform.OS === "web" ? (
           <header {...webAttrs({ className: "page-head" })}>
             {heading ? <h1>{view === "roadmap" ? "Roadmap" : "Board"}</h1> : <span>{view === "roadmap" ? "Roadmap" : "Board"}</span>}

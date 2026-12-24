@@ -63,7 +63,7 @@ export function SetupCard({ write }: { write: boolean }) {
   const pct = Math.round((count / ROWS.length) * 100)
   return (
     <Card padding="compact">
-      <View {...{ dataSet: { setup: mode } }} style={{ gap: sp[3] }}>
+      <View {...{ dataSet: { setup: mode } }} style={Platform.OS === "web" ? undefined : { gap: sp[3] }}>
         <View ref={domClass("su-head")} style={Platform.OS !== "web" ? { ...rowStyle, flexWrap: "wrap", justifyContent: "space-between" } : undefined}>
           <View ref={domClass("su-title")} style={Platform.OS !== "web" ? rowStyle : undefined}>
             <Text ref={domClass("su-h")} accessibilityRole="header">Set up this board</Text>
@@ -77,7 +77,7 @@ export function SetupCard({ write }: { write: boolean }) {
         {mode === "done" ? (
           <Text {...{ dataSet: { setupPart: "allset" } }}>All set</Text>
         ) : (
-          <View style={{ gap: sp[2] }}>
+          <View ref={domClass("su-steps")} style={Platform.OS === "web" ? undefined : { gap: sp[2] }}>
             {ROWS.map((row) => {
               const done = doneOf.get(row.id) === true
               const label = <Text {...{ dataSet: { setupPart: "label" } }}>{row.label}</Text>
