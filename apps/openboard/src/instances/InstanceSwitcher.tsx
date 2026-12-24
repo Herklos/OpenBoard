@@ -3,17 +3,27 @@ import { Platform, Pressable, Text, View } from "react-native"
 import { ensureTouchTargetSize, computeHitSlop } from "../native/touch-target"
 import { useTheme } from "../theme"
 import { Dialog, Pill } from "../components/ui"
+import { domClass, webAttrs } from "../web-attrs"
 import { useInstances } from "./context"
 import { isNative } from "./kv-storage"
-import { statusBadge } from "./store"
+import { APP_VERSION, statusBadge } from "./store"
+import { useShellMeta } from "../components/shell/shell-meta"
 
-export function InstanceSwitcher({ compact = false, iconOnly = false }: { compact?: boolean; iconOnly?: boolean }) {
+function instanceState(status: string): { tone: "ok" | "warn" | "danger" | "info"; word: string } {
+  if (status === "connected" || status === "read_only_http" || status === "read_only_scope") return { tone: "ok", word: "" }
+  if (status === "connecting" || status === "reconnecting") return { tone: "warn", word: "Reconnecting…" }
+  if (status === "version_mismatch") return { tone: "warn", word: "" }
+  return { tone: "danger", word: "Offline" }
+}
+
+export function InstanceSwitcher({ phone = false }: { compact?: boolean; iconOnly?: boolean; phone?: boolean }) {
   const { theme } = useTheme()
-  const { colors, space } = theme
+  const { colors } = theme
   const { instances, active, status, switchInstance, removeInstance, setAddOpen } = useInstances()
   const [open, setOpen] = useState(false)
   const [removeFail, setRemoveFail] = useState<{ id: string; msg: string; failedToken?: string } | null>(null)
   const badge = statusBadge(status)
+  const needs = useShellMeta().badgeCount
   const touch = Platform.OS !== "web"
   const side = ensureTouchTargetSize(34, touch)
   const slop = touch ? computeHitSlop(34, 34) : undefined
@@ -25,8 +35,9 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
     return () => window.removeEventListener("keydown", onKey)
   }, [open])
 
+  const state = instanceState(status)
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: space[1], minWidth: 0, flexShrink: 1 }}>
+    <>
       <Pressable
         testID="instance-switcher"
         role="button"
@@ -35,22 +46,15 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
         aria-label={`Board: ${active.name}, ${badge.label}`}
         onPress={() => setOpen(true)}
         hitSlop={slop}
-        style={{
-          flexDirection: "row",
-          alignItems: "center",
-          gap: 6,
-          paddingHorizontal: compact ? 6 : 8,
-          minHeight: side,
-          borderRadius: 8,
-          minWidth: side,
-          maxWidth: iconOnly ? 120 : compact ? 150 : 220,
-        }}
+        style={{ flexDirection: "row", alignItems: "center", minWidth: side, minHeight: side }}
+        ref={domClass("ob-inst")}
       >
-        {!iconOnly ? <Text numberOfLines={1} style={{ color: colors.ink2, fontSize: 13 }}>{active.name}</Text> : null}
-        <Text aria-hidden style={{ color: colors.ink3, fontSize: 11 }}>▾</Text>
+        <View aria-hidden style={{ width: 8, height: 8, borderRadius: 4, ...(touch ? state.tone === "warn" ? { borderWidth: 2, borderColor: colors.warn } : { backgroundColor: state.tone === "danger" ? colors.danger : state.tone === "info" ? colors.ink3 : colors.ok } : {}) }} ref={domClass("ob-inst-dot")} {...webAttrs({ dataSet: { tone: state.tone } })} />
+        <Text ref={domClass("ob-inst-name")} numberOfLines={1} style={touch ? { color: colors.ink, fontSize: 13, fontWeight: "600" } : undefined}>{active.name}</Text>
+        {state.word && !phone ? <Text ref={domClass("ob-inst-word")} style={touch ? { fontSize: 12, fontWeight: "600", color: state.tone === "danger" ? colors.danger : colors.warn } : undefined} {...webAttrs({ dataSet: { tone: state.tone } })}>{state.word}</Text> : null}
+        <Text aria-hidden ref={domClass("ob-inst-chev")} style={touch ? { color: colors.ink3, fontSize: 11 } : undefined}>{touch ? "▾" : null}</Text>
       </Pressable>
-      <Pill tone={badge.tone}>{`${badge.glyph} ${badge.label}`}</Pill>
-      <Dialog open={open} onClose={() => { setOpen(false); setRemoveFail(null) }} title="Boards" testID="instance-menu">
+      <Dialog open={open} onClose={() => { setOpen(false); setRemoveFail(null) }} title="Instances" testID="instance-menu">
         <View style={{ gap: 6 }}>
           {instances.filter((i) => !isNative || i.kind !== "local").map((item) => {
             const b = statusBadge(item.status)
@@ -77,7 +81,7 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
                     <Text numberOfLines={1} style={{ fontWeight: "600", fontSize: 13, color: selected ? colors.accent : colors.ink }}>{item.name}</Text>
                     <Text numberOfLines={1} style={{ fontSize: 11, color: colors.ink3 }}>{item.host}</Text>
                   </View>
-                  <Pill tone={b.tone}>{`${b.glyph} ${b.label}`}</Pill>
+                  <Pill tone={b.tone}>{`${b.glyph} ${b.label}` + (selected && needs > 0 ? ` · ${needs} need you` : "")}</Pill>
                 </Pressable>
                 {item.kind === "remote" ? (
                   <Pressable
@@ -102,16 +106,19 @@ export function InstanceSwitcher({ compact = false, iconOnly = false }: { compac
             </View>
           ) : null}
           <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
+          {Platform.OS === "web" ? [["/needs", "All instances"], ["", `${active.host} · v${active.version || APP_VERSION} · ${active.scope === "decide" ? "Can decide" : "Read-only"}`], ["/pair", "Pair a phone…"]].map(([href, label]) => href
+            ? <a key={href} href={href} ref={domClass("ob-inst-menu-item")} onClick={() => setOpen(false)}>{label}</a>
+            : <p key="conn" ref={domClass("ob-inst-conn")}>{label}</p>) : null}
           <Pressable
             testID="add-instance-open"
             role="button"
             onPress={() => { setOpen(false); setAddOpen(true) }}
             style={{ paddingVertical: 10, paddingHorizontal: 10, borderRadius: 8, backgroundColor: colors.surface2 }}
           >
-            <Text style={{ color: colors.accent, fontWeight: "600", fontSize: 13 }}>+ Add instance…</Text>
+            <Text style={{ color: colors.accent, fontWeight: "600", fontSize: 13 }}>+ Add an instance…</Text>
           </Pressable>
         </View>
       </Dialog>
-    </View>
+    </>
   )
 }

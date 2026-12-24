@@ -103,8 +103,8 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     const sheet = await page.read(`(() => {
       const dialog = document.querySelector(".dialog")
       const text = dialog?.innerText ?? ""
-      const groups = [...document.querySelectorAll(".shortcuts h3")].map((node) => (node.textContent || "").trim())
-      const lists = document.querySelectorAll(".shortcuts dl").length
+      const groups = [...document.querySelectorAll(".ob-help h3")].map((node) => (node.textContent || "").trim())
+      const lists = document.querySelectorAll(".ob-help dl").length
       const width = dialog ? Math.round(dialog.getBoundingClientRect().width) : 0
       const close = document.querySelector(".dialog [aria-label='Close']")
       const shell = document.querySelector(".shell")?.getBoundingClientRect()
@@ -226,11 +226,11 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     await ready(page, `location.pathname === "/home" && document.querySelector("h1")?.textContent?.includes("Home")`)
     await page.read(`document.querySelector("[aria-label='More']")?.click(); true`)
     const fineMore = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim()).join("|")`) ?? "")
-    assert.equal(fineMore, "Home|Product|Activity|Stats|Settings")
+    assert.equal(fineMore, "Activity|Stats|Settings")
     assert.equal(await page.read(`document.querySelector("[aria-label='More']")?.getAttribute("aria-expanded")`), "true")
     assert.equal(await page.read(`document.querySelector("[aria-label='More']")?.getAttribute("aria-haspopup")`), "menu")
     const checked = String(await page.read(`[...document.querySelectorAll("[role='menuitemradio']")].map((node) => (node.textContent || "").trim() + ":" + node.getAttribute("aria-checked")).join("|")`) ?? "")
-    assert.equal(checked, "Home:true|Product:false|Activity:false|Stats:false|Settings:false")
+    assert.equal(checked, "Activity:false|Stats:false|Settings:false")
     const menuInside = await page.read(`(() => {
       const height = window.innerHeight
       const items = [...document.querySelectorAll("[role='menuitemradio']")]

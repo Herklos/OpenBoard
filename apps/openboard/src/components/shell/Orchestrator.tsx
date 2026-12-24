@@ -308,7 +308,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
               {canWrite && lastUserText ? <button type="button" className="btn btn-ghost btn-sm" onClick={retry}>Retry</button> : null}
             </div>
           ) : null}
-          {limited ? <div className="callout callout-warn" role="status">{LIMIT_TEXT}</div> : null}
+          {limited ? <div className="callout callout-warn orch-limit" role="status">{LIMIT_TEXT}</div> : null}
           {proposals.map((proposal, index) => {
             const face = proposalCopy(proposal, now)
             return (
