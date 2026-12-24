@@ -218,3 +218,14 @@ test("Save view action row does not reuse the legacy absolute .view-actions drop
   assert.match(css, /\.view-save-actions \{ display: flex/)
   assert.match(menu, /className="view-save-actions"/)
 })
+
+test("native Linked separator uses the theme border color", () => {
+  const src = read("../../apps/openboard/src/board/links/LinkedSection.tsx")
+  assert.match(src, /borderTopWidth: 1, borderTopColor: theme\.colors\.border/)
+})
+
+test("phone active board column fills the padded width instead of staying 300px", () => {
+  const css = read("../../apps/openboard/src/board/card/board.css")
+  const phone = css.slice(css.indexOf("@media (max-width: 599px) {"), css.indexOf("\n}\n", css.indexOf("@media (max-width: 599px) {")))
+  assert.match(phone, /\[data-board\] \.bcol\[data-stage\] \{[^}]*width: 100%;[^}]*flex: 1 1 auto/)
+})

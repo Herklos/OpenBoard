@@ -43,6 +43,7 @@
   [data-col-switch] [role="tablist"] { flex-wrap: wrap; max-width: 100%; min-width: 0; }
   .surface:has(> [data-board]) { gap: 8px; }
   [data-setup], [data-obc~="su-steps"] { gap: 4px; }
+  [data-board] .bcol[data-stage] { width: 100%; flex: 1 1 auto; }
 }
 [data-obc~="bcard"], [data-obc~="bcard-body"], [data-obc~="bcard-why"] { display: grid; gap: 8px; }
 [data-obc~="bcard-foot"], [data-obc~="bcard-acts"], [data-obc~="bcard-whyrow"] { display: flex; align-items: center; gap: 8px; }
