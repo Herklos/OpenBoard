@@ -294,6 +294,7 @@ test("Ctrl+Z restores a removed attachment and does not detach it", { skip: skip
       }
       return true
     })()`)
+    assert.equal(await page.until(`Boolean(document.querySelector(".att-c .att-x"))`), true)
     await page.read(`document.querySelector(".att-c .att-x")?.click(); true`)
     assert.equal(await page.until(`document.querySelectorAll(".att-th").length === 0`), true)
     await page.read(`document.querySelector("[aria-label=Attachments]")?.dispatchEvent(new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true })); true`)
