@@ -198,9 +198,9 @@ export function visibleNeedWrites(actions: NeedAction[], writeMode: boolean, dec
 export function needDetailLines(item: NeedItem): string[] {
   const title = needTitle(item).trim().toLowerCase()
   const lines = (item.summary ?? "").split(/\n/).map((line) => line.trim()).filter((line) => line && line.toLowerCase() !== title)
-  return [...new Map(lines.map((line) => [line.toLowerCase(), line])).values()]
+  return lines.filter((line, i) => lines.findIndex((other) => other.toLowerCase() === line.toLowerCase()) === i)
 }
-export function needsViewState({ loading, error, hasContent }: { loading: boolean; error: string | null; hasContent: boolean }): "loading" | "error" | "empty" | "content" {
+export function needsViewState(loading: boolean, error: string | null, hasContent: boolean): "loading" | "error" | "empty" | "content" {
   if (hasContent) return "content"
   if (loading) return "loading"
   return error ? "error" : "empty"

@@ -14,11 +14,11 @@ test("stuck summary never repeats the title", () => {
 })
 
 test("view state: error replaces empty, skeleton while loading", () => {
-  assert.equal(needsViewState({ loading: true, error: null, hasContent: false }), "loading")
-  assert.equal(needsViewState({ loading: false, error: "Failed to fetch", hasContent: false }), "error")
-  assert.equal(needsViewState({ loading: false, error: "Failed to fetch", hasContent: true }), "content")
-  assert.equal(needsViewState({ loading: false, error: null, hasContent: false }), "empty")
-  assert.equal(needsViewState({ loading: true, error: null, hasContent: true }), "content")
+  assert.equal(needsViewState(true, null, false), "loading")
+  assert.equal(needsViewState(false, "Failed to fetch", false), "error")
+  assert.equal(needsViewState(false, "Failed to fetch", true), "content")
+  assert.equal(needsViewState(false, null, false), "empty")
+  assert.equal(needsViewState(true, null, true), "content")
 })
 
 test("needs screen uses shared primitives", () => {
@@ -31,4 +31,9 @@ test("needs screen uses shared primitives", () => {
   assert.ok(card.includes("fonts.mono"))
   assert.ok(!card.includes("btn btn-danger"))
   assert.ok(!card.includes("reject ? { color: c.danger }"))
+})
+
+test("dedupe keeps the first casing of a repeated summary line", () => {
+  assert.deepEqual(needDetailLines(need({ title: "T", summary: "t\nX\nx\nY" })), ["X", "Y"])
+  assert.deepEqual(needDetailLines(need({ title: "A", summary: "Hi\nBye\nbye" })), ["Hi", "Bye"])
 })

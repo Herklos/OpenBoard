@@ -120,7 +120,7 @@ export function NeedsView() {
     : `${count} waiting${ageBit}`
   const hasContent = visible.length > 0 || scopedRefused.length > 0 || (showSettled && settledCount > 0) || scopedSuggestions.length > 0
   const fetchError = data.error ?? (scopedErrors.length ? scopedErrors.map((e) => data.multiInstance ? e.instanceName + ": " + e.message : e.message).join(" · ") : null)
-  const viewState = needsViewState({ loading: data.loading, error: fetchError, hasContent })
+  const viewState = needsViewState(data.loading, fetchError, hasContent)
   const row = (entry: MergedNeedEntry, showInstance: boolean) => (
     <NeedRow
       key={entry.key}
@@ -139,8 +139,8 @@ export function NeedsView() {
     <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
       <Page title="Needs me" subtitle={subtitle} width="wide">
       <View style={{ gap: theme.space[3] }}>
-        {[...(viewState === "error" ? [] : [...(data.error ? [data.error] : []), ...(data.multiInstance ? scopedErrors.map((err) => err.instanceName + ": " + err.message) : [])]), ...(data.actionError ? [data.actionError] : [])].map((message) => (
-          <Text key={message} accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{message}</Text>
+        {[...(viewState === "error" ? [] : [...(data.error ? [data.error] : []), ...(data.multiInstance ? scopedErrors.map((err) => err.instanceName + ": " + err.message) : [])]), ...(data.actionError ? [data.actionError] : [])].map((message, index) => (
+          <Text key={index} accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{message}</Text>
         ))}
         {viewState === "loading" ? <SkeletonList rows={4} /> : null}
         {viewState === "error" ? <ErrorState title="Couldn't load needs" message={fetchError!} onRetry={data.refresh} /> : null}
