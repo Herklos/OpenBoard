@@ -27,7 +27,7 @@ export function SetupCard({ write }: { write: boolean }) {
   const reqRef = useRef(0)
   const genRef = useRef(generation)
   genRef.current = generation
-  const load = () => {
+  const load = (attempt = 0) => {
     ctrlRef.current?.abort()
     if (!token) { setPayload(null); return }
     const id = ++reqRef.current, gen = genRef.current
@@ -36,7 +36,11 @@ export function SetupCard({ write }: { write: boolean }) {
     fetch(`${active.baseUrl}/api/setup`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal })
       .then((res) => res.json())
       .then((body: Payload) => { if (reqRef.current === id && genRef.current === gen && !ctrl.signal.aborted) setPayload(body) })
-      .catch(() => { if (reqRef.current === id && genRef.current === gen && !ctrl.signal.aborted) setPayload(null) })
+      .catch((reason: unknown) => {
+        if (reqRef.current !== id || genRef.current !== gen || ctrl.signal.aborted) return
+        if (reason instanceof TypeError && attempt < 3) load(attempt + 1)
+        else setPayload(null)
+      })
   }
   useEffect(() => {
     setPayload(null)
