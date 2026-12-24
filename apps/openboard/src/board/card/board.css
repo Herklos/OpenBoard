@@ -32,6 +32,7 @@
 .surface > .page-head > :is(h1, span) { margin: 0; color: var(--ink); font-size: var(--t-page); line-height: 1.2; font-weight: 700; }
 [data-done-menu].menu { position: static; }
 .board-pad, [data-board-cols] > div { padding-inline: var(--page-pad-x); }
+.ob-page-body { padding-block: var(--page-pad-y); }
 .surface { gap: 12px; }
 [data-setup] { gap: 12px; }
 [data-obc~="su-steps"] { gap: 8px; }

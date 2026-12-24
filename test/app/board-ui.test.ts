@@ -131,7 +131,7 @@ test("phone board keeps the shared top page padding and tightens setup spacing s
   const css = read("../../apps/openboard/src/board/card/board.css")
   const phone = css.slice(css.indexOf("@media (max-width: 599px) {"))
   assert.doesNotMatch(css, /padding-top: 0/)
-  assert.match(read("../../src/web/app/foundation/shell.css"), /\.ob-page-body \{ padding-block: var\(--page-pad-y\); \}/)
+  assert.match(css, /\.ob-page-body \{ padding-block: var\(--page-pad-y\); \}/)
   assert.match(css, /\.surface \{ gap: 12px; \}/)
   assert.match(phone, /\.surface:has\(> \[data-board\]\) \{ gap: 8px; \}/)
   assert.match(phone, /\[data-setup\], \[data-obc~="su-steps"\] \{ gap: 4px; \}/)

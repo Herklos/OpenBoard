@@ -286,7 +286,6 @@ mark.ob-mark { background: var(--warn-soft); color: var(--ink); border-radius: 3
 @media (max-width: 1023px) { :root { --page-pad-x: 16px; } }
 @media (max-width: 479px) { :root { --page-pad-x: 12px; } }
 .stall, [data-testid="instance-banner"], .ob-restart { padding-inline: var(--page-pad-x) !important; }
-.ob-page-body { padding-block: var(--page-pad-y); }
 .ob-page-pad { padding-inline: 0 !important; }
 .ob-page-pad > div, .ob-page-pad:not(:has(> div)) { padding-inline: var(--page-pad-x) !important; }
 .agents-pill { border-radius: var(--r-pill) !important; border-color: var(--border-strong) !important; height: 36px !important; }
