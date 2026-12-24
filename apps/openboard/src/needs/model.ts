@@ -44,8 +44,6 @@ export function extractRefusedItems(inbox: Inbox): RefusedItem[] {
     ageMs: item.ageMs ?? 0,
   }))
 }
-export const activeNeedsCount = (view: NeedsView) => view.items?.length ?? 0
-
 export function buildNeedFilters(items: NeedItem[], settledCount: number): NeedFilter[] {
   const counts: Record<NeedSection, number> = { stuck: 0, approval: 0, blocked: 0, question: 0 }
   for (const item of items) counts[classifyNeedSection(item)] += 1
@@ -123,14 +121,6 @@ export function buildChoosePayload(item: NeedItem, option: NeedOption, note: str
   if (!hash || !item.id || (needsNote && !trimmed)) return null
   return { action: "choose", id: item.id, option: option.id, hash, ...(trimmed ? { note: trimmed } : {}) }
 }
-export async function runBulkApprove(ids: string[], items: NeedItem[], runOne: (item: NeedItem) => Promise<boolean>): Promise<{ failed: string[] }> {
-  const byId = new Map(items.map((item) => [item.id, item])), failed: string[] = []
-  for (const id of ids) {
-    const item = byId.get(id)
-    if (!item || !(await runOne(item))) failed.push(id)
-  }
-  return { failed }
-}
 export function buildRequeuePayload(item: NeedItem, note?: string): ActionBody {
   const trimmed = note?.trim() ?? ""
   return { action: "requeue", id: item.id, ...(trimmed ? { note: trimmed } : {}) }
@@ -195,3 +185,13 @@ export const isActionAllowed = (kind: "local" | "remote", action: string) =>
 export function visibleNeedWrites(actions: NeedAction[], writeMode: boolean, decideMode: boolean): NeedAction[] {
   return actions.filter((a) => a.verb !== "navigate" && (writeMode || (decideMode && isActionAllowed("remote", a.verb))))
 }
+export function needDetailLines(item: NeedItem): string[] {
+  const t = needTitle(item).trim().toLowerCase(), out: string[] = [], seen = new Set<string>()
+  for (const raw of (item.summary ?? "").split("\n")) {
+    const line = raw.trim(), k = line.toLowerCase()
+    if (line && k !== t && !seen.has(k)) { seen.add(k); out.push(line) }
+  }
+  return out
+}
+export const needsViewState = (loading: boolean, error: string | null, hasContent: boolean) =>
+  hasContent ? "content" as const : loading ? "loading" as const : error ? "error" as const : "empty" as const

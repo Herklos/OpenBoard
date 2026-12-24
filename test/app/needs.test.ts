@@ -4,7 +4,6 @@ import { test } from "node:test"
 import { ApiError, createApiClient, type FetchLike, type Inbox, type NeedItem, type SettledRow, type Snapshot } from "../../packages/api/src/index.ts"
 import { createActionGuard } from "../../apps/openboard/src/board/card-model.ts"
 import {
-  activeNeedsCount,
   buildAnswerPayload,
   buildApprovePayload,
   buildCancelPayload,
@@ -26,7 +25,6 @@ import {
   needMeta,
   needTitle,
   resolveNeedActions,
-  runBulkApprove,
 } from "../../apps/openboard/src/needs/model.ts"
 
 const mockJson = (payload: unknown, status = 200): Response =>
@@ -70,7 +68,6 @@ test("needs model extracts NeedsView, refused files, and queued inbox items", ()
   assert.equal(view.suggestions?.count, 2)
   assert.equal(view.settled?.mode, "planner_first")
   assert.equal(view.settled?.rows?.[0]?.seq, 42)
-  assert.equal(activeNeedsCount(view), 1)
 
   const inbox: Inbox = {
     items: [
@@ -302,28 +299,6 @@ test("needs action payload builders enforce required fields and match server con
     id: "TASK-10",
     text: "Keep current",
   })
-})
-
-test("runBulkApprove keeps failed ids and runs one at a time", async () => {
-  const items: NeedItem[] = [
-    { id: "A", gate: true, seen: { phase: "held", step: "s", pendingHash: "ha" } },
-    { id: "B", gate: true, seen: { phase: "held", step: "s", pendingHash: "hb" } },
-    { id: "C", gate: true, seen: { phase: "held", step: "s", pendingHash: "hc" } },
-  ]
-  const order: string[] = []
-  let open = 0
-  let maxOpen = 0
-  const result = await runBulkApprove(["A", "B", "C"], items, async (item) => {
-    open += 1
-    maxOpen = Math.max(maxOpen, open)
-    order.push(item.id)
-    await Promise.resolve()
-    open -= 1
-    return item.id !== "B"
-  })
-  assert.deepEqual(order, ["A", "B", "C"])
-  assert.equal(maxOpen, 1)
-  assert.deepEqual(result.failed, ["B"])
 })
 
 test("needs formatting helpers and API write endpoints", async () => {
