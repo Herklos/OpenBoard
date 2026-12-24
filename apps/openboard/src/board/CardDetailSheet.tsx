@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 import { Platform, ScrollView, Text, View } from "react-native"
+import { domClass } from "../web-attrs"
 import type { ButtonVariant } from "../components/ui"
 import { Button, Card, Dialog, EmptyState, ErrorState, Input, Pill, SkeletonCard } from "../components/ui"
 import { useShellMeta } from "../components/shell/shell-meta"
@@ -140,7 +141,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
         {showing && record ? (
           <View style={gap3}>
             {Platform.OS === "web" ? <p className="vh" role="status" aria-live="polite">{gate.live}</p> : null}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", ...gap2 }}>
+            <View ref={domClass("cd-wrap cd-center")}>
               {kind ? <Pill tone="info">{kind}</Pill> : null}
               {Platform.OS === "web" ? (
                 <span className={`pill pill-${gate.pill?.tone ?? (danger ? "danger" : "neutral")}`}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</span>
@@ -169,7 +170,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
               <Input value={note} onChangeText={setNote} accessibilityLabel="Note" placeholder="Add a note" />
             ) : null}
             {Platform.OS !== "web" && actions.length ? (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", ...gap2 }}>
+              <View ref={domClass("cd-wrap")}>
                 {actions.map((a) => (
                   <Button key={actKey(a)} variant={TONE[a.tone ?? ""] ?? "secondary"} busy={detail.busy === a.verb} disabled={locked(a)} accessibilityLabel={a.label} onPress={() => run(a)}>{a.label}</Button>
                 ))}

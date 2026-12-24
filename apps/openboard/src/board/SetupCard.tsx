@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { Platform, Text, View } from "react-native"
+import { domClass } from "../web-attrs"
 import { openComposer } from "../components/shell/NewCardDialog"
 import { Button, Card, Pill } from "../components/ui"
 import { useInstances } from "../instances/context"
@@ -62,9 +63,9 @@ export function SetupCard({ write }: { write: boolean }) {
   return (
     <Card padding="compact">
       <View {...{ dataSet: { setup: mode } }} style={{ gap: sp[3] }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: sp[2], flexWrap: "wrap" }}>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: sp[2] }}>
-            <Text accessibilityRole="header" style={{ color: c.ink, fontSize: ty.card.fontSize, fontWeight: "700" }}>Set up this board</Text>
+        <View ref={domClass("su-head")}>
+          <View ref={domClass("su-title")}>
+            <Text ref={domClass("su-h")} accessibilityRole="header">Set up this board</Text>
             <Pill tone={mode === "done" ? "ok" : "neutral"}>{`${count} of 5`}</Pill>
           </View>
           <Button variant="ghost" size="sm" accessibilityLabel={mode === "done" ? "Close checklist" : "Dismiss"} disabled={!write} onPress={dismiss}>
@@ -87,7 +88,7 @@ export function SetupCard({ write }: { write: boolean }) {
                 <a href="#screen=home" style={link} aria-disabled={write ? undefined : "true"} onClick={(event) => { event.preventDefault(); if (write) openComposer("spec") }}>New spec</a>
               )
               return (
-                <View key={row.id} {...{ dataSet: { setupStep: row.id, done: done ? "true" : "false" } }} style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: sp[2], paddingVertical: 2 }}>
+                <View key={row.id} {...{ dataSet: { setupStep: row.id, done: done ? "true" : "false" } }} ref={domClass("su-step")}>
                   <Text {...{ dataSet: { setupPart: "mark" } }}>{done ? "✓" : "○"}</Text>
                   {label}
                   {tail}

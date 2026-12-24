@@ -110,3 +110,11 @@ test("markdown parser starts a list right after a paragraph or code fence", () =
     assert.deepEqual(blocks.at(-1)?.items, ["a"], src)
   }
 })
+
+test("board padding follows the shared --page-pad-x and phone filter chips wrap instead of clipping", () => {
+  const css = read("../../src/web/app/foundation/foundation.css")
+  assert.match(css, /\.board-pad, \[data-board-cols\] > div \{ padding-inline: var\(--page-pad-x\)/)
+  assert.match(css, /\.surface > \.page-head \{[^}]*padding-inline: var\(--page-pad-x\)/)
+  assert.doesNotMatch(css, /padding-inline: (28|16)px/)
+  assert.match(css, /@media \(max-width: 599px\) \{[^@]*\[data-filter-sheet\][^@]*flex-wrap: wrap/)
+})

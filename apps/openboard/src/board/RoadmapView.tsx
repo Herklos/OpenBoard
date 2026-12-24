@@ -1,5 +1,6 @@
 import { Pressable, ScrollView, Text, View } from "react-native"
 import { Card, EmptyState, ErrorState, Pill, SkeletonList } from "../components/ui"
+import { domClass } from "../web-attrs"
 import { useTheme } from "../theme"
 import type { Theme } from "../theme"
 import { filterRoadmapRows, roadmapStageCounts } from "./model"
@@ -33,7 +34,7 @@ export function RoadmapView({ release, released, onChange }: {
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: released }} aria-checked={released} onPress={() => onChange({ release, released: !released })}>
           <Pill tone={released ? "accent" : "neutral"}>{`Show released (${filtered.releasedCount})`}</Pill>
         </Pressable>
-        <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: theme.space[2], alignItems: "center" }}>
+        <View ref={domClass("rm-row")} accessibilityRole="radiogroup">
           <Pressable accessibilityRole="radio" accessibilityState={{ checked: filtered.picked === "" }} aria-checked={filtered.picked === ""} onPress={() => onChange({ release: "", released })}>
             <Pill tone={filtered.picked === "" ? "accent" : "neutral"}>All</Pill>
           </Pressable>
@@ -60,7 +61,7 @@ export function RoadmapView({ release, released, onChange }: {
             return (
               <Card key={row.id}>
                 <View {...{ dataSet: { releaseCard: row.id } }} style={{ gap: theme.space[2] }}>
-                  <View style={{ flexDirection: "row", justifyContent: "space-between", gap: theme.space[2], alignItems: "center" }}>
+                  <View ref={domClass("rm-head")}>
                     <Text style={{ ...ink, fontSize: theme.typography.card.fontSize, fontWeight: "700", flex: 1 }}>{row.title}</Text>
                     {row.released ? <Pill tone="ok">Released</Pill> : <Pill tone="info">{`${row.toGo} to go`}</Pill>}
                   </View>
@@ -69,7 +70,7 @@ export function RoadmapView({ release, released, onChange }: {
                       <View key={stage.stage} style={{ flex: stage.count / total, backgroundColor: (STAGE_COLOR[stage.stage] ?? STAGE_COLOR.draft)!(theme.colors) }} />
                     ))}
                   </View>
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
+                  <View ref={domClass("rm-wrap")}>
                     {stages.map((stage) => (
                       <Pill key={stage.stage}>{`${stage.label} ${stage.count}`}</Pill>
                     ))}

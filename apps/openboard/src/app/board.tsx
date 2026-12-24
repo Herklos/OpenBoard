@@ -47,7 +47,7 @@ export default function BoardScreen() {
   const [view, setView] = useState<"board" | "roadmap">("board")
   const [cardId, setCardId] = useState<string | null>(paramCard || null)
   const [heading, setHeading] = useState(false)
-  useEffect(() => { setHeading(true); if (typeof document !== "undefined" && !document.querySelector('link[href="/expo.css"]')) document.head.appendChild(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/expo.css" })) }, [])
+  useEffect(() => { setHeading(true) }, [])
   const [roadmap, setRoadmap] = useState({ release: "", released: false })
   const prevParamFilterKeyRef = useRef(defaultFilterKey)
   const prevRoadmapKeyRef = useRef("|0")
@@ -127,14 +127,13 @@ export default function BoardScreen() {
     syncRoute(nextView, nextCard, nextQuery, nextRoadmap)
   }
 
-  const titleStyle = { color: theme.colors.ink, fontSize: theme.pageTitle.fontSize, lineHeight: `${theme.pageTitle.lineHeight}px`, fontWeight: 700, margin: 0 }
 
   return (
     <Page width="full">
       <View ref={domClass("surface")} style={{ flex: 1, backgroundColor: theme.colors.bg, gap: theme.space[3] }}>
         {Platform.OS === "web" ? (
           <header {...webAttrs({ className: "page-head" })}>
-            {heading ? <h1 style={titleStyle}>{view === "roadmap" ? "Roadmap" : "Board"}</h1> : <span style={titleStyle}>{view === "roadmap" ? "Roadmap" : "Board"}</span>}
+            {heading ? <h1>{view === "roadmap" ? "Roadmap" : "Board"}</h1> : <span>{view === "roadmap" ? "Roadmap" : "Board"}</span>}
             <ViewsMenu write={write} onApply={applyView} />
           </header>
         ) : null}

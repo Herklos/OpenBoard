@@ -204,7 +204,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
   return (
     <View {...{ dataSet: { board: "1" } }} style={{ flex: 1, ...gap3 }}>
       <View ref={domClass("board-pad")} style={{ ...gap2, flexGrow: 0, flexShrink: 0 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: sp[2] }}>
+        <View ref={domClass("bv-countrow")}>
           <Text {...{ dataSet: { boardCount: "1" } }} style={meta}>{countLabel}</Text>
           {hint ? <Text ref={domClass("list-hint")} style={meta}>j k move · Enter open · ? all shortcuts</Text> : null}
         </View>
@@ -228,7 +228,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           contentContainerStyle={{ ...gap2, alignItems: "center", paddingVertical: 2 }}
           {...(isPhone ? { dataSet: { filterSheet: "1" } } : {})}
         >
-          <View accessibilityRole="radiogroup" style={{ flexDirection: "row", ...gap2, alignItems: "center" }}>
+          <View ref={domClass("bv-row")} accessibilityRole="radiogroup">
             {SCOPES.map(([id, label]) => {
               const on = query.scope === id
               const count = data?.counts[id] ?? (id === "all" ? data?.total ?? 0 : 0)
@@ -261,8 +261,8 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           ) : null}
         </ScrollView>
         {doneOpen ? (
-          <View ref={domClass("menu")} {...{ dataSet: { doneMenu: "1" } }} style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: sp[2] }}>
-            <Text style={{ ...meta, fontWeight: "700" }}>Done cards shown for</Text>
+          <View ref={domClass("menu bv-wrap")} {...{ dataSet: { doneMenu: "1" } }}>
+            <Text ref={domClass("bv-bold")} style={meta}>Done cards shown for</Text>
             {DONE_PERIODS.map((period) => (
               <Pressable key={period} accessibilityRole="menuitemradio" accessibilityState={{ checked: query.done === period }} {...{ dataSet: { donePeriod: period } }} onPress={() => { onQuery({ ...query, done: period }); setDoneOpen(false) }}>
                 <Pill tone={query.done === period ? "accent" : "neutral"}>{`${doneLabel(period)}${data?.done?.counts?.[period] != null ? ` ${data.done.counts[period]}` : ""}`}</Pill>
@@ -271,7 +271,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           </View>
         ) : null}
         {chips.length ? (
-          <View style={{ flexDirection: "row", flexWrap: "wrap", ...gap2 }}>
+          <View ref={domClass("bv-wrap")}>
             {chips.map((chip) => (
               <Pressable key={chip.key} accessibilityRole="button" accessibilityLabel={`Clear ${chip.label}`} onPress={() => onQuery(dropChip(query, chip.kind, chip.value))}>
                 <Pill>{`${chip.label} ×`}</Pill>
@@ -303,11 +303,11 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
               {...{ dataSet: { stage: column.stage } }}
               style={gap2}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: sp[1], paddingVertical: 2 }}>
-                <Text style={{ ...ink, fontWeight: "700" }}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
+              <View ref={domClass("bv-colhead")}>
+                <Text ref={domClass("bv-bold")} style={ink}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
               </View>
               <View style={{ ...gap2 }}>
-                {column.cards.length ? column.cards.map(item) : <Text style={{ ...meta, paddingHorizontal: sp[1], paddingVertical: sp[2] }}>Nothing here</Text>}
+                {column.cards.length ? column.cards.map(item) : <Text ref={domClass("bv-empty")} style={meta}>Nothing here</Text>}
               </View>
             </View>
           ))}
@@ -316,7 +316,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
       {data && isPhone && active && !boardEmpty ? (
         <View ref={domClass("board-pad")} style={{ ...gap2, flex: 1 }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ ...gap2, alignItems: "center", paddingVertical: 2 }} {...{ dataSet: { colSwitch: "1" } }}>
-            <View accessibilityRole="tablist" style={{ flexDirection: "row", ...gap2 }}>
+            <View ref={domClass("bv-row")} accessibilityRole="tablist">
               {columns.map((column) => (
                 <Pressable key={column.stage} accessibilityRole="tab" {...{ dataSet: { col: column.stage } }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} accessibilityState={{ selected: column.stage === active.stage }} aria-selected={column.stage === active.stage} onPress={() => setPicked(column.stage)}>
                   <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} (${column.cards.length})`}</Pill>
