@@ -211,7 +211,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
 
     // Direct-load hydration regression checks for parameterized static routes
     await chrome.send("Page.navigate", { url: `${base}/activity?q=builder` })
-    assert.equal(await chrome.until('(() => { const input = document.querySelector("input"); return Boolean(input && input.value === "builder" && document.body.innerText.includes("T-1") && !document.body.innerText.includes("S-2")); })()'), true, "Direct load /activity?q=builder hydrates cleanly and filters out non-builder rows")
+    assert.equal(await chrome.until('(() => { const input = document.querySelector("input"); return Boolean(input && input.value === "builder" && document.body.innerText.includes("T-1") && !document.querySelector("main").innerText.includes("S-2")); })()'), true, "Direct load /activity?q=builder hydrates cleanly and filters out non-builder rows")
     await assertNoErrors(chrome, "Expo /activity?q=builder", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/?view=roadmap` })
@@ -263,7 +263,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
           } else {
             const desktopNav = JSON.parse(String(await chrome.read(`JSON.stringify((() => {
               const tabs = [...document.querySelectorAll('[role=tab]')].map((e) => (e.getAttribute('aria-label') || e.querySelector('.needs-label')?.textContent || e.textContent || '').trim());
-              const product = [...document.querySelectorAll('[role=link], a')].some((e) => (e.getAttribute('aria-label') || e.textContent || '').trim() === 'Product');
+              const product = tabs.includes('Product');
               const agents = Boolean(document.querySelector('[data-testid="agents-rail-toggle"]')); return { agents, board: tabs.includes('Board'), product, stage: tabs.some((t) => /^(Needs me|Draft|Ready|Running|Review|Done) \\(\\d+\\)$/.test(t)) };
             })())`))) as { agents: boolean; board: boolean; product: boolean; stage: boolean }
             assert.equal(desktopNav.agents && desktopNav.board && desktopNav.product, true, `Expo ${vp.name} ${scheme.name} ${route.name} top navigation present`)
@@ -338,7 +338,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
       return input.value;
     })()`)
     assert.equal(await chrome.until('location.search.includes("q=builder") && document.querySelector(\'input[aria-label="Filter by role, card or tag"]\')?.value === "builder"'), true, "Expo activity search debounce commits q= to URL")
-    assert.equal(await chrome.until(`Boolean(${logButtonForCardExpr("T-1")}) && document.body.innerText.includes("T-1") && !document.body.innerText.includes("S-2")`), true, "Expo activity filter shows builder T-1 row")
+    assert.equal(await chrome.until(`Boolean(${logButtonForCardExpr("T-1")}) && document.body.innerText.includes("T-1") && !document.querySelector("main").innerText.includes("S-2")`), true, "Expo activity filter shows builder T-1 row")
     await clickCenter(chrome, logButtonForCardExpr("T-1"))
     assert.equal(await chrome.until('Boolean(document.querySelector(\'[data-testid="session-log"]\')) && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("parity-build-1 npm test -- retry-helper") && document.querySelector(\'[data-testid="session-log"]\').innerText.includes("Step 1")'), true, "Expo SessionLogSheet renders s-build-1 transcript")
     assert.equal(await chrome.until('(() => { const q = new URLSearchParams(location.search); return q.get("q") === "builder" && q.get("session") === "s-build-1"; })()'), true, "Expo session drawer ack keeps committed search and exact session in URL")

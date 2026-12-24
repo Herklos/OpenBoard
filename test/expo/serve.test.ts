@@ -395,21 +395,21 @@ test("headless Chrome renders / (Expo) and /legacy (Preact) with no console or C
     await go(`http://127.0.0.1:${port}/product#t=${token}`)
     const memDeadline = Date.now() + 20_000
     while (Date.now() < memDeadline) {
-      if (await read("location.pathname === '/product/signals' && document.body.innerText.includes('Connected')")) break
+      if (await read("location.pathname === '/product/signals' && (document.body.innerText.includes('Connected') || /Connected/.test(document.querySelector('[data-testid=instance-switcher]')?.getAttribute('aria-label') || ''))")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
     assert.equal(await read("location.pathname"), "/product/signals")
-    assert.equal(await read("document.body.innerText.includes('Connected')"), true)
+    assert.equal(await read("(document.body.innerText.includes('Connected') || /Connected/.test(document.querySelector('[data-testid=instance-switcher]')?.getAttribute('aria-label') || ''))"), true)
     assert.equal(await read("document.body.innerText.includes('Expired')"), false)
     assert.equal(await read("document.body.innerText.includes('This link has expired')"), false)
 
     await go(`http://127.0.0.1:${port}/#t=${token}`)
     const rootMemDeadline = Date.now() + 20_000
     while (Date.now() < rootMemDeadline) {
-      if (await read("document.body.innerText.includes('Connected') && document.querySelectorAll('.bcard').length >= 1")) break
+      if (await read("(document.body.innerText.includes('Connected') || /Connected/.test(document.querySelector('[data-testid=instance-switcher]')?.getAttribute('aria-label') || '')) && document.querySelectorAll('.bcard').length >= 1")) break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    assert.equal(await read("document.body.innerText.includes('Connected')"), true)
+    assert.equal(await read("(document.body.innerText.includes('Connected') || /Connected/.test(document.querySelector('[data-testid=instance-switcher]')?.getAttribute('aria-label') || ''))"), true)
     assert.equal(await read("document.body.innerText.includes('Expired')"), false)
     assert.deepEqual(problems, [])
   } finally {

@@ -48,3 +48,19 @@ test("rail preference tolerates blocked window.localStorage getter", () => {
     setRailStorage(null)
   }
 })
+
+test("rail defaults open on viewports >= 1040px unless explicitly closed in storage", () => {
+  const mem = new Map<string, string>()
+  const storage = {
+    getItem: (k: string) => mem.get(k) ?? null,
+    setItem: (k: string, v: string) => { mem.set(k, v) },
+  }
+  assert.equal(readRailOpen(storage, 1440), true)
+  assert.equal(readRailOpen(storage, 1040), true)
+  assert.equal(readRailOpen(storage, 1039), false)
+  assert.equal(readRailOpen(storage, 820), false)
+  writeRailOpen(false, storage)
+  assert.equal(readRailOpen(storage, 1440), false)
+  writeRailOpen(true, storage)
+  assert.equal(readRailOpen(storage, 820), true)
+})

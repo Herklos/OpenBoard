@@ -130,7 +130,7 @@ export function ActivityView() {
 
   return (
     <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: isPhone ? theme.space[4] : theme.layout.pagePadX, paddingVertical: theme.layout.pagePadY, paddingBottom: isPhone ? 96 : theme.layout.pagePadY, gap: g3, width: "100%", maxWidth: isPhone ? undefined : 980, alignSelf: "center" }}>
+      <ScrollView ref={domClass("ob-page-pad")} contentContainerStyle={{ paddingHorizontal: isPhone ? theme.space[4] : theme.layout.pagePadX, paddingVertical: theme.layout.pagePadY, paddingBottom: isPhone ? 96 : theme.layout.pagePadY, gap: g3, width: "100%", maxWidth: isPhone ? undefined : 980, alignSelf: "center" }}>
         <Text accessibilityRole="header" style={{ ...ink, fontSize: theme.typography.section.fontSize + (isPhone ? 4 : 8), fontWeight: "700" }}>Activity</Text>
         {showStats ? <View style={{ flexDirection: isPhone ? "column" : "row", gap: g3 }}>
           <Stat label="Sessions" value={String(summary.sessions)} />

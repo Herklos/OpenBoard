@@ -74,6 +74,14 @@ const appJs = pageFiles.find(([name]) => name === "app.js")[1]
 const appCss = cssBundle.outputFiles[0].text
 const logCss = logCssBundle.outputFiles[0].text
 const expoCss = expoCssBundle.outputFiles[0].text
+const shellCssBundle = await build({
+  entryPoints: [join(root, "src/web/app/foundation/shell.css")],
+  bundle: true,
+  write: false,
+  minifyWhitespace: true,
+  logLevel: "warning",
+})
+const shellCss = shellCssBundle.outputFiles[0].text
 const html = `<!DOCTYPE html>
 <html lang="${shellLang}">
 <head>
@@ -99,6 +107,7 @@ const assets = {
   "/theme.js": { type: "text/javascript; charset=utf-8", body: theme.outputFiles[0].text },
   "/app.css": { type: "text/css; charset=utf-8", body: appCss },
   "/expo.css": { type: "text/css; charset=utf-8", body: expoCss },
+  "/shell.css": { type: "text/css; charset=utf-8", body: shellCss },
   "/log.css": { type: "text/css; charset=utf-8", body: logCss },
   "/manifest.webmanifest": { type: "application/manifest+json; charset=utf-8", body: manifest },
 }
