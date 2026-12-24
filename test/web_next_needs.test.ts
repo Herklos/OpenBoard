@@ -336,7 +336,8 @@ test("needs me omits empty spec sections, shows a question reason once, and sepa
   try {
     await browser.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false })
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}&screen=needs` })
-    assert.equal(await waitForMounted(browser, `document.body.innerText.includes(${JSON.stringify(spec.id)}) && document.body.innerText.includes("T-4")`, { timeout: 30_000 }), true)
+    const reasonShown = `(() => { const card = document.querySelector("[data-testid='need-T-4']"); return Boolean(card && (card.textContent || "").includes("The empty board needs a sentence.")) })()`
+    assert.equal(await waitForMounted(browser, `document.body.innerText.includes(${JSON.stringify(spec.id)}) && document.body.innerText.includes("T-4") && ${reasonShown}`, { timeout: 30_000 }), true)
     const probe = await browser.read(`(() => {
       const card = (id) => document.querySelector("[data-testid='need-" + id + "']")
       const specCard = card(${JSON.stringify(spec.id)})

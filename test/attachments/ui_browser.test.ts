@@ -150,7 +150,7 @@ test("attachments render in the composer, the drawer and on the card", { skip: s
     assert.match(marks.withFile, /^2\b/)
     assert.equal(marks.empty, false)
     await page.read(`document.querySelector("[data-slot=new] button")?.click(); true`)
-    assert.equal(await page.until(`document.querySelector("[data-attach]")`), true)
+    assert.equal(await page.until(`document.querySelector("[data-composer] [data-attach]")`), true)
     await page.read(`(() => {
       const origOpen = XMLHttpRequest.prototype.open
       const origSend = XMLHttpRequest.prototype.send
