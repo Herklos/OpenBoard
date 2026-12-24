@@ -3,7 +3,6 @@ import type { ContextPayload } from "@openboard/api"
 import { waitForAction } from "../../board/card-model"
 import { Button, Icon, Pill, SegmentedControl, SkeletonCard } from "../../components/ui"
 import { domClass } from "../../web-attrs"
-import { useTheme } from "../../theme"
 import { useInstances } from "../../instances/context"
 import { STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
   type ContextExtra, type ContextFields,
@@ -53,7 +52,6 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
   onSaved?: (next: Ctx) => void
   scanAction?: PitchScanAction
 }) {
-  const { theme } = useTheme()
   const { client } = useInstances()
   const [fields, setFields] = useState<ContextFields>(EMPTY)
   const [loaded, setLoaded] = useState(false)
@@ -169,28 +167,21 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
     }
   }
   const footer = error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: context?.updatedAt ?? null, now }) : "Loading…")
-  const c = theme.colors, g = theme.space
   const readLine = (id: DraftId) => (
-    <div style={{ display: "grid", gap: 4 }}>
-      <span className="field-line" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <strong style={{ fontSize: theme.typography.meta.fontSize, color: c.ink2 }}>{DRAFT_LABELS[id]}</strong>
-        <span className="count" style={{ fontSize: 12, color: c.ink3 }}>{countLabel(fields[id].length, LIMITS[id])}</span>
-      </span>
-      <p style={{ margin: 0, color: c.ink, fontSize: theme.typography.body.fontSize }}>{fields[id] || "Not set"}</p>
-    </div>
+    <p><span className="field-line"><strong>{DRAFT_LABELS[id]}</strong><span className="count">{countLabel(fields[id].length, LIMITS[id])}</span></span>{fields[id] || "Not set"}</p>
   )
   const edit = (id: DraftId, multiline?: boolean) =>
     writeMode ? <PitchField id={id} value={fields[id]} multiline={multiline} disabled={!loaded} onChange={set(id)} /> : readLine(id)
   const scan = scanAction
 
   return (
-    <div className="card context-form" style={{ padding: g[4], borderRadius: theme.radius.card, border: `1px solid ${c.border}`, background: c.surface1, display: "grid", gap: g[4] }}>
-      <header className="card-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: g[2], flexWrap: "wrap" }}>
-        <h2 id="context-title" style={{ margin: 0, fontSize: theme.typography.card.fontSize, fontWeight: 600, color: c.ink }}>Product context</h2>
+    <div className="card context-form">
+      <header className="card-head">
+        <h2 id="context-title">Product context</h2>
         {writeMode && scan ? (
           <div className="card-actions" ref={(node) => domClass("btn btn-secondary btn-sm")(node?.querySelector("button, [role=button]"))}>
             <Button variant="secondary" size="sm" accessibilityLabel={scan.label} disabled={!loaded || scan.disabled} onPress={scan.onStart}>
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name={scan.icon} /><span>{scan.label}</span></span>
+              <Icon name={scan.icon} />{scan.label}
             </Button>
           </div>
         ) : null}
@@ -198,26 +189,24 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
       </header>
       {!loaded ? <SkeletonCard lines={4} /> : null}
       {edit("pitch")}
-      <div className="field" style={{ display: "grid", gap: g[1] }}>
-        <span style={{ fontSize: theme.typography.meta.fontSize, fontWeight: 600, color: c.ink2 }}>Stage</span>
+      <div className="field">
+        <span>Stage</span>
         {writeMode ? (
-          <div style={{ alignSelf: "flex-start" }}>
-            <SegmentedControl
-              accessibilityLabel="Stage"
-              value={fields.stage}
-              disabled={!loaded}
-              onChange={(id: string) => set("stage")(id)}
-              options={STAGES.map((id) => ({ value: id, label: id }))}
-            />
-          </div>
-        ) : fields.stage ? <Pill tone="accent">{fields.stage}</Pill> : <span style={{ color: c.ink2 }}>Not set</span>}
+          <SegmentedControl
+            accessibilityLabel="Stage"
+            value={fields.stage}
+            disabled={!loaded}
+            onChange={(id: string) => set("stage")(id)}
+            options={STAGES.map((id) => ({ value: id, label: id }))}
+          />
+        ) : fields.stage ? <Pill tone="accent">{fields.stage}</Pill> : <span>Not set</span>}
       </div>
       {edit("focus")}
       {edit("guidance", true)}
       {writeMode ? (
-        <div className="context-foot" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: g[3], flexWrap: "wrap", paddingTop: g[2], borderTop: `1px solid ${c.border}` }}>
-          <p role={error ? "alert" : undefined} className={problems.length ? "hot" : undefined} style={{ margin: 0, fontSize: theme.typography.meta.fontSize, color: problems.length || error ? c.danger : c.ink2, flex: "1 1 180px" }}>{footer}</p>
-          {receipt ? <span role="status" data-save-receipt style={{ fontSize: theme.typography.meta.fontSize, color: c.ok }}>{receipt}</span> : null}
+        <div className="context-foot">
+          <p role={error ? "alert" : undefined} className={problems.length ? "hot" : undefined}>{footer}</p>
+          {receipt ? <span role="status" data-save-receipt>{receipt}</span> : null}
           <Button size="sm" accessibilityLabel="Save" disabled={!loaded || saving} onPress={() => { void save() }}>Save</Button>
         </div>
       ) : null}
@@ -227,8 +216,6 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
 
 function PitchField({ id, value, multiline, disabled, onChange }: { id: DraftId; value: string; multiline?: boolean; disabled?: boolean; onChange: (value: string) => void
 }) {
-  const { theme } = useTheme()
-  const c = theme.colors
   const label = DRAFT_LABELS[id], limit = LIMITS[id], over = value.length > limit
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
@@ -239,29 +226,15 @@ function PitchField({ id, value, multiline, disabled, onChange }: { id: DraftId;
     return () => node.removeEventListener("input", handle)
   }, [id])
   const change = (e: { currentTarget: { value: string } }) => onChange(e.currentTarget.value)
-  const inputStyle = {
-    width: "100%",
-    boxSizing: "border-box" as const,
-    background: c.surface2,
-    color: c.ink,
-    border: `1px solid ${over ? c.danger : c.borderStrong}`,
-    borderRadius: theme.radius.control,
-    padding: multiline ? "10px 12px" : "0 12px",
-    minHeight: multiline ? 120 : 38,
-    fontSize: theme.typography.body.fontSize,
-    fontFamily: "inherit",
-    lineHeight: 1.5,
-    resize: multiline ? ("vertical" as const) : undefined,
-  }
-  const common = { id, "aria-label": label, "aria-invalid": over || undefined, disabled, value, onInput: change, onChange: change, style: inputStyle }
+  const common = { id, "aria-label": label, "aria-invalid": over || undefined, disabled, value, onInput: change, onChange: change }
   return (
-    <div className="field" style={{ display: "grid", gap: theme.space[1] }}>
-      <span className="field-line" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <label htmlFor={id} style={{ fontSize: theme.typography.meta.fontSize, fontWeight: 600, color: c.ink2 }}>{label}</label>
-        <span className={over ? "hot" : "count"} style={{ fontSize: 12, fontFamily: theme.fonts.mono, color: over ? c.danger : c.ink3 }}>{countLabel(value.length, limit)}</span>
+    <div className="field">
+      <span className="field-line">
+        <label htmlFor={id}>{label}</label>
+        <span className={over ? "hot" : "count"}>{countLabel(value.length, limit)}</span>
       </span>
       {multiline ? <textarea {...common} rows={5} /> : <input {...common} />}
-      {over ? <span className="hot" role="alert" style={{ fontSize: 12, color: c.danger }}>{overLimitMessage(value.length, limit)}</span> : null}
+      {over ? <span className="hot" role="alert">{overLimitMessage(value.length, limit)}</span> : null}
     </div>
   )
 }

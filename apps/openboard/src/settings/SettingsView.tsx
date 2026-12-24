@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Platform, Text, View, type LayoutChangeEvent } from "react-native"
+import { Platform, View, type LayoutChangeEvent } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { ApiError } from "@openboard/api"
 import { FallbackSettings } from "../fallback"
@@ -8,7 +8,7 @@ import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, ErrorState, Field, Page, SegmentedControl, SettingsSection, SkeletonCard } from "../components/ui"
 import { useRouteCard } from "../components/use-route-card"
 import { useTheme, type SchemePreference } from "../theme"
-import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, settingsInputStyle, storedDensity, writeWebPref } from "./model"
+import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, storedDensity, writeWebPref } from "./model"
 import { RoutingCard } from "./RoutingCard"
 import { StorageCard } from "./StorageCard"
 import { DevicesCard } from "./devices"
@@ -27,7 +27,7 @@ const WEB = Platform.OS === "web"
 const LINKS = [["Agents", "/agents"], ["Stats", "/stats"]] as const
 
 export function SettingsView() {
-  const { theme, preference, setPreference } = useTheme()
+  const { preference, setPreference } = useTheme()
   const { client } = useInstances()
   const router = useRouter()
   const rawFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
@@ -102,14 +102,11 @@ export function SettingsView() {
   }
 
   const { cardId, openCard } = useRouteCard("/settings")
-  const c = theme.colors, g = theme.space
-  const hi = parsedFocus.focus === "daily-limit" ? { borderWidth: 2, borderColor: c.accent, borderRadius: theme.radius.card } : undefined
-  const numInputStyle = settingsInputStyle(theme)
 
   return (
-    <div data-settings="" style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0 }}>
+    <div data-settings="">
       <Page title="Settings" width="narrow">
-        <View style={{ gap: g[5] }}>
+        <div className="settings-stack">
           {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
           {saveErr ? (
             <ErrorState
@@ -118,89 +115,87 @@ export function SettingsView() {
               onRetry={() => { setSaveErr(""); data.refresh() }}
             />
           ) : null}
-          {toast ? <p className="toast" role="status" style={{ margin: 0, color: c.ok, fontSize: theme.typography.meta.fontSize }}>{toast}</p> : null}
+          {toast ? <p className="toast settings-ts" role="status">{toast}</p> : null}
           {!data.writeMode && !data.loading && !data.error ? (
-            <Text style={{ color: c.ink2, fontSize: theme.typography.meta.fontSize }}>Read-only.</Text>
+            <p className="settings-meta">Read-only.</p>
           ) : null}
 
           <SettingsSection title="Appearance">
             <Field label="Theme">
-              <View style={{ alignSelf: "flex-start" }}>
+              <div className="settings-sg">
                 <SegmentedControl accessibilityLabel="Theme" value={preference} onChange={setPreference} options={THEMES} />
-              </View>
+              </div>
             </Field>
             <Field label="Density">
-              <View style={{ alignSelf: "flex-start" }}>
+              <div className="settings-sg">
                 <SegmentedControl
                   accessibilityLabel="Density"
                   value={density}
                   onChange={(id) => { setDensity(id); writeWebPref(DENSITY_STORAGE_KEY, id); applyWebDensity(id) }}
                   options={DENSITY}
                 />
-              </View>
+              </div>
             </Field>
           </SettingsSection>
 
           {data.error && !data.file ? null : data.loading && !data.file ? (
-            <View style={{ gap: g[4] }}>
+            <div className="settings-stack settings-smd">
               <SkeletonCard lines={3} />
               <SkeletonCard lines={2} />
-            </View>
+            </div>
           ) : (
             <>
               <RoutingCard routing={data.routing} writeMode={data.writeMode} saving={saving} onSave={saveChange} />
 
-              <View onLayout={trackSection("daily-limit")} testID="settings-daily-limit" style={hi}>
+              <View
+                onLayout={trackSection("daily-limit")}
+                testID="settings-daily-limit"
+                {...(parsedFocus.focus === "daily-limit" ? { dataSet: { hi: "1" } } : null)}
+              >
                 <SettingsSection
                   title="Runner"
                   description={data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}
                 >
                   {data.writeMode ? (
-                    <View style={{ gap: g[3] }}>
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: g[3] }}>
-                        <View style={{ flex: 1, minWidth: 160 }}>
-                          <Field label="Sessions per day">
-                            <input
-                              id="max_sessions_per_day"
-                              aria-label="Sessions per day"
-                              key={`s${data.limit.dailyLimit}`}
-                              type="number"
-                              min={0}
-                              defaultValue={data.limit.dailyLimit ?? ""}
-                              style={numInputStyle}
-                              onBlur={(e) => saveLimit("runner.max_sessions_per_day", e.currentTarget.value)}
-                            />
-                          </Field>
-                        </View>
-                        <View style={{ flex: 1, minWidth: 160 }}>
-                          <Field label="Usage stop ($)">
-                            <input
-                              id="usage.stop.cost"
-                              aria-label="Usage stop ($)"
-                              key={`c${data.limit.cost}`}
-                              type="number"
-                              min={0}
-                              step={0.01}
-                              defaultValue={data.limit.cost ?? ""}
-                              style={numInputStyle}
-                              onBlur={(e) => saveLimit("usage.stop.cost", e.currentTarget.value)}
-                            />
-                          </Field>
-                        </View>
-                      </View>
-                      <Text style={{ color: c.ink2, fontSize: theme.typography.meta.fontSize }}>
+                    <div className="settings-stack settings-ssm">
+                      <div className="settings-row">
+                        {([
+                          ["Sessions per day", "max_sessions_per_day", `s${data.limit.dailyLimit}`, data.limit.dailyLimit, "runner.max_sessions_per_day", undefined],
+                          ["Usage stop ($)", "usage.stop.cost", `c${data.limit.cost}`, data.limit.cost, "usage.stop.cost", 0.01],
+                        ] as const).map(([label, id, key, value, saveKey, step]) => (
+                          <div key={id} className="settings-grow">
+                            <Field label={label}>
+                              <input
+                                id={id}
+                                aria-label={label}
+                                key={key}
+                                type="number"
+                                min={0}
+                                step={step}
+                                defaultValue={value ?? ""}
+                                className="settings-input"
+                                onBlur={(e) => saveLimit(saveKey, e.currentTarget.value)}
+                              />
+                            </Field>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="settings-meta">
                         {`${data.limit.startsToday} today · ${data.limit.paused ? "Paused" : "Running"}`}
-                      </Text>
-                    </View>
+                      </p>
+                    </div>
                   ) : (
-                    <Text style={{ color: c.ink2, fontSize: theme.typography.meta.fontSize }}>
+                    <p className="settings-meta">
                       {`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}
-                    </Text>
+                    </p>
                   )}
                 </SettingsSection>
               </View>
 
-              <View onLayout={trackSection("fallbacks")} style={parsedFocus.focus === "fallbacks" ? hi : undefined}>
+              <View
+                onLayout={trackSection("fallbacks")}
+                {...(parsedFocus.focus === "fallbacks" ? { dataSet: { hi: "1" } } : null)}
+              >
                 <FallbackSettings settingsVersion={settingsVersion ?? data.file?.version} />
               </View>
 
@@ -211,13 +206,13 @@ export function SettingsView() {
           <DevicesCard writeMode={data.writeMode} saving={saving} settingsVersion={settingsVersion ?? data.file?.version} onSave={saveChange} />
 
           <SettingsSection title="Links">
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: g[2] }}>
+            <div className="settings-row settings-lk">
               {LINKS.map(([label, href]) => (
                 <Button key={href} variant="secondary" size="sm" onPress={() => router.push(href)}>{label}</Button>
               ))}
-            </View>
+            </div>
           </SettingsSection>
-        </View>
+        </div>
       </Page>
       <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
     </div>

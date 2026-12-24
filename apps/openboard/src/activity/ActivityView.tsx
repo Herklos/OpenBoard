@@ -1,22 +1,18 @@
 import { useEffect, useRef, useState } from "react"
-import { Platform, Pressable, Text, View } from "react-native"
+import { Pressable } from "react-native"
 import { domClass } from "../web-attrs"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, EmptyState, ErrorState, Input, Page, Pill, SegmentedControl, SkeletonList } from "../components/ui"
-import { useTheme, useViewport } from "../theme"
 import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityHourBars, formatActivitySentence, formatCostUsd, formatDayHeading, DEFAULT_ACTIVITY_ROUTE, groupActivityByDay, nextActivitySyncAction, readActivityRoute, serializeActivityParams, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
 import { useInstances } from "../instances/context"
 import { useActivityData } from "./use-activity-data"
 import type { ActivityRow } from "@openboard/api"
 
-const WEB = Platform.OS === "web"
 const Q_LABEL = "Filter by role, card or tag"
 
 export function ActivityView() {
-  const { theme } = useTheme()
-  const { isPhone } = useViewport()
   const router = useRouter()
   const params = useLocalSearchParams()
   const [query, setQuery] = useState<ActivityQueryState>(DEFAULT_ACTIVITY_ROUTE.query)
@@ -25,9 +21,6 @@ export function ActivityView() {
   const [sessionId, setSessionId] = useState<string | null>(null)
   const { generation } = useInstances()
   const data = useActivityData(query)
-  const c = theme.colors, g2 = theme.space[2], g3 = theme.space[3]
-  const ink = { color: c.ink }
-  const muted = { color: c.ink2, fontSize: theme.typography.meta.fontSize }
   const summary = data.page?.summary
   const groups = groupActivityByDay(data.rows, data.page?.days ?? [])
   const tokens = query.q.split(/\s+/).filter(Boolean)
@@ -50,8 +43,6 @@ export function ActivityView() {
       router.setParams({ card: undefined, session: undefined })
     }
   }, [generation, incomingRoute.card, incomingRoute.session, router])
-
-  const wrap = { flexDirection: "row" as const, flexWrap: "wrap" as const, gap: g2 }
 
   useEffect(() => {
     const prev = prevIncomingRef.current
@@ -91,7 +82,6 @@ export function ActivityView() {
   }, [cardId, incomingKey, query, router, sessionId])
 
   useEffect(() => {
-    if (!WEB) return
     const bind = () => {
       const input = document.querySelector(`input[aria-label="${Q_LABEL}"]`) as HTMLInputElement | null
       if (!input || input.dataset.qbound) return
@@ -104,7 +94,6 @@ export function ActivityView() {
   }, [])
 
   useEffect(() => {
-    if (!WEB) return
     const openLog = (event: Event) => {
       const session = (event.target instanceof Element ? event.target : null)?.closest("button[data-session]")?.getAttribute("data-session") || ""
       if (session) setSessionId(session)
@@ -128,46 +117,44 @@ export function ActivityView() {
   }
 
   const showStats = summary && query.range === incomingRoute.query.range && query.filter === incomingRoute.query.filter
-  const pill = (on: boolean) => on ? "accent" as const : "neutral" as const
 
   return (
-    <View style={{ flex: 1 }}>
+    <div data-activity="">
       <Page title="Activity" width="wide">
-        <View style={{ gap: g3 }}>
+        <div className="act-gap">
           {showStats ? (
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: g2 }}>
-              <Stat label="Sessions" value={String(summary.sessions)} isPhone={isPhone} />
-              <Stat label="Cards advanced" value={String(summary.cardsAdvanced ?? summary.cardsDone)} isPhone={isPhone} />
-              <Stat label="Waiting on you" value={String(summary.waitingOnYou ?? 0)} isPhone={isPhone} onPress={() => router.replace("/needs")} />
-              <Stat label="Cost" value={formatCostUsd(summary.costUsd)} isPhone={isPhone} />
-              <Stat label="Problems" value={String(data.page?.problems ?? 0)} isPhone={isPhone} />
-            </View>
+            <div className="act-stats">
+              <Stat label="Sessions" value={String(summary.sessions)} />
+              <Stat label="Cards advanced" value={String(summary.cardsAdvanced ?? summary.cardsDone)} />
+              <Stat label="Waiting on you" value={String(summary.waitingOnYou ?? 0)} onPress={() => router.replace("/needs")} />
+              <Stat label="Cost" value={formatCostUsd(summary.costUsd)} />
+              <Stat label="Problems" value={String(data.page?.problems ?? 0)} />
+            </div>
           ) : null}
 
-          <View style={{ flexDirection: isPhone ? "column" : "row", alignItems: isPhone ? "stretch" : "center", justifyContent: "space-between", gap: g2 }}>
+          <div className="act-toolbar">
             <SegmentedControl
               accessibilityLabel="Activity range"
               value={query.range}
               onChange={(range) => setQuery((prev) => ({ ...prev, range }))}
               options={ACTIVITY_RANGES.map((r) => ({ value: r.id, label: r.label }))}
             />
-            <View ref={(node) => domClass("search")((node as unknown as HTMLElement | null)?.querySelector("input"))}
-              style={{ flex: 1, minWidth: 0, maxWidth: isPhone ? undefined : 340 }}>
+            <div className="act-search" ref={(node) => domClass("search")((node as unknown as HTMLElement | null)?.querySelector("input"))}>
               <Input
                 value={text}
                 onChangeText={setText}
                 placeholder={Q_LABEL}
                 accessibilityLabel={Q_LABEL}
               />
-            </View>
-          </View>
+            </div>
+          </div>
 
-          <View style={{ ...wrap, alignItems: "center" }}>
+          <div className="act-fl">
             {ACTIVITY_FILTERS.map((filter) => {
               const label = filter.id === "problems" && data.page?.problems ? `${filter.label} ${data.page.problems}` : filter.label
               return (
                 <Pressable key={filter.id} accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: query.filter === filter.id }} onPress={() => setQuery((prev) => ({ ...prev, filter: filter.id }))}>
-                  <Pill tone={pill(query.filter === filter.id)}>{label}</Pill>
+                  <Pill tone={query.filter === filter.id ? "accent" : "neutral"}>{label}</Pill>
                 </Pressable>
               )
             })}
@@ -176,7 +163,7 @@ export function ActivityView() {
                 <Pill tone="neutral">{`${token} ×`}</Pill>
               </Pressable>
             ))}
-          </View>
+          </div>
 
           {data.error && !data.rows.length ? (
             <ErrorState message={data.error} onRetry={data.refresh} />
@@ -185,27 +172,32 @@ export function ActivityView() {
           ) : (
             <>
               {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
-              <View {...{ dataSet: { activityChart: "1" } }} style={{ flexDirection: "row", height: 48, alignItems: "flex-end", gap: 2 }}>
+              <div className="act-chart" data-activity-chart="1">
                 {activityHourBars(summary).map((bar, hour) => (
-                  <View key={hour} {...{ dataSet: { hour: String(hour), stub: bar.stub ? "1" : undefined, minutes: String(bar.minutes) } }} style={{ flex: 1, height: bar.stub ? 2 : Math.max(4, Math.round(bar.height * 0.44)), borderRadius: 2, backgroundColor: bar.stub ? c.surface3 : c.accent }} />
+                  <span
+                    key={hour}
+                    data-hour={String(hour)}
+                    data-minutes={String(bar.minutes)}
+                    data-stub={bar.stub ? "1" : undefined}
+                    style={bar.stub ? undefined : { height: Math.max(4, Math.round(bar.height * 0.44)) }}
+                  />
                 ))}
-              </View>
+              </div>
               {groups.map((group) => {
                 const heading = `${formatDayHeading(group.day, today)} · ${group.items} · ${formatCostUsd(group.costUsd)}`
-                const bold = { ...ink, fontWeight: "700" as const }
                 return (
-                  <View key={group.day} style={{ gap: g2 }}>
-                    {WEB ? <div style={{ position: "sticky", top: 0, background: c.bg, color: c.ink, fontWeight: 600, fontSize: theme.typography.meta.fontSize, padding: "4px 0" }}>{heading}</div> : <Text style={bold}>{heading}</Text>}
+                  <div key={group.day} className="act-group">
+                    <div className="act-day">{heading}</div>
                     {group.rows.map((row, index) => (
-                      <FeedRow key={`${row.ts}-${row.card ?? ""}-${index}`} row={row} ink={ink} muted={muted} gap={g2} avatar={c.surface2} onCard={setCardId} onSession={setSessionId} />
+                      <FeedRow key={`${row.ts}-${row.card ?? ""}-${index}`} row={row} onCard={setCardId} onSession={setSessionId} />
                     ))}
-                  </View>
+                  </div>
                 )
               })}
               {data.cursor ? (
-                <View style={{ alignItems: "flex-start" }}>
+                <div className="act-more">
                   <Button variant="secondary" busy={data.loadingMore} testID="activity-more" onPress={data.loadMore}>Load more</Button>
-                </View>
+                </div>
               ) : null}
               {!data.loading && groups.length === 0 ? (
                 <EmptyState
@@ -216,88 +208,54 @@ export function ActivityView() {
               ) : null}
             </>
           )}
-        </View>
+        </div>
       </Page>
       <CardDetailSheet cardId={cardId} onClose={() => setCardId(null)} onOpen={setCardId} />
       <SessionLogSheet sessionId={sessionId} onClose={() => setSessionId(null)} />
-    </View>
+    </div>
   )
 }
 
-function FeedRow({ row, ink, muted, gap, avatar, onCard, onSession }: {
-  row: ActivityRow; ink: { color: string }; muted: object; gap: number; avatar: string
+function FeedRow({ row, onCard, onSession }: {
+  row: ActivityRow
   onCard: (id: string | null) => void; onSession: (id: string | null) => void
 }) {
-  const { theme } = useTheme()
   const name = row.who?.name || row.actor, sid = row.session ?? null, log = `View log · ${row.tools?.total ?? row.events ?? 0} steps`
-  const rowStyle = { flexDirection: "row" as const, gap, alignItems: "center" as const }
   return (
     <Card padding="compact">
-      <View ref={domClass("feed-row")} style={{ ...rowStyle, alignItems: "flex-start" }}>
-        {WEB ? <svg aria-hidden="true" width="12" height="12" style={{ flexShrink: 0, marginTop: 8 }} /> : null}
-        <View style={{ width: 28, height: 28, borderRadius: 8, backgroundColor: avatar, alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
-          <Text style={{ ...ink, fontWeight: "700", fontSize: theme.typography.meta.fontSize }}>{name.slice(0, 1).toUpperCase()}</Text>
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-          <View style={{ ...rowStyle, flexWrap: "wrap" }}>
-            <Text style={ink}>{formatActivitySentence(row)}</Text>
+      <div className="feed-row">
+        <svg aria-hidden="true" width="12" height="12" className="act-dot" />
+        <div className="act-av">{name.slice(0, 1).toUpperCase()}</div>
+        <div className="act-fm">
+          <div className="act-ft">
+            <span className="act-ink">{formatActivitySentence(row)}</span>
             {row.card ? <Pressable accessibilityRole="button" accessibilityLabel={row.card} onPress={() => onCard(row.card)}><Pill tone="neutral">{row.card}</Pill></Pressable> : null}
             {row.pill ? <Pill tone={row.problem ? "danger" : "info"}>{row.pill.label}</Pill> : null}
-            <Text style={muted}>{row.clock}</Text>
-          </View>
-          {row.reason ? <Text style={muted}>{row.reason}</Text> : null}
-          {(row.changes ?? []).map((c) => <Text key={c.field} style={muted}>{c.field} {c.from} → {c.to}</Text>)}
+            <span className="act-muted">{row.clock}</span>
+          </div>
+          {row.reason ? <span className="act-muted">{row.reason}</span> : null}
+          {(row.changes ?? []).map((c) => <span key={c.field} className="act-muted">{c.field} {c.from} → {c.to}</span>)}
           {sid ? (
-            WEB ? (
-              <div style={{ display: "flex", paddingTop: 2 }}>
-                <button
-                  type="button"
-                  role="button"
-                  data-session={sid}
-                  onClick={() => onSession(sid)}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    height: 30,
-                    padding: "0 10px",
-                    borderRadius: theme.radius.control,
-                    border: `1px solid ${theme.colors.borderStrong}`,
-                    background: theme.colors.surface2,
-                    color: theme.colors.ink,
-                    fontSize: theme.typography.meta.fontSize,
-                    fontWeight: 500,
-                    cursor: "pointer",
-                  }}
-                >
-                  {log}
-                </button>
-              </div>
-            ) : (
-              <View style={{ alignSelf: "flex-start" }}>
-                <Button size="sm" variant="secondary" onPress={() => onSession(sid)}>{log}</Button>
-              </View>
-            )
+            <div className="act-lw">
+              <button type="button" role="button" className="act-log" data-session={sid} onClick={() => onSession(sid)}>{log}</button>
+            </div>
           ) : null}
-        </View>
-      </View>
+        </div>
+      </div>
     </Card>
   )
 }
 
-function Stat({ label, value, isPhone, onPress }: { label: string; value: string; isPhone: boolean; onPress?: () => void }) {
-  const { theme: t } = useTheme()
-  const boxStyle = isPhone
-    ? { flexBasis: "47%" as const, flexGrow: 1, minWidth: 140 }
-    : { flex: 1, minWidth: 0 }
+function Stat({ label, value, onPress }: { label: string; value: string; onPress?: () => void }) {
   const body = (
-    <Card padding="compact" style={{ flex: 1 }}>
-      <Text numberOfLines={1} style={{ color: t.colors.ink2, fontSize: t.typography.meta.fontSize }}>{label}</Text>
-      <Text numberOfLines={1} style={{ color: t.colors.ink, fontWeight: "700", fontSize: 18, marginTop: 2 }}>{value}</Text>
+    <Card padding="compact">
+      <div className="act-sl">{label}</div>
+      <div className="act-sv">{value}</div>
     </Card>
   )
   return (
-    <View style={boxStyle}>
-      {onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={{ flex: 1 }}>{body}</Pressable> : body}
-    </View>
+    <div className="act-stat">
+      {onPress ? <Pressable accessibilityRole="button" onPress={onPress}>{body}</Pressable> : body}
+    </div>
   )
 }

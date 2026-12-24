@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Platform, Text, View } from "react-native"
+import { Platform } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { createApiClient } from "@openboard/api"
 import { Button, Card, ErrorState, Field, Input, Page } from "../components/ui"
@@ -13,7 +13,6 @@ import {
   type PairLink,
 } from "../instances/pairing"
 import { triggerHaptic } from "../native/haptics"
-import { useTheme } from "../theme"
 import { QrScanner, canScanQr } from "./QrScanner"
 import { useLinkingURL } from "expo-linking"
 import { initialPairState, pairLinkKey, parsePairLink } from "./pair-link"
@@ -33,8 +32,6 @@ function currentPlatform(): "web" | "ios" | "android" {
 }
 
 export function PairScreen() {
-  const { theme } = useTheme()
-  const { colors, space } = theme
   const router = useRouter()
   const { addInstance } = useInstances()
   const rawParams = useLocalSearchParams<Record<string, string | string[]>>()
@@ -65,10 +62,7 @@ export function PairScreen() {
 
   const submitManual = () => {
     const link = parsePairLink(manual.trim())
-    if (!link) {
-      setInputError(PAIR_ERROR.not_a_link.copy)
-      return
-    }
+    if (!link) { setInputError(PAIR_ERROR.not_a_link.copy); return }
     setInputError("")
     setState({ at: "confirm", link, fromEntry: true })
   }
@@ -78,10 +72,7 @@ export function PairScreen() {
     setState({ at: "pairing", link })
     const preview = await preflightPairLink(link)
     if (runIdRef.current !== runId) return
-    if (!preview.ok) {
-      setState({ at: "error", error: preview.error })
-      return
-    }
+    if (!preview.ok) { setState({ at: "error", error: preview.error }); return }
     let res: Awaited<ReturnType<typeof executePairFlow>>
     try {
       res = await executePairFlow(link, { platform, deviceName, browserOrigin })
@@ -94,109 +85,80 @@ export function PairScreen() {
       if (res.ok) void createApiClient({ baseUrl: res.meta.baseUrl, token: res.token }).postRevokeSelf().catch(() => {})
       return
     }
-    if (!res.ok) {
-      void triggerHaptic("error")
-      setState({ at: "error", error: res.error })
-      return
-    }
+    if (!res.ok) { void triggerHaptic("error"); setState({ at: "error", error: res.error }); return }
     const added = await addInstance(res.meta, res.token)
     if (runIdRef.current !== runId) return
-    if (!added.ok) {
-      void triggerHaptic("error")
-      setState({ at: "error", error: mapAddInstanceError(added.error) })
-      return
-    }
+    if (!added.ok) { void triggerHaptic("error"); setState({ at: "error", error: mapAddInstanceError(added.error) }); return }
     void triggerHaptic("success")
     setState({ at: "paired", board: res.meta.name })
   }
 
+  const scanBtn = canScanQr ? <Button variant="secondary" onPress={() => setState({ at: "scan" })}>Scan QR</Button> : null
+  const backBtn = <Button variant="ghost" onPress={() => router.replace("/board")}>Back</Button>
+
   return (
-    <Page title="Pair a device" subtitle="Connect this device to an OpenBoard instance." width="narrow" testID="pair-screen">
-      <Card>
-        <View style={{ gap: space[4] }}>
-          {state.at === "entry" ? (
-            <View style={{ gap: space[3] }}>
-              <Field
-                label="Pairing link"
-                hint="Paste an openboard://pair?… link from Settings → Devices."
-                error={inputError || undefined}
-              >
-                <Input
-                  value={manual}
-                  onChangeText={(value) => { setManual(value); if (inputError) setInputError("") }}
-                  placeholder="openboard://pair?h=…&c=…&fp=…"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  onSubmitEditing={submitManual}
-                />
-              </Field>
-              <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: space[2] }}>
-                <Button variant="ghost" onPress={() => router.replace("/board")}>Back</Button>
-                {canScanQr ? (
-                  <Button variant="secondary" onPress={() => setState({ at: "scan" })}>Scan QR</Button>
-                ) : null}
-                <Button onPress={submitManual}>Continue</Button>
-              </View>
-            </View>
-          ) : null}
+    <div data-pair="">
+      <Page title="Pair a device" subtitle="Connect this device to an OpenBoard instance." width="narrow" testID="pair-screen">
+        <Card>
+          <div className="pair-st">
+            {state.at === "entry" ? (
+              <div className="pair-bl">
+                <Field label="Pairing link" hint="Paste an openboard://pair?… link from Settings → Devices." error={inputError || undefined}>
+                  <Input
+                    value={manual}
+                    onChangeText={(value) => { setManual(value); if (inputError) setInputError("") }}
+                    placeholder="openboard://pair?h=…&c=…&fp=…"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    onSubmitEditing={submitManual}
+                  />
+                </Field>
+                <div className="pair-ac">{backBtn}{scanBtn}<Button onPress={submitManual}>Continue</Button></div>
+              </div>
+            ) : null}
 
-          {state.at === "confirm" ? (() => {
-            const { https } = baseUrlForHost(state.link.host)
-            return (
-              <View style={{ gap: space[3] }}>
-                <Text style={{ fontSize: theme.typography.body.fontSize, color: colors.ink2 }}>
-                  {`Check that this fingerprint matches the board at ${state.link.host}:`}
-                </Text>
-                <Text testID="pair-link-fingerprint" style={{ fontSize: 15, fontWeight: "700", letterSpacing: 1, fontFamily: theme.fonts.mono, color: colors.accent }}>
-                  {showFingerprint(state.link.fingerprint)}
-                </Text>
-                {!https ? (
-                  <Text style={{ fontSize: theme.typography.meta.fontSize, color: colors.warn }}>
-                    Plain HTTP connection: decisions will be read-only unless enabled on the board.
-                  </Text>
-                ) : null}
-                <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: space[2] }}>
-                  <Button variant="ghost" onPress={() => { if (state.fromEntry) { setInputError(""); setState({ at: "entry" }) } else router.replace("/board") }}>Cancel</Button>
-                  <Button testID="pair-link-confirm" onPress={() => { void confirmPair(state.link) }}>Confirm & pair</Button>
-                </View>
-              </View>
-            )
-          })() : null}
+            {state.at === "confirm" ? (() => {
+              const { https } = baseUrlForHost(state.link.host)
+              return (
+                <div className="pair-bl">
+                  <p className="pair-body">{`Check that this fingerprint matches the board at ${state.link.host}:`}</p>
+                  <p data-testid="pair-link-fingerprint" className="pair-fp">{showFingerprint(state.link.fingerprint)}</p>
+                  {!https ? (
+                    <p className="pair-warn">Plain HTTP connection: decisions will be read-only unless enabled on the board.</p>
+                  ) : null}
+                  <div className="pair-ac">
+                    <Button variant="ghost" onPress={() => { if (state.fromEntry) { setInputError(""); setState({ at: "entry" }) } else router.replace("/board") }}>Cancel</Button>
+                    <Button testID="pair-link-confirm" onPress={() => { void confirmPair(state.link) }}>Confirm & pair</Button>
+                  </div>
+                </div>
+              )
+            })() : null}
 
-          {state.at === "pairing" ? (
-            <Text style={{ fontSize: theme.typography.body.fontSize, color: colors.ink2 }}>{`Pairing with ${state.link.host}…`}</Text>
-          ) : null}
+            {state.at === "pairing" ? <p className="pair-body">{`Pairing with ${state.link.host}…`}</p> : null}
 
-          {state.at === "paired" ? (
-            <View style={{ gap: space[3] }}>
-              <Text testID="pair-link-success" style={{ fontSize: theme.typography.body.fontSize, fontWeight: "600", color: colors.ok }}>{`Paired with ${state.board}.`}</Text>
-              <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-                <Button onPress={() => router.replace("/board")}>Open board</Button>
-              </View>
-            </View>
-          ) : null}
+            {state.at === "paired" ? (
+              <div className="pair-bl">
+                <p data-testid="pair-link-success" className="pair-ok">{`Paired with ${state.board}.`}</p>
+                <div className="pair-ac"><Button onPress={() => router.replace("/board")}>Open board</Button></div>
+              </div>
+            ) : null}
 
-          {state.at === "scan" ? (
-            <QrScanner
-              onScanned={(link) => setState({ at: "confirm", link, fromEntry: true })}
-              onCancel={() => setState({ at: "entry" })}
-            />
-          ) : null}
+            {state.at === "scan" ? (
+              <QrScanner onScanned={(link) => setState({ at: "confirm", link, fromEntry: true })} onCancel={() => setState({ at: "entry" })} />
+            ) : null}
 
-          {state.at === "error" ? (
-            <View style={{ gap: space[3] }}>
-              <ErrorState testID="pair-link-error" title="Pairing failed" message={PAIR_ERROR[state.error].copy} />
-              <View style={{ flexDirection: "row", justifyContent: "flex-end", flexWrap: "wrap", gap: space[2] }}>
-                <Button variant="ghost" onPress={() => router.replace("/board")}>Back</Button>
-                {canScanQr ? (
-                  <Button variant="secondary" onPress={() => setState({ at: "scan" })}>Scan QR</Button>
-                ) : null}
-                <Button onPress={() => { setInputError(""); setState({ at: "entry" }) }}>Enter link</Button>
-              </View>
-            </View>
-          ) : null}
-        </View>
-      </Card>
-    </Page>
+            {state.at === "error" ? (
+              <div className="pair-bl">
+                <ErrorState testID="pair-link-error" title="Pairing failed" message={PAIR_ERROR[state.error].copy} />
+                <div className="pair-ac">
+                  {backBtn}{scanBtn}
+                  <Button onPress={() => { setInputError(""); setState({ at: "entry" }) }}>Enter link</Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </Card>
+      </Page>
+    </div>
   )
 }

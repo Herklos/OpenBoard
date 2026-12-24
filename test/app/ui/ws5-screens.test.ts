@@ -2,9 +2,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { test } from "node:test"
-import * as pairLink from "../../apps/openboard/src/pair/pair-link.ts"
+import * as pairLink from "../../../apps/openboard/src/pair/pair-link.ts"
 
-const ROOT = join(import.meta.dirname, "..", "..", "apps", "openboard", "src")
+const ROOT = join(import.meta.dirname, "..", "..", "..", "apps", "openboard", "src")
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8")
 
 test("Pair initialPairState: bare /pair starts in form-first entry state, invalid params error, valid params confirm", () => {
@@ -89,4 +89,19 @@ test("Home, Product, Activity, Files, Stats, Pair reuse Page, Skeleton*, EmptySt
   assert.match(pair, /<Page\b[^>]*width="narrow"/)
   assert.match(pair, /<Field\b/)
   assert.match(pair, /<Input\b/)
+})
+
+test("Files EmptyState is skipped when error is set and there are no rows", () => {
+  const files = read("files/FilesView.tsx")
+  assert.match(files, /rows\.length === 0 \?\s*\(\s*error \? null/)
+  assert.match(files, /\{error \? <ErrorState/)
+})
+
+test("Product signal/decision EmptyState is suppressed while data.error is set", () => {
+  const product = read("product/ProductView.tsx")
+  const signals = read("product/SignalsSection.tsx")
+  const decisions = read("product/DecisionsSection.tsx")
+  assert.match(product, /error=\{data\.error\}/)
+  assert.match(signals, /error \? null :\s*\(\s*<EmptyState\b/)
+  assert.match(decisions, /error \? null :\s*\(\s*<EmptyState\b/)
 })
