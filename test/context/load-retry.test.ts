@@ -42,5 +42,5 @@ test("context and rules recover when their first load fails with Failed to fetch
     return text.includes("OB1") && !text.includes("Read-only link")
   }, { timeout: 30_000, interval: 100 })
   assert.equal(Number(await session.read("window.__failedOnce || 0")) > 0, true, "no context or rules request was failed")
-  assert.equal(ok, true, `context did not recover after an failed load: ${text}`)
+  assert.equal(ok, true, `context did not recover after a failed load: ${text}`)
 })
