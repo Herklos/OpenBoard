@@ -142,6 +142,7 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
     assert.equal(await page.until(`Boolean(document.querySelector(".drawer [aria-label='Approve']"))`), true)
     await page.read(`document.querySelector(".drawer [aria-label='Approve']")?.click(); true`)
     assert.equal(await page.until(`document.querySelector(".drawer .pill")?.textContent === "Approving\u2026"`), true)
+    await waitFor(() => inboxNames().length >= 1, { timeout: 20_000, interval: 50 })
     const file = inboxNames()[0]!
     const queued = JSON.parse(readFileSync(join(inboxDir, file), "utf8")) as { seen?: { pendingHash?: string } }
     queued.seen = { ...(queued.seen ?? {}), pendingHash: "f".repeat(64) }

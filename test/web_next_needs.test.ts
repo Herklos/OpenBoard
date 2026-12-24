@@ -111,7 +111,7 @@ test("dialogs trap focus, show a ring, and return focus on escape", async (t) =>
   }
   try {
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/#t=${web.token}` })
-    assert.equal(await waitForMounted(browser, `Boolean(document.querySelector("[data-testid='app-shell']")) && Boolean(document.querySelector("[data-slot='new'] button")) && Boolean(document.querySelector("[data-slot='search'] button"))`, { timeout: 60_000 }), true)
+    assert.equal(await waitForMounted(browser, `Boolean(document.querySelector("[data-testid='app-shell']")) && Boolean(document.querySelector("[data-slot='new'] button:not(:disabled)")) && Boolean(document.querySelector("[data-slot='search'] button"))`, { timeout: 60_000 }), true)
     await cycle("[data-slot='new'] button")
     await cycle("[data-slot='search'] button")
     await browser.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/needs#t=${web.token}` })

@@ -43,7 +43,7 @@ export function InstanceSwitcher({ phone = false }: { compact?: boolean; iconOnl
         role="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Board: ${active.name}, ${badge.label}`}
+        aria-label={`Board: ${active.name}, ${badge.label}${state.word ? `, ${state.word}` : ""}`}
         onPress={() => setOpen(true)}
         hitSlop={slop}
         style={{ flexDirection: "row", alignItems: "center", minWidth: side, minHeight: side }}
