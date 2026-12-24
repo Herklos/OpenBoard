@@ -180,7 +180,6 @@ export function StallBanner() {
             onClick={() => setDismissed(key)}
             className="stall-x"
           >
-            ×
           </button>
         ) : null}
       </div>
