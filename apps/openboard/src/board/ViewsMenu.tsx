@@ -336,7 +336,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
           <label><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
           <label><input type="radio" name="view-who" data-view-who="browser" checked={who === "browser"} onChange={() => setWho("browser")} /> Only in this browser</label>
         </fieldset>
-        <div className="view-actions">
+        <div className="view-save-actions">
           <button type="button" className="btn btn-ghost btn-sm" onClick={closeAsk}>Cancel</button>
           {b({ "data-view-save": "", className: "btn btn-accent btn-sm", onClick: save }, "Save")}
         </div>

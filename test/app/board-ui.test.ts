@@ -199,3 +199,12 @@ test("card drawer, board markdown and Done menu rules do not leak into other scr
   assert.match(css, /\[data-obc~="md"\] \{ display: flex/)
   assert.match(css, /\[data-done-menu\]\.menu \{[^}]*position: static/)
 })
+
+test("Save view action row does not reuse the legacy absolute .view-actions dropdown class", () => {
+  const css = read("../../apps/openboard/src/board/card/board.css")
+  const menu = read("../../apps/openboard/src/board/ViewsMenu.tsx")
+  assert.doesNotMatch(css, /(^|\n|, )\.view-actions\b/)
+  assert.doesNotMatch(menu, /className="view-actions"/)
+  assert.match(css, /\.view-save-actions \{ display: flex/)
+  assert.match(menu, /className="view-save-actions"/)
+})

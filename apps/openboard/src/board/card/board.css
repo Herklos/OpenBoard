@@ -23,7 +23,7 @@
 [data-setup-step][data-done="true"] [data-setup-part="label"] { color: var(--ink-2); text-decoration: line-through; }
 [data-setup-part="allset"] { color: var(--ok); font-weight: 600; }
 #field-name { width: 100%; }
-.view-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.view-save-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 .att-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .att-head > span { font-size: 13px; font-weight: 600; color: var(--ink); }
 .drawer-choose { font-size: 12px; font-weight: 600; color: var(--ink-2); }
