@@ -19,6 +19,7 @@ type Payload = { steps?: { id?: string; done?: boolean }[]; done?: boolean; dism
 
 export function SetupCard({ write }: { write: boolean }) {
   const { theme } = useTheme()
+  const row = { flexDirection: "row", alignItems: "center", gap: 8 } as const
   const { client, token, active, generation } = useInstances()
   const [payload, setPayload] = useState<Payload | null>(null)
   const [hide, setHide] = useState(false)
@@ -63,8 +64,8 @@ export function SetupCard({ write }: { write: boolean }) {
   return (
     <Card padding="compact">
       <View {...{ dataSet: { setup: mode } }} style={{ gap: sp[3] }}>
-        <View ref={domClass("su-head")}>
-          <View ref={domClass("su-title")}>
+        <View ref={domClass("su-head")} style={Platform.OS !== "web" ? { ...row, flexWrap: "wrap", justifyContent: "space-between" } : undefined}>
+          <View ref={domClass("su-title")} style={Platform.OS !== "web" ? row : undefined}>
             <Text ref={domClass("su-h")} accessibilityRole="header">Set up this board</Text>
             <Pill tone={mode === "done" ? "ok" : "neutral"}>{`${count} of 5`}</Pill>
           </View>
@@ -88,7 +89,7 @@ export function SetupCard({ write }: { write: boolean }) {
                 <a href="#screen=home" style={link} aria-disabled={write ? undefined : "true"} onClick={(event) => { event.preventDefault(); if (write) openComposer("spec") }}>New spec</a>
               )
               return (
-                <View key={row.id} {...{ dataSet: { setupStep: row.id, done: done ? "true" : "false" } }} ref={domClass("su-step")}>
+                <View key={row.id} {...{ dataSet: { setupStep: row.id, done: done ? "true" : "false" } }} ref={domClass("su-step")} style={Platform.OS !== "web" ? { ...row, flexWrap: "wrap" } : undefined}>
                   <Text {...{ dataSet: { setupPart: "mark" } }}>{done ? "✓" : "○"}</Text>
                   {label}
                   {tail}

@@ -157,6 +157,8 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
   const ink = { color: c.ink }
   const meta = { color: c.ink2, fontSize: ty.meta.fontSize }
   const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }
+  const row = { flexDirection: "row", alignItems: "center", ...gap2 } as const
+  const between = { ...row, justifyContent: "space-between" } as const
   const err = { color: c.danger }
   const doneLabel = (period: typeof query.done) => period === "24h" ? "Last 24 hours" : period === "30d" ? "Last 30 days" : period === "all" ? "All time" : "Last 7 days"
 
@@ -203,8 +205,8 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
 
   return (
     <View {...{ dataSet: { board: "1" } }} style={{ flex: 1, ...gap3 }}>
-      <View ref={domClass("board-pad")} style={{ ...gap2, flexGrow: 0, flexShrink: 0 }}>
-        <View ref={domClass("bv-countrow")}>
+      <View ref={domClass("board-pad")} style={{ ...gap2, flexGrow: 0, flexShrink: 0, ...(Platform.OS === "web" ? null : { paddingHorizontal: theme.layout.pagePadX }) }}>
+        <View ref={domClass("bv-countrow")} style={Platform.OS !== "web" ? between : undefined}>
           <Text {...{ dataSet: { boardCount: "1" } }} style={meta}>{countLabel}</Text>
           {hint ? <Text ref={domClass("list-hint")} style={meta}>j k move · Enter open · ? all shortcuts</Text> : null}
         </View>
@@ -228,7 +230,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           contentContainerStyle={{ ...gap2, alignItems: "center", paddingVertical: 2 }}
           {...(isPhone ? { dataSet: { filterSheet: "1" } } : {})}
         >
-          <View ref={domClass("bv-row")} accessibilityRole="radiogroup">
+          <View ref={domClass("bv-row")} accessibilityRole="radiogroup" style={Platform.OS !== "web" ? row : undefined}>
             {SCOPES.map(([id, label]) => {
               const on = query.scope === id
               const count = data?.counts[id] ?? (id === "all" ? data?.total ?? 0 : 0)
@@ -271,7 +273,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
           </View>
         ) : null}
         {chips.length ? (
-          <View ref={domClass("bv-wrap")}>
+          <View ref={domClass("bv-wrap")} style={Platform.OS !== "web" ? { ...row, flexWrap: "wrap" } : undefined}>
             {chips.map((chip) => (
               <Pressable key={chip.key} accessibilityRole="button" accessibilityLabel={`Clear ${chip.label}`} onPress={() => onQuery(dropChip(query, chip.kind, chip.value))}>
                 <Pill>{`${chip.label} ×`}</Pill>
@@ -303,7 +305,7 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
               {...{ dataSet: { stage: column.stage } }}
               style={gap2}
             >
-              <View ref={domClass("bv-colhead")}>
+              <View ref={domClass("bv-colhead")} style={Platform.OS !== "web" ? between : undefined}>
                 <Text ref={domClass("bv-bold")} style={ink}>{`${stageLabel(column.stage)} ${column.cards.length}`}</Text>
               </View>
               <View style={{ ...gap2 }}>
@@ -314,9 +316,9 @@ export function BoardView({ query, onQuery, onSelect, selectedCardId = null }: {
         </ScrollView>
       ) : null}
       {data && isPhone && active && !boardEmpty ? (
-        <View ref={domClass("board-pad")} style={{ ...gap2, flex: 1 }}>
+        <View ref={domClass("board-pad")} style={{ ...gap2, flex: 1, ...(Platform.OS === "web" ? null : { paddingHorizontal: theme.layout.pagePadX }) }}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0, flexShrink: 0 }} contentContainerStyle={{ ...gap2, alignItems: "center", paddingVertical: 2 }} {...{ dataSet: { colSwitch: "1" } }}>
-            <View ref={domClass("bv-row")} accessibilityRole="tablist">
+            <View ref={domClass("bv-row")} accessibilityRole="tablist" style={Platform.OS !== "web" ? row : undefined}>
               {columns.map((column) => (
                 <Pressable key={column.stage} accessibilityRole="tab" {...{ dataSet: { col: column.stage } }} accessibilityLabel={`${stageLabel(column.stage)} (${column.cards.length})`} accessibilityState={{ selected: column.stage === active.stage }} aria-selected={column.stage === active.stage} onPress={() => setPicked(column.stage)}>
                   <Pill tone={column.stage === active.stage ? "accent" : "neutral"}>{`${stageLabel(column.stage)} (${column.cards.length})`}</Pill>

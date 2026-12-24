@@ -137,7 +137,7 @@ export default function BoardScreen() {
             <ViewsMenu write={write} onApply={applyView} />
           </header>
         ) : null}
-        <View ref={domClass("board-pad")} style={{ gap: theme.space[3], flexGrow: 0, flexShrink: 0 }}>
+        <View ref={domClass("board-pad")} style={{ gap: theme.space[3], flexGrow: 0, flexShrink: 0, ...(Platform.OS === "web" ? null : { paddingHorizontal: theme.layout.pagePadX }) }}>
           <SetupCard write={write} />
           <View style={{ flexDirection: "row", alignItems: "center" }}>
             <View accessibilityRole="tablist" accessibilityLabel="Board view" style={segmentedStyle(theme)}>
@@ -164,7 +164,7 @@ export default function BoardScreen() {
         {view === "board" ? (
           <BoardView query={query} onQuery={updateQuery} onSelect={selectCard} selectedCardId={cardId} />
         ) : (
-          <View ref={domClass("board-pad")} style={{ flex: 1 }}>
+          <View ref={domClass("board-pad")} style={{ flex: 1, ...(Platform.OS === "web" ? null : { paddingHorizontal: theme.layout.pagePadX }) }}>
             <RoadmapView release={roadmap.release} released={roadmap.released} onChange={(next) => { setRoadmap(next); syncRoute(view, cardId, query, next) }} />
           </View>
         )}

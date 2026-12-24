@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, Text, View } from "react-native"
+import { Platform, Pressable, ScrollView, Text, View } from "react-native"
 import { Card, EmptyState, ErrorState, Pill, SkeletonList } from "../components/ui"
 import { domClass } from "../web-attrs"
 import { useTheme } from "../theme"
@@ -26,6 +26,7 @@ export function RoadmapView({ release, released, onChange }: {
   const { data, loading, error, refresh } = useRoadmapData()
   const filtered = filterRoadmapRows(data?.releases ?? [], released, release)
   const ink = { color: theme.colors.ink }
+  const row = { flexDirection: "row", alignItems: "center", gap: theme.space[2] } as const
   const meta = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
 
   return (
@@ -34,7 +35,7 @@ export function RoadmapView({ release, released, onChange }: {
         <Pressable accessibilityRole="switch" accessibilityState={{ checked: released }} aria-checked={released} onPress={() => onChange({ release, released: !released })}>
           <Pill tone={released ? "accent" : "neutral"}>{`Show released (${filtered.releasedCount})`}</Pill>
         </Pressable>
-        <View ref={domClass("rm-row")} accessibilityRole="radiogroup">
+        <View ref={domClass("rm-row")} accessibilityRole="radiogroup" style={Platform.OS !== "web" ? row : undefined}>
           <Pressable accessibilityRole="radio" accessibilityState={{ checked: filtered.picked === "" }} aria-checked={filtered.picked === ""} onPress={() => onChange({ release: "", released })}>
             <Pill tone={filtered.picked === "" ? "accent" : "neutral"}>All</Pill>
           </Pressable>
@@ -61,7 +62,7 @@ export function RoadmapView({ release, released, onChange }: {
             return (
               <Card key={row.id}>
                 <View {...{ dataSet: { releaseCard: row.id } }} style={{ gap: theme.space[2] }}>
-                  <View ref={domClass("rm-head")}>
+                  <View ref={domClass("rm-head")} style={Platform.OS !== "web" ? { ...row, justifyContent: "space-between" } : undefined}>
                     <Text style={{ ...ink, fontSize: theme.typography.card.fontSize, fontWeight: "700", flex: 1 }}>{row.title}</Text>
                     {row.released ? <Pill tone="ok">Released</Pill> : <Pill tone="info">{`${row.toGo} to go`}</Pill>}
                   </View>
@@ -70,7 +71,7 @@ export function RoadmapView({ release, released, onChange }: {
                       <View key={stage.stage} style={{ flex: stage.count / total, backgroundColor: (STAGE_COLOR[stage.stage] ?? STAGE_COLOR.draft)!(theme.colors) }} />
                     ))}
                   </View>
-                  <View ref={domClass("rm-wrap")}>
+                  <View ref={domClass("rm-wrap")} style={Platform.OS !== "web" ? { ...row, flexWrap: "wrap" } : undefined}>
                     {stages.map((stage) => (
                       <Pill key={stage.stage}>{`${stage.label} ${stage.count}`}</Pill>
                     ))}

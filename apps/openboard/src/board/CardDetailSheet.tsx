@@ -36,7 +36,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const ink = { color: c.ink }
   const sectionBox = { borderTopWidth: 1, borderTopColor: c.border, paddingTop: sp[3], gap: sp[2] }
   const meta = { color: c.ink2, fontSize: ty.meta.fontSize }
-  const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }, bold = { ...ink, fontWeight: "700" as const }
+  const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }, wrap = { flexDirection: "row", flexWrap: "wrap", ...gap2 } as const, bold = { ...ink, fontWeight: "700" as const }
   const title = typeof record?.title === "string" ? record.title : cardId ?? "Card"
   const summary = record ? extractCardSummary(record) : ""
   const acceptance = record ? extractAcceptance(record) : []
@@ -141,7 +141,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
         {showing && record ? (
           <View style={gap3}>
             {Platform.OS === "web" ? <p className="vh" role="status" aria-live="polite">{gate.live}</p> : null}
-            <View ref={domClass("cd-wrap cd-center")}>
+            <View ref={domClass("cd-wrap cd-center")} style={Platform.OS !== "web" ? { ...wrap, alignItems: "center" } : undefined}>
               {kind ? <Pill tone="info">{kind}</Pill> : null}
               {Platform.OS === "web" ? (
                 <span className={`pill pill-${gate.pill?.tone ?? (danger ? "danger" : "neutral")}`}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</span>
@@ -170,7 +170,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
               <Input value={note} onChangeText={setNote} accessibilityLabel="Note" placeholder="Add a note" />
             ) : null}
             {Platform.OS !== "web" && actions.length ? (
-              <View ref={domClass("cd-wrap")}>
+              <View ref={domClass("cd-wrap")} style={wrap}>
                 {actions.map((a) => (
                   <Button key={actKey(a)} variant={TONE[a.tone ?? ""] ?? "secondary"} busy={detail.busy === a.verb} disabled={locked(a)} accessibilityLabel={a.label} onPress={() => run(a)}>{a.label}</Button>
                 ))}

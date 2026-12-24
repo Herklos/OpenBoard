@@ -51,8 +51,8 @@ a { color: inherit; text-decoration: none; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 
-[data-obc~="bcard"] { border: 0; padding: 0; margin: 0; background: transparent; min-height: 0; box-shadow: none; }
-[data-obc~="bcard"]:hover { box-shadow: none; }
+.bcard[data-obc~="bcard"] { border: 0; padding: 0; margin: 0; background: transparent; min-height: 0; box-shadow: none; }
+.bcard[data-obc~="bcard"]:hover { box-shadow: none; }
 .drawer .drawer-idrow { align-items: flex-start; padding: 0 0 8px; border-bottom: 1px solid var(--border); }
 .drawer .drawer-idrow > div { flex: 1; min-width: 0; display: grid; gap: 4px; }
 .drawer .drawer-idrow [class~="btn-icon"] { font-size: 20px; }

@@ -126,3 +126,39 @@ test("phone column tabs wrap instead of clipping at the right edge", () => {
   assert.match(phone, /:is\([^)]*\[data-col-switch\][^)]*\) > div \{[^}]*flex-wrap: wrap; width: 100%/)
   assert.match(phone, /\[data-col-switch\] \[role="tablist"\] \{ flex-wrap: wrap; \}/)
 })
+
+test("nested bcard reset outranks legacy .bcard rules loaded later in shell.css", () => {
+  const css = read("../../src/web/app/foundation/foundation.css")
+  assert.match(css, /\.bcard\[data-obc~="bcard"\] \{ border: 0/)
+  assert.match(css, /\.bcard\[data-obc~="bcard"\]:hover \{ box-shadow: none; \}/)
+  assert.doesNotMatch(css, /^\[data-obc~="bcard"\](:hover)? \{ (border|box-shadow): (0|none)/m)
+})
+
+test("board rows and native page inset keep their cross-platform styles", () => {
+  const src = (f: string) => read(`../../apps/openboard/src/${f}`)
+  const rows: [string, string, RegExp][] = [
+    ["board/BoardView.tsx", "bv-countrow", /flexDirection: "row"/],
+    ["board/BoardView.tsx", "bv-row", /flexDirection: "row"/],
+    ["board/BoardView.tsx", "bv-wrap", /flexWrap: "wrap"/],
+    ["board/BoardView.tsx", "bv-colhead", /justifyContent: "space-between"/],
+    ["board/RoadmapView.tsx", "rm-row", /flexDirection: "row"/],
+    ["board/RoadmapView.tsx", "rm-head", /justifyContent: "space-between"/],
+    ["board/RoadmapView.tsx", "rm-wrap", /flexWrap: "wrap"/],
+    ["board/SetupCard.tsx", "su-head", /flexWrap: "wrap"/],
+    ["board/SetupCard.tsx", "su-title", /flexDirection: "row"/],
+    ["board/SetupCard.tsx", "su-step", /flexWrap: "wrap"/],
+    ["board/CardDetailSheet.tsx", "cd-wrap", /flexWrap: "wrap"/],
+  ]
+  for (const [file, cls, want] of rows) {
+    const lines = src(file).split("\n").filter((l) => l.includes(`domClass("${cls}")`) || l.includes(`domClass("${cls} `))
+    assert.ok(lines.length, `${cls} in ${file}`)
+    for (const line of lines) {
+      const ref = line.match(/\b(row|between|wrap)\b(?![-\w])\s*(?:: undefined)?\s*\}?\s*>/)?.[1]
+      const decl = ref ? src(file).match(new RegExp(`\\b${ref} = \{[^}]*\}`))?.[0] ?? "" : ""
+      const spread = [...`${line} ${decl}`.matchAll(/\.\.\.(row|between|wrap)\b/g)].map((m) => src(file).match(new RegExp(`\\b${m[1]} = \\{[^}]*\\}`))?.[0] ?? "").join(" ")
+      assert.match(`${line} ${decl} ${spread}`, want, `${cls} in ${file}`)
+    }
+  }
+  const board = src("app/board.tsx")
+  for (const line of board.split("\n").filter((l) => l.includes('domClass("board-pad")'))) assert.match(line, /paddingHorizontal/)
+})
