@@ -127,6 +127,12 @@ test("phone column tabs wrap instead of clipping at the right edge", () => {
   assert.match(phone, /\[data-col-switch\] \[role="tablist"\] \{ flex-wrap: wrap;/)
 })
 
+test("phone board drops its top page padding so both wrapped column tab rows sit above the bottom bar on first load", () => {
+  const css = read("../../apps/openboard/src/board/card/board.css")
+  const phone = css.slice(css.indexOf("@media (max-width: 599px) {"))
+  assert.match(phone, /div:has\(> div > \.surface > \[data-board\]\) \{ padding-top: 0 !important; \}/)
+})
+
 test("nested bcard reset outranks legacy .bcard rules loaded later in shell.css", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
   assert.match(css, /\.bcard\[data-obc~="bcard"\] \{ border: 0/)

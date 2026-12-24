@@ -37,6 +37,7 @@
   :is([data-filter-sheet], [data-col-switch]) > div { flex-wrap: wrap; width: 100%; }
   [data-filter-sheet] [role="radiogroup"] { flex-wrap: wrap; }
   [data-col-switch] [role="tablist"] { flex-wrap: wrap; max-width: 100%; min-width: 0; }
+  div:has(> div > .surface > [data-board]) { padding-top: 0 !important; }
 }
 [data-obc~="bcard"], [data-obc~="bcard-body"], [data-obc~="bcard-why"] { display: grid; gap: 8px; }
 [data-obc~="bcard-foot"], [data-obc~="bcard-acts"], [data-obc~="bcard-whyrow"] { display: flex; align-items: center; gap: 8px; }
