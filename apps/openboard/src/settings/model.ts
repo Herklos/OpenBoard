@@ -164,3 +164,4 @@ export function parseSettingsFocus(params: { focus?: string | string[]; role?: s
   const focus = focusRaw === "fallbacks" ? "fallbacks" : daily ? "daily-limit" : null
   return { focus, role: focus === "fallbacks" && roleRaw ? roleRaw : null }
 }
+

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import type { ContextPayload } from "@openboard/api"
 import { waitForAction } from "../../board/card-model"
-import { Icon } from "../../components/ui"
+import { Button, Icon, Pill, SegmentedControl, SkeletonCard } from "../../components/ui"
+import { domClass } from "../../web-attrs"
 import { useInstances } from "../../instances/context"
 import { STAGES, LIMITS, DRAFT_LABELS, contextEditPayload, contextFooter, contextProblemsOf, countLabel, fieldsMatch, overLimitMessage, textOf,
   type ContextExtra, type ContextFields,
@@ -165,13 +166,12 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
       setError(reason instanceof Error ? reason.message : FAIL)
     }
   }
-
   const footer = error || (loaded ? contextFooter({ problems: problems.length, saving, empty: serverEmpty, savedAt: context?.updatedAt ?? null, now }) : "Loading…")
   const readLine = (id: DraftId) => (
     <p><span className="field-line"><strong>{DRAFT_LABELS[id]}</strong><span className="count">{countLabel(fields[id].length, LIMITS[id])}</span></span>{fields[id] || "Not set"}</p>
   )
   const edit = (id: DraftId, multiline?: boolean) =>
-    writeMode ? <Field id={id} value={fields[id]} multiline={multiline} disabled={!loaded} onChange={set(id)} /> : readLine(id)
+    writeMode ? <PitchField id={id} value={fields[id]} multiline={multiline} disabled={!loaded} onChange={set(id)} /> : readLine(id)
   const scan = scanAction
 
   return (
@@ -179,22 +179,27 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
       <header className="card-head">
         <h2 id="context-title">Product context</h2>
         {writeMode && scan ? (
-          <div className="card-actions">
-            <button type="button" className="btn btn-secondary btn-sm" aria-label={scan.label} disabled={!loaded || scan.disabled} onClick={scan.onStart}>
+          <div className="card-actions" ref={(node) => domClass("btn btn-secondary btn-sm")(node?.querySelector("button, [role=button]"))}>
+            <Button variant="secondary" size="sm" accessibilityLabel={scan.label} disabled={!loaded || scan.disabled} onPress={scan.onStart}>
               <Icon name={scan.icon} />{scan.label}
-            </button>
+            </Button>
           </div>
         ) : null}
         <ScanStatus id="context-scan-status" text={scan?.status?.text} tone={scan?.status?.tone} onCancel={scan?.showCancel ? scan.onCancel : undefined} />
       </header>
+      {!loaded ? <SkeletonCard lines={4} /> : null}
       {edit("pitch")}
       <div className="field">
         <span>Stage</span>
         {writeMode ? (
-          <div className="segmented" role="group" aria-label="Stage">
-            {STAGES.map((id) => <button key={id} type="button" aria-pressed={fields.stage === id} disabled={!loaded} onClick={() => set("stage")(id)}>{id}</button>)}
-          </div>
-        ) : fields.stage ? <span className="pill pill-accent">{fields.stage}</span> : <span>Not set</span>}
+          <SegmentedControl
+            accessibilityLabel="Stage"
+            value={fields.stage}
+            disabled={!loaded}
+            onChange={(id: string) => set("stage")(id)}
+            options={STAGES.map((id) => ({ value: id, label: id }))}
+          />
+        ) : fields.stage ? <Pill tone="accent">{fields.stage}</Pill> : <span>Not set</span>}
       </div>
       {edit("focus")}
       {edit("guidance", true)}
@@ -202,15 +207,16 @@ export function PitchEditor({ context, writeMode, onSaved, scanAction }: { conte
         <div className="context-foot">
           <p role={error ? "alert" : undefined} className={problems.length ? "hot" : undefined}>{footer}</p>
           {receipt ? <span role="status" data-save-receipt>{receipt}</span> : null}
-          <button type="button" aria-label="Save" disabled={!loaded || saving} onClick={() => { void save() }}>Save</button>
+          <Button size="sm" accessibilityLabel="Save" disabled={!loaded || saving} onPress={() => { void save() }}>Save</Button>
         </div>
       ) : null}
     </div>
   )
 }
 
-function Field({ id, value, multiline, disabled, onChange }: { id: DraftId; value: string; multiline?: boolean; disabled?: boolean; onChange: (value: string) => void
-}) { const label = DRAFT_LABELS[id], limit = LIMITS[id], over = value.length > limit
+function PitchField({ id, value, multiline, disabled, onChange }: { id: DraftId; value: string; multiline?: boolean; disabled?: boolean; onChange: (value: string) => void
+}) {
+  const label = DRAFT_LABELS[id], limit = LIMITS[id], over = value.length > limit
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
   useEffect(() => { const node = document.getElementById(id)
@@ -227,7 +233,7 @@ function Field({ id, value, multiline, disabled, onChange }: { id: DraftId; valu
         <label htmlFor={id}>{label}</label>
         <span className={over ? "hot" : "count"}>{countLabel(value.length, limit)}</span>
       </span>
-      {multiline ? <textarea {...common} rows={7} /> : <input {...common} />}
+      {multiline ? <textarea {...common} rows={5} /> : <input {...common} />}
       {over ? <span className="hot" role="alert">{overLimitMessage(value.length, limit)}</span> : null}
     </div>
   )

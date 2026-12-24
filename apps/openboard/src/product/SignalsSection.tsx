@@ -1,55 +1,95 @@
 import { useState } from "react"
-import { Pressable, Text, TextInput, View } from "react-native"
+import { Pressable } from "react-native"
+import { useRouter } from "expo-router"
 import type { SignalItem } from "@openboard/api"
-import { Button, Card, Pill } from "../components/ui"
-import { useTheme } from "../theme"
+import { Button, Card, EmptyState, Input, Pill } from "../components/ui"
 import { createSpecPayload, DECLINE_REASONS, declineSignalPayload, formatSignalAge, signalStatusLabel, signalTone, type SignalStatus } from "./model"
 
 const TABS: SignalStatus[] = ["new", "progress", "shipped", "closed"]
 
-export function SignalsSection({ status, counts, items, writeMode, busyId, actionError, onStatus, onOpen, onPost }: { status: SignalStatus
+export function StatusPills<T extends string>({
+  label, tabs, value, counts, tabLabel, onChange,
+}: {
+  label: string
+  tabs: readonly T[]
+  value: T
+  counts: Record<string, number>
+  tabLabel: (tab: T) => string
+  onChange: (tab: T) => void
+}) {
+  return (
+    <div className="prod-pl" aria-label={label}>
+      {tabs.map((tab) => (
+        <Pressable key={tab} accessibilityRole="button" accessibilityState={{ selected: value === tab }} onPress={() => onChange(tab)}>
+          <Pill tone={value === tab ? "accent" : "neutral"}>{`${tabLabel(tab)} ${counts[tab] ?? ""}`.trim()}</Pill>
+        </Pressable>
+      ))}
+    </div>
+  )
+}
+
+export function SignalsSection({ status, counts, items, writeMode, busyId, actionError, error, onStatus, onOpen, onPost }: {
+  status: SignalStatus
   counts: Record<string, number>
   items: SignalItem[]
   writeMode: boolean
   busyId: string | null
   actionError: string | null
+  error?: string | null
   onStatus: (status: SignalStatus) => void
   onOpen: (id: string) => void
   onPost: (id: string, body: Record<string, unknown>) => void
-}) { const { theme } = useTheme()
-  const muted = { color: theme.colors.ink2 }
+}) {
+  const router = useRouter()
   const [declineId, setDeclineId] = useState<string | null>(null)
-  const [reason, setReason] = useState<string>(DECLINE_REASONS[0])
+  const [reason, setReason] = useState<(typeof DECLINE_REASONS)[number]>(DECLINE_REASONS[0])
   const [note, setNote] = useState("")
   const busy = Boolean(busyId)
   const hint = writeMode ? undefined : "Read-only"
+
   return (
-    <View style={{ gap: theme.space[2] }}>
-      <View accessibilityLabel="Signal status" style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
-        {TABS.map((tab) => <Pressable key={tab} accessibilityRole="button" accessibilityState={{ selected: status === tab }} onPress={() => onStatus(tab)}><Pill tone={status === tab ? "accent" : "neutral"}>{`${signalStatusLabel(tab)} ${counts[tab] ?? ""}`.trim()}</Pill></Pressable>)}
-      </View>
-      {actionError ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{actionError}</Text> : null}
+    <div className="prod-stack" data-product="">
+      <StatusPills label="Signal status" tabs={TABS} value={status} counts={counts} tabLabel={signalStatusLabel} onChange={onStatus} />
+      {actionError ? <p className="prod-al" role="alert">{actionError}</p> : null}
       {items.length ? items.map((item) => (
         <Card key={item.id} accessibilityLabel={item.title}>
-          <Pressable accessibilityRole="button" onPress={() => onOpen(item.id)}>
-            <Text style={{ color: theme.colors.ink, fontWeight: "700" }}>{`${item.kind} ${item.id} ${item.title}`}</Text>
-            <Pill tone={signalTone(item)}>{signalStatusLabel(item.status)}</Pill>
-            <Text style={muted}>{[item.domain, formatSignalAge(item.age), item.links.join(" · "), item.note].filter(Boolean).join("\n")}</Text>
-          </Pressable>
-          <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap" }}>
-            <Button size="sm" disabled={!writeMode || busy || item.status === "closed"} accessibilityLabel={hint || "Create spec"} onPress={() => onPost(item.id, createSpecPayload(item))}>Create spec</Button>
-            <Button size="sm" variant="secondary" disabled={!writeMode || busy || item.status === "closed"} accessibilityLabel={hint || "Decline"} onPress={() => { setDeclineId(declineId === item.id ? null : item.id); setReason(DECLINE_REASONS[0]); setNote("") }}>Decline</Button>
-          </View>
-          {!writeMode ? <Text style={muted}>Read-only.</Text> : null}
-          {writeMode && declineId === item.id ? (
-            <View style={{ gap: 8 }}>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{DECLINE_REASONS.map((entry) => <Pressable key={entry} accessibilityRole="button" accessibilityState={{ selected: reason === entry }} onPress={() => setReason(entry)}><Pill tone={reason === entry ? "accent" : "neutral"}>{entry}</Pill></Pressable>)}</View>
-              <TextInput accessibilityLabel="Decline note" value={note} onChangeText={setNote} placeholder="Note" placeholderTextColor={theme.colors.ink2} style={{ color: theme.colors.ink, borderWidth: 1, borderColor: theme.colors.border, borderRadius: 8, padding: 8 }} />
-              <Button size="sm" disabled={busy} onPress={() => onPost(item.id, declineSignalPayload(item.id, reason, note))}>Decline</Button>
-            </View>
-          ) : null}
+          <div className="prod-stack prod-ssm">
+            <Pressable accessibilityRole="button" onPress={() => onOpen(item.id)}>
+              <div className="prod-stack prod-sxs">
+                <div className="prod-row">
+                  <span className="prod-title">{`${item.kind} ${item.id} ${item.title}`}</span>
+                  <Pill tone={signalTone(item)}>{signalStatusLabel(item.status)}</Pill>
+                </div>
+                <div className="prod-muted">{[item.domain, formatSignalAge(item.age), item.links.join(" · "), item.note].filter(Boolean).join(" · ")}</div>
+              </div>
+            </Pressable>
+            <div className="prod-ac">
+              <Button size="sm" disabled={!writeMode || busy || item.status === "closed"} accessibilityLabel={hint || "Create spec"} onPress={() => onPost(item.id, createSpecPayload(item))}>Create spec</Button>
+              <Button size="sm" variant="secondary" disabled={!writeMode || busy || item.status === "closed"} accessibilityLabel={hint || "Decline"} onPress={() => { setDeclineId(declineId === item.id ? null : item.id); setReason(DECLINE_REASONS[0]); setNote("") }}>Decline</Button>
+              {!writeMode ? <span className="prod-muted">Read-only.</span> : null}
+            </div>
+            {writeMode && declineId === item.id ? (
+              <div className="prod-dc">
+                <StatusPills label="Decline reason" tabs={DECLINE_REASONS} value={reason} counts={{}} tabLabel={(entry) => entry} onChange={setReason} />
+                <Input accessibilityLabel="Decline note" value={note} onChangeText={setNote} placeholder="Optional note" />
+                <div>
+                  <Button size="sm" disabled={busy} onPress={() => onPost(item.id, declineSignalPayload(item.id, reason, note))}>Confirm decline</Button>
+                </div>
+              </div>
+            ) : null}
+          </div>
         </Card>
-      )) : <Text style={muted}>No signals.</Text>}
-    </View>
+      )) : error ? null : (
+        <EmptyState
+          title="No signals yet"
+          body={status === "new" ? "Incoming product signals and user feedback will appear here." : `No ${signalStatusLabel(status).toLowerCase()} signals.`}
+          action={
+            status !== "new"
+              ? <Button variant="secondary" size="sm" onPress={() => onStatus("new")}>View new signals</Button>
+              : <Button variant="secondary" size="sm" onPress={() => router.push("/product/context")}>Edit product context</Button>
+          }
+        />
+      )}
+    </div>
   )
 }

@@ -147,17 +147,17 @@ test("the expo shell holds at 1440, 820 and 390", async (t) => {
     while (Date.now() - settingsAt < STATE_CEILING_MS && !await browser.read(`[...document.querySelectorAll("[role='heading']")].some((el) => (el.textContent || "").trim() === "Settings")`)) {
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
-    await browser.read(`[...document.querySelectorAll("[aria-label='Theme'] [role='button']")].find((el) => (el.textContent || "").trim() === "Light")?.click()`)
+    await browser.read(`[...document.querySelectorAll("[aria-label='Theme'] [role='radio'], [aria-label='Theme'] [role='button']")].find((el) => (el.textContent || "").trim() === "Light")?.click()`)
     assert.equal(await browser.read(`localStorage.getItem("openboard-scheme")`), "light")
     assert.equal(await browser.read(`document.documentElement.dataset.theme`), "light")
-    await browser.read(`[...document.querySelectorAll("[aria-label='Density'] [role='button']")].find((el) => (el.textContent || "").trim() === "Compact")?.click()`)
+    await browser.read(`[...document.querySelectorAll("[aria-label='Density'] [role='radio'], [aria-label='Density'] [role='button']")].find((el) => (el.textContent || "").trim() === "Compact")?.click()`)
     assert.equal(await browser.read(`localStorage.getItem("openboard-density")`), "compact")
     assert.equal(await browser.read(`document.documentElement.dataset.density`), "compact")
     await browser.send("Page.reload", { ignoreCache: true })
     const keptAt = Date.now()
     let kept = ""
     while (Date.now() - keptAt < STATE_CEILING_MS) {
-      kept = String(await browser.read(`[...document.querySelectorAll("[aria-label='Theme'] [role='button']")].find((el) => el.getAttribute("aria-pressed") === "true")?.textContent || ""`) ?? "")
+      kept = String(await browser.read(`[...document.querySelectorAll("[aria-label='Theme'] [role='radio'], [aria-label='Theme'] [role='button']")].find((el) => el.getAttribute("aria-checked") === "true" || el.getAttribute("aria-pressed") === "true")?.textContent || ""`) ?? "")
       if (kept.trim() === "Light") break
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
@@ -266,7 +266,7 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
       await new Promise((resolve) => setTimeout(resolve, 40))
     }
     assert.equal(settings, true)
-    await browser.read(`document.querySelector("[aria-label='Theme'] button:nth-of-type(2)").click(); true`)
+    await browser.read(`[...document.querySelectorAll("[aria-label='Theme'] [role='radio'], [aria-label='Theme'] button")].find((el) => (el.textContent || "").trim() === "Light")?.click(); true`)
     const themeAfter = await browser.read(`({ theme: document.documentElement.dataset.theme, stored: localStorage.getItem("openboard-scheme") })`) as { theme: string; stored: string }
     assert.notEqual(themeAfter.theme, themeBefore)
     assert.equal(themeAfter.stored, "light")
@@ -279,7 +279,7 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
       try {
         const reloaded = await browser.read(`!window.__obReloadGuard`)
         if (reloaded) {
-          kept = String(await browser.read(`document.querySelector("[data-settings] [aria-label='Theme'] [aria-pressed='true']")?.textContent || ""`) ?? "")
+          kept = String(await browser.read(`document.querySelector("[data-settings] [aria-label='Theme'] [aria-checked='true'], [data-settings] [aria-label='Theme'] [aria-pressed='true']")?.textContent || ""`) ?? "")
           if (kept === "Light") break
         }
       } catch { /* reload in flight */ }
@@ -287,7 +287,7 @@ test("the next shell keeps one top bar at 1440, 820 and 390", async (t) => {
     }
     assert.equal(kept, "Light")
     assert.equal(await browser.read(`localStorage.getItem("openboard-scheme")`), "light")
-    await browser.read(`document.querySelector("[aria-label='Density'] button:nth-of-type(2)").click(); true`)
+    await browser.read(`[...document.querySelectorAll("[aria-label='Density'] [role='radio'], [aria-label='Density'] button")].find((el) => (el.textContent || "").trim() === "Compact")?.click(); true`)
     assert.equal(await browser.read(`localStorage.getItem("openboard-density")`), "compact")
     assert.equal(await browser.read(`document.documentElement.dataset.density`), "compact")
     await browser.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })

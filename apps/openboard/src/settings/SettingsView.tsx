@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react"
-import { Platform, ScrollView, View, type LayoutChangeEvent, type ScrollViewInstance } from "react-native"
+import { Platform, View, type LayoutChangeEvent } from "react-native"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { ApiError } from "@openboard/api"
 import { FallbackSettings } from "../fallback"
 import { useInstances } from "../instances/context"
 import { CardDetailSheet } from "../board/CardDetailSheet"
+import { Button, ErrorState, Field, Page, SegmentedControl, SettingsSection, SkeletonCard } from "../components/ui"
 import { useRouteCard } from "../components/use-route-card"
 import { useTheme, type SchemePreference } from "../theme"
 import { applyWebDensity, DENSITY_STORAGE_KEY, parseSettingsFocus, readWebPref, storedDensity, writeWebPref } from "./model"
@@ -13,13 +14,20 @@ import { StorageCard } from "./StorageCard"
 import { DevicesCard } from "./devices"
 import { useSettingsData } from "./use-settings-data"
 
-const THEMES: SchemePreference[] = ["system", "light", "dark"]
-const DENSITY = ["comfortable", "compact"] as const
+const THEMES: { value: SchemePreference; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+]
+const DENSITY: { value: "comfortable" | "compact"; label: string }[] = [
+  { value: "comfortable", label: "Comfortable" },
+  { value: "compact", label: "Compact" },
+]
 const WEB = Platform.OS === "web"
 const LINKS = [["Agents", "/agents"], ["Stats", "/stats"]] as const
 
 export function SettingsView() {
-  const { theme, preference, setPreference } = useTheme()
+  const { preference, setPreference } = useTheme()
   const { client } = useInstances()
   const router = useRouter()
   const rawFocus = parseSettingsFocus(useLocalSearchParams<{ focus?: string; role?: string }>())
@@ -27,7 +35,6 @@ export function SettingsView() {
   const [parsedFocus, setParsedFocus] = useState<ReturnType<typeof parseSettingsFocus>>({ focus: null, role: null })
   useEffect(() => { setParsedFocus(rawFocus) }, [rawFocusKey])
   const data = useSettingsData()
-  const scrollRef = useRef<ScrollViewInstance>(null)
   const sectionY = useRef<Partial<Record<"daily-limit" | "fallbacks", number>>>({})
   const scrolled = useRef<{ key: string; y: number } | null>(null)
   const fileRef = useRef(data.file)
@@ -39,8 +46,9 @@ export function SettingsView() {
   const [saveErr, setSaveErr] = useState("")
   const [toast, setToast] = useState("")
   const [saving, setSaving] = useState(false)
-  const [density, setDensity] = useState<(typeof DENSITY)[number]>("comfortable")
+  const [density, setDensity] = useState<"comfortable" | "compact">("comfortable")
   const focusKey = parsedFocus.focus === "daily-limit" || parsedFocus.focus === "fallbacks" ? `${parsedFocus.focus}:${parsedFocus.role ?? ""}` : null
+
   useEffect(() => {
     if (parsedFocus.focus !== "daily-limit" && parsedFocus.focus !== "fallbacks") return
     if (!focusKey || data.loading) return
@@ -51,18 +59,19 @@ export function SettingsView() {
     if (WEB) {
       const sel = parsedFocus.focus === "daily-limit" ? '[data-testid="settings-daily-limit"]' : "[data-fallback-settings], [data-testid='fallback-settings']"
       requestAnimationFrame(() => { document.querySelector(sel)?.scrollIntoView({ block: "start", inline: "nearest" }) })
-    } else {
-      scrollRef.current?.scrollTo({ y: Math.max(0, y - 8), animated: false })
     }
   }, [parsedFocus.focus, focusKey, layoutVersion, data.writeMode, data.loading])
+
   useEffect(() => { setDensity(storedDensity(readWebPref(DENSITY_STORAGE_KEY))) }, [])
   useEffect(() => { applyWebDensity(density) }, [density])
+
   const trackSection = (id: "daily-limit" | "fallbacks") => (event: LayoutChangeEvent) => {
     const y = event.nativeEvent.layout.y
     if (sectionY.current[id] === y) return
     sectionY.current[id] = y
     setLayoutVersion((v) => v + 1)
   }
+
   const saveChange = (key: string, value: unknown, okMsg?: string) => {
     if (!data.writeMode) return
     saveChain.current = saveChain.current.catch(() => {}).then(async () => {
@@ -85,56 +94,127 @@ export function SettingsView() {
       } finally { setSaving(false) }
     })
   }
+
   const saveLimit = (key: string, raw: string) => {
     const value = raw.trim() === "" ? null : Number(raw)
     if (value !== null && !Number.isFinite(value)) return
     saveChange(key, value)
   }
-  const pill = (selected: boolean, label: string, onClick: () => void) =>
-    <button key={label} type="button" role="button" aria-pressed={selected} onClick={onClick} className={selected ? "pill pill-accent" : "pill pill-neutral"}>{label}</button>
+
   const { cardId, openCard } = useRouteCard("/settings")
-  const hi = parsedFocus.focus === "daily-limit" ? { borderWidth: 2, borderColor: theme.colors.accent } : undefined
+
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
-      <div data-settings="" style={{ display: "contents" }}>
-        <ScrollView ref={scrollRef} contentContainerStyle={{ padding: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
-          <h1>Settings</h1>
-          {data.error ? <p role="alert">{data.error}</p> : null}
-          {saveErr ? <p role="alert">{saveErr} {saveErr.includes("Reload") ? <button type="button" className="linkish" onClick={() => { setSaveErr(""); data.refresh() }}>Reload</button> : null}</p> : null}
-          {toast ? <p className="toast" role="status">{toast}</p> : null}
-          {!data.writeMode && !data.loading ? <p className="meta">Read-only.</p> : null}
-          <div className="card">
-            <h2>Appearance</h2>
-            <p className="meta">Theme</p>
-            <div aria-label="Theme">{THEMES.map((id) => pill(preference === id, id[0]!.toUpperCase() + id.slice(1), () => setPreference(id)))}</div>
-            <p className="meta">Density</p>
-            <div aria-label="Density">{DENSITY.map((id) => pill(density === id, id[0]!.toUpperCase() + id.slice(1), () => { setDensity(id); writeWebPref(DENSITY_STORAGE_KEY, id); applyWebDensity(id) }))}</div>
-          </div>
-          <RoutingCard routing={data.routing} writeMode={data.writeMode} saving={saving} onSave={saveChange} />
-          <View onLayout={trackSection("daily-limit")}>
-            <div className="card" data-testid="settings-daily-limit" style={hi}>
-              <h2>Runner</h2>
-              <p>{data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}</p>
-              {data.writeMode ? (
-                <>
-                  <label className="field">Sessions per day<input id="max_sessions_per_day" key={`s${data.limit.dailyLimit}`} type="number" min={0} defaultValue={data.limit.dailyLimit ?? ""} onBlur={(e) => saveLimit("runner.max_sessions_per_day", e.currentTarget.value)} /></label>
-                  <label className="field">Usage stop<input id="usage.stop.cost" key={`c${data.limit.cost}`} type="number" min={0} step={0.01} defaultValue={data.limit.cost ?? ""} onBlur={(e) => saveLimit("usage.stop.cost", e.currentTarget.value)} /></label>
-                  <p className="meta">{`${data.limit.startsToday} today · ${data.limit.paused ? "Paused" : "Running"}`}</p>
-                </>
-              ) : (
-                <p className="meta">{`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}</p>
-              )}
+    <div data-settings="">
+      <Page title="Settings" width="narrow">
+        <div className="settings-stack">
+          {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
+          {saveErr ? (
+            <ErrorState
+              title="Could not save settings"
+              message={saveErr}
+              onRetry={() => { setSaveErr(""); data.refresh() }}
+            />
+          ) : null}
+          {toast ? <p className="toast settings-ts" role="status">{toast}</p> : null}
+          {!data.writeMode && !data.loading && !data.error ? (
+            <p className="settings-meta">Read-only.</p>
+          ) : null}
+
+          <SettingsSection title="Appearance">
+            <Field label="Theme">
+              <div className="settings-sg">
+                <SegmentedControl accessibilityLabel="Theme" value={preference} onChange={setPreference} options={THEMES} />
+              </div>
+            </Field>
+            <Field label="Density">
+              <div className="settings-sg">
+                <SegmentedControl
+                  accessibilityLabel="Density"
+                  value={density}
+                  onChange={(id) => { setDensity(id); writeWebPref(DENSITY_STORAGE_KEY, id); applyWebDensity(id) }}
+                  options={DENSITY}
+                />
+              </div>
+            </Field>
+          </SettingsSection>
+
+          {data.error && !data.file ? null : data.loading && !data.file ? (
+            <div className="settings-stack settings-smd">
+              <SkeletonCard lines={3} />
+              <SkeletonCard lines={2} />
             </div>
-          </View>
-          <View onLayout={trackSection("fallbacks")} style={parsedFocus.focus === "fallbacks" ? hi : undefined}>
-            <FallbackSettings settingsVersion={settingsVersion ?? data.file?.version} />
-          </View>
-          <StorageCard storage={data.storage} onRefresh={data.refresh} />
+          ) : (
+            <>
+              <RoutingCard routing={data.routing} writeMode={data.writeMode} saving={saving} onSave={saveChange} />
+
+              <View
+                onLayout={trackSection("daily-limit")}
+                testID="settings-daily-limit"
+                {...(parsedFocus.focus === "daily-limit" ? { dataSet: { hi: "1" } } : null)}
+              >
+                <SettingsSection
+                  title="Runner"
+                  description={data.limit.dailyLimit === null ? "No daily limit" : `${data.limit.dailyLimit}-session cap`}
+                >
+                  {data.writeMode ? (
+                    <div className="settings-stack settings-ssm">
+                      <div className="settings-row">
+                        {([
+                          ["Sessions per day", "max_sessions_per_day", `s${data.limit.dailyLimit}`, data.limit.dailyLimit, "runner.max_sessions_per_day", undefined],
+                          ["Usage stop ($)", "usage.stop.cost", `c${data.limit.cost}`, data.limit.cost, "usage.stop.cost", 0.01],
+                        ] as const).map(([label, id, key, value, saveKey, step]) => (
+                          <div key={id} className="settings-grow">
+                            <Field label={label}>
+                              <input
+                                id={id}
+                                aria-label={label}
+                                key={key}
+                                type="number"
+                                min={0}
+                                step={step}
+                                defaultValue={value ?? ""}
+                                className="settings-input"
+                                onBlur={(e) => saveLimit(saveKey, e.currentTarget.value)}
+                              />
+                            </Field>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="settings-meta">
+                        {`${data.limit.startsToday} today · ${data.limit.paused ? "Paused" : "Running"}`}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="settings-meta">
+                      {`${data.limit.startsToday} started today · ${data.limit.paused ? "Paused" : "Running"}${data.limit.cost === null ? "" : ` · stop $${data.limit.cost}`}`}
+                    </p>
+                  )}
+                </SettingsSection>
+              </View>
+
+              <View
+                onLayout={trackSection("fallbacks")}
+                {...(parsedFocus.focus === "fallbacks" ? { dataSet: { hi: "1" } } : null)}
+              >
+                <FallbackSettings settingsVersion={settingsVersion ?? data.file?.version} />
+              </View>
+
+              <StorageCard storage={data.storage} onRefresh={data.refresh} />
+            </>
+          )}
+
           <DevicesCard writeMode={data.writeMode} saving={saving} settingsVersion={settingsVersion ?? data.file?.version} onSave={saveChange} />
-          <div className="card"><h2>Links</h2>{LINKS.map(([label, href]) => <a key={href} href={href} role="link" onClick={(e) => { e.preventDefault(); router.push(href) }}>{label}</a>)}</div>
-        </ScrollView>
-      </div>
+
+          <SettingsSection title="Links">
+            <div className="settings-row settings-lk">
+              {LINKS.map(([label, href]) => (
+                <Button key={href} variant="secondary" size="sm" onPress={() => router.push(href)}>{label}</Button>
+              ))}
+            </div>
+          </SettingsSection>
+        </div>
+      </Page>
       <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
-    </View>
+    </div>
   )
 }

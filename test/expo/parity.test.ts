@@ -219,7 +219,7 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
     await assertNoErrors(chrome, "Expo /?view=roadmap", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/stats?since=30d` })
-    assert.equal(await chrome.until('(() => { const b = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b && b.getAttribute("aria-pressed") === "true"); })()'), true, "Direct load /stats?since=30d hydrates cleanly with 30 days pressed")
+    assert.equal(await chrome.until('(() => { const b = [...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b && b.getAttribute("aria-checked") === "true"); })()'), true, "Direct load /stats?since=30d hydrates cleanly with 30 days pressed")
     await assertNoErrors(chrome, "Expo /stats?since=30d", cdpErrors)
 
     await chrome.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 520, deviceScaleFactor: 1, mobile: false })
@@ -369,13 +369,13 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
     await assertNoErrors(chrome, "Preact 1440 dark agents->activity", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/stats` })
-    assert.equal(await chrome.until(`(() => { if (!(${expoFinishedCardsExpr(2)})) return false; const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && b30?.getAttribute("aria-pressed") !== "true"); })()`), true, "Expo Stats starts on 7 days with Cards finished = 2")
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')
-    assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats switches to 30 days, updates URL, and shows Cards finished = 3")
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days")')
-    assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-pressed") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats re-selecting 30 days stays on 30 days without stacking history")
+    assert.equal(await chrome.until(`(() => { if (!(${expoFinishedCardsExpr(2)})) return false; const b7 = [...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "7 days"); const b30 = [...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b7?.getAttribute("aria-checked") === "true" && b30?.getAttribute("aria-checked") !== "true"); })()`), true, "Expo Stats starts on 7 days with Cards finished = 2")
+    await clickCenter(chrome, '[...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "30 days")')
+    assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-checked") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats switches to 30 days, updates URL, and shows Cards finished = 3")
+    await clickCenter(chrome, '[...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "30 days")')
+    assert.equal(await chrome.until(`(() => { const b30 = [...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "30 days"); return Boolean(b30?.getAttribute("aria-checked") === "true" && location.search.includes("since=30d") && (${expoFinishedCardsExpr(3)})); })()`), true, "Expo Stats re-selecting 30 days stays on 30 days without stacking history")
     await chrome.read("history.back()")
-    assert.equal(await chrome.until(`(() => { const b7 = [...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "7 days"); return Boolean(b7?.getAttribute("aria-pressed") === "true" && !location.search.includes("since=30d") && (${expoFinishedCardsExpr(2)})); })()`), true, "Expo Stats Back restores 7 days with Cards finished = 2")
+    assert.equal(await chrome.until(`(() => { const b7 = [...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "7 days"); return Boolean(b7?.getAttribute("aria-checked") === "true" && !location.search.includes("since=30d") && (${expoFinishedCardsExpr(2)})); })()`), true, "Expo Stats Back restores 7 days with Cards finished = 2")
     await assertNoErrors(chrome, "Expo 1440 dark stats", cdpErrors)
 
     await chrome.send("Page.navigate", { url: `${base}/legacy/#/stats` })
@@ -394,9 +394,9 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
 
     await chrome.send("Page.navigate", { url: `${base}/product/signals` })
     await chrome.until('document.body && document.body.innerText.includes("Mobile users report slow initial load")')
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim().startsWith("Decisions"))')
+    await clickCenter(chrome, '[...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim().startsWith("Decisions"))')
     assert.equal(await chrome.until('location.pathname === "/product/decisions" && document.body.innerText.includes("Adopt Expo Router static export")'), true, "Expo 820 light switches Signals -> Decisions")
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim().startsWith("Context"))')
+    await clickCenter(chrome, '[...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim().startsWith("Context"))')
     assert.equal(await chrome.until('location.pathname === "/product/context" && document.body.innerText.includes("OB1")'), true, "Expo 820 light switches Decisions -> Context")
     await assertNoErrors(chrome, "Expo 820 light product tabs", cdpErrors)
 
@@ -414,11 +414,11 @@ test("Expo / matches Preact / across all ported screens, 1440/820/390, dark+ligh
 
     await chrome.send("Page.navigate", { url: `${base}/settings` })
     await chrome.until('document.body && document.body.innerText.includes("20-session cap")')
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "Light")')
+    await clickCenter(chrome, '[...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "Light")')
     assert.equal(await chrome.until('getComputedStyle(document.querySelector(\'[data-testid="app-shell"]\')).backgroundColor === "rgb(246, 247, 249)"'), true, "Expo 390 Light theme toggle updates surface")
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=button]")].find((e) => e.innerText.trim() === "Dark")')
+    await clickCenter(chrome, '[...document.querySelectorAll("[role=radio]")].find((e) => e.innerText.trim() === "Dark")')
     assert.equal(await chrome.until('getComputedStyle(document.querySelector(\'[data-testid="app-shell"]\')).backgroundColor === "rgb(13, 17, 23)"'), true, "Expo 390 Dark theme toggle updates surface")
-    await clickCenter(chrome, '[...document.querySelectorAll("[role=link]")].find((e) => e.innerText.trim() === "Agents")')
+    await clickCenter(chrome, '[...document.querySelectorAll("[role=button],[role=link]")].find((e) => e.innerText.trim() === "Agents")')
     assert.equal(await chrome.until('location.pathname === "/agents" && document.body.innerText.includes("planner")'), true, "Expo 390 Settings Agents link reaches /agents")
     await assertNoErrors(chrome, "Expo 390 settings/agents", cdpErrors)
 

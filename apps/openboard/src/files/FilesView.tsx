@@ -1,14 +1,11 @@
 import { useState } from "react"
-import { Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native"
-import { Button, Card, Dialog, Pill } from "../components/ui"
-import { useTheme } from "../theme"
-import { filterActiveFiles, filterArchivedFiles, formatBytes, type FilesTab } from "./model"
+import { Button, Card, Dialog, EmptyState, ErrorState, Input, Page, SegmentedControl, SkeletonList } from "../components/ui"
+import { filterActiveFiles, filterArchivedFiles, formatBytes, splitFilePath, type FilesTab } from "./model"
 import { useFilesData } from "./use-files-data"
 
 type DeleteTarget = { kind: "active"; path: string } | { kind: "archived"; id: string; path: string }
 
 export function FilesView() {
-  const { theme } = useTheme()
   const { data, loading, error, busyKey, refresh, archive, restore, removeActive, removeArchived } = useFilesData()
   const [tab, setTab] = useState<FilesTab>("active")
   const [q, setQ] = useState("")
@@ -16,8 +13,6 @@ export function FilesView() {
   const write = data?.write === true
   const active = filterActiveFiles(data?.files ?? [], q)
   const archived = filterArchivedFiles(data?.archived ?? [], q)
-  const ink = { color: theme.colors.ink, fontSize: theme.typography.body.fontSize }
-  const meta = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
 
   const doDelete = async () => {
     if (!confirm) return
@@ -25,86 +20,92 @@ export function FilesView() {
     if (ok) setConfirm(null)
   }
 
+  const rows = tab === "active"
+    ? active.map((file) => ({ key: file.path, path: file.path, area: file.area, bytes: file.bytes, target: { kind: "active" as const, path: file.path } }))
+    : archived.map((file) => ({ key: file.id, path: file.originalPath, area: file.area, bytes: file.bytes, target: { kind: "archived" as const, id: file.id, path: file.originalPath } }))
+
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
-      <ScrollView contentContainerStyle={{ padding: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
-        {Platform.OS === "web" ? <h1 style={{ color: theme.colors.ink, fontSize: 28, margin: 0 }}>Files</h1> : <Text accessibilityRole="header" style={{ color: theme.colors.ink, fontSize: 28, fontWeight: "700" }}>Files</Text>}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: tab === "active" }} onPress={() => setTab("active")}>
-            <Pill tone={tab === "active" ? "accent" : "neutral"}>{`Active (${data?.files.length ?? 0})`}</Pill>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: tab === "archived" }} onPress={() => setTab("archived")}>
-            <Pill tone={tab === "archived" ? "accent" : "neutral"}>{`Archived (${data?.archived.length ?? 0})`}</Pill>
-          </Pressable>
-        </View>
-        <TextInput
-          value={q}
-          onChangeText={setQ}
-          accessibilityLabel="Filter files by path"
-          placeholder="Filter files by path"
-          placeholderTextColor={theme.colors.ink3}
-          style={{ height: theme.layout.controlH, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.radius.control, paddingHorizontal: theme.space[3], color: theme.colors.ink, backgroundColor: theme.colors.surface1, fontSize: theme.typography.body.fontSize }}
-        />
-        {error ? (
-          <Card tone="danger" padding="compact">
-            <View style={{ gap: theme.space[2] }}>
-              <Text style={{ color: theme.colors.danger }}>{error}</Text>
-              <Button variant="secondary" size="sm" onPress={refresh}>Retry</Button>
-            </View>
-          </Card>
-        ) : null}
-        {loading && !data ? <Text style={meta}>Loading files…</Text> : null}
-        {tab === "active" ? (
-          <View style={{ gap: theme.space[2] }}>
-            {!loading && active.length === 0 ? <Text style={meta}>No matching files.</Text> : null}
-            {active.map((file) => (
-              <Card key={file.path} padding="compact">
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space[2] }}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={{ ...ink, fontFamily: theme.fonts.mono }}>{file.path}</Text>
-                    <Text style={meta}>{`${file.area} · ${formatBytes(file.bytes)}`}</Text>
-                  </View>
-                  {write ? (
-                    <View style={{ flexDirection: "row", gap: theme.space[2] }}>
-                      <Button variant="secondary" size="sm" disabled={busyKey !== null} onPress={() => void archive(file.path)}>Archive</Button>
-                      <Button variant="danger" size="sm" disabled={busyKey !== null} onPress={() => setConfirm({ kind: "active", path: file.path })}>Delete</Button>
-                    </View>
-                  ) : null}
-                </View>
-              </Card>
-            ))}
-          </View>
-        ) : (
-          <View style={{ gap: theme.space[2] }}>
-            {!loading && archived.length === 0 ? <Text style={meta}>No archived files.</Text> : null}
-            {archived.map((file) => (
-              <Card key={file.id} padding="compact">
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: theme.space[2] }}>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={{ ...ink, fontFamily: theme.fonts.mono }}>{file.originalPath}</Text>
-                    <Text style={meta}>{`${file.area} · ${formatBytes(file.bytes)}`}</Text>
-                  </View>
-                  {write ? (
-                    <View style={{ flexDirection: "row", gap: theme.space[2] }}>
-                      <Button variant="secondary" size="sm" disabled={busyKey !== null} onPress={() => void restore(file.id)}>Restore</Button>
-                      <Button variant="danger" size="sm" disabled={busyKey !== null} onPress={() => setConfirm({ kind: "archived", id: file.id, path: file.originalPath })}>Delete</Button>
-                    </View>
-                  ) : null}
-                </View>
-              </Card>
-            ))}
-          </View>
-        )}
-      </ScrollView>
+    <div data-files="">
+      <Page title="Files" width="wide">
+        <div className="files-stack">
+          <div className="files-toolbar">
+            <SegmentedControl
+              accessibilityLabel="Files tab"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: "active", label: `Active (${data?.files.length ?? 0})` },
+                { value: "archived", label: `Archived (${data?.archived.length ?? 0})` },
+              ]}
+            />
+            <div className="files-main">
+              <Input
+                value={q}
+                onChangeText={setQ}
+                accessibilityLabel="Filter files by path"
+                placeholder="Filter files by path"
+              />
+            </div>
+          </div>
+
+          {error && !data ? (
+            <ErrorState message={error} onRetry={refresh} />
+          ) : loading && !data ? (
+            <SkeletonList rows={5} />
+          ) : (
+            <>
+              {error ? <ErrorState message={error} onRetry={refresh} /> : null}
+              {rows.length === 0 ? (
+                error ? null : (
+                  <EmptyState
+                    title={tab === "active" ? "No matching files" : "No archived files"}
+                    body={q ? "Try adjusting your path filter." : tab === "active" ? "Files tracked by this board will appear here." : "Archived files can be restored here."}
+                    action={q ? <Button variant="secondary" size="sm" onPress={() => setQ("")}>Clear filter</Button> : undefined}
+                  />
+                )
+              ) : (
+                <div className="files-list">
+                  {rows.map((row) => {
+                    const target = row.target
+                    const busy = busyKey !== null
+                    return (
+                      <Card key={row.key} padding="compact">
+                        <div className="files-row">
+                          <div className="files-pb">
+                            <div className="files-path" title={row.path}>{splitFilePath(row.path).map((part, i) => <span key={i}>{part}</span>)}</div>
+                            <div className="files-meta">{`${row.area} · ${formatBytes(row.bytes)}`}</div>
+                          </div>
+                          {write ? (
+                            <div className="files-ac">
+                              {target.kind === "active" ? (
+                                <Button variant="secondary" size="sm" disabled={busy} onPress={() => { void archive(target.path) }}>Archive</Button>
+                              ) : (
+                                <Button variant="secondary" size="sm" disabled={busy} onPress={() => { void restore(target.id) }}>Restore</Button>
+                              )}
+                              <Button variant="ghost" size="sm" accessibilityLabel="Delete" disabled={busy} onPress={() => setConfirm(target)}>
+                                <span className="files-del">Delete</span>
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
+                      </Card>
+                    )
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </Page>
       <Dialog open={confirm !== null} title="Delete file permanently?" onClose={() => setConfirm(null)}>
-        <View style={{ gap: theme.space[3] }}>
-          <Text style={ink}>{confirm ? `Permanently delete ${confirm.path}? This cannot be undone.` : ""}</Text>
-          <View style={{ flexDirection: "row", justifyContent: "flex-end", gap: theme.space[2] }}>
+        <div className="files-dg">
+          <div className="files-db">{confirm ? `Permanently delete ${confirm.path}? This cannot be undone.` : ""}</div>
+          <div className="files-da">
             <Button variant="secondary" size="sm" onPress={() => setConfirm(null)}>Cancel</Button>
-            <Button variant="danger" size="sm" disabled={busyKey !== null} onPress={() => void doDelete()}>Delete permanently</Button>
-          </View>
-        </View>
+            <Button variant="danger" size="sm" disabled={busyKey !== null} onPress={() => { void doDelete() }}>Delete permanently</Button>
+          </div>
+        </div>
       </Dialog>
-    </View>
+    </div>
   )
 }

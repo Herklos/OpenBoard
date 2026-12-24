@@ -70,7 +70,7 @@ test("settings attachments dialog and a HEIC preview", { skip: findChrome() ? fa
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
     assert.equal(await page.until(`!document.getElementById("store-title") && document.activeElement?.id === "storage-mode"`), true)
-    await page.read(`document.querySelector('[aria-label="Theme"] button').focus(); document.getElementById("storage-mode").click(); true`)
+    await page.read(`document.querySelector('[aria-label="Theme"] [role="radio"]').focus(); document.getElementById("storage-mode").click(); true`)
     assert.equal(await page.until(`Boolean(document.getElementById("store-title")) && document.activeElement?.textContent === "Cancel"`), true)
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 })

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { SettingsSection } from "../components/ui"
 import { useInstances } from "../instances/context"
 import type { StorageSummary } from "./model"
 
@@ -26,7 +27,7 @@ export function StorageCard({ storage, onRefresh }: { storage: StorageSummary | 
     window.addEventListener("keydown", onKey, true)
     return () => window.removeEventListener("keydown", onKey, true)
   }, [open, busy])
-  if (!row) return <div className="card"><h2>Attachments</h2></div>
+  if (!row) return <SettingsSection title="Attachments" />
   const on = row.commit === true
   const save = async () => {
     if (!row.version) return
@@ -58,33 +59,57 @@ export function StorageCard({ storage, onRefresh }: { storage: StorageSummary | 
     queueMicrotask(() => document.getElementById(next ? "lfs-show" : "lfs-hide")?.focus())
   }
   return (
-    <div className="card">
-      <h2>Attachments</h2>
-      <div className="field"><span className="label" id="storage-label">Storage</span>
-        <div className="store-row" role="group" aria-labelledby="storage-label">
-          <span className="store-val">{on ? "Committed with the repo" : "Local only"}</span>
-          {row.write ? <button type="button" id="storage-mode" className={on ? "btn btn-ghost" : "btn btn-secondary"} aria-haspopup="dialog" onClick={() => setOpen(true)}>{on ? "Stop committing…" : "Commit to git…"}</button> : null}
+    <SettingsSection title="Attachments">
+      <div role="group" aria-labelledby="storage-label" className="storage-row">
+        <div className="storage-g">
+          <span id="storage-label" className="storage-label">Storage</span>
+          <span className="storage-value">{on ? "Committed with the repo" : "Local only"}</span>
         </div>
+        {row.write ? (
+          <button type="button" id="storage-mode" className={`btn btn-sm ${on ? "btn-ghost" : "btn-secondary"}`} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+            {on ? "Stop committing…" : "Commit to git…"}
+          </button>
+        ) : null}
       </div>
-      <div className="field"><span className="label">Usage</span><span className="store-val">{row.usageText}</span></div>
-      {on ? <div className="field"><span className="label" id="lfs-label">Git LFS</span>
-        {row.lfs ? <span className="store-val">Set up</span> : hide
-          ? <button type="button" id="lfs-show" className="btn btn-ghost" onClick={() => tip(false)}>Show how</button>
-          : <div className="callout callout-info" role="group" aria-labelledby="lfs-title">
-            <p className="store-ct"><span id="lfs-title">Use Git LFS for these files</span>
-              <button type="button" id="lfs-hide" className="btn btn-ghost" onClick={() => tip(true)}>Hide</button></p>
-            <div className="store-cmd"><code>{LFS}</code></div>
-          </div>}
-      </div> : null}
-      <p className="clip" aria-live="polite">{live}</p>
-      {open ? <dialog open className="dialog" aria-labelledby="store-title" aria-describedby="store-body" onClick={(e) => { if (!busy && e.target === e.currentTarget) setOpen(false) }}>
-        <h2 id="store-title">{on ? "Stop committing attachments?" : "Commit attachments to git?"}</h2>
-        <div id="store-body"><p>{on ? "New files stay local." : "Files join git history."}</p></div>
-        <div className="dialog-actions">
-          <button ref={cancelRef} type="button" className="btn btn-secondary" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
-          <button type="button" className="btn btn-accent" disabled={busy} onClick={() => { void save() }}>{on ? "Stop committing" : "Commit attachments"}</button>
+
+      <div className="storage-row storage-div">
+        <span className="storage-label">Usage</span>
+        <span className="storage-value storage-mono">{row.usageText}</span>
+      </div>
+
+      {on ? (
+        <div className="storage-div storage-lb">
+          <div className="storage-row">
+            <span id="lfs-label" className="storage-label">Git LFS</span>
+            {row.lfs ? (
+              <span className="storage-ok">Set up</span>
+            ) : hide ? (
+              <button type="button" id="lfs-show" className="btn btn-sm btn-ghost" onClick={() => tip(false)}>Show how</button>
+            ) : (
+              <button type="button" id="lfs-hide" className="btn btn-sm btn-ghost" onClick={() => tip(true)}>Hide</button>
+            )}
+          </div>
+          {!row.lfs && !hide ? (
+            <div role="group" aria-labelledby="lfs-title" className="storage-lfs">
+              <span id="lfs-title" className="storage-lfs-title">Use Git LFS for these files</span>
+              <code>{LFS}</code>
+            </div>
+          ) : null}
         </div>
-      </dialog> : null}
-    </div>
+      ) : null}
+
+      {live ? <p aria-live="polite" className="storage-live">{live}</p> : null}
+
+      {open ? (
+        <dialog open className="dialog" aria-labelledby="store-title" aria-describedby="store-body" onClick={(e) => { if (!busy && e.target === e.currentTarget) setOpen(false) }}>
+          <h2 id="store-title">{on ? "Stop committing attachments?" : "Commit attachments to git?"}</h2>
+          <div id="store-body"><p>{on ? "New files stay local." : "Files join git history."}</p></div>
+          <div className="dialog-actions">
+            <button ref={cancelRef} type="button" className="btn btn-secondary" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+            <button type="button" className="btn btn-accent" disabled={busy} onClick={() => { void save() }}>{on ? "Stop committing" : "Commit attachments"}</button>
+          </div>
+        </dialog>
+      ) : null}
+    </SettingsSection>
   )
 }

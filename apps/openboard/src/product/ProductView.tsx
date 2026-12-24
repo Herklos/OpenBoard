@@ -1,10 +1,9 @@
-import { useState } from "react"
-import { Platform, Pressable, ScrollView, Text, View } from "react-native"
+import { useEffect, useState } from "react"
 import { useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { useRouteCard } from "../components/use-route-card"
-import { Pill } from "../components/ui"
-import { useTheme } from "../theme"
+import { Button, ErrorState, Page, SegmentedControl, SkeletonCard } from "../components/ui"
+import { useInstances } from "../instances/context"
 import { ContextSection } from "./context/ContextSection"
 import { DecisionsSection } from "./DecisionsSection"
 import { productTabLabel, type DecisionFilter, type ProductScreen, type SignalStatus } from "./model"
@@ -13,46 +12,63 @@ import { useProductData } from "./use-product-data"
 
 const TABS: ProductScreen[] = ["signals", "decisions", "context"]
 
-export function ProductView({ screen }: { screen: ProductScreen }) { const { theme } = useTheme()
+const PATH: Record<ProductScreen, string> = { signals: "/product/signals", decisions: "/product/decisions", context: "/product/context" }
+
+export function ProductView({ screen }: { screen: ProductScreen }) {
   const router = useRouter()
   const [signalStatus, setSignalStatus] = useState<SignalStatus>("new")
   const [decisionStatus, setDecisionStatus] = useState<DecisionFilter>("all")
-  const path = screen === "signals" ? "/product/signals" : screen === "decisions" ? "/product/decisions" : "/product/context"
-  const { cardId, openCard } = useRouteCard(path)
+  const { cardId, openCard } = useRouteCard(PATH[screen])
+  const { generation } = useInstances()
   const data = useProductData(screen, signalStatus, decisionStatus)
-  const ink = { color: theme.colors.ink }
-  const muted = { color: theme.colors.ink2, fontSize: theme.typography.meta.fontSize }
+  const hasData = screen === "signals" ? data.signals.length > 0 : screen === "decisions" ? data.decisions.length > 0 : data.context !== null
+  const [loadedOnce, setLoadedOnce] = useState(false)
+  useEffect(() => { setLoadedOnce(false) }, [screen, generation])
+  useEffect(() => { if (hasData) setLoadedOnce(true) }, [hasData])
+  const keepContent = hasData || loadedOnce
+  const err = data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.colors.bg }}>
-      <ScrollView contentContainerStyle={{ padding: theme.space[4], gap: theme.space[3], maxWidth: 960, width: "100%", alignSelf: "center" }}>
-        {Platform.OS === "web" ? <h1 style={{ ...ink, fontSize: 28, margin: 0 }}>Product</h1> : <Text accessibilityRole="header" style={{ ...ink, fontSize: 28, fontWeight: "700" }}>Product</Text>}
-        {data.error ? <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2], alignItems: "center" }}>
-          <Pressable accessibilityRole="button" onPress={() => router.push("/files")}>
-            <Pill tone="neutral">Files</Pill>
-          </Pressable>
-          {TABS.map((tab) => (
-            <Pressable key={tab} accessibilityRole="button" accessibilityState={{ selected: screen === tab }} onPress={() => router.push(tab === "signals" ? "/product/signals" : tab === "decisions" ? "/product/decisions" : "/product/context")}>
-              <Pill tone={screen === tab ? "accent" : "neutral"}>{productTabLabel(tab, tab === "context" ? data.pendingCount : 0)}</Pill>
-            </Pressable>
-          ))}
-          <Pressable accessibilityRole="link" onPress={() => router.push("/stats")}>
-            <Text style={{ color: theme.colors.accent }}>Stats</Text>
-          </Pressable>
-        </View>
-        {data.loading && !data.signals.length && !data.decisions.length && !data.context ? <Text style={muted}>Loading…</Text> : null}
-        {screen === "signals" ? (
-          <SignalsSection status={signalStatus} counts={data.signalCounts} items={data.signals} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} onStatus={setSignalStatus} onOpen={openCard} onPost={(id, body) => { void data.postSignal(id, body) }} />
-        ) : null}
-        {screen === "decisions" ? (
-          <DecisionsSection status={decisionStatus} counts={data.decisionCounts} items={data.decisions} onStatus={setDecisionStatus} onOpen={openCard} />
-        ) : null}
-        {screen === "context" ? (
-          <ContextSection context={data.context} rules={data.rules} ruleSuggestions={data.ruleSuggestions} ruleRefused={data.ruleRefused} rulesScan={data.rulesScan} rulesOtherBusy={data.rulesOtherBusy} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} rowErrors={data.rowErrors} contextVersion={data.contextVersion} rulesVersion={data.rulesVersion} rulesRev={data.rulesRev} onDecide={(id, action, body) => data.decide(id, action, body)} onDeleteNote={(id) => { void data.deleteNote(id) }} onSaved={data.refresh} />
-        ) : null}
-      </ScrollView>
+    <div data-product-page="">
+      <Page
+        title="Product"
+        width="wide"
+        actions={
+          <div className="prod-ac">
+            <Button variant="secondary" size="sm" onPress={() => router.push("/files")}>Files</Button>
+            <Button variant="secondary" size="sm" onPress={() => router.push("/stats")}>Stats</Button>
+          </div>
+        }
+      >
+        <div className="prod-stack prod-page" data-product="">
+          <div className="prod-sg">
+            <SegmentedControl
+              accessibilityLabel="Product sections"
+              value={screen}
+              onChange={(tab) => router.push(PATH[tab])}
+              options={TABS.map((tab) => ({ value: tab, label: productTabLabel(tab, tab === "context" ? data.pendingCount : 0) }))}
+            />
+          </div>
+
+          {data.error && !keepContent ? err : data.loading && !keepContent && screen !== "context" ? (
+            <SkeletonCard lines={4} />
+          ) : (
+            <>
+              {err}
+              {screen === "signals" ? (
+                <SignalsSection status={signalStatus} counts={data.signalCounts} items={data.signals} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} error={data.error} onStatus={setSignalStatus} onOpen={openCard} onPost={(id, body) => { void data.postSignal(id, body) }} />
+              ) : null}
+              {screen === "decisions" ? (
+                <DecisionsSection status={decisionStatus} counts={data.decisionCounts} items={data.decisions} error={data.error} onStatus={setDecisionStatus} onOpen={openCard} />
+              ) : null}
+              {screen === "context" ? (
+                <ContextSection context={data.context} rules={data.rules} ruleSuggestions={data.ruleSuggestions} ruleRefused={data.ruleRefused} rulesScan={data.rulesScan} rulesOtherBusy={data.rulesOtherBusy} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} rowErrors={data.rowErrors} contextVersion={data.contextVersion} rulesVersion={data.rulesVersion} rulesRev={data.rulesRev} onDecide={(id, action, body) => data.decide(id, action, body)} onDeleteNote={(id) => { void data.deleteNote(id) }} onSaved={data.refresh} />
+              ) : null}
+            </>
+          )}
+        </div>
+      </Page>
       <CardDetailSheet cardId={cardId} onClose={() => openCard(null)} onOpen={openCard} />
-    </View>
+    </div>
   )
 }
