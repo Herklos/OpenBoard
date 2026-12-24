@@ -1,6 +1,6 @@
 import { domClass } from "../../../web-attrs"
 import type { ReactNode } from "react"
-import { ScrollView, Text, View } from "react-native"
+import { Platform, ScrollView, Text, View } from "react-native"
 import { useTheme, useViewport } from "../../../theme"
 import { textStyle } from "../text-style"
 import { pageMetrics, pageTitleStyle, type PageWidth } from "./page-style"
@@ -29,7 +29,7 @@ export function Page({ title, subtitle, actions, width = "wide", scrollable = tr
     </View>
   ) : null
   const body = (
-    <View testID={testID} style={{ width: "100%", maxWidth: m.maxWidth, alignSelf: "center", flexGrow: 1, paddingTop: m.padTop, paddingBottom: m.padBottom }}>
+    <View testID={testID} ref={domClass("ob-page-body")} style={{ width: "100%", maxWidth: m.maxWidth, alignSelf: "center", flexGrow: 1, ...(Platform.OS === "web" ? null : { paddingTop: m.padTop, paddingBottom: m.padBottom }) }}>
       {header}
       <View ref={m.bodyPadX ? domClass("ob-page-pad") : undefined} style={{ flexGrow: 1, paddingHorizontal: m.bodyPadX }}>{children}</View>
     </View>

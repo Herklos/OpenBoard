@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { Platform, Pressable, Text, View } from "react-native"
+import { useTheme } from "../../theme"
 import { linkGroups } from "./groups"
 
 export function LinkedSection({
@@ -11,13 +12,14 @@ export function LinkedSection({
   selfDone: boolean
   onOpen: (id: string) => void
 }) {
+  const { theme } = useTheme()
   const groups = linkGroups(relations, selfDone)
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const total = groups.reduce((sum, group) => sum + group.rows.length, 0)
   if (Platform.OS !== "web") {
     const rows = groups.flatMap((group) => group.rows)
     return (
-      <View style={{ gap: 8 }}>
+      <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: theme.colors.border, paddingTop: 12 }}>
         <Text style={{ fontWeight: "700" }}>Linked</Text>
         {rows.length === 0 ? <Text>No links to or from this card.</Text> : rows.map((row) => (
           <Pressable key={row.id} accessibilityRole="button" onPress={() => onOpen(row.id)}>
@@ -28,7 +30,7 @@ export function LinkedSection({
     )
   }
   return (
-    <section className="drawer-section">
+    <section className="drawer-section" style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}>
       <div className="section-head"><h3>Linked</h3>{total > 0 ? <span>{total}</span> : null}</div>
       {total === 0 ? <p className="hint">No links to or from this card.</p> : groups.map((group) => {
         const expanded = open[group.key] === true

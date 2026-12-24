@@ -313,7 +313,7 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
   const all = saved.concat(mine)
   return (
     <div className="view-pop">
-      {b({ "data-marker": "views", ref: viewsBtnRef, "aria-haspopup": "menu", "aria-expanded": open, onClick: () => setOpen((v) => !v) }, `View ${label}`)}
+      {b({ "data-marker": "views", ref: viewsBtnRef, "aria-haspopup": "menu", "aria-expanded": open, className: "btn btn-secondary btn-sm", onClick: () => setOpen((v) => !v) }, `View ${label}`)}
       {open ? (
         <ul className="menu" role="menu">
           {applied && norm(all.find((row) => row.name === applied)?.query ?? storedQuery()) !== current ? (
@@ -336,8 +336,10 @@ export function ViewsMenu({ write, onApply }: { write: boolean; onApply: (query:
           <label><input type="radio" name="view-who" data-view-who="board" disabled={!canWrite} title={canWrite ? "" : READ_ONLY} checked={who === "board"} onChange={() => { if (canWrite) setWho("board") }} /> On this board</label>
           <label><input type="radio" name="view-who" data-view-who="browser" checked={who === "browser"} onChange={() => setWho("browser")} /> Only in this browser</label>
         </fieldset>
-        {b({ "data-view-save": "", onClick: save }, "Save")}
-        <button type="button" onClick={closeAsk}>Cancel</button>
+        <div className="view-save-actions">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={closeAsk}>Cancel</button>
+          {b({ "data-view-save": "", className: "btn btn-accent btn-sm", onClick: save }, "Save")}
+        </div>
         {viewError ? <p role="alert" data-view-error>{viewError}</p> : null}
       </Dialog>
       {!ask && viewError ? <p role="alert" data-view-error className="fb-hint err">{viewError}</p> : null}

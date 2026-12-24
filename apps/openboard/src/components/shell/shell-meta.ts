@@ -79,7 +79,7 @@ export function useShellMeta(): NeedsBreakdown & { needs: number; write: boolean
     let live = true
     let reqId = 0
     let inFlight: AbortController | null = null
-    const load = () => {
+    const load = (attempt = 0) => {
       const id = ++reqId
       inFlight?.abort()
       const request = new AbortController()
@@ -92,8 +92,12 @@ export function useShellMeta(): NeedsBreakdown & { needs: number; write: boolean
           setMeta(needsBreakdown(snapshot, inbox))
           setDataGen(generation)
         })
-      }).catch(() => {
+      }).catch((reason: unknown) => {
         if (!live || id !== reqId) return
+        if ((reason as { kind?: string } | null)?.kind === "network" && attempt < 3) {
+          load(attempt + 1)
+          return
+        }
         noteShellWrite(false)
       })
     }

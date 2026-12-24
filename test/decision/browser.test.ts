@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { loadConfig } from "../../src/config.ts"
 import { drainInbox } from "../../src/inbox.ts"
 import { Board } from "../../src/store.ts"
-import { A, B, findChrome, stylesReadySource, themeReadySource, tmpProject } from "../helpers.ts"
+import { A, B, findChrome, stylesReadySource, themeReadySource, tmpProject, waitFor } from "../helpers.ts"
 import { openChrome } from "../ui/chrome-page.ts"
 
 const { startWeb } = await import("../../src/web/server.ts")
@@ -142,6 +142,7 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
     assert.equal(await page.until(`Boolean(document.querySelector(".drawer [aria-label='Approve']"))`), true)
     await page.read(`document.querySelector(".drawer [aria-label='Approve']")?.click(); true`)
     assert.equal(await page.until(`document.querySelector(".drawer .pill")?.textContent === "Approving\u2026"`), true)
+    await waitFor(() => inboxNames().length >= 1, { timeout: 20_000, interval: 50 })
     const file = inboxNames()[0]!
     const queued = JSON.parse(readFileSync(join(inboxDir, file), "utf8")) as { seen?: { pendingHash?: string } }
     queued.seen = { ...(queued.seen ?? {}), pendingHash: "f".repeat(64) }
@@ -153,6 +154,7 @@ test("linked rows and decision states in the card drawer", { skip: findChrome() 
     await scan("refused")
     await page.read(`document.querySelector(".drawer [aria-label='Retry approval']")?.click(); true`)
     assert.equal(await page.until(`document.querySelector(".drawer .pill")?.textContent === "Approving\u2026"`), true)
+    await waitFor(() => inboxNames().length >= 1, { timeout: 20_000, interval: 50 })
     assert.ok(inboxNames().length >= 1)
     await drainInbox(board, boardDir)
     assert.equal(await page.until(`document.querySelector(".callout-ok strong")?.textContent === "Approved"`), true)
