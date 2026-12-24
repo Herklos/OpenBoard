@@ -153,12 +153,21 @@ test("board rows and native page inset keep their cross-platform styles", () => 
     const lines = src(file).split("\n").filter((l) => l.includes(`domClass("${cls}")`) || l.includes(`domClass("${cls} `))
     assert.ok(lines.length, `${cls} in ${file}`)
     for (const line of lines) {
-      const ref = line.match(/\b(row|between|wrap)\b(?![-\w])\s*(?:: undefined)?\s*\}?\s*>/)?.[1]
+      const ref = line.match(/\b(rowStyle|row|between|wrap)\b(?![-\w])\s*(?:: undefined)?\s*\}?\s*>/)?.[1]
       const decl = ref ? src(file).match(new RegExp(`\\b${ref} = \{[^}]*\}`))?.[0] ?? "" : ""
-      const spread = [...`${line} ${decl}`.matchAll(/\.\.\.(row|between|wrap)\b/g)].map((m) => src(file).match(new RegExp(`\\b${m[1]} = \\{[^}]*\\}`))?.[0] ?? "").join(" ")
+      const spread = [...`${line} ${decl}`.matchAll(/\.\.\.(rowStyle|row|between|wrap)\b/g)].map((m) => src(file).match(new RegExp(`\\b${m[1]} = \\{[^}]*\\}`))?.[0] ?? "").join(" ")
       assert.match(`${line} ${decl} ${spread}`, want, `${cls} in ${file}`)
     }
   }
   const board = src("app/board.tsx")
   for (const line of board.split("\n").filter((l) => l.includes('domClass("board-pad")'))) assert.match(line, /paddingHorizontal/)
+})
+
+test("native row styles are not shadowed by map callback parameters", () => {
+  for (const file of ["BoardView.tsx", "RoadmapView.tsx", "SetupCard.tsx", "CardDetailSheet.tsx"]) {
+    const text = read(`../../apps/openboard/src/board/${file}`)
+    for (const name of new Set([...text.matchAll(/const (\w+) = \{ flexDirection: "row"/g)].map((m) => m[1]))) {
+      assert.doesNotMatch(text, new RegExp(`\\.map\\(\\(\\s*${name}\\b`), `${name} in ${file} is a row style and a map parameter`)
+    }
+  }
 })
