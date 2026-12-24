@@ -25,6 +25,7 @@ type ShellKeys = { setPanel: (panel: ShellPanel | ((value: ShellPanel) => ShellP
 
 const shellKeys: ShellKeys = { setPanel: () => {}, panel: () => "", write: () => false, live: false }
 let queuedPanel: ShellPanel | null = null
+let armed = false
 export const shellHome = routeModules.HomeDashboard
 void routeModules
 
@@ -53,6 +54,8 @@ if (typeof window !== "undefined") {
       return
     }
     if (typing || mod || event.altKey) return
+    if (armed) { armed = false; if (event.key.toLowerCase() === "a") { event.preventDefault(); location.assign("/activity") } return }
+    if (event.key === "g") { armed = true; return }
     if (event.key === "/") { event.preventDefault(); openPanel("search") }
     else if (event.key === "n" || event.key === "N") { event.preventDefault(); if (shellKeys.write()) openPanel("new") }
     else if (event.key === "a" || event.key === "A") { event.preventDefault(); toggleAgentsRailForWidth(window.innerWidth) }

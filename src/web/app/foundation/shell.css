@@ -286,6 +286,7 @@ mark.ob-mark { background: var(--warn-soft); color: var(--ink); border-radius: 3
 @media (max-width: 1023px) { :root { --page-pad-x: 16px; } }
 @media (max-width: 479px) { :root { --page-pad-x: 12px; } }
 .stall, [data-testid="instance-banner"], .ob-restart { padding-inline: var(--page-pad-x) !important; }
+.ob-page-pad { padding-inline: 0 !important; }
 .ob-page-pad > div, .ob-page-pad:not(:has(> div)) { padding-inline: var(--page-pad-x) !important; }
 .agents-pill { border-radius: var(--r-pill) !important; border-color: var(--border-strong) !important; height: 36px !important; }
 .agents-pill[aria-expanded="true"] { border-color: var(--accent) !important; }
@@ -303,3 +304,6 @@ mark.ob-mark { background: var(--warn-soft); color: var(--ink); border-radius: 3
 @media (max-width: 479px) { .dialog[data-place="sheet"]:has([data-search]), .dialog[data-place="sheet"]:has([data-composer]) { top: 0; bottom: 0; height: 100dvh; max-height: none; border-radius: 0; } }
 .stall-x::before { content: "×"; }
 .rail-activity::after { content: " ›"; }
+.rail-activity-mini { font-size: 0; }
+.rail-activity-mini::before { content: "◷"; font-size: 14px; }
+.rail-activity-mini::after { content: ""; }

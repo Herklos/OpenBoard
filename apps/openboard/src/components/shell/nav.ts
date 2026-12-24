@@ -13,19 +13,6 @@ const MAIN_TABS: NavItem[] = [
   { key: "board", label: "Board", href: "/board" },
 ]
 
-const PAGE_TITLES: Record<string, string> = {
-  "": "Board",
-  board: "Board",
-  needs: "Needs me",
-  agents: "Agents",
-  activity: "Activity",
-  settings: "Settings",
-  home: "Home",
-  product: "Product",
-  stats: "Stats",
-  pair: "Pair",
-  files: "Files",
-}
 
 export function getNavItems(_mode: NavMode, _platform: string): NavItem[] {
   return MAIN_TABS
@@ -37,10 +24,4 @@ export function resolveActiveTab(pathname: string): NavKey | null {
   if (!head || head === "board") return "board"
   if (head === "needs" || head === "activity" || head === "agents" || head === "settings") return head
   return null
-}
-
-export function resolvePageTitle(pathname: string): string {
-  const stripped = pathname.replace(/^\/x(?=\/|$)/, "") || "/"
-  const head = stripped.split("/").filter(Boolean)[0] ?? ""
-  return PAGE_TITLES[head] ?? "OpenBoard"
 }
