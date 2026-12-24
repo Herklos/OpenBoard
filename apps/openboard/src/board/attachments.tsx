@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
+import { Button } from "../components/ui"
 import { useShellMeta } from "../components/shell/shell-meta"
+import { useTheme } from "../theme"
 import { ATT_ERR_OVER_RECORD, ATT_ERR_TOO_MANY, MAX_FILE_BYTES, MAX_FILES, MAX_RECORD_BYTES } from "./attach-limits"
 import { cancelDetach, clearPendingDetaches, flushPendingDetaches, scheduleDetach, type PendingDetach } from "./attach-pending"
 import { formatBytes, heicCached, isHeicName, lightboxCaption, loadHeicView, tileLabel, type HeicView } from "./attach/heic"
@@ -51,6 +53,8 @@ const xBtn = (name: string, onClick: () => void) => (
 )
 
 export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) {
+  const { theme } = useTheme()
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const { client, token, active } = useInstances()
   const { write } = useShellMeta()
   const [gone, setGone] = useState<Set<string>>(() => new Set())
@@ -225,8 +229,11 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
   const rm = (file: FileRow) => write ? xBtn(file.name, () => remove(file.sha256)) : null
   void pendingTick
   return (
-    <div ref={hostRef} aria-label={ATT} tabIndex={0} onKeyDown={undoKey} data-drop={write ? `Drop to attach to ${id}` : undefined}>
-      <div>{ATT}</div>
+    <div ref={hostRef} aria-label={ATT} tabIndex={0} onKeyDown={undoKey} data-drop={write ? `Drop to attach to ${id}` : undefined} style={{ display: "grid", gap: theme.space[2] }}>
+      <div className="att-head">
+        <span>{ATT}</span>
+        {write ? <Button variant="secondary" size="sm" onPress={() => fileInputRef.current?.click()}>Add attachment</Button> : null}
+      </div>
       {shots.map((file, index) => {
         const heicFile = isHeicName(file.name), view = heicFile ? heic[file.sha256] : undefined
         const nopv = view?.state === "none", size = formatBytes(file.bytes ?? 0)
@@ -259,7 +266,7 @@ export function AttachmentList({ id, files }: { id: string; files: FileRow[] }) 
           {rm(file)}
         </div>
       ))}
-      {write ? <input data-attach type="file" multiple aria-label="Add attachment" onChange={(event) => { const list = event.target.files ? [...event.target.files] : []; event.target.value = ""; attachFiles(list) }} /> : null}
+      {write ? <input ref={fileInputRef} data-attach type="file" multiple aria-label="Add attachment" style={{ display: "none" }} onChange={(event) => { const list = event.target.files ? [...event.target.files] : []; event.target.value = ""; attachFiles(list) }} /> : null}
       {[...pendingRef.current.keys()].map((sha) => <button key={sha} type="button" data-toast-undo={sha} onClick={() => undo(sha)}>Undo</button>)}
       {error ? <p role="alert" className="fb-hint err">{error}</p> : null}
       {current ? (
