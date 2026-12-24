@@ -19,7 +19,7 @@ import { bootWebSession, consumeBootSearch, hashToAppPath } from "../../apps/ope
 
 test("phone More menu keys stay inside the menu", () => {
   const source = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
-  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const badge = statusBadge"))
+  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const needsSummary"))
   assert.match(source, /onKeyDown=\{onMoreKey\}/)
   assert.match(source, /moreMenuRef\.current\?\.contains\(e\.relatedTarget as Node\)/)
   assert.match(source, /panel === "search" \|\| panel === "new" \|\| panel === "orchestrator"/)
@@ -35,7 +35,7 @@ test("phone More menu keys stay inside the menu", () => {
 
 test("a second pointer click on More closes the menu and Shift+Tab still closes it", () => {
   const source = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
-  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const badge = statusBadge"))
+  const menu = source.slice(source.indexOf("const onMoreKey"), source.indexOf("const needsSummary"))
   const moreRef = { id: "more" }
   const menuNode = { id: "menu" }
   const contains = (box: { id: string }, node: unknown) => box === menuNode && node === menuNode
@@ -74,6 +74,9 @@ test("resolveActiveTab matches the active tab from root paths", () => {
   assert.equal(resolveActiveTab("/product/context"), null)
   assert.equal(resolveActiveTab("/stats"), null)
   assert.equal(resolveActiveTab("/home"), null)
+  assert.equal(resolveActiveTab("/pair"), null)
+  assert.equal(resolveActiveTab("/files"), null)
+  assert.equal(resolveActiveTab("/unknown-404"), null)
 })
 
 test("search dialog lets Tab move focus and needs actions stay write-gated", () => {
@@ -93,7 +96,8 @@ test("search dialog lets Tab move focus and needs actions stay write-gated", () 
   assert.match(shell, /hydrated \? \{ "data-testid": "app-shell" \}/)
   assert.match(shell, /orchestrator/)
   assert.match(shell, /ask-bar/)
-  assert.match(shell, /<Dialog open=\{panel === "help"/)
+  assert.match(shell, /<HelpDialog open=\{panel === "help"\}/)
+  assert.match(readFileSync(new URL("../../apps/openboard/src/components/shell/shell-chrome.tsx", import.meta.url), "utf8"), /<Dialog open=\{open\} onClose=\{onClose\} title="Keyboard shortcuts"/)
   const need = readFileSync(new URL("../../apps/openboard/src/needs/NeedCard.tsx", import.meta.url), "utf8")
   assert.match(need, /canDecideAction && writes\.length && !queued/)
   assert.match(need, /ok && action\.verb === "approve"/)
@@ -428,4 +432,15 @@ test("IPv6 loopback pairing normalizes to CSP-valid localhost origin", () => {
   assert.match(csp, /http:\/\/localhost:\*/)
   assert.match(csp, /http:\/\/127\.0\.0\.1:\*/)
   assert.deepEqual(baseUrlForHost("[::1]:4173"), { baseUrl: "http://localhost:4173", https: false })
+})
+
+test("AppShell loads /expo.css instead of legacy /app.css and web dialogs render a backdrop scrim", () => {
+  const shell = readFileSync(new URL("../../apps/openboard/src/components/shell/AppShell.tsx", import.meta.url), "utf8")
+  assert.match(shell, /"\/expo\.css"/)
+  assert.doesNotMatch(shell, /\/app\.css/)
+  assert.match(shell, /"\/shell\.css"/)
+  const dialogWeb = readFileSync(new URL("../../apps/openboard/src/components/ui/dialog.web.tsx", import.meta.url), "utf8")
+  assert.match(dialogWeb, /className="dialog-back"/)
+  const shellCss = readFileSync(new URL("../../src/web/app/foundation/shell.css", import.meta.url), "utf8")
+  assert.match(shellCss, /\.dialog-back \{[^}]*position: fixed;[^}]*background: rgba\(0, 0, 0,/)
 })

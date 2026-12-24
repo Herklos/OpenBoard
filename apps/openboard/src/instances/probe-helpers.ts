@@ -50,7 +50,7 @@ export function applyInstanceProbe(
     const httpDecisions = info?.capabilities?.http_decisions ?? item.allowHttpDecisions
     const updated: InstanceMeta = {
       ...item,
-      name: targetKind === "local" ? item.name : (info?.name || item.name),
+      name: info?.name || item.name,
       version: info?.version || item.version,
       fingerprint: item.fingerprint || info?.fingerprint,
       allowHttpDecisions: httpDecisions,

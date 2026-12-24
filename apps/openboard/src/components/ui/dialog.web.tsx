@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { attachmentLightboxOpen } from "../../board/attach/lightbox-state"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -159,26 +159,25 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
   }, [open, mounted, testID, focusSelector])
   if (!open || !mounted) return null
   const isDrawer = (className || "").split(/\s+/).includes("drawer")
-  const sheetStyle: CSSProperties | undefined = !isDrawer && sheetLayout
-    ? { left: 0, right: 0, bottom: 0, top: "auto", transform: "none", width: "100%", maxWidth: "none", borderRadius: "14px 14px 0 0", paddingBottom: 16 + insets.bottom }
-    : top ? { top: 80 } : undefined
+  const place = isDrawer ? undefined : sheetLayout ? "sheet" : top ? "top" : "center"
   return createPortal(
     <>
       <div className="dialog-back" aria-hidden="true" onClick={onClose} />
       <div
         data-testid={testID}
         className={className || "dialog"}
+        data-place={place}
         role="dialog"
         aria-modal="true"
         aria-label={name}
         tabIndex={-1}
-        style={sheetStyle}
+        style={sheetLayout && !isDrawer && insets.bottom ? { paddingBottom: 16 + insets.bottom } : undefined}
       >
         {isDrawer ? null : (
-          <>
-            {title ? <h2>{title}</h2> : null}
-            <button type="button" aria-label="Close" onClick={onClose} className="btn btn-ghost btn-sm dialog-x">Close</button>
-          </>
+          <div className="dialog-head">
+            {title ? <h2>{title}</h2> : <span />}
+            <button type="button" aria-label="Close" onClick={onClose} className="ob-btn ob-close">Close</button>
+          </div>
         )}
         {children}
       </div>
