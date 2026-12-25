@@ -44,7 +44,7 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
   const model = agents.value.roles?.find((r) => r.role === "primary")?.model
   const modelName = model?.includes("/") ? model.slice(model.lastIndexOf("/") + 1) : ""
   const locked = !canWrite || waiting || offline
-  const hint = !canWrite ? "" : offline ? "Offline" : waiting ? "Wait…" : "⌘Enter to send · ⌘J to close"
+  const hint = !canWrite ? "" : offline ? "Offline" : waiting ? "Wait…" : "⌘↵ to send"
   const post = (text: string, clear: boolean, force = false) => {
     if (!text || !canWrite || !force && waiting) return
     setHold("send"); setOffline(false)
@@ -66,10 +66,10 @@ export function Orchestrator({ onClose }: { onClose: () => void }) {
     })
   }
   return (
-    <Drawer title="Orchestrator" focusSelector="textarea" onClose={onClose}>
+    <Drawer title="Ask" focusSelector="textarea" onClose={onClose}>
       <div class="drawer-head" data-orchestrator>
         <div class="drawer-idrow">
-          <h2 class="drawer-title">Orchestrator</h2>
+          <h2 class="drawer-title">Ask</h2>
           {modelName ? <span class="pill pill-neutral">{modelName}</span> : null}
           <Button label="Close (Esc)" icon={X} iconOnly onClick={onClose} />
         </div>

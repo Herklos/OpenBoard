@@ -1,8 +1,5 @@
 import { useEffect, useRef, type ComponentRef } from "react"
 import { Modal, Platform, Pressable, ScrollView, Text, View } from "react-native"
-import { useSafeAreaInsets } from "react-native-safe-area-context"
-import { mergeSafeAreaPadding } from "../native/safe-area"
-import { computeHitSlop, ensureTouchTargetSize } from "../native/touch-target"
 import { useTheme, useViewport } from "../theme"
 import { domClass, webAttrs } from "../web-attrs"
 import { PresenceAvatar } from "./PresenceAvatar"
@@ -12,58 +9,7 @@ import { avatar } from "./tokens"
 import type { RailRunner, RailTeammate } from "./use-rail-agents"
 
 export type Teammate = RailTeammate
-
-export function AgentsToggle({ open, onPress, dot, compact = false }: {
-  open: boolean
-  onPress: () => void
-  dot?: "ok" | "warn" | "danger" | null
-  compact?: boolean
-}) {
-  const { theme } = useTheme()
-  const c = theme.colors
-  const dotColor = dot === "danger" ? c.danger : dot === "warn" ? c.warn : dot === "ok" ? c.ok : null
-  const touch = Platform.OS !== "web"
-  const side = ensureTouchTargetSize(compact ? 32 : 34, touch)
-  const slop = touch ? computeHitSlop(compact ? 32 : 34, compact ? 32 : 34) : undefined
-  return (
-    <Pressable
-      onPress={onPress}
-      hitSlop={slop}
-      testID="agents-rail-toggle"
-      ref={domClass("agents-pill")}
-      role="button"
-      aria-label="Agents"
-      aria-expanded={open}
-      aria-controls="agents-rail"
-      {...webAttrs({ title: open ? "Hide Agents sidebar (a)" : "Show Agents sidebar (a)" })}
-      style={{
-        position: "relative",
-        flexDirection: "row",
-        gap: 6,
-        minWidth: side,
-        height: side,
-        paddingHorizontal: compact ? 8 : 10,
-        borderRadius: 8,
-        borderWidth: 1,
-        borderColor: open ? c.accent : c.border,
-        backgroundColor: open ? c.accentSoft : "transparent",
-        alignItems: "center",
-        justifyContent: "center",
-        flexShrink: 0,
-      }}
-    >
-      <Text aria-hidden style={{ color: open ? c.accent : c.ink2, fontSize: 14, fontWeight: "700", lineHeight: 16 }}>◎</Text>
-      {!compact ? (
-        <Text numberOfLines={1} style={{ color: open ? c.accent : c.ink2, fontSize: 13, fontWeight: "600", lineHeight: 16 }}>Agents</Text>
-      ) : null}
-      {dotColor && !open ? (
-        <View style={{ position: "absolute", right: 4, top: 4, width: 7, height: 7, borderRadius: 4, backgroundColor: dotColor, borderWidth: 1, borderColor: c.surface1 }} />
-      ) : null}
-    </Pressable>
-  )
-}
-
-
+export { AgentsToggle } from "./AgentsToggle"
 
 export function GlobalAgentsRail({
   seed,
@@ -90,13 +36,9 @@ export function GlobalAgentsRail({
 }) {
   const { theme } = useTheme()
   const c = theme.colors
-  const insets = useSafeAreaInsets()
-  const touch = Platform.OS !== "web"
-  const closeSide = ensureTouchTargetSize(28, touch)
-  const linkSide = ensureTouchTargetSize(28, touch)
-  const runnerSide = ensureTouchTargetSize(32, touch)
-  const linkSlop = touch ? computeHitSlop(28, 28) : undefined
-  const runnerSlop = touch ? computeHitSlop(32, 32) : undefined
+  const closeSide = 28
+  const linkSide = 28
+  const runnerSide = 32
   const viewport = useViewport()
   const rail = useAgentsRail(viewport.width, askOpen)
   const mini = rail.mode === "rail"
@@ -124,7 +66,7 @@ export function GlobalAgentsRail({
     return () => { document.removeEventListener("keydown", onKey); opener?.focus() }
   }, [drawer])
   if (rail.mode === "hidden") return null
-  const width = drawer ? Math.min(320, Math.max(240, viewport.width - 48)) : mini ? 64 : 256
+  const width = drawer ? 280 : mini ? 64 : 256
   const sorted = [...team].sort((a, b) => byNeed(a.presence, b.presence))
 
   const pick = (agent: string) => { if (drawer) rail.closeDrawer(); onOpen(agent) }
@@ -145,7 +87,6 @@ export function GlobalAgentsRail({
         display: "flex",
         flexDirection: "column",
         ...(drawer ? { height: "100%", shadowColor: "#000", shadowOpacity: 0.35, shadowRadius: 16 } : {}),
-        ...(drawer && Platform.OS !== "web" ? mergeSafeAreaPadding(insets) : {}),
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: mini ? "center" : "space-between", paddingHorizontal: mini ? 6 : 12, paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: c.border }}>
@@ -153,7 +94,6 @@ export function GlobalAgentsRail({
           onPress={openHub}
           role="link"
           aria-label="Agents"
-          hitSlop={linkSlop}
           style={{ minHeight: linkSide, minWidth: linkSide, justifyContent: "center" }}
         >
           <Text numberOfLines={1} style={{ color: c.ink, fontSize: 13, fontWeight: "700" }}>{mini ? "All" : "Agents"}</Text>
@@ -231,7 +171,6 @@ export function GlobalAgentsRail({
           testID="agents-rail-pause"
           role="button"
           aria-label={runner.paused ? "Resume runner" : "Pause runner"}
-          hitSlop={runnerSlop}
           style={{
             minHeight: runnerSide,
             paddingHorizontal: mini ? 6 : 12,

@@ -103,7 +103,7 @@ test("native-only modules stay isolated from web files", () => {
 })
 
 test("native board switcher, remove, and new-card controls meet 44 px with hit slop", () => {
-  const switcher = readFileSync(join(ROOT, "apps/openboard/src/instances/InstanceSwitcher.tsx"), "utf8")
+  const switcher = readFileSync(join(ROOT, "apps/openboard/src/instances/InstanceSwitcher.native.tsx"), "utf8")
   assert.match(switcher, /ensureTouchTargetSize\(34/)
   assert.match(switcher, /hitSlop=\{/)
   const trigger = switcher.slice(switcher.indexOf("testID=\"instance-switcher\""), switcher.indexOf("instance-menu"))
@@ -132,11 +132,11 @@ test("native shell insets the route content and agents rail on the left and righ
   const shell = readFileSync(join(ROOT, "apps/openboard/src/components/shell/AppShell.native.tsx"), "utf8")
   assert.match(shell, /flex: 1, flexDirection: "row", paddingLeft: insets\.left, paddingRight: insets\.right/)
   assert.match(shell, /paddingBottom: phone \? 0 : insets\.bottom/)
-  const rail = readFileSync(join(ROOT, "apps/openboard/src/team/AgentsRail.tsx"), "utf8")
+  const rail = readFileSync(join(ROOT, "apps/openboard/src/team/AgentsRail.native.tsx"), "utf8")
   assert.match(rail, /ensureTouchTargetSize\(28/)
   assert.match(rail, /mergeSafeAreaPadding\(insets\)/)
   assert.equal(rail.includes("minWidth: 28, minHeight: 28"), false)
-  const toggle = rail.slice(rail.indexOf("export function AgentsToggle"), rail.indexOf("export function GlobalAgentsRail"))
+  const toggle = readFileSync(join(ROOT, "apps/openboard/src/team/AgentsToggle.native.tsx"), "utf8")
   assert.match(toggle, /ensureTouchTargetSize/)
   assert.match(toggle, /hitSlop=/)
   assert.equal(toggle.includes("height: compact ? 34 : 36"), false)
@@ -149,8 +149,8 @@ test("native shell insets the route content and agents rail on the left and righ
 })
 
 test("instance switcher accessible name includes the visible status word", () => {
-  const switcher = readFileSync(join(ROOT, "apps/openboard/src/instances/InstanceSwitcher.tsx"), "utf8")
-  const label = switcher.match(/aria-label=\{`Board: [^`]*`/)?.[0] ?? ""
-  assert.match(label, /state\.word/)
-  assert.match(switcher, /\{active\.name\}\{" "\}<\/Text>/)
+  const switcher = readFileSync(join(ROOT, "apps/openboard/src/instances/InstanceSwitcher.native.tsx"), "utf8")
+  assert.match(switcher, /switchLabel = `Board \$\{name\}, \$\{state\.word\}/)
+  assert.match(switcher, /aria-label=\{switchLabel\}/)
+  assert.match(switcher, /\{name\}<\/Text>/)
 })

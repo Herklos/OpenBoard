@@ -393,7 +393,8 @@ test("scrubBootHash strips only a restored boot hash and scrubLocationHash keeps
 test("local instance store defaults and error status mapping", () => {
   const local = createLocalInstance("")
   assert.equal(local.id, "local")
-  assert.equal(local.name, "This board")
+  assert.equal(local.name, "localhost")
+  assert.notEqual(local.name, "This board")
   assert.equal(local.kind, "local")
   assert.equal(local.status, "connecting")
 

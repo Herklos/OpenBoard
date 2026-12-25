@@ -2,7 +2,8 @@ import { useEffect, useState } from "react"
 import { useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { useRouteCard } from "../components/use-route-card"
-import { Button, ErrorState, Page, SegmentedControl, SkeletonCard } from "../components/ui"
+import { Button, EmptyState, ErrorState, Page, SegmentedControl, SkeletonCard } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
 import { useInstances } from "../instances/context"
 import { ContextSection } from "./context/ContextSection"
 import { DecisionsSection } from "./DecisionsSection"
@@ -19,14 +20,16 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
   const [signalStatus, setSignalStatus] = useState<SignalStatus>("new")
   const [decisionStatus, setDecisionStatus] = useState<DecisionFilter>("all")
   const { cardId, openCard } = useRouteCard(PATH[screen])
-  const { generation } = useInstances()
+  const { generation, status } = useInstances()
   const data = useProductData(screen, signalStatus, decisionStatus)
   const hasData = screen === "signals" ? data.signals.length > 0 : screen === "decisions" ? data.decisions.length > 0 : data.context !== null
   const [loadedOnce, setLoadedOnce] = useState(false)
   useEffect(() => { setLoadedOnce(false) }, [screen, generation])
   useEffect(() => { if (hasData) setLoadedOnce(true) }, [hasData])
   const keepContent = hasData || loadedOnce
-  const err = data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null
+  const offline = isOfflineStatus(status)
+  const quiet = offline && !keepContent ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false })) : null
+  const err = data.error && !offline ? <ErrorState message={data.error} onRetry={data.refresh} /> : null
 
   return (
     <div data-product-page="">
@@ -34,7 +37,7 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
         title="Product"
         width="wide"
         actions={
-          <div className="prod-ac">
+          <div className="acts prod-ac">
             <Button variant="secondary" size="sm" onPress={() => router.push("/files")}>Files</Button>
             <Button variant="secondary" size="sm" onPress={() => router.push("/stats")}>Stats</Button>
           </div>
@@ -50,7 +53,7 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
             />
           </div>
 
-          {data.error && !keepContent ? err : data.loading && !keepContent && screen !== "context" ? (
+          {data.error && !keepContent ? (quiet ?? err) : data.loading && !keepContent && screen !== "context" ? (
             <SkeletonCard lines={4} />
           ) : (
             <>

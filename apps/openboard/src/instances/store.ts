@@ -93,12 +93,18 @@ const KIND_STATUS: Record<string, InstanceStatus> = {
   version_mismatch: "version_mismatch",
 }
 
+export function boardLabel(i: { name: string; host: string }): string {
+  const name = i.name.trim()
+  if (!name || name === "This board") return i.host || "localhost"
+  return name
+}
+
 export function createLocalInstance(baseUrl: string): BoardInstance {
   const host = baseUrl ? baseUrl.replace(/^https?:\/\//, "") : "localhost"
   return {
     id: "local",
-    name: "This board",
-    tag: "TB",
+    name: host,
+    tag: tagForName(host),
     kind: "local",
     baseUrl,
     host,

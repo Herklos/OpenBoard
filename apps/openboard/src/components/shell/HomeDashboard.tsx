@@ -3,7 +3,8 @@ import { useRouter } from "expo-router"
 import type { LiveAgent } from "@openboard/api"
 import { CardDetailSheet } from "../../board/CardDetailSheet"
 import { SetupCard } from "../../board/SetupCard"
-import { Button, Card, ErrorState, Page, Pill, SkeletonCard } from "../ui"
+import { Button, Card, EmptyState, ErrorState, Page, Pill, SkeletonCard } from "../ui"
+import { isOfflineStatus, offlinePageCopy } from "../ui/feedback/offline"
 import { useRouteCard } from "../use-route-card"
 import { useInstances } from "../../instances/context"
 import { aborted, errMsg, notifyRecovered, registerRecoveryJob, staleRecovery, subscribeBoardLive } from "../../instances/recovery"
@@ -37,7 +38,7 @@ function Section({ title, right, children }: { title: string; right?: ReactNode;
 
 export function HomeDashboard() {
   const r = useRouter()
-  const { client, token, booted, active, generation } = useInstances()
+  const { client, token, booted, active, generation, status } = useInstances()
   const { write } = useShellMeta()
   const [dataGen, setDataGen] = useState(-1)
   const [facts, setFacts] = useState<Facts | null>(null)
@@ -116,7 +117,7 @@ export function HomeDashboard() {
         <div className="home-gap">
           <SetupCard write={write} />
           {shownError && !hasLoaded ? (
-            <ErrorState message={shownError} onRetry={retry} />
+            isOfflineStatus(status) ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false })) : <ErrorState message={shownError} onRetry={retry} />
           ) : stale ? (
             <div className="home-gap">
               <SkeletonCard lines={2} />
@@ -124,7 +125,7 @@ export function HomeDashboard() {
             </div>
           ) : (
             <>
-              {shownError ? <ErrorState message={shownError} onRetry={retry} /> : null}
+              {shownError && !isOfflineStatus(status) ? <ErrorState message={shownError} onRetry={retry} /> : null}
               <section><Card onPress={() => r.push("/stats")}>
                 <div className="home-section">
                   <div className="home-sh">

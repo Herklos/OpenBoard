@@ -32,7 +32,7 @@ export type ShadowTokens = {
 
 export type TypeStep = { fontSize: number; lineHeight: number }
 
-export type PageTitleToken = TypeStep & { fontWeight: "700" }
+export type PageTitleToken = TypeStep & { fontWeight: "650" | "700" }
 
 export type TypographyScale = {
   section: TypeStep
@@ -157,7 +157,7 @@ const typography: TypographyScale = {
   metric: { fontSize: 24, lineHeight: 32 },
 }
 
-const pageTitle: PageTitleToken = { ...typography.page, fontWeight: "700" }
+const pageTitle: PageTitleToken = { ...typography.page, fontWeight: "650" }
 
 const space: SpaceScale = { 1: 4, 2: 8, 3: 12, 4: 16, 5: 20, 6: 24, 7: 28, 8: 32 }
 

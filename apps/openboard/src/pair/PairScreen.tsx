@@ -94,7 +94,7 @@ export function PairScreen() {
   }
 
   const scanBtn = canScanQr ? <Button variant="secondary" onPress={() => setState({ at: "scan" })}>Scan QR</Button> : null
-  const backBtn = <Button variant="ghost" onPress={() => router.replace("/board")}>Back</Button>
+  const backBtn = <Button variant="secondary" onPress={() => router.replace("/board")}>← Back</Button>
 
   return (
     <div data-pair="">

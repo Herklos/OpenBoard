@@ -195,7 +195,7 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
               <View style={{ flex: 1 }} />
             )}
             {Platform.OS === "web" ? (
-              <button type="button" aria-label="Close" onClick={onClose} className="btn btn-ghost btn-sm">Close</button>
+              <button type="button" aria-label="Close" onClick={onClose} className="btn btn-ghost btn-sm ob-close">×</button>
             ) : (
               <Button variant="ghost" size="sm" accessibilityLabel="Close" onPress={onClose}>Close</Button>
             )}

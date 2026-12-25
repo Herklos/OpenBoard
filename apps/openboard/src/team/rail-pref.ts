@@ -1,5 +1,4 @@
 import { useSyncExternalStore } from "react"
-import { classifyViewport } from "../theme/viewport.ts"
 
 export const RAIL_STORAGE_KEY = "openboard-agents-rail"
 export const RAIL_DEFAULT_OPEN_MIN_WIDTH = 1040
@@ -42,9 +41,7 @@ function readStoredPref(storage?: RailStorage | null): boolean | null {
 
 export function resolveRailMode(open: boolean, width: number, askOpen: boolean): RailMode {
   if (!open) return "hidden"
-  const vp = classifyViewport(width)
-  if (vp.isPhone) return "drawer"
-  if (vp.isTablet) return "rail"
+  if (width < 1024) return "drawer"
   if (askOpen && width < 1360) return "rail"
   return "full"
 }

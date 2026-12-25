@@ -247,7 +247,7 @@ export function resolveCardActions(record: Record<string, unknown>): CardAction[
     const filled = Math.max(0, options.findIndex((row) => row.recommended === true))
     return options.map((row, index) => ({
       verb: "choose",
-      label: row.label,
+      label: row.id === "reject" && (!row.label || row.label === "Reject") ? "Reject…" : row.label,
       tone: index === filled ? "primary" : "secondary",
       needsNote: row.needs_note === true || row.id === "reject",
       option: row.id,
@@ -258,7 +258,7 @@ export function resolveCardActions(record: Record<string, unknown>): CardAction[
   if (record.gate === true && seen) {
     return [
       { verb: "approve", label: "Approve", tone: "primary", needsNote: false, seen },
-      { verb: "reject", label: "Reject", tone: "danger", needsNote: true, seen },
+      { verb: "reject", label: "Reject…", tone: "secondary", needsNote: true, seen },
     ]
   }
   const requeue = record.requeueable === true || phase === "held" || phase === "failed" || status === "failed" || status === "blocked" || column === "held" || column === "failed"

@@ -336,7 +336,7 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
       return true
     })()`)
     assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='orchestrator'], [data-orchestrator]"))`), true)
-    assert.equal(await page.until(`(document.querySelector("[data-testid='orchestrator']")?.innerText || document.querySelector("[data-orchestrator]")?.innerText || document.querySelector(".drawer")?.innerText || "").includes("Board · Cancel S-1") && [...document.querySelectorAll(".orch-foot p")].some((node) => /J to close/.test(node.textContent || ""))`), true)
+    assert.equal(await page.until(`(document.querySelector("[data-testid='orchestrator']")?.innerText || document.querySelector("[data-orchestrator]")?.innerText || document.querySelector(".drawer")?.innerText || "").includes("Board · Cancel S-1") && [...document.querySelectorAll(".orch-foot p")].some((node) => /to send/.test(node.textContent || ""))`), true)
     await page.read(stylesReadySource)
     await page.read(axeSource)
     for (const width of [1280, 390] as const) {
@@ -347,7 +347,7 @@ test("the orchestrator footer, proposal header and bubbles match the artboard", 
         const layout = await page.read(`(() => {
           const box = document.querySelector(".orch-foot textarea")
           const send = [...document.querySelectorAll(".orch-foot button")].find((node) => node.textContent.trim() === "Send")
-          const hint = [...document.querySelectorAll(".orch-foot p")].find((node) => /opens this panel|J to close/.test(node.textContent || ""))
+          const hint = [...document.querySelectorAll(".orch-foot p")].find((node) => /to send|opens this panel|J to close/.test(node.textContent || ""))
           const bubble = document.querySelector(".bubble-assistant")
           const log = document.querySelector(".drawer-body")
           const a = box.getBoundingClientRect()

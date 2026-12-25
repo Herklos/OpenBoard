@@ -1,7 +1,6 @@
 import { Platform, Pressable, Text, View } from "react-native"
 import { Button, Card, Pill } from "../components/ui"
 import type { BoardInstance } from "../instances/store"
-import { computeHitSlop, ensureTouchTargetSize } from "../native/touch-target"
 import { useTheme } from "../theme"
 import { describeReadOnlyReason, isWarnReadOnly, resolveReadOnlyReason, type ExcludedInstanceNotice, type InstanceFilterChip } from "./merged"
 
@@ -24,9 +23,7 @@ export function InstanceNeedsBar({
 }) {
   const { theme } = useTheme()
   const c = theme.colors, sp = theme.space, ty = theme.typography
-  const touch = Platform.OS !== "web"
-  const chipSide = ensureTouchTargetSize(32, touch)
-  const chipSlop = touch ? computeHitSlop(32, 32) : undefined
+  const chipSide = Platform.OS === "web" ? 32 : 44
   const selectedReason = selectedInstance ? resolveReadOnlyReason(selectedInstance, selectedWriteMode) : null
   if (!chips.length && !excluded.length && !selectedReason) return null
 
@@ -45,7 +42,6 @@ export function InstanceNeedsBar({
                 accessibilityLabel={text}
                 accessibilityState={{ selected: active }}
                 onPress={() => onSelect(chip.id)}
-                hitSlop={chipSlop}
                 style={{ minHeight: chipSide, minWidth: chipSide, justifyContent: "center" }}
               >
                 <Pill tone={active ? "accent" : "neutral"}>{text}</Pill>

@@ -19,13 +19,15 @@ export function BoardCardItem({ card, onSelect, onAct, busy = false, current = f
   const meta = { color: t.colors.ink3, fontSize: t.typography.meta.fontSize, lineHeight: "16px" }
   const openLabel = `Open ${card.id} ${card.title}`
   return (
-    <Card padding="compact">
+    <Card padding="compact" style={{ maxWidth: "100%", minWidth: 0, width: "100%" }}>
       <div
         ref={domClass("bcard") as never}
         aria-current={current ? "true" : undefined}
         style={{
           outline: current ? `2px solid ${t.colors.accent}` : undefined,
           outlineOffset: 2,
+          maxWidth: "100%",
+          minWidth: 0,
         }}
       >
         <a

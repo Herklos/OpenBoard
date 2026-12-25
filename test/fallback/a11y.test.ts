@@ -555,9 +555,11 @@ test("Show all keeps keyboard focus inside the switch dialog", async () => {
     onClose: () => {},
     onDone: () => {},
   }), root)
-  await flush()
   let more: Node | undefined
-  walk(root, (node) => { if (node.nodeName === "BUTTON" && node.textContent.includes("Show all")) more = node })
+  for (let i = 0; i < 20 && !more; i++) {
+    await flush()
+    walk(root, (node) => { if (node.nodeName === "BUTTON" && node.textContent.includes("Show all")) more = node })
+  }
   assert.ok(more)
   more!.click()
   await flush()

@@ -16,6 +16,7 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
   const [query, setQuery] = useState("")
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(-1)
+  const [menuFor, setMenuFor] = useState<string | null>(null)
   const [hint, setHint] = useState<{ err: boolean; text: string } | null>(null)
   const typed = query.trim()
   const pool = catalog ?? []
@@ -71,15 +72,30 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
           {models.map((model, index) => {
             const warn = warnOf?.(model)
             const unknown = catalog && !catalog.includes(model)
+            const role = index === 0 ? "Primary" : `Fallback ${index + 1}`
+            const menuOpen = menuFor === model
             return (
               <li className="fb-row" key={model} data-model={model}>
                 <span className="fb-n" aria-hidden="true">{index + 1}</span>
-                <code className="fb-id"><span className="p">{providerOf(model)}/</span>{shortModel(model)}</code>
-                <span className="pill pill-neutral">{familyPill(model, families, "?")}</span>
-                <span className="fb-tools">
+                <div className="fb-model">
+                  <code className="fb-id">{shortModel(model)}</code>
+                  <span className="fb-meta">{providerOf(model)} · {role}</span>
+                </div>
+                <span className="pill pill-neutral fb-family">{familyPill(model, families, "?")}</span>
+                <span className="fb-tools fb-tools-inline">
                   {tool(`Move ${model} up`, index === 0, "↑", () => move(index, -1))}
                   {tool(`Move ${model} down`, index === models.length - 1, "↓", () => move(index, 1))}
                   {tool(`Remove ${model}`, false, "×", () => remove(index))}
+                </span>
+                <span className="fb-tools fb-tools-menu">
+                  <button type="button" className="btn btn-ghost fb-more" aria-label={`More actions for ${model}`} aria-expanded={menuOpen ? "true" : "false"} onClick={() => setMenuFor(menuOpen ? null : model)}>⋯</button>
+                  {menuOpen ? (
+                    <div className="fb-more-pop" role="menu">
+                      <button type="button" role="menuitem" className="btn btn-ghost" disabled={index === 0} onClick={() => { move(index, -1); setMenuFor(null) }}>Move up</button>
+                      <button type="button" role="menuitem" className="btn btn-ghost" disabled={index === models.length - 1} onClick={() => { move(index, 1); setMenuFor(null) }}>Move down</button>
+                      <button type="button" role="menuitem" className="btn btn-ghost" onClick={() => { remove(index); setMenuFor(null) }}>Remove</button>
+                    </div>
+                  ) : null}
                 </span>
                 {warn ? <span className="fb-flag">{warn}</span> : unknown ? <span className="fb-flag">{unknownModelNote}</span> : null}
               </li>

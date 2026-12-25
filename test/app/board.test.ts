@@ -323,7 +323,7 @@ test("card detail clears the note after success and keeps the ready error banner
   const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
   const roadmap = readFileSync(new URL("../../apps/openboard/src/board/RoadmapView.tsx", import.meta.url), "utf8")
   assert.match(sheet, /if \(actions\.length === 0\) \{ setNoteFor\(""\); setNote\(rejectKey \? failedReject\.get\(rejectKey\) \?\? "" : ""\) \}/)
-  assert.match(sheet, /if \(!result\.ok \|\| result\.status !== 200\) return\s+if \(rejectKey\) failedReject\.delete\(rejectKey\)\s+setNoteFor\(""\); setNote\(""\)/)
+  assert.match(sheet, /if \(!result\.ok\) \{[\s\S]*?gate\.fail\(row\)\s*return\s*\}\s*if \(rejectKey\) failedReject\.delete\(rejectKey\)\s*setNoteFor\(""\); setNote\(""\)/)
   assert.match(sheet, /const failedReject = new Map/)
   assert.match(sheet, /noteTrim \|\| \(asRetry && noteNeed\(action\) \? remembered : ""\)/)
   assert.match(hook, /if \(seenCardRef\.current !== scopedCardKey\) \{[\s\S]*setStatus\(cardId \? "loading" : "idle"\)\s+setRecord\(null\)\s+setEvents\(\[\]\)\s+setTruncated\(false\)\s+setError\(null\)\s+setActionError\(null\)\s+setBusy\(null\)/)
@@ -350,8 +350,8 @@ test("card detail record error leaves loading for error so Retry shows after abo
   assert.match(hook, /setStatus\(\(prev\) => \(prev === "ready" \? prev : "error"\)\)/)
   assert.match(hook, /const initial = first && !asRecovery/)
   const sheet = readFileSync(new URL("../../apps/openboard/src/board/CardDetailSheet.tsx", import.meta.url), "utf8")
-  assert.match(sheet, /detail\.status === "error" \? \(\s*<ErrorState/)
-  assert.match(sheet, /detail\.status === "loading" \? \(\s*<View[^>]*>\s*<SkeletonCard/)
+  assert.match(sheet, /detail\.status === "error" \? \(?\s*<ErrorState/)
+  assert.match(sheet, /detail\.status === "loading" \? \(?\s*<View[^>]*>\s*<SkeletonCard/)
 })
 
 test("board data waits for session boot before treating an empty token as expired", () => {
@@ -392,6 +392,8 @@ test("card detail model helpers extract summary, acceptance, files, usage, timel
   const seen = { phase: "awaiting_approval", step: "check", pendingHash: "h99" }
   const actions = resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", column: "needs_you", gate: true, seen })
   assert.deepEqual(actions.map((a) => a.verb), ["approve", "reject"])
+  assert.equal(actions.find((a) => a.verb === "reject")?.label, "Reject…")
+  assert.equal(actions.find((a) => a.verb === "reject")?.tone, "secondary")
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "awaiting_approval", gate: false, requeueable: true, seen }).map((a) => a.verb), ["requeue"])
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "failed" }).map((a) => a.verb), ["requeue"])
   assert.deepEqual(resolveCardActions({ id: "TASK-5", status: "open", phase: "leased", column: "in_progress" }).map((a) => a.verb), [])

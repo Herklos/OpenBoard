@@ -12,7 +12,9 @@ import { MarkdownBody } from "./card/MarkdownBody"
 import { DecisionCalloutView, DecisionHoldView } from "./decision/chrome"
 import { decisionBadge } from "./decision/badge"
 import { useDecision } from "./decision/use-decision"
-import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatTimelineAt, formatUsage, mergeTimelineEvents, resolveCardActions } from "./card-model"
+import { extractAcceptance, extractCardSummary, extractEvidenceFiles, formatUsage, resolveCardActions } from "./card-model"
+import { TimelineList } from "./card/TimelineList"
+import { groupCardEvents, toTimelineEvents } from "./card/timeline"
 import { LinkedSection } from "./links/LinkedSection"
 import { buildOneTapPayload, cardStatusStage, stageLabel } from "./model"
 import { useCardDetail } from "./use-board-data"
@@ -23,6 +25,7 @@ const keyOf = (a: { verb: string; option?: string }) => a.option ?? a.verb
 const noteNeed = (a: { verb: string; option?: string; needsNote: boolean }) => a.needsNote && (a.verb === "reject" || a.option === "reject")
 const actKey = (a: Act) => a.option ? `${a.verb}:${a.option}` : a.verb
 const failedReject = new Map<string, string>()
+const web = Platform.OS === "web"
 
 export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | null; onClose: () => void; onOpen?: (id: string) => void }) {
   const { theme } = useTheme()
@@ -36,7 +39,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const ink = { color: c.ink }
   const sectionBox = { borderTopWidth: 1, borderTopColor: c.border, paddingTop: sp[3], gap: sp[2] }
   const meta = { color: c.ink2, fontSize: ty.meta.fontSize }
-  const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }, wrap = { flexDirection: "row", flexWrap: "wrap", ...gap2 } as const, bold = { ...ink, fontWeight: "700" as const }
+  const gap2 = { gap: sp[2] }, gap3 = { gap: sp[3] }, wrap = { flexDirection: "row" as const, flexWrap: "wrap" as const, ...gap2 }, bold = { ...ink, fontWeight: "700" as const }
   const title = typeof record?.title === "string" ? record.title : cardId ?? "Card"
   const summary = record ? extractCardSummary(record) : ""
   const acceptance = record ? extractAcceptance(record) : []
@@ -44,7 +47,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
   const usage = record ? formatUsage(record) : ""
   const actions = write && record && !record.archivedAt ? resolveCardActions(record) : []
   const history = record && Array.isArray(record.history) ? record.history as Record<string, unknown>[] : []
-  const timeline = mergeTimelineEvents(detail.events, history)
+  const timelineGroups = groupCardEvents(toTimelineEvents(detail.events, history), record?.lease)
   const parked = record?.parked && typeof record.parked === "object" ? record.parked as { reason?: string; attempts?: number; error?: string; last?: string } : null
   const kind = typeof record?.kind === "string" ? record.kind : typeof record?.type === "string" ? record.type : ""
   const stage = record ? cardStatusStage(record) : ""
@@ -77,136 +80,161 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
     if (noteNeed(action) && stored && rejectKey) failedReject.set(rejectKey, stored)
     if (action.verb === "approve" || action.verb === "reject" || asRetry) gate.mark(action.verb === "reject" ? "reject" : "approve")
     void detail.runAction(buildOneTapPayload(cardId, { ...action, ...(stored ? { note: stored } : {}) })).then((result) => {
-      if (!result.ok || result.status !== 200) return
+      if (!result.ok) {
+        const row = result as { status?: number; code?: string; outcome?: string; sentence?: string; message?: string }
+        gate.fail(row)
+        return
+      }
       if (rejectKey) failedReject.delete(rejectKey)
       setNoteFor(""); setNote("")
+      if (result.requestId) gate.noteQueued(result.requestId)
+    }, (reason: unknown) => {
+      gate.fail({ message: reason instanceof Error ? reason.message : "Failed to fetch" })
     })
   }
   const retryAction = write && gate.retry
     ? actions.find((a) => a.verb === gate.retry!.id || a.option === gate.retry!.id) ?? null
     : null
-  const showRetry = Boolean(write && gate.retry && retryAction)
+  const showRetry = Boolean(write && gate.retry && retryAction && !gate.fault)
   const locked = (a: Act) => detail.busy !== null || (noteFor === keyOf(a) && noteNeed(a) && !noteTrim)
-  const errText = { color: c.danger }
   const id = String(record?.id ?? cardId)
-  const footActions = Platform.OS === "web" && showing && (gate.hold || showRetry || actions.length > 0) ? (
-    <div className="drawer-foot">
-      {gate.hold ? <DecisionHoldView hold={gate.hold} /> : (
-        <>
-          {!showRetry && actions.length > 0 ? (
-            <div className="drawer-choose">Choose an option</div>
-          ) : null}
-          <div className="action-row"><div className="actions">
+  const footCallout = gate.callout
+  const showIdleActs = !gate.hold && !gate.fault && (showRetry || (!footCallout && actions.length > 0))
+  const clearNote = () => { setNoteFor(""); setNote("") }
+  const footActions = showing && (gate.hold || footCallout || showIdleActs) ? (
+    web ? (
+      <div className="drawer-foot">
+        {gate.hold ? <DecisionHoldView hold={gate.hold} /> : null}
+        {footCallout ? (
+          <DecisionCalloutView
+            callout={footCallout}
+            onAction={() => {
+              if (footCallout.action === "reload") { gate.clearFault(); detail.refresh() }
+              else if (footCallout.action === "retry" && retryAction) run(retryAction, true)
+              else if (footCallout.action === "retry" && actions[0]) run(actions[0]!)
+            }}
+            onUndo={() => { gate.undo(); clearNote() }}
+          />
+        ) : null}
+        {showIdleActs ? (
+          <>
+            {!showRetry && actions.length > 0 ? <div className="drawer-choose">Choose an option</div> : null}
+            <div className="action-row"><div className="actions">
+              {showRetry ? (
+                <button type="button" className="btn btn-accent" aria-label={gate.retry!.label} onClick={() => run(retryAction!, true)}>{gate.retry!.label}</button>
+              ) : null}
+              {!showRetry && actions.map((a) => {
+                const dis = locked(a)
+                return (
+                  <button key={actKey(a)} type="button" className={a.tone === "primary" ? "btn btn-accent" : a.tone === "danger" ? "btn btn-danger" : "btn btn-secondary"} aria-label={a.label} disabled={dis} onClick={() => run(a)}>{detail.busy === a.verb ? "…" : a.label}</button>
+                )
+              })}
+            </div></div>
+          </>
+        ) : null}
+      </div>
+    ) : (
+      <View style={{ ...gap2, paddingHorizontal: sp[4], paddingBottom: sp[4] }}>
+        {gate.hold ? <Text style={meta}>{`Saving your ${gate.hold.action === "approve" ? "approval" : "rejection"}…`}</Text> : null}
+        {footCallout ? (
+          <Card tone={footCallout.tone === "danger" ? "danger" : "warn"} padding="compact">
+            <Text style={bold}>{footCallout.title}</Text>
+            <Text style={ink}>{footCallout.body}</Text>
+            {footCallout.undo ? <Button variant="ghost" size="sm" onPress={() => { gate.undo(); clearNote() }}>Undo</Button> : null}
+          </Card>
+        ) : null}
+        {showIdleActs || (!web && actions.length > 0 && !gate.hold && !footCallout) ? (
+          <View ref={domClass("cd-wrap")} style={wrap}>
             {showRetry ? (
-              <button type="button" className="btn btn-accent" aria-label={gate.retry!.label} onClick={() => run(retryAction!, true)}>{gate.retry!.label}</button>
-            ) : null}
-            {!showRetry && actions.map((a) => {
-              const dis = locked(a)
-              return (
-                <button key={actKey(a)} type="button" className={a.tone === "primary" ? "btn btn-accent" : a.tone === "danger" ? "btn btn-danger" : "btn btn-secondary"} aria-label={a.label} disabled={dis} onClick={() => run(a)}>{detail.busy === a.verb ? "…" : a.label}</button>
-              )
-            })}
-          </div></div>
-        </>
-      )}
-    </div>
+              <Button variant="accent" accessibilityLabel={gate.retry!.label} onPress={() => run(retryAction!, true)}>{gate.retry!.label}</Button>
+            ) : actions.map((a) => (
+              <Button key={actKey(a)} variant={TONE[a.tone ?? ""] ?? "secondary"} busy={detail.busy === a.verb} disabled={locked(a)} accessibilityLabel={a.label} onPress={() => run(a)}>{a.label}</Button>
+            ))}
+          </View>
+        ) : null}
+      </View>
+    )
   ) : null
+
+  const body = (
+    <>
+      {detail.status === "loading" ? <View style={gap3}><SkeletonCard lines={4} /></View> : null}
+      {detail.status === "missing" ? <EmptyState title="This card was not found." body="It may have been deleted or moved." /> : null}
+      {detail.status === "error" ? <ErrorState title="Could not load card" message={detail.error!} onRetry={detail.refresh} /> : null}
+      {showing && detail.error ? <ErrorState title="Refresh failed" message={detail.error} onRetry={detail.refresh} /> : null}
+      {showing && record ? (
+        <View style={gap3}>
+          {web ? <p className="vh" role="status" aria-live="polite">{gate.live}</p> : gate.live ? <Text style={meta}>{gate.live}</Text> : null}
+          <View ref={domClass("cd-wrap cd-center")} style={!web ? { ...wrap, alignItems: "center" } : undefined}>
+            {kind ? <Pill tone="info">{kind}</Pill> : null}
+            {web ? (
+              <span className={`pill pill-${gate.pill?.tone ?? (danger ? "danger" : "neutral")}`}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</span>
+            ) : (
+              <Pill tone={gate.pill?.tone ?? (danger ? "danger" : "neutral")}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</Pill>
+            )}
+          </View>
+          {!web ? <Text style={{ ...bold, fontSize: ty.drawer.fontSize, lineHeight: ty.drawer.lineHeight }}>{title}</Text> : null}
+          {summary ? <MarkdownBody text={summary} /> : null}
+          {parked ? (
+            <Card tone="warn" padding="compact">
+              <Text style={{ ...ink, fontWeight: "600" }}>Parked</Text>
+              {parked.reason ? <Text style={meta}>{parked.reason}</Text> : null}
+              {parked.error ? <Text style={{ ...meta, color: c.danger }}>{parked.error}</Text> : null}
+              {typeof parked.attempts === "number" ? <Text style={meta}>{`${parked.attempts} attempts`}</Text> : null}
+              {parked.last ? <Text style={meta}>{parked.last}</Text> : null}
+            </Card>
+          ) : null}
+          {noteFor ? <Input value={note} onChangeText={setNote} accessibilityLabel="Note" placeholder="Add a note" /> : null}
+          {cardId ? <AttachmentList id={cardId} files={Array.isArray(record.attachments) ? record.attachments as { sha256: string; name: string; type?: string; bytes?: number }[] : []} /> : null}
+          <LinkedSection relations={record.relations as Record<string, unknown> | undefined} selfDone={Boolean(selfDone)} onOpen={openLinked} />
+          {acceptance.length ? (
+            <View style={sectionBox}>
+              <Text style={bold}>Acceptance</Text>
+              {acceptance.map((item) => <Text key={item.text} style={meta}>{`${item.met ? "✓" : "○"} ${item.text}`}</Text>)}
+            </View>
+          ) : null}
+          {usage || files.length ? (
+            <View style={sectionBox}>
+              <Text style={bold}>Usage & evidence</Text>
+              {usage ? <Text style={meta}>{usage}</Text> : null}
+              {files.map((file) => <Text key={file} style={{ ...meta, fontFamily: f.mono }}>{file}</Text>)}
+            </View>
+          ) : null}
+          <View style={sectionBox}>
+            <Text style={bold}>Timeline</Text>
+            <TimelineList groups={timelineGroups} />
+            {detail.truncated ? <Button variant="secondary" size="sm" onPress={detail.loadOlder}>Load older</Button> : null}
+          </View>
+          {write ? (
+            <View style={sectionBox}>
+              <CardLifecycleActions cardId={id} title={title} archived={Boolean(record.archivedAt)} running={stage === "running" || record.phase === "leased"} write={write} busy={detail.busy !== null} onAction={async (act, body) => { const res = await detail.runAction({ action: act, id, ...body }); return res.ok }} onDeleted={onClose} />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </>
+  )
 
   return (
     <Dialog open={cardId !== null} className="drawer" asSheet={detailMode === "sheet"} onClose={onClose} title={showing && record ? id : "Card"} testID="card-detail" focusSelector="#card-title">
-      <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ ...gap3, paddingHorizontal: sp[4], paddingTop: sp[4], paddingBottom: sp[4] }}>
-        {Platform.OS === "web" ? (
-          <div className="drawer-idrow">
-            <div>
-              <span className="idchip">{id}</span>
-              <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
+      {web ? (
+        <>
+          <div className="drawer-head">
+            <div className="drawer-idrow">
+              <div>
+                <span className="idchip">{id}</span>
+                <h2 id="card-title" className="drawer-title" tabIndex={-1}>{title}</h2>
+              </div>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button>
             </div>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button>
           </div>
-        ) : null}
-        {detail.status === "loading" ? (
-          <View style={gap3}>
-            <SkeletonCard lines={4} />
-          </View>
-        ) : null}
-        {detail.status === "missing" ? (
-          <EmptyState title="This card was not found." body="It may have been deleted or moved." />
-        ) : null}
-        {detail.status === "error" ? (
-          <ErrorState title="Could not load card" message={detail.error!} onRetry={detail.refresh} />
-        ) : null}
-        {showing && detail.error ? (
-          <ErrorState title="Refresh failed" message={detail.error} onRetry={detail.refresh} />
-        ) : null}
-        {showing && record ? (
-          <View style={gap3}>
-            {Platform.OS === "web" ? <p className="vh" role="status" aria-live="polite">{gate.live}</p> : null}
-            <View ref={domClass("cd-wrap cd-center")} style={Platform.OS !== "web" ? { ...wrap, alignItems: "center" } : undefined}>
-              {kind ? <Pill tone="info">{kind}</Pill> : null}
-              {Platform.OS === "web" ? (
-                <span className={`pill pill-${gate.pill?.tone ?? (danger ? "danger" : "neutral")}`}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</span>
-              ) : (
-                <Pill tone={gate.pill?.tone ?? (danger ? "danger" : "neutral")}>{gate.pill?.text ?? (stageLabel(stage) || badge)}</Pill>
-              )}
-            </View>
-            {Platform.OS !== "web" ? <Text style={{ ...bold, fontSize: ty.drawer.fontSize, lineHeight: ty.drawer.lineHeight }}>{title}</Text> : null}
-            {summary ? <MarkdownBody text={summary} /> : null}
-            {gate.callout ? (Platform.OS === "web" ? <DecisionCalloutView callout={gate.callout} /> : (
-              <Card tone="warn" padding="compact">
-                <Text style={bold}>{gate.callout.title}</Text>
-                <Text style={ink}>{gate.callout.body}</Text>
-              </Card>
-            )) : null}
-            {parked ? (
-              <Card tone="warn" padding="compact">
-                <Text style={{ ...ink, fontWeight: "600" }}>Parked</Text>
-                {parked.reason ? <Text style={meta}>{parked.reason}</Text> : null}
-                {parked.error ? <Text style={{ ...meta, color: c.danger }}>{parked.error}</Text> : null}
-                {typeof parked.attempts === "number" ? <Text style={meta}>{`${parked.attempts} attempts`}</Text> : null}
-                {parked.last ? <Text style={meta}>{parked.last}</Text> : null}
-              </Card>
-            ) : null}
-            {noteFor ? (
-              <Input value={note} onChangeText={setNote} accessibilityLabel="Note" placeholder="Add a note" />
-            ) : null}
-            {Platform.OS !== "web" && actions.length ? (
-              <View ref={domClass("cd-wrap")} style={wrap}>
-                {actions.map((a) => (
-                  <Button key={actKey(a)} variant={TONE[a.tone ?? ""] ?? "secondary"} busy={detail.busy === a.verb} disabled={locked(a)} accessibilityLabel={a.label} onPress={() => run(a)}>{a.label}</Button>
-                ))}
-              </View>
-            ) : null}
-            {detail.actionError ? <Text style={errText}>{detail.actionError}</Text> : null}
-            {cardId ? <AttachmentList id={cardId} files={Array.isArray(record.attachments) ? record.attachments as { sha256: string; name: string; type?: string; bytes?: number }[] : []} /> : null}
-            <LinkedSection relations={record.relations as Record<string, unknown> | undefined} selfDone={Boolean(selfDone)} onOpen={openLinked} />
-            {acceptance.length ? (
-              <View style={sectionBox}>
-                <Text style={bold}>Acceptance</Text>
-                {acceptance.map((item) => <Text key={item.text} style={meta}>{`${item.met ? "✓" : "○"} ${item.text}`}</Text>)}
-              </View>
-            ) : null}
-            {usage || files.length ? (
-              <View style={sectionBox}>
-                <Text style={bold}>Usage & evidence</Text>
-                {usage ? <Text style={meta}>{usage}</Text> : null}
-                {files.map((file) => <Text key={file} style={{ ...meta, fontFamily: f.mono }}>{file}</Text>)}
-              </View>
-            ) : null}
-            <View style={sectionBox}>
-              <Text style={bold}>Timeline</Text>
-              {timeline.length ? timeline.map((event) => (
-                <Text key={event.seq} style={meta}>{[event.label, formatTimelineAt(event.at)].filter(Boolean).join(" · ")}</Text>
-              )) : <Text style={meta}>No events yet.</Text>}
-              {detail.truncated ? <Button variant="secondary" size="sm" onPress={detail.loadOlder}>Load older</Button> : null}
-            </View>
-            {write ? (
-              <View style={sectionBox}>
-                <CardLifecycleActions cardId={id} title={title} archived={Boolean(record.archivedAt)} running={stage === "running" || record.phase === "leased"} write={write} busy={detail.busy !== null} onAction={async (act, body) => { const res = await detail.runAction({ action: act, id, ...body }); return res.ok }} onDeleted={onClose} />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-      </ScrollView>
+          <div className="drawer-body">{body}</div>
+        </>
+      ) : (
+        <ScrollView style={{ maxHeight: detailMode === "sheet" ? 520 : 640 }} contentContainerStyle={{ ...gap3, paddingHorizontal: sp[4], paddingTop: sp[4], paddingBottom: sp[4] }}>
+          {body}
+        </ScrollView>
+      )}
       {footActions}
     </Dialog>
   )

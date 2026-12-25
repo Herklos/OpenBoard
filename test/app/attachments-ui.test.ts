@@ -11,8 +11,8 @@ import {
   nextPendingId,
   rejectComposerFile,
   type PendingFile,
-} from "../../apps/openboard/src/board/attach-limits.ts"
-import { cancelDetach, clearPendingDetaches, flushPendingDetaches, scheduleDetach } from "../../apps/openboard/src/board/attach-pending.ts"
+} from "../../apps/openboard/src/board/attach/limits.ts"
+import { cancelDetach, clearPendingDetaches, flushPendingDetaches, scheduleDetach } from "../../apps/openboard/src/board/attach/pending.ts"
 
 test("composer attachment limits reject an 11th file and a 25 MiB total", () => {
   assert.equal(MAX_FILES, 10)

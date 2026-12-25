@@ -127,10 +127,12 @@
 .fb-own { background: var(--surface-2); color: var(--ink-2); font: 400 var(--t-row) var(--font-sans); }
 .fb-own b { font-weight: 500; color: var(--ink); }
 .fb-n { color: var(--ink-3); font: 500 var(--t-meta) var(--font-mono); text-align: right; }
-.fb-id { min-width: 0; font: 500 var(--t-row) var(--font-mono); overflow-wrap: anywhere; }
-.fb-id .p { color: var(--ink-2); font-weight: 400; }
-.fb-flag { grid-column: 2 / -1; margin-top: -2px; color: var(--warn); font: 400 var(--t-meta) var(--font-sans); }
-.fb-tools { display: flex; gap: 2px; }
+.fb-model{min-width:0;display:flex;flex-direction:column;gap:2px}
+.fb-id{min-width:0;font:500 var(--t-row) var(--font-mono);overflow-wrap:anywhere}
+.fb-id .p{color:var(--ink-2);font-weight:400}
+.fb-meta{color:var(--ink-2);font:400 var(--t-meta) var(--font-sans)}
+.fb-flag{grid-column:2/-1;margin-top:-2px;color:var(--warn);font:400 var(--t-meta) var(--font-sans)}
+.fb-tools{display:flex;gap:2px;position:relative}
 .fb-tools .btn { width: 32px; height: 32px; padding: 0; color: var(--ink-2); }
 .fb-tools .btn:hover:not(:disabled) { color: var(--ink); background: var(--surface-3); }
 .fb-tools .btn:disabled { opacity: .35; }
@@ -224,7 +226,7 @@
 @media (max-width: 479px) {
   .stall-acts .btn, .stall-acts .sw-anchor { flex: 1 1 auto; }
   .stall-acts .sw-anchor .btn { width: 100%; min-height: 44px; }
-  .sw-back { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 45%); }
+  .sw-back { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0/45%); }
   .sw-pop {
     position: fixed;
     z-index: 41;

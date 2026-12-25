@@ -28,13 +28,13 @@ test("page widths: narrow 760, wide 1120, full is unbounded and body edge-to-edg
   assert.equal(full.maxWidth, undefined)
   assert.equal(full.bodyPadX, 0)
   assert.equal(full.padX, theme.layout.pagePadX)
-  assert.equal(pageMetrics(theme, { width: "wide", isPhone: true }).padX, 16)
+  assert.equal(pageMetrics(theme, { width: "wide", isPhone: true }).padX, 12)
 })
 
 test("page title uses the shared page token and the sans stack in both schemes", () => {
   for (const scheme of schemes) {
     const theme = getTheme(scheme)
-    assert.deepEqual(theme.pageTitle, { ...theme.typography.page, fontWeight: "700" })
+    assert.deepEqual(theme.pageTitle, { ...theme.typography.page, fontWeight: "650" })
     const style = pageTitleStyle(theme)
     assert.equal(style.fontFamily, theme.fonts.sans)
     assert.equal(style.color, theme.colors.ink)

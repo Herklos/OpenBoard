@@ -15,3 +15,5 @@ release-out/
 .board/log/.lock
 apps/openboard/ios/
 apps/openboard/android/
+/19222/
+/19223/

@@ -16,7 +16,7 @@ export function DecisionCalloutView({ callout }: { callout: DecisionCallout }) {
 
 export function DecisionHoldView({ hold }: { hold: DecisionHold }) {
   const pressed = hold.offline ? "Saved" : hold.action === "approve" ? "Approving\u2026" : "Rejecting\u2026"
-  const other = hold.action === "approve" ? "Reject" : "Approve"
+  const other = hold.action === "approve" ? "Reject…" : "Approve"
   const pressedClass = hold.offline || hold.action === "reject" ? "btn btn-ghost" : "btn btn-accent"
   return (
     <div class="action-row">

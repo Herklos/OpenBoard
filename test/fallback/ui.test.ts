@@ -451,9 +451,9 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     assert.equal(await page.until(`Boolean(document.querySelector("[data-fallback-settings]"))`), true)
     const settings = await page.read(`document.querySelector("[data-fallback-settings]")?.innerText || ""`) as string
     assert.match(settings, /Default chain/i)
-    assert.match(settings, /azure\/gpt-5/)
-    const chainPill = await page.read(`document.querySelector("[data-fallback-settings] [data-model='azure/gpt-5'] .pill")?.textContent?.trim() || ""`) as string
-    assert.equal(chainPill, "openai")
+    assert.match(settings, /\bgpt-5\b[\s\S]*azure\s*·\s*Primary/)
+    const chainRow = await page.read(`(() => { const row = document.querySelector("[data-fallback-settings] [data-model='azure/gpt-5']"); return { ok: Boolean(row), pill: row?.querySelector(".pill")?.textContent?.trim() || "" } })()`) as { ok: boolean; pill: string }
+    assert.deepEqual(chainRow, { ok: true, pill: "openai" })
     await page.read(`(() => {
       const card = document.querySelector("[data-fallback-settings]")
       const input = card.querySelector("input[name='add-model'], [data-fallback-add]")
@@ -466,7 +466,7 @@ test("switch model, fallback settings, agents link, phone sheet and axe", { skip
     })()`)
     assert.equal(await page.until(`Boolean(document.querySelector("[data-fallback-settings] [role=option][aria-selected='true']"))`), true)
     await page.read(`document.querySelector("[data-fallback-settings] [data-fallback-add-btn]")?.click(); true`)
-    assert.equal(await page.until(`/openai\\/gpt-5-codex/.test(document.querySelector("[data-fallback-settings]")?.innerText || "")`), true)
+    assert.equal(await page.until(`(() => { const row = document.querySelector("[data-fallback-settings] [data-model='openai/gpt-5-codex']"); return Boolean(row) && /gpt-5-codex/.test(row.innerText || "") && /openai/.test(row.innerText || "") })()`), true)
     await page.read(`(() => {
       const card = document.querySelector("[data-fallback-settings]")
       const input = card.querySelector("input[name='add-model'], [data-fallback-add]")

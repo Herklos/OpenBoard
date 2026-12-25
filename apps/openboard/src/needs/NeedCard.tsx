@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { Platform, Pressable, Text, TextInput, View } from "react-native"
+import { Pressable, Text, TextInput, View } from "react-native"
 import type { InboxItem, NeedItem } from "@openboard/api"
 import { Button, Card, Pill } from "../components/ui"
 import { skipShellNeed } from "../components/shell/shell-meta"
@@ -35,6 +35,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
   const [confirmFor, setConfirmFor] = useState("")
   const [answer, setAnswer] = useState("")
   const [localError, setLocalError] = useState("")
+  const [menuOpen, setMenuOpen] = useState(false)
   const section = classifyNeedSection(item)
   const actions = resolveNeedActions(item)
   const canDecideAction = decideMode ?? writeMode
@@ -96,9 +97,6 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
       {options.length ? (
         <View style={stack}>{options.map((option) => <Text key={option.id} style={ink}>{option.recommended ? "Recommended · " : ""}{option.label}</Text>)}</View>
       ) : null}
-      {(item.commands ?? []).length ? (
-        <View testID="commands-block" style={{ ...stack, ...input, gap: 2, backgroundColor: c.surface2 }}>{item.commands?.map((command) => <Text key={command} style={{ ...muted, color: c.ink, fontFamily: theme.fonts.mono }}>{command}</Text>)}</View>
-      ) : null}
       {blockers.length ? (
         <View style={stack}>{blockers.map((row, index) => <Text key={`${row.kind ?? "blocker"}-${index}`} style={muted}>{row.kind ?? "blocker"} · {row.cause ?? ""}</Text>)}</View>
       ) : null}
@@ -123,7 +121,7 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
           {noteFor ? <TextInput value={note} onChangeText={setNote} placeholder="Note" accessibilityLabel={`Note for ${item.id}`} placeholderTextColor={c.ink3} style={input} /> : null}
           {grouped ? <Text style={{ color: c.warn }}>Applies to {groupSize} cards</Text> : null}
           {confirmFor ? <Text style={ink}>Confirm this choice applies to {groupSize} cards, then press the action again.</Text> : null}
-          <View style={wrap}>
+          <View style={{ ...wrap, alignItems: "center", width: "100%" }}>
             {writes.map((action) => {
               const option = options.find((row) => row.id === action.option)
               const key = needActionKey(action.verb, item.id, action.option)
@@ -144,11 +142,17 @@ export function NeedCard({ item, queued, writeMode, decideMode, readOnlyReason, 
                   if (ok && action.verb === "approve" && isActiveInstance) skipShellNeed(item.id)
                 })
               }
-              if (Platform.OS === "web") {
-                return <button key={key} type="button" disabled={busy} data-need-action={action.verb} onClick={run} className={accent ? "btn btn-accent" : "btn btn-secondary"}>{action.label}</button>
-              }
-              return <Button key={key} size="sm" variant={accent ? "accent" : "secondary"} disabled={busy} onPress={run}>{action.label}</Button>
+              return <button key={key} type="button" disabled={busy} data-need-action={action.verb} onClick={run} className={accent ? "btn btn-accent" : "btn btn-secondary"}>{action.label}</button>
             })}
+            <View style={{ marginLeft: "auto", position: "relative" }}>
+              <button type="button" className="btn btn-ghost btn-icon" aria-label="More actions" aria-expanded={menuOpen ? "true" : "false"} data-need-more="" onClick={() => setMenuOpen((v) => !v)}>⋯</button>
+              {menuOpen ? (
+                <div role="menu" className="menu need-more-menu">
+                  <button type="button" role="menuitem" className="btn btn-ghost" onClick={() => { void navigator.clipboard?.writeText((item.commands ?? [])[0] ?? `openboard show ${item.id}`); setMenuOpen(false) }}>Copy terminal command</button>
+                  {openable ? <button type="button" role="menuitem" className="btn btn-ghost" onClick={() => { setMenuOpen(false); onOpen(item.id) }}>Open the card</button> : null}
+                </div>
+              ) : null}
+            </View>
           </View>
         </View>
       ) : null}
