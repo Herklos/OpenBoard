@@ -1,5 +1,0 @@
-
-!function(){try{var e="undefined"!=typeof window?window:"undefined"!=typeof global?global:"undefined"!=typeof self?self:{},n=(new Error).stack;n&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[n]="eb983e82-006e-5759-b2aa-d4558fcfcb32")}catch(e){}}();
-import{a,b as o,c as i,d as n}from"/chunks/chunk-MAZEDR24.js";import{oa as e}from"/chunks/chunk-TLIJN6TD.js";var u={login:{canUpdateItems:!0,priority:0,setting:"autoSaveEnabled",templateUuid:a,triggers:[e.CurrentPassword,e.NewPassword],pendingTriggers:[e.Username]},creditCard:{canUpdateItems:!0,priority:1,setting:"autoSaveCreditCardsEnabled",templateUuid:o,triggers:[e.CcNumber]},identity:{canUpdateItems:!0,priority:2,setting:"autoSaveIdentitiesEnabled",templateUuid:i,triggers:[e.AddressLine1,e.StreetAddress]},shellPlugins:{canUpdateItems:!1,priority:3,setting:"autoSaveShellPluginsEnabled",templateUuid:n,triggers:[],featureFlag:"b5x-autosave-shell-plugins"}};function l(t){return`${t.itemUuid}|${t.vaultUuid}|${t.accountUuid}`}export{l as a};
-
-//# debugId=eb983e82-006e-5759-b2aa-d4558fcfcb32
