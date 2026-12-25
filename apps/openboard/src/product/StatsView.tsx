@@ -2,7 +2,9 @@ import { useEffect, useState } from "react"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { useRouteCard } from "../components/use-route-card"
-import { Card, ErrorState, Page, SegmentedControl, SkeletonCard } from "../components/ui"
+import { Card, EmptyState, ErrorState, Page, SegmentedControl, SkeletonCard } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
+import { useInstances } from "../instances/context"
 import { formatDuration, normalizeStatsSince, type StatsSince } from "./model"
 import { useStatsData } from "./use-product-data"
 
@@ -16,6 +18,8 @@ export function StatsView() {
   const [since, setSince] = useState<StatsSince>("7d")
   const { cardId, openCard } = useRouteCard("/stats", since === "7d" ? {} : { since })
   useEffect(() => { setSince(paramSince) }, [paramSince])
+  const { status } = useInstances()
+  const offline = isOfflineStatus(status)
   const data = useStatsData(since)
   const s = data.summary
   const peak = Math.max(1, s?.dayPeak ?? 1)
@@ -37,12 +41,14 @@ export function StatsView() {
     <div data-stats-page="">
       <Page title="Stats" width="wide" actions={<SegmentedControl accessibilityLabel="Stats range" value={since} onChange={changeSince} options={WINDOWS} />}>
         {!s && data.error ? (
-          <ErrorState message={data.error} onRetry={data.refresh} />
+          offline
+            ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false }))
+            : <ErrorState message={data.error} onRetry={data.refresh} />
         ) : !s && data.loading ? (
           <div data-stats=""><div className="stats-stack"><SkeletonCard lines={2} /><SkeletonCard lines={3} /><SkeletonCard lines={3} /></div></div>
         ) : (
           <div data-stats="">
-            {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
+            {data.error && !offline ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
             <div className="stats-tiles">
               {tiles.map(([label, value, note]) => (
                 <div key={label} className="stats-tile"><Card padding="compact">

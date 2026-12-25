@@ -271,6 +271,8 @@ mark.ob-mark { background: var(--warn-soft); color: var(--ink); border-radius: 3
 .ob-brand:hover{background:transparent;color:var(--accent)}
 .ob-brand-mark{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:6px;background:var(--accent);color:var(--accent-ink);font-size:14px;line-height:1}
 .ob-nav, .ob-tab:not([data-phone="true"]) { height: 36px; }
+.ob-nav.ask-bar{height:36px;margin:0;width:auto;border:0;background:transparent;justify-content:center}
+.ob-nav.ask-bar.ob-nav-icononly{width:36px;padding:0}
 .ob-nav-icon { font-size: 16px; line-height: 1; }
 .ob-nav-icononly { width: 36px; padding: 0; }
 .ob-tools { gap: 4px; }

@@ -1,6 +1,8 @@
 import { useState } from "react"
 import { Text, View } from "react-native"
 import { Button, Card, Dialog, EmptyState, ErrorState, Input, Page, SegmentedControl, SkeletonList } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
+import { useInstances } from "../instances/context"
 import { useTheme, useViewport } from "../theme"
 import { filterActiveFiles, filterArchivedFiles, formatBytes, type FilesTab } from "./model"
 import { useFilesData } from "./use-files-data"
@@ -10,6 +12,8 @@ type DeleteTarget = { kind: "active"; path: string } | { kind: "archived"; id: s
 export function FilesView() {
   const { theme } = useTheme()
   const { isPhone } = useViewport()
+  const { status } = useInstances()
+  const offline = isOfflineStatus(status)
   const { data, loading, error, busyKey, refresh, archive, restore, removeActive, removeArchived } = useFilesData()
   const [tab, setTab] = useState<FilesTab>("active")
   const [q, setQ] = useState("")
@@ -55,12 +59,14 @@ export function FilesView() {
           </View>
 
           {error && !data ? (
-            <ErrorState message={error} onRetry={refresh} />
+            offline
+              ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false }))
+              : <ErrorState message={error} onRetry={refresh} />
           ) : loading && !data ? (
             <SkeletonList rows={5} />
           ) : (
             <>
-              {error ? <ErrorState message={error} onRetry={refresh} /> : null}
+              {error && !offline ? <ErrorState message={error} onRetry={refresh} /> : null}
               {rows.length === 0 ? (
                 error ? null : (
                   <EmptyState

@@ -1,11 +1,15 @@
 import { useState } from "react"
 import { Button, Card, Dialog, EmptyState, ErrorState, Input, Page, SegmentedControl, SkeletonList } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
+import { useInstances } from "../instances/context"
 import { filterActiveFiles, filterArchivedFiles, formatBytes, splitFilePath, type FilesTab } from "./model"
 import { useFilesData } from "./use-files-data"
 
 type DeleteTarget = { kind: "active"; path: string } | { kind: "archived"; id: string; path: string }
 
 export function FilesView() {
+  const { status } = useInstances()
+  const offline = isOfflineStatus(status)
   const { data, loading, error, busyKey, refresh, archive, restore, removeActive, removeArchived } = useFilesData()
   const [tab, setTab] = useState<FilesTab>("active")
   const [q, setQ] = useState("")
@@ -49,12 +53,14 @@ export function FilesView() {
           </div>
 
           {error && !data ? (
-            <ErrorState message={error} onRetry={refresh} />
+            offline
+              ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false }))
+              : <ErrorState message={error} onRetry={refresh} />
           ) : loading && !data ? (
             <SkeletonList rows={5} />
           ) : (
             <>
-              {error ? <ErrorState message={error} onRetry={refresh} /> : null}
+              {error && !offline ? <ErrorState message={error} onRetry={refresh} /> : null}
               {rows.length === 0 ? (
                 error ? null : (
                   <EmptyState

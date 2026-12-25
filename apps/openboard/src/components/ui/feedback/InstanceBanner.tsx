@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react"
-import { Pressable, Text, View } from "react-native"
 import { useInstances } from "../../../instances/context"
 import { boardLabel, nextTryMs, statusBadge } from "../../../instances/store"
 import { isNative } from "../../../instances/kv-storage"
 import { offlinePageCopy } from "./offline"
-import { domClass, webAttrs } from "../../../web-attrs"
 
 const UPGRADE_CMD = "curl -fsSL https://raw.githubusercontent.com/Herklos/OpenBoard/main/install.sh | bash -s -- update"
 const HTTPS_HELP = "Use Tailscale Serve or an HTTPS reverse proxy, or set remote.allow_http_decisions: true in .board/config.yaml."
@@ -46,15 +44,15 @@ export function InstanceBanner() {
   const short = text.length > 120 ? `${text.slice(0, 110).trim()}…` : text
   const label = empty ? "Pair a board" : offline ? "Retry now" : status === "version_mismatch" ? (copied ? "Copied" : badge.action) : badge.action
   return (
-    <View testID="instance-banner" role="status" ref={domClass("ob-instance-banner stall")} {...webAttrs({ className: "ob-instance-banner stall" })}>
-      <View>
-        <View ref={domClass("stall-copy")}>
-          <View aria-hidden ref={domClass("stall-icon")}><Text>{badge.glyph}</Text></View>
-          <Text><span className="stall-long">{text}</span><span className="stall-short">{short}</span></Text>
-        </View>
-        {badge.action ? <Pressable role="button" onPress={onAction} ref={domClass("ob-btn")}><Text>{label}</Text></Pressable> : null}
-      </View>
-      {showHelp && help ? <Text selectable testID="instance-banner-help">{help}</Text> : null}
-    </View>
+    <div data-testid="instance-banner" role="status" className="ob-instance-banner stall">
+      <div>
+        <div className="stall-copy">
+          <span className="stall-icon" aria-hidden="true">{badge.glyph}</span>
+          <span><span className="stall-long">{text}</span><span className="stall-short">{short}</span></span>
+        </div>
+        {badge.action ? <button type="button" className="ob-btn" onClick={onAction}>{label}</button> : null}
+      </div>
+      {showHelp && help ? <div data-testid="instance-banner-help">{help}</div> : null}
+    </div>
   )
 }

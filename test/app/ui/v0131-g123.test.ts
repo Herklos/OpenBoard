@@ -44,6 +44,22 @@ test("Group 1: brand, board switcher, agents, New, and Search/Ask follow the top
   assert.match(switcher, /title:\s*switchLabel|title=\{switchLabel\}/)
 })
 
+test("Group 1: topbar Ask (.ob-nav.ask-bar) matches other ghost nav buttons; legacy .ask-bar stays", () => {
+  const css = read("src/web/app/foundation/shell.css")
+  const screens = read("src/web/app/styles/screens.css")
+  const shell = read("apps/openboard/src/components/shell/AppShell.tsx")
+  assert.match(shell, /className="ask-bar"/)
+  assert.match(css, /\.ob-nav\.ask-bar\{[^}]*height:\s*36px/)
+  assert.match(css, /\.ob-nav\.ask-bar\{[^}]*margin:\s*0(?:;|})/)
+  assert.match(css, /\.ob-nav\.ask-bar\{[^}]*width:\s*auto/)
+  assert.match(css, /\.ob-nav\.ask-bar\{[^}]*border:\s*0/)
+  assert.match(css, /\.ob-nav\.ask-bar\{[^}]*background:\s*transparent/)
+  assert.match(css, /\.ob-nav\.ask-bar\.ob-nav-icononly\{[^}]*width:\s*36px/)
+  assert.match(screens, /\.ask-bar \{[^}]*height: 48px/)
+  assert.match(screens, /\.ask-bar \{[^}]*width: 100%/)
+  assert.match(screens, /\.ask-bar \{[^}]*margin: 0 0 16px/)
+})
+
 test("Group 1: local board label is the host until a real name loads; never This board or Offline in the button", () => {
   const local = createLocalInstance("http://localhost:4317")
   assert.notEqual(local.name, "This board")
@@ -135,12 +151,28 @@ test("Group 3: offline pages use one banner and a quiet empty card", () => {
     "apps/openboard/src/product/ProductView.tsx",
     "apps/openboard/src/agents/AgentsView.tsx",
     "apps/openboard/src/activity/ActivityView.tsx",
+    "apps/openboard/src/files/FilesView.tsx",
+    "apps/openboard/src/files/FilesView.native.tsx",
+    "apps/openboard/src/product/StatsView.tsx",
+    "apps/openboard/src/product/StatsView.native.tsx",
   ]) {
     const src = read(file)
     assert.match(src, /offlinePageCopy/)
     assert.match(src, /isOfflineStatus/)
     assert.match(src, /offline \?[\s\S]*EmptyState|EmptyState[\s\S]*offlinePageCopy/)
   }
+})
+
+test("Group 3: InstanceBanner web uses semantic HTML so dark mode inherits --ink", () => {
+  const banner = read("apps/openboard/src/components/ui/feedback/InstanceBanner.tsx")
+  assert.match(banner, /data-testid="instance-banner"/)
+  assert.match(banner, /role="status"/)
+  assert.match(banner, /className="ob-instance-banner stall"/)
+  assert.match(banner, /className="stall-copy"/)
+  assert.match(banner, /className="stall-icon"/)
+  assert.match(banner, /<button\b[^>]*className="ob-btn"/)
+  assert.doesNotMatch(banner, /from ["']react-native["']/)
+  assert.doesNotMatch(banner, /<(?:View|Text|Pressable)\b/)
 })
 
 test("Group 3: decision chrome maps faults and keeps one footer state", () => {
