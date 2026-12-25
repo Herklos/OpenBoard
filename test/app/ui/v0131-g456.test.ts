@@ -92,9 +92,9 @@ test("Group 5: 390 Board uses scrolling column chips and a Filters sheet button"
   const css = read("apps/openboard/src/board/card/board.css")
   assert.match(board, /Filters/)
   assert.match(board, /filterSheet|filtersOpen|Filters ·/)
-  assert.match(css, /@media \(max-width: 599px\)[\s\S]*flex-wrap:\s*nowrap|nowrap/)
+  assert.match(css, /@media \(max-width: 479px\)[\s\S]*flex-wrap:\s*nowrap|nowrap/)
   assert.match(css, /height:\s*36px|min-height:\s*36px/)
-  assert.doesNotMatch(css.slice(css.indexOf("@media (max-width: 599px)")), /\[data-col-switch\][^\{]*\{[^}]*flex-wrap:\s*wrap/)
+  assert.doesNotMatch(css.slice(css.indexOf("@media (max-width: 479px)")), /\[data-col-switch\][^\{]*\{[^}]*flex-wrap:\s*wrap/)
 })
 
 test("Group 5: 390 Agents models wrap and use a 44px row menu", () => {

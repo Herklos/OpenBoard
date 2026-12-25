@@ -29,6 +29,7 @@ export type DecisionView = {
   mark: (action: DecisionAction) => void
   fail: (input: { status?: number; code?: string; outcome?: string; message?: string; sentence?: string }) => void
   clearFault: () => void
+  undo: () => void
 }
 
 type Stamp = { requestId: string; age: number; at: number }
@@ -167,7 +168,7 @@ export function useDecision(id: string, badge: string): DecisionView {
   const pill = faultNow
     ? { text: faultNow.code === "already_queued" ? "Rejected" : badge || "Needs me", tone: faultNow.tone === "warn" ? "warn" as const : faultNow.tone === "danger" ? "danger" as const : "neutral" as const }
     : kind === "queued" || kind === "slow"
-      ? { text: ok(action) ? "Approving\u2026" : "Rejecting\u2026", tone: "accent" as const }
+      ? { text: "Needs me", tone: "warn" as const }
       : kind === "offline"
         ? { text: `${done(action)} · waiting`, tone: "warn" as const }
         : showApplied && appliedNow
@@ -188,6 +189,20 @@ export function useDecision(id: string, badge: string): DecisionView {
           : showApplied && appliedNow
             ? call("ok", false, `${done(appliedNow.action)} by you`, moved(appliedNow.action, appliedNow.badge))
             : null
+  const undo = () => {
+    const row = items.find((item) => item.state === "queued" && item.targetId === id && isAct(item.action))
+    const requestId = row ? String(row.requestId) : stamp.current?.requestId
+    if (requestId) {
+      void client.cancelQueued(requestId).then(() => {
+        setItems((cur) => cur.filter((item) => String(item.requestId) !== requestId))
+        setLive("Decision undone.")
+      }, () => { setLive("Could not undo.") })
+    }
+    pending.current = null
+    stamp.current = null
+    setSent(null)
+    setFault(null)
+  }
   return {
     live: liveNow,
     pill,
@@ -198,5 +213,6 @@ export function useDecision(id: string, badge: string): DecisionView {
     mark: (next) => { setFault(null); setSent({ action: next, at: Date.now() }) },
     fail: (input) => { setSent(null); pending.current = null; setFault(mapDecisionFault(input)) },
     clearFault: () => setFault(null),
+    undo,
   }
 }

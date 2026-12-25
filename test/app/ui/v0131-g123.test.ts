@@ -6,6 +6,7 @@ import { boardLabel, createLocalInstance } from "../../../apps/openboard/src/ins
 import { offlinePageCopy } from "../../../apps/openboard/src/components/ui/feedback/offline.ts"
 import { pageMetrics } from "../../../apps/openboard/src/components/ui/layout/page-style.ts"
 import { getTheme } from "../../../apps/openboard/src/theme/tokens.ts"
+import { BREAKPOINTS, classifyViewport } from "../../../apps/openboard/src/theme/viewport.ts"
 
 const root = join(import.meta.dirname, "..", "..", "..")
 const read = (rel: string) => readFileSync(join(root, rel), "utf8")
@@ -129,6 +130,17 @@ test("Group 3: offline pages use one banner and a quiet empty card", () => {
   assert.match(banner, /Retry now/)
   assert.match(banner, /Retrying in|countdown|nextTry/)
   assert.doesNotMatch(banner, /Failed to fetch/)
+  for (const file of [
+    "apps/openboard/src/board/BoardView.tsx",
+    "apps/openboard/src/product/ProductView.tsx",
+    "apps/openboard/src/agents/AgentsView.tsx",
+    "apps/openboard/src/activity/ActivityView.tsx",
+  ]) {
+    const src = read(file)
+    assert.match(src, /offlinePageCopy/)
+    assert.match(src, /isOfflineStatus/)
+    assert.match(src, /offline \?[\s\S]*EmptyState|EmptyState[\s\S]*offlinePageCopy/)
+  }
 })
 
 test("Group 3: decision chrome maps faults and keeps one footer state", () => {
@@ -140,6 +152,12 @@ test("Group 3: decision chrome maps faults and keeps one footer state", () => {
   assert.match(chrome, /Reject\\u2026|Reject…/)
   assert.match(sheet, /fault|Show the current card/)
   assert.match(sheet, /gate\.fault|decision\.fault|fault \?/)
+  assert.match(use, /kind === "queued" \|\| kind === "slow"[\s\S]*?text: "Needs me"/)
+  assert.doesNotMatch(use, /text: ok\(action\) \? "Approving/)
+  assert.match(chrome, /Approving\\u2026|Approving…/)
+  assert.match(use, /cancelQueued/)
+  assert.match(use, /undo:/)
+  assert.match(sheet, /gate\.undo\(/)
   const cardModel = read("apps/openboard/src/board/card-model.ts")
   assert.match(cardModel, /label: "Reject…"/)
   assert.match(cardModel, /tone: "secondary"/)
@@ -149,4 +167,52 @@ test("Group 3: decision chrome maps faults and keeps one footer state", () => {
   const stall = read("apps/openboard/src/fallback/model.ts")
   assert.match(stall, /id: "resume_runner", label: "Resume"/)
   assert.doesNotMatch(stall, /id: "resume_runner", label: "Resume runner"/)
+})
+
+test("Group 1: phoneMax is 479 so 480–599 keeps top-bar Ask", () => {
+  const viewport = read("apps/openboard/src/theme/viewport.ts")
+  assert.match(viewport, /phoneMax:\s*479/)
+  assert.match(viewport, /tabletMin:\s*480/)
+  assert.equal(BREAKPOINTS.phoneMax, 479)
+  assert.equal(classifyViewport(479).navMode, "tabs")
+  assert.equal(classifyViewport(480).navMode, "topbar")
+  assert.equal(classifyViewport(599).navMode, "topbar")
+  assert.equal(classifyViewport(599).isPhone, false)
+  const boardCss = read("apps/openboard/src/board/card/board.css")
+  assert.match(boardCss, /@media \(max-width:479px\)/)
+  assert.doesNotMatch(boardCss, /@media \(max-width:599px\)/)
+})
+
+test("Group 1–2 native shell: brand mark, New accent, Settings last, dividers", () => {
+  const native = read("apps/openboard/src/components/shell/AppShell.native.tsx")
+  assert.match(native, /fontWeight: "600"/)
+  assert.doesNotMatch(native, /fontWeight: "700" \}>\s*OpenBoard/)
+  assert.match(native, /backgroundColor: colors\.accent/)
+  assert.match(native, /testID="new"/)
+  assert.match(native, /function Divider/)
+  const bar = native.slice(native.indexOf("<View style={barStyle}>"))
+  assert.match(bar, /\{brand\}[\s\S]*\{tools\}/)
+  assert.match(bar, /\{tools\}[\s\S]*label="Settings"/)
+  assert.doesNotMatch(native.slice(0, native.indexOf("const brand")), /<AgentsToggle/)
+})
+
+test("legacy Preact screens keep a right edge via screen max-width caps", () => {
+  const base = read("src/web/app/styles/base.css")
+  assert.match(base, /\.screen \{[^}]*max-width: 1120px/)
+  assert.match(base, /\.screen:has\(\[data-board\]\)\{max-width:none\}/)
+  assert.doesNotMatch(base, /margin-inline:\s*auto/)
+})
+
+test("native CardDetailSheet/BoardView/TimelineList avoid unguarded HTML tags", () => {
+  const sheet = read("apps/openboard/src/board/CardDetailSheet.tsx")
+  const board = read("apps/openboard/src/board/BoardView.tsx")
+  const timeline = read("apps/openboard/src/board/card/TimelineList.tsx")
+  const orch = read("apps/openboard/src/components/shell/Orchestrator.tsx")
+  assert.match(sheet, /Platform\.OS === "web"|const web = Platform\.OS === "web"/)
+  assert.match(sheet, /maxHeight: detailMode === "sheet" \? 520 : 640/)
+  assert.match(board, /Platform\.OS === "web" \? <div className="board-fade"/)
+  assert.match(timeline, /from "react-native"/)
+  assert.match(timeline, /<View|<Text|<Pressable/)
+  assert.doesNotMatch(timeline, /return null/)
+  assert.match(orch, /Platform\.OS !== "web"\) return null/)
 })

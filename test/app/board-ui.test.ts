@@ -89,7 +89,7 @@ test("CardDetailSheet deduplicates title, renders markdown, moves attachments be
   assert.match(src, /<ErrorState\b/)
   assert.match(src, /<MarkdownBody\b/)
   assert.match(src, /className="drawer-title"[^>]*>\{title\}</)
-  assert.doesNotMatch(src, /<Text[^>]*>\{title\}<\/Text>/)
+  assert.match(src, /!web \? <Text[\s\S]*?>\{title\}<\/Text>/)
   const summaryIdx = src.indexOf("<MarkdownBody")
   const attachIdx = src.indexOf("<AttachmentList")
   assert.ok(summaryIdx > 0 && attachIdx > summaryIdx, "AttachmentList must render below MarkdownBody")
@@ -116,22 +116,23 @@ test("board padding follows the shared --page-pad-x and phone chips scroll in on
   assert.match(css, /\.board-pad,\s*\[data-board-cols\]\s*>\s*div\s*\{\s*padding-inline:\s*0/)
   assert.match(css, /\.surface\s*>\s*\.page-head\s*\{[^}]*padding-inline:\s*0/)
   assert.doesNotMatch(css, /padding-inline:\s*(28|16)px/)
-  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
-  assert.match(phone, /flex-wrap:\s*nowrap|overflow-x:\s*auto/)
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*479px\)/))
+  assert.match(phone, /\[data-filter-sheet\][^@]*overflow-x:\s*auto/)
+  assert.match(phone, /\[data-filter-sheet\]\s*>\s*div[^@]*flex-wrap:\s*nowrap/)
 })
 
 test("phone column tabs scroll as one chip row instead of wrapping", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
-  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
-  assert.match(phone, /\[data-col-switch\]/)
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*479px\)/))
+  assert.match(phone, /\[data-col-switch\]\s*\[role="tablist"\]\s*\{[^}]*flex-wrap:\s*nowrap/)
   assert.doesNotMatch(phone, /\[data-col-switch\]\s*\[role="tablist"\]\s*\{\s*flex-wrap:\s*wrap/)
-  assert.match(phone, /overflow-x:\s*auto|flex-wrap:\s*nowrap/)
+  assert.match(phone, /\[data-col-switch\]\{[^}]*overflow-x:\s*auto/)
 })
 
 test("phone board keeps the shared top page padding and tightens setup spacing so both column tab rows sit above the bottom bar", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
   const shell = read("../../src/web/app/foundation/shell.css")
-  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*479px\)/))
   assert.doesNotMatch(css, /padding-top:\s*0/)
   assert.match(shell, /\.screen \{[^}]*padding: var\(--page-pad-y\) var\(--page-pad-x\)/)
   assert.match(css, /\.ob-page-body\s*\{\s*padding-block:\s*0/)
@@ -188,7 +189,7 @@ test("native row styles are not shadowed by map callback parameters", () => {
 
 test("phone column tab list scrolls as chips with a bounded min-width", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
-  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*479px\)/))
   assert.match(phone, /\[data-col-switch\]\s*\[role="tablist"\]\s*\{[^}]*flex-wrap:\s*nowrap[^}]*min-width:\s*0/)
 })
 
@@ -230,6 +231,6 @@ test("native Linked separator uses the theme border color", () => {
 
 test("phone active board column fills the padded width instead of staying 300px", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
-  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*479px\)/))
   assert.match(phone, /\[data-board\]\s*\.bcol\[data-stage\]\s*\{[^}]*width:\s*100%[^}]*flex:\s*1 1 auto/)
 })

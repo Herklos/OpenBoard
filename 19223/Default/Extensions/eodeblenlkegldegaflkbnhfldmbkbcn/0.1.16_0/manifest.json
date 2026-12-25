@@ -1,0 +1,11 @@
+{
+   "background": {
+      "service_worker": "background.js"
+   },
+   "description": "Runs the box browser's security-key ceremonies on the machine the key is plugged into.",
+   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAnftoMK1DWSWDZcQDe69aJg9Zgsvqlt+VUO985TyiJTN5ApjPFaefZYv2ICyyhi3UzZ4pK716sWrknUSPmhR1ykAGg/eMOoJe383+qu9NE9hyxy4ximqsPoj3qd3hnlsL20gMmoiqsgvRjrlbkdcDcwXH+yX0pCcfCcymDKhAsy9pAI3RfxIDQQqrD0iGbA069gc/3aFAIfbQRylTh4IWvD/kOZmWg00rDx0aKCj9tcruRNum3NfUduBRb58pEEMZFzgutObJt+Qrd3oFzmrlYc4jRC9+4fuoS0jSU6UW9iIuYJ6brX8CG/IDNB4vWB3IzTw/4fXS2QnfrHGtpcLlzQIDAQAB",
+   "manifest_version": 3,
+   "name": "Grok Bot WebAuthn proxy",
+   "permissions": [ "webAuthenticationProxy", "nativeMessaging", "tabs", "idle" ],
+   "version": "0.1.16"
+}

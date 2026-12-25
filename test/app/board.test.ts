@@ -334,7 +334,7 @@ test("card detail clears the note after success and keeps the ready error banner
   assert.doesNotMatch(hook, /if \(initial\) setStatus\(\(prev\) => \(prev === "ready" \? prev : "error"\)\)/)
   assert.match(sheet, /const showing = Boolean\(cardId && record && record\.id === cardId && detail\.status === "ready"\)/)
   assert.match(sheet, /asSheet=\{detailMode === "sheet"\}/)
-  assert.match(sheet, /drawer-body/)
+  assert.match(sheet, /maxHeight: detailMode === "sheet" \? 520 : 640/)
   assert.match(roadmap, /No stage counts/)
   assert.doesNotMatch(roadmap, /stageLabel\("done"\)/)
 })

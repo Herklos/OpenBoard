@@ -7,6 +7,7 @@ import { CardDetailSheet } from "../board/CardDetailSheet"
 import { SessionLogSheet } from "../activity/SessionLogSheet"
 import { useRouteCard } from "../components/use-route-card"
 import { Button, Card, EmptyState, ErrorState, Page, Pill, SkeletonCard, SkeletonList } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
 import { useTheme } from "../theme"
 import { agentStateLabel, formatAgentElapsed, formatFallbackLink, formatLeaseView, isWaiting, partitionAgents, resolveOverrideUntil, untilClock } from "./model"
 import { useInstances } from "../instances/context"
@@ -29,7 +30,8 @@ export function AgentsView() {
   const { theme } = useTheme()
   const router = useRouter()
   const params = useLocalSearchParams()
-  const { generation } = useInstances()
+  const { generation, status: instanceStatus } = useInstances()
+  const offline = isOfflineStatus(instanceStatus)
   const data = useAgentsData()
   const [now, setNow] = useState(Date.now())
   const paramSession = param(params.session)
@@ -73,7 +75,11 @@ export function AgentsView() {
         actions={focusAgent ? <Button size="sm" variant="ghost" onPress={() => router.setParams({ agent: "" })}>Show all</Button> : null}
       >
         <View style={{ gap: theme.space[3] }}>
-          {state === "error" ? <ErrorState title="Agents unavailable" message={data.error ?? ""} onRetry={data.refresh} testID="agents-error" /> : null}
+          {state === "error" ? (
+            offline
+              ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false }))
+              : <ErrorState title="Agents unavailable" message={data.error ?? ""} onRetry={data.refresh} testID="agents-error" />
+          ) : null}
           {state === "loading" ? (
             <View style={{ gap: theme.space[3] }} {...{ dataSet: { agentsLoading: "1" } }}>
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
@@ -84,7 +90,7 @@ export function AgentsView() {
           ) : null}
           {state === "ready" ? (
             <>
-              {data.error ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
+              {data.error && !offline ? <Text accessibilityRole="alert" style={{ color: theme.colors.danger }}>{data.error}</Text> : null}
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: theme.space[2] }}>
                 {metrics.map(([label, value, note]) => (
                   <Card key={label} padding="compact" style={{ flex: 1, minWidth: 140 }}>

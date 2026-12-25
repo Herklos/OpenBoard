@@ -101,14 +101,15 @@ test("getTheme mirrors tokens.css for dark and light", () => {
   }
 })
 
-test("classifyViewport switches at 600, 820, and 1280", () => {
+test("classifyViewport switches at 480, 820, and 1280", () => {
   const phone = { kind: "phone", isPhone: true, isTablet: false, isDesktop: false, isWide: false, navMode: "tabs", detailMode: "sheet" }
   const tablet = { kind: "tablet", isPhone: false, isTablet: true, isDesktop: false, isWide: false, navMode: "topbar", detailMode: "sheet" }
   const desktop = { kind: "desktop", isPhone: false, isTablet: false, isDesktop: true, isWide: false, navMode: "topbar", detailMode: "drawer" }
   const wide = { ...desktop, isWide: true }
   assert.deepEqual(classifyViewport(390), phone)
-  assert.deepEqual(classifyViewport(599), phone)
-  assert.deepEqual(classifyViewport(600), tablet)
+  assert.deepEqual(classifyViewport(479), phone)
+  assert.deepEqual(classifyViewport(480), tablet)
+  assert.deepEqual(classifyViewport(599), tablet)
   assert.deepEqual(classifyViewport(819), tablet)
   assert.deepEqual(classifyViewport(820), desktop)
   assert.deepEqual(classifyViewport(1279), desktop)

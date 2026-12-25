@@ -7,6 +7,7 @@ import { CardDetailSheet } from "../board/CardDetailSheet"
 import { SessionLogSheet } from "../activity/SessionLogSheet"
 import { useRouteCard } from "../components/use-route-card"
 import { Button, Card, EmptyState, ErrorState, Page, Pill, SkeletonCard, SkeletonList } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
 import { agentStateLabel, formatAgentElapsed, formatFallbackLink, formatLeaseView, isWaiting, partitionAgents, resolveOverrideUntil, untilClock } from "./model"
 import { useInstances } from "../instances/context"
 import { useAgentsData } from "./use-agents-data"
@@ -24,8 +25,9 @@ function FallbackLink(props: { role: string; count: number; onNative: () => void
 export function AgentsView() {
   const router = useRouter()
   const params = useLocalSearchParams()
-  const { generation } = useInstances()
+  const { generation, status: instanceStatus } = useInstances()
   const data = useAgentsData()
+  const offline = isOfflineStatus(instanceStatus)
   const [now, setNow] = useState(Date.now())
   const paramSession = param(params.session)
   const focusAgent = param(params.agent)
@@ -65,7 +67,11 @@ export function AgentsView() {
         actions={focusAgent ? <Button size="sm" variant="ghost" onPress={() => router.setParams({ agent: "" })}>Show all</Button> : null}
       >
         <div className="ag-stack">
-          {state === "error" ? <ErrorState title="Agents unavailable" message={data.error ?? ""} onRetry={data.refresh} testID="agents-error" /> : null}
+          {state === "error" ? (
+            offline
+              ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false }))
+              : <ErrorState title="Agents unavailable" message={data.error ?? ""} onRetry={data.refresh} testID="agents-error" />
+          ) : null}
           {state === "loading" ? (
             <div className="ag-stack" {...{ dataSet: { agentsLoading: "1" } }}>
               <div className="ag-metrics">{[0, 1, 2, 3].map((i) => <div key={i} className="ag-metric"><SkeletonCard lines={1} /></div>)}</div>
@@ -74,7 +80,7 @@ export function AgentsView() {
           ) : null}
           {state === "ready" ? (
             <>
-              {data.error ? <p className="ag-danger" role="alert">{data.error}</p> : null}
+              {data.error && !offline ? <p className="ag-danger" role="alert">{data.error}</p> : null}
               <div className="ag-metrics">
                 {metrics.map(([label, value, note, tone]) => (
                   <div key={label} className="ag-metric"><Card padding="compact">

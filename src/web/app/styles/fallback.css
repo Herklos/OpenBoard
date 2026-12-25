@@ -226,7 +226,7 @@
 @media (max-width: 479px) {
   .stall-acts .btn, .stall-acts .sw-anchor { flex: 1 1 auto; }
   .stall-acts .sw-anchor .btn { width: 100%; min-height: 44px; }
-  .sw-back { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0 / 45%); }
+  .sw-back { display: block; position: fixed; inset: 0; z-index: 40; background: rgb(0 0 0/45%); }
   .sw-pop {
     position: fixed;
     z-index: 41;

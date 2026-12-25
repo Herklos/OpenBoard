@@ -4,6 +4,7 @@ import { domClass } from "../web-attrs"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, EmptyState, ErrorState, Input, Page, Pill, SegmentedControl, SkeletonList } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
 import { useTheme, useViewport } from "../theme"
 import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityHourBars, formatActivitySentence, formatCostUsd, formatDayHeading, DEFAULT_ACTIVITY_ROUTE, groupActivityByDay, nextActivitySyncAction, readActivityRoute, serializeActivityParams, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
@@ -23,7 +24,8 @@ export function ActivityView() {
   const [text, setText] = useState("")
   const [cardId, setCardId] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
-  const { generation } = useInstances()
+  const { generation, status: instanceStatus } = useInstances()
+  const offline = isOfflineStatus(instanceStatus)
   const data = useActivityData(query)
   const c = theme.colors, g2 = theme.space[2], g3 = theme.space[3]
   const ink = { color: c.ink }
@@ -179,12 +181,14 @@ export function ActivityView() {
           </View>
 
           {data.error && !data.rows.length ? (
-            <ErrorState message={data.error} onRetry={data.refresh} />
+            offline
+              ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false }))
+              : <ErrorState message={data.error} onRetry={data.refresh} />
           ) : data.loading && !data.rows.length ? (
             <SkeletonList rows={5} />
           ) : (
             <>
-              {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
+              {data.error && !offline ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
               <View {...{ dataSet: { activityChart: "1" } }} style={{ flexDirection: "row", height: 48, alignItems: "flex-end", gap: 2 }}>
                 {activityHourBars(summary).map((bar, hour) => (
                   <View key={hour} {...{ dataSet: { hour: String(hour), stub: bar.stub ? "1" : undefined, minutes: String(bar.minutes) } }} style={{ flex: 1, height: bar.stub ? 2 : Math.max(4, Math.round(bar.height * 0.44)), borderRadius: 2, backgroundColor: bar.stub ? c.surface3 : c.accent }} />
