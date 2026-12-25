@@ -4,6 +4,7 @@ import { domClass } from "../web-attrs"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { Button, Card, EmptyState, ErrorState, Input, Page, Pill, SegmentedControl, SkeletonList } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
 import { ACTIVITY_FILTERS, ACTIVITY_RANGES, activityHourBars, formatActivitySentence, formatCostUsd, formatDayHeading, DEFAULT_ACTIVITY_ROUTE, groupActivityByDay, nextActivitySyncAction, readActivityRoute, serializeActivityParams, type ActivityQueryState } from "./model"
 import { SessionLogSheet } from "./SessionLogSheet"
 import { useInstances } from "../instances/context"
@@ -19,8 +20,9 @@ export function ActivityView() {
   const [text, setText] = useState("")
   const [cardId, setCardId] = useState<string | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
-  const { generation } = useInstances()
+  const { generation, status: instanceStatus } = useInstances()
   const data = useActivityData(query)
+  const offline = isOfflineStatus(instanceStatus)
   const summary = data.page?.summary
   const groups = groupActivityByDay(data.rows, data.page?.days ?? [])
   const tokens = query.q.split(/\s+/).filter(Boolean)
@@ -166,12 +168,14 @@ export function ActivityView() {
           </div>
 
           {data.error && !data.rows.length ? (
-            <ErrorState message={data.error} onRetry={data.refresh} />
+            offline
+              ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false }))
+              : <ErrorState message={data.error} onRetry={data.refresh} />
           ) : data.loading && !data.rows.length ? (
             <SkeletonList rows={5} />
           ) : (
             <>
-              {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
+              {data.error && !offline ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
               <div className="act-chart" data-activity-chart="1">
                 {activityHourBars(summary).map((bar, hour) => (
                   <span

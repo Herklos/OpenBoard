@@ -176,7 +176,7 @@ export function Dialog({ open, onClose, title, testID, asSheet, placement = "cen
         {isDrawer ? null : (
           <div className="dialog-head">
             {title ? <h2>{title}</h2> : <span />}
-            <button type="button" aria-label="Close" onClick={onClose} className="ob-btn ob-close">Close</button>
+            <button type="button" aria-label="Close" onClick={onClose} className="ob-btn ob-close">×</button>
           </div>
         )}
         {children}

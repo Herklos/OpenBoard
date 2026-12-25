@@ -93,7 +93,7 @@ function buttons(blocker: StallBlocker, now: Date): { primary?: StripButton; sec
   if (blocker.reason === "daily_limit") {
     return { primary: { id: "raise_limit", label: "Raise limit", aria: "Raise limit in Settings" }, secondary: inspect }
   }
-  if (blocker.reason === "paused") return { primary: { id: "resume_runner", label: "Resume runner" } }
+  if (blocker.reason === "paused") return { primary: { id: "resume_runner", label: "Resume" } }
   if (blocker.reason === "usage_stopped") {
     return {
       primary: { id: "resume_usage", label: `Resume until ${formatReset(blocker.resetsAt, now)}` },

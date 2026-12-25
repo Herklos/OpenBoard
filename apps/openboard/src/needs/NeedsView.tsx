@@ -5,6 +5,7 @@ import { CardDetailSheet } from "../board/CardDetailSheet"
 import { takePendingForActive, type PendingInstanceIntent } from "../components/route-card-query"
 import { useRouteCard } from "../components/use-route-card"
 import { Button, Card, EmptyState, ErrorState, Page, Pill, SkeletonList } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
 import { useInstances } from "../instances/context"
 import { showsData } from "../instances/store"
 import { useTheme } from "../theme"
@@ -32,7 +33,7 @@ export function NeedsView() {
   const { theme } = useTheme()
   const router = useRouter()
   const data = useNeedsData()
-  const { instances, active: activeInstance, generation, switchInstance, setAddOpen } = useInstances()
+  const { instances, active: activeInstance, generation, switchInstance, setAddOpen, status: instanceStatus } = useInstances()
   const [instanceFilter, setInstanceFilter] = useState("all")
   const [filter, setFilter] = useState("all")
   const boardEpochRef = useRef(0)
@@ -143,7 +144,11 @@ export function NeedsView() {
           <Text key={index} accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: theme.colors.danger }}>{message}</Text>
         ))}
         {viewState === "loading" ? <SkeletonList rows={4} /> : null}
-        {viewState === "error" ? <ErrorState title="Couldn't load needs" message={fetchError!} onRetry={data.refresh} /> : null}
+        {viewState === "error" ? (
+          isOfflineStatus(instanceStatus)
+            ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false }))
+            : <ErrorState title="Couldn't load needs" message={fetchError!} onRetry={data.refresh} />
+        ) : null}
         <InstanceNeedsBar
           chips={chips}
           selectedId={activeInstFilter}

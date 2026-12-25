@@ -139,8 +139,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   const suggestions = chat.suggestions ?? []
   const canWrite = chat.write !== false && write
   const limited = limitNotice(turnPending(messages, proposals).length)
-  const mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform)
-  const composer = composerState({ draft, turn, health: "ready", canWrite, mac, showKeys: true })
+  const composer = composerState({ draft, turn, health: "ready", canWrite, showKeys: true })
   const healthState = turn.is === "sending" || turn.is === "waiting" || turn.is === "cancelling" ? "busy" : turn.is === "slow" ? "slow" : turn.is === "failed" || turn.is === "not_sent" ? "failed" : "ready"
   const lastUserText = notSentText || serverTurn.lastUserText || ""
 
@@ -224,25 +223,50 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
   }
 
   const healthColor = healthState === "busy" ? "var(--accent)" : healthState === "slow" ? "var(--warn)" : healthState === "failed" ? "var(--danger)" : "var(--ok)"
+  const empty = showSuggestions(messages)
+  const composerBox = (
+    <div className="drawer-foot orch-foot">
+      <span className="vh" role="status" aria-live="polite">{sent}</span>
+      {error && turn.is !== "not_sent" ? <p role="alert" className="hot">{error}</p> : null}
+      <div className="orch-field" data-locked={composer.locked ? "true" : undefined}>
+        <textarea
+          rows={1}
+          aria-label="Message"
+          placeholder="Ask about the board…"
+          maxLength={2000}
+          disabled={composer.locked}
+          value={draft}
+          onChange={(e) => { setDraft(e.target.value); setSent(""); setError("") }}
+          onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send() } }}
+        />
+        <button type="button" className="btn btn-accent ob-btn-accent orch-send" disabled={!composer.canSend} title="⌘↵ to send" onClick={send}>Send</button>
+      </div>
+      <div className="meta orch-meta-row" style={{ width: "100%" }}>
+        <p className="orch-hint">{composer.hint || "⌘↵ to send"}</p>
+        {composer.counter ? <span className="orch-counter" style={{ marginLeft: "auto" }}>{composer.counter}</span> : null}
+      </div>
+    </div>
+  )
   return (
-    <Dialog open={open} onClose={onClose} title="Orchestrator" className="drawer" testID="orchestrator" focusSelector="textarea">
-      <div data-orchestrator className="orch" style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%" }}>
+    <Dialog open={open} onClose={onClose} title="Ask" className="drawer" testID="orchestrator" focusSelector="textarea">
+      <div data-orchestrator className="orch" data-empty={empty ? "true" : undefined} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, height: "100%" }}>
         <div className="drawer-head" data-orchestrator>
           <div className="drawer-idrow">
             <div className="drawer-idrow orch-title-row">
               <span className="orch-health-dot" data-state={healthState} aria-hidden="true" style={{ background: healthColor }} />
-              <h2 className="drawer-title">Orchestrator</h2>
+              <h2 className="drawer-title">Ask</h2>
             </div>
-            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>Close</button>
+            <button type="button" className="btn btn-ghost btn-icon" aria-label="Close" onClick={onClose}>×</button>
           </div>
-          <p className="meta">Proposes changes. Nothing changes until you confirm.</p>
+          <p className="meta">Proposes changes. Confirm before anything is written.</p>
         </div>
+        {empty ? composerBox : null}
         <div ref={logRef} className="drawer-body" role="log" aria-live="polite" tabIndex={0} aria-label="Conversation">
-          {showSuggestions(messages) ? (
+          {empty ? (
             <div className="orch-empty">
-              <h3>Ask about the board or ask for a change</h3>
-              <p>It reads every domain and proposes changes. Nothing is written until you confirm a card. At most 6 proposals per message, and each one expires after 24 hours.</p>
-              {suggestions.length ? <p className="meta">Suggested</p> : <p>No suggestions right now. Type a question below.</p>}
+              <h3>Ask about the board</h3>
+              <p>Reads the board and proposes changes. Confirm each card. Max 6 per message; expire in 24 h.</p>
+              {suggestions.length ? <p className="meta">Try</p> : <p>No suggestions right now. Type a question below.</p>}
               {suggestions.map((item) => (
                 <button type="button" className="suggest" key={item.title} onClick={() => ask(item.title)}>
                   <b>{item.title}</b><span>{item.action}</span>
@@ -332,27 +356,7 @@ export function Orchestrator({ open, onClose }: { open: boolean; onClose: () => 
             )
           })}
         </div>
-        <div className="drawer-foot orch-foot">
-          <span className="vh" role="status" aria-live="polite">{sent}</span>
-          {error && turn.is !== "not_sent" ? <p role="alert" className="hot">{error}</p> : null}
-          <div className="orch-field" data-locked={composer.locked ? "true" : undefined}>
-            <textarea
-              rows={1}
-              aria-label="Message"
-              placeholder="Ask about the board or request a change…"
-              maxLength={2000}
-              disabled={composer.locked}
-              value={draft}
-              onChange={(e) => { setDraft(e.target.value); setSent(""); setError("") }}
-              onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); send() } }}
-            />
-            <button type="button" className="btn btn-accent btn-sm orch-send" disabled={!composer.canSend} onClick={send}>Send</button>
-          </div>
-          <div className="meta orch-meta-row" style={{ width: "100%" }}>
-            <p className="orch-hint">{composer.hint}</p>
-            {composer.counter ? <span className="orch-counter" style={{ marginLeft: "auto" }}>{composer.counter}</span> : null}
-          </div>
-        </div>
+        {empty ? null : composerBox}
       </div>
     </Dialog>
   )

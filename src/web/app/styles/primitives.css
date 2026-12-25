@@ -15,7 +15,7 @@
 .btn-ghost { background: transparent; color: var(--ink); }
 .btn-secondary { background: var(--surface-2); color: var(--ink); border-color: var(--border); }
 .btn-secondary:not(:disabled):not([aria-busy="true"]):hover { background: var(--surface-3); }
-.btn-sm { height: 32px; padding: 0 10px; gap: 6px; font: 500 13px / 20px var(--font-sans); }
+.btn-sm { height: 32px; padding: 0 10px; gap: 6px; font: 500 13px/20px var(--font-sans); }
 .btn-sm svg { width: 16px; height: 16px; }
 .btn:disabled { cursor: default; }
 .btn-secondary:disabled, .btn-ghost:disabled { color: var(--ink-3); }
@@ -71,7 +71,7 @@
 .dialog-back, .drawer-back {
   position: fixed;
   inset: 0;
-  background: rgb(0 0 0 / 45%);
+  background: rgb(0 0 0/45%);
   z-index: 40;
 }
 .dialog {
@@ -133,8 +133,8 @@ kbd {
   .shortcuts section:last-child { grid-column: auto; }
   .list-hint { bottom: 76px; }
 }
-.drawer-back { background: rgb(0 0 0 / 45%); }
-:root[data-theme="light"] .drawer-back { background: rgb(16 24 40 / 32%); }
+.drawer-back { background: rgb(0 0 0/45%); }
+:root[data-theme="light"] .drawer-back { background: rgb(16 24 40/32%); }
 .drawer {
   position: fixed;
   z-index: 41;

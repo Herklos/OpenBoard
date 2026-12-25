@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { Platform } from "react-native"
 import { useInstances } from "../instances/context"
-import { MAX_FILE_BYTES, MAX_FILES, attachmentBytesOk, attachmentCountOk, attachmentHint, finishPendingUpload, nextPendingId, rejectComposerFile, type PendingFile } from "./attach-limits"
+import { MAX_FILE_BYTES, MAX_FILES, attachmentBytesOk, attachmentCountOk, attachmentHint, finishPendingUpload, nextPendingId, rejectComposerFile, type PendingFile } from "./attach/limits"
 import { putFile } from "./attach/upload"
 import { bindSurfaceFiles } from "./attach/surface"
 

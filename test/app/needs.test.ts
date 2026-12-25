@@ -115,6 +115,7 @@ test("resolveNeedActions gates approve/reject on gate===true and supports choose
   }
   const gatedActions = resolveNeedActions(gated)
   assert.deepEqual(gatedActions.map((a) => a.verb), ["approve", "reject"])
+  assert.equal(gatedActions[1]?.label, "Reject…")
   assert.equal(gatedActions[1]?.needsNote, true)
   assert.equal(isBulkApprovable(gated), true)
   assert.equal(isBulkApprovable({ id: "SPEC-9", gate: true, seen: { phase: "held", step: "review", pendingHash: "" } }), false)
@@ -158,6 +159,7 @@ test("resolveNeedActions gates approve/reject on gate===true and supports choose
     options: [{ id: "reject", label: "Reject" }],
   })
   assert.equal(rejectOption[0]?.needsNote, true)
+  assert.equal(rejectOption[0]?.label, "Reject…")
   assert.deepEqual(resolveNeedActions({ id: "DEC-6", options: [{ id: "keep", label: "Keep" }] }), [])
 })
 

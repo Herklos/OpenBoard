@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useLayoutEffect, useState, type ReactNode } from "react"
 import { Platform, Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native"
 import { domClass } from "../../web-attrs"
 import { useRouter, usePathname } from "expo-router"
@@ -11,7 +11,7 @@ import { recoveryRestarting, subscribeRecovery } from "../../instances/recovery"
 import { useInstances } from "../../instances/context"
 import { canDecide } from "../../instances/store"
 import { AddInstanceDialog } from "../../instances/AddInstanceDialog"
-import { InstanceBanner } from "../../instances/InstanceBanner"
+import { InstanceBanner } from "../ui/feedback/InstanceBanner"
 import { InstanceSwitcher } from "../../instances/InstanceSwitcher"
 import { AgentsToggle, GlobalAgentsRail } from "../../team/AgentsRail"
 import { useAgentsRail } from "../../team/rail-pref"
@@ -32,16 +32,21 @@ function RestartStrip() {
   return <Text testID="restart" accessibilityRole="alert">Server restarted. Reloading…</Text>
 }
 
-function GhostBtn(props: { label: string; "aria-label"?: string; onPress: () => void; testID?: string; disabled?: boolean; color?: string; weight?: TextStyle["fontWeight"]; role?: "button" | "link" }) {
+function GhostBtn(props: { label: string; "aria-label"?: string; onPress: () => void; testID?: string; disabled?: boolean; color?: string; weight?: TextStyle["fontWeight"]; role?: "button" | "link"; iconOnly?: boolean }) {
   const { theme } = useTheme()
   return (
     <Pressable accessibilityRole={props.role ?? "button"} accessibilityLabel={props["aria-label"] ?? props.label}
       accessibilityState={props.disabled != null ? { disabled: props.disabled } : undefined}
       disabled={props.disabled} testID={props.testID} onPress={props.onPress}
-      style={{ minHeight: theme.layout.controlHTouch, justifyContent: "center", paddingHorizontal: theme.space[2], opacity: props.disabled ? 0.45 : undefined }}>
-      <Text style={{ color: props.color ?? theme.colors.ink, fontWeight: props.weight ?? "600" }}>{props.label}</Text>
+      style={{ minHeight: theme.layout.controlHTouch, minWidth: theme.layout.controlHTouch, justifyContent: "center", alignItems: "center", paddingHorizontal: theme.space[2], borderRadius: theme.radius.control, opacity: props.disabled ? 0.45 : undefined }}>
+      <Text style={{ color: props.color ?? theme.colors.ink, fontWeight: props.weight ?? "600", fontSize: theme.typography.row.fontSize }}>{props.label}</Text>
     </Pressable>
   )
+}
+
+function Divider() {
+  const { theme } = useTheme()
+  return <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 1, alignSelf: "stretch", marginVertical: 10, backgroundColor: theme.colors.border }} />
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -66,18 +71,31 @@ export function AppShell({ children }: { children: ReactNode }) {
   const touch = theme.layout.controlHTouch
   const { colors, space, radius, layout } = theme
   const row = theme.typography.row
-  const card = theme.typography.card
-  const meta = theme.typography.meta
   const brand = (
-    <Pressable accessibilityRole="button" accessibilityLabel="OpenBoard" onPress={() => go("/board")} style={{ minHeight: touch, justifyContent: "center" }}>
-      <Text style={{ color: colors.ink, fontSize: card.fontSize, lineHeight: card.lineHeight, fontWeight: "700" }}>OpenBoard</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel="OpenBoard" onPress={() => go("/board")} style={{ minHeight: touch, flexDirection: "row", alignItems: "center", gap: 6, paddingRight: 6 }}>
+      <View style={{ width: 18, height: 18, borderRadius: 5, backgroundColor: colors.ink }} />
+      {phone ? null : <Text style={{ color: colors.ink, fontSize: 15, lineHeight: 20, fontWeight: "600" }}>OpenBoard</Text>}
+    </Pressable>
+  )
+  const newBtn = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="New"
+      accessibilityState={{ disabled: !write }}
+      disabled={!write}
+      testID="new"
+      onPress={() => { if (write) setPanel("new") }}
+      style={{ minHeight: touch, minWidth: touch, paddingHorizontal: phone ? 0 : space[3], alignItems: "center", justifyContent: "center", borderRadius: radius.control, backgroundColor: colors.accent, opacity: write ? 1 : 0.45 }}
+    >
+      <Text style={{ color: colors.accentInk, fontWeight: "700" }}>{phone ? "+" : "+ New"}</Text>
     </Pressable>
   )
   const tools = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space[1] }}>
       <GhostBtn label="Search" onPress={() => setPanel("search")} />
-      <GhostBtn label="New" testID="new" disabled={!write} onPress={() => { if (write) setPanel("new") }} />
-      <GhostBtn label="Ask" aria-label="Ask the orchestrator" onPress={() => setPanel("orchestrator")} />
+      {!phone ? <GhostBtn label="Ask" aria-label="Ask the orchestrator" onPress={() => setPanel("orchestrator")} /> : null}
+      <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={phone} />
+      {newBtn}
     </View>
   )
   const tabRow = (phoneBar: boolean) => (
@@ -93,6 +111,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           </Pressable>
         )
       })}
+      {phoneBar ? (
+        <Pressable accessibilityRole="tab" accessibilityLabel="Ask the orchestrator" accessibilityState={{ selected: panel === "orchestrator" }} onPress={() => setPanel("orchestrator")} style={{ flex: 1, minHeight: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.control, backgroundColor: panel === "orchestrator" ? colors.accentSoft : colors.bg }}>
+          <Text style={{ color: panel === "orchestrator" ? colors.accent : colors.ink2, fontSize: row.fontSize, fontWeight: "500" }}>Ask</Text>
+        </Pressable>
+      ) : null}
     </View>
   )
   const barStyle: ViewStyle = { paddingTop: insets.top, paddingLeft: Math.max(insets.left, phone ? space[2] : layout.pagePadX), paddingRight: Math.max(insets.right, phone ? space[2] : layout.pagePadX), minHeight: layout.barH + insets.top, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface1, flexDirection: "row", flexWrap: phone ? "wrap" : "nowrap", alignItems: "center", rowGap: space[1], columnGap: phone ? space[2] : space[3] }
@@ -101,18 +124,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
     <View testID={hydrated ? "app-shell" : undefined} ref={domClass("shell")} style={{ flex: 1, backgroundColor: colors.bg }}>
       <View style={barStyle}>
-        <AgentsToggle open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={phone} />
         {brand}
-        {phone ? <View style={endRow}>{tools}<GhostBtn label="Activity" role="link" testID="util-activity" color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => router.replace("/activity")} /><GhostBtn label="Settings" role="link" testID="util-settings" color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => router.replace("/settings")} /><InstanceSwitcher compact iconOnly /></View> : (
+        <Divider />
+        {phone ? <View style={endRow}>{tools}<GhostBtn label="Activity" role="link" testID="util-activity" color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => router.replace("/activity")} /><InstanceSwitcher compact iconOnly /><Divider /><GhostBtn label="Settings" role="link" testID="util-settings" color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => router.replace("/settings")} /></View> : (
           <>
             <InstanceSwitcher />
+            <Divider />
             {tabRow(false)}
             <View style={endRow}>
               {tools}
               <GhostBtn label="Home" role="link" color={pathname.includes("/home") ? colors.accent : colors.ink2} onPress={() => router.push("/home")} />
               <GhostBtn label="Product" role="link" color={productOn ? colors.accent : colors.ink2} onPress={() => router.push("/product/signals")} />
               <GhostBtn label="Activity" role="link" color={tab === "activity" ? colors.accent : colors.ink2} onPress={() => router.replace("/activity")} />
-              <GhostBtn label="Settings" role="link" color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => router.replace("/settings")} />
+              <Divider />
+              <GhostBtn label="Settings" role="link" testID="util-settings" color={tab === "settings" ? colors.accent : colors.ink2} onPress={() => router.replace("/settings")} />
             </View>
           </>
         )}

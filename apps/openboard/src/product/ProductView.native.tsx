@@ -5,6 +5,7 @@ import type { DecisionItem, SignalItem } from "@openboard/api"
 import { CardDetailSheet } from "../board/CardDetailSheet"
 import { useRouteCard } from "../components/use-route-card"
 import { Button, Card, EmptyState, ErrorState, Input, Page, Pill, SegmentedControl, SkeletonCard } from "../components/ui"
+import { isOfflineStatus, offlinePageCopy } from "../components/ui/feedback/offline"
 import { useInstances } from "../instances/context"
 import { useTheme } from "../theme"
 import { ContextSection } from "./context/ContextSection"
@@ -166,7 +167,8 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
   const [decisionStatus, setDecisionStatus] = useState<DecisionFilter>("all")
   const path = screen === "signals" ? "/product/signals" : screen === "decisions" ? "/product/decisions" : "/product/context"
   const { cardId, openCard } = useRouteCard(path)
-  const { generation } = useInstances()
+  const { generation, status } = useInstances()
+  const offline = isOfflineStatus(status)
   const data = useProductData(screen, signalStatus, decisionStatus)
   const hasData = screen === "signals" ? data.signals.length > 0 : screen === "decisions" ? data.decisions.length > 0 : data.context !== null
   const [loadedOnce, setLoadedOnce] = useState(false)
@@ -197,12 +199,12 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
           </View>
 
           {data.error && !keepContent ? (
-            <ErrorState message={data.error} onRetry={data.refresh} />
+            offline ? ((q) => <EmptyState title={q.title} body={q.body} />)(offlinePageCopy({ hasLoaded: false })) : <ErrorState message={data.error} onRetry={data.refresh} />
           ) : data.loading && !keepContent && screen !== "context" ? (
             <SkeletonCard lines={4} />
           ) : (
             <>
-              {data.error ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
+              {data.error && !offline ? <ErrorState message={data.error} onRetry={data.refresh} /> : null}
               {screen === "signals" ? (
                 <SignalsSection status={signalStatus} counts={data.signalCounts} items={data.signals} writeMode={data.writeMode} busyId={data.busyId} actionError={data.actionError} error={data.error} onStatus={setSignalStatus} onOpen={openCard} onPost={(id, body) => { void data.postSignal(id, body) }} />
               ) : null}

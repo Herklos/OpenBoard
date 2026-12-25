@@ -149,7 +149,7 @@ test("? sheet, j/k focus and the hint follow the keyboard spec", { skip: chromeB
     }
 
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false })
-    await page.read(`location.hash = "#domain=engineering&dscreen=board"; true`)
+    await page.send("Page.navigate", { url: `http://127.0.0.1:${web.port}/board#t=${web.token}&domain=engineering` })
     await ready(page, `document.querySelectorAll(".bcard").length >= 2`)
     await page.read(key("j"))
     const first = await page.read(`(() => {

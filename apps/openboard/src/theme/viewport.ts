@@ -13,8 +13,8 @@ export type ViewportInfo = {
 }
 
 export const BREAKPOINTS = {
-  phoneMax: 599,
-  tabletMin: 600,
+  phoneMax: 479,
+  tabletMin: 480,
   tabletMax: 819,
   desktopMin: 820,
   wideMin: 1280,

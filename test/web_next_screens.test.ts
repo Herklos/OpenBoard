@@ -278,7 +278,7 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         let probe = await browser.read(PROBE) as { text: string; overflow: boolean; rail: boolean; bottom: boolean; columns: string[]; names: number }
         assert.equal(probe.overflow, false, `overflow board ${width}`)
         assert.equal(probe.rail, false)
-        assert.equal(probe.bottom, width <= 599)
+        assert.equal(probe.bottom, width <= 479)
         assert.equal(probe.names, 0)
         for (const label of ["Draft", "Ready", "Running", "Needs me", "Done"]) assert.ok(probe.text.includes(label), `${width} ${label}`)
         assert.match(probe.text, /Filter chips/)
@@ -361,7 +361,7 @@ test("board, activity and stats hold at 1280, 820 and 390", async (t) => {
         assert.doesNotMatch(probe.text, /\$0\.00/)
         assert.ok(probe.pressed.includes("30 days"))
         assert.equal(probe.overflow, false, `overflow stats ${width}`)
-        assert.equal(probe.bottom, width <= 599)
+        assert.equal(probe.bottom, width <= 479)
         for (const old of ["#domain=engineering&dscreen=tasks", "#domain=engineering&dscreen=specs", "#domain=engineering&dscreen=reviews"]) {
           await browser.read(`location.hash = ${JSON.stringify(old)}; true`)
           const landedAt = Date.now()

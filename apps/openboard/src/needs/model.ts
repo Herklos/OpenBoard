@@ -88,14 +88,14 @@ export function resolveNeedActions(item: NeedItem): NeedAction[] {
     if (!hash) return []
     return options.slice(0, 3).map((option) => ({
       verb: "choose" as const,
-      label: option.label || option.id,
+      label: option.id === "reject" && (!option.label || option.label === "Reject") ? "Reject…" : (option.label || option.id),
       option: option.id,
       needsNote: option.needs_note === true || option.id === "reject",
     }))
   }
   const out: NeedAction[] = []
   if (item.gate === true && validSeen(item.seen) !== null) {
-    out.push({ verb: "approve", label: "Approve", needsNote: false }, { verb: "reject", label: "Reject", needsNote: true })
+    out.push({ verb: "approve", label: "Approve", needsNote: false }, { verb: "reject", label: "Reject…", needsNote: true })
   }
   if (item.requeueable === true && out.length < 3) out.push({ verb: "requeue", label: "Requeue", needsNote: false, optionalNote: true })
   return out

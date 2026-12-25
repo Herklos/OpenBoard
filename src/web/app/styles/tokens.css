@@ -83,3 +83,5 @@
   --page-pad-x: 28px;
   --page-pad-y: 24px;
 }
+@media(max-width:1023px){:root{--page-pad-x:16px}}
+@media(max-width:479px){:root{--page-pad-x:12px}}

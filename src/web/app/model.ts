@@ -128,7 +128,7 @@ export function cardActions(item: NeedRow): ActionSpec[] {
   const out: ActionSpec[] = []
   if (item.gate === true && item.seen) {
     out.push({ id: "approve", label: "Approve", filled: true, needsNote: false })
-    out.push({ id: "reject", label: "Reject", filled: false, needsNote: true })
+    out.push({ id: "reject", label: "Reject…", filled: false, needsNote: true })
   }
   if (item.requeueable === true && out.length < 3) out.push({ id: "requeue", label: "Requeue", filled: out.length === 0, needsNote: true })
   return out.slice(0, 3)
@@ -137,7 +137,7 @@ export function cardActions(item: NeedRow): ActionSpec[] {
 function gestureLabel(id: string, label: string): { label: string; filled: boolean } | undefined {
   const blob = `${id} ${label}`.toLowerCase()
   if (/send[\s_-]*back/.test(blob)) return { label: "Send back", filled: false }
-  if (/(^|[^a-z])reject([^a-z]|$)/.test(blob)) return { label: "Reject", filled: false }
+  if (/(^|[^a-z])reject([^a-z]|$)/.test(blob)) return { label: "Reject…", filled: false }
   if (/(^|[^a-z])approve([^a-z]|$)/.test(blob)) return { label: "Approve", filled: true }
 }
 
