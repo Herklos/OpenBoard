@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.13.1 - 2026-12-25
+
+### Changed
+- Home, Needs me, Board, Roadmap, the card drawer, Agents, Activity, Settings, Pair, Product, Context, Files and Stats use the shared page layout and UI primitives. A loading screen shows a skeleton, a failed load shows an error state with Retry, and an empty view shows an empty state.
+- The shell, top bar, Agents rail, stall banner and dialogs are restyled. Pages share one left edge and the same side padding, and the top bar keeps one button style, with New as the only filled control.
+- The card drawer, decision states, Needs me actions, the Pair dialog, the Home Today tiles, the Ask panel and the Board layout on small screens follow the 0.13.1 visual alignment.
+
+### Fixed
+- The top bar Ask button aligns with Search and Agents.
+- The offline banner text and the Retry now button stay readable in dark mode.
+- Files and Stats show the quiet offline empty state instead of a second error card or a raw Failed to fetch.
+- Dropped shell, setup and context loads are retried.
+
+### Migration
+- None.
+
+### Known limitations
+- Not verified on a real phone or with a screen reader; the web app was checked in headless Chrome.
+
 ## 0.13.0 - 2026-12-23
 
 ### Added
