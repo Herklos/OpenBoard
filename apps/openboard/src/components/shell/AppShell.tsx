@@ -7,7 +7,7 @@ import { useShellMeta } from "./shell-meta"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { StallBanner } from "../../fallback"
 import { AddInstanceDialog } from "../../instances/AddInstanceDialog"
-import { InstanceBanner } from "../../instances/InstanceBanner"
+import { InstanceBanner } from "../ui/feedback/InstanceBanner"
 import { InstanceSwitcher } from "../../instances/InstanceSwitcher"
 import { useInstances } from "../../instances/context"
 import { canDecide } from "../../instances/store"
@@ -138,16 +138,30 @@ export function AppShell({ children }: { children: ReactNode }) {
   const phone = viewport.navMode === "tabs"
   const go = (href: NavItem["href"]) => router.replace(href)
   const hints = viewport.width >= 1280
-  const iconTools = !phone && viewport.width < 1024
+  const iconTools = viewport.width > 0 && viewport.width < 1024
+  const hideWordmark = phone || iconTools
   const toolBtn = (iconOnly: boolean, ask: boolean) => ask ? (
-    <NavButton label="Ask" aria-label="Ask the orchestrator" icon={iconOnly ? "✦" : undefined} iconOnly={iconOnly} data-slot="orchestrator" className="ask-bar" hint={hints && !iconOnly ? "⌘J" : undefined} onPress={() => setPanel("orchestrator")} />
+    <NavButton label="Ask" aria-label="Ask the orchestrator" title="Ask the orchestrator" icon="✦" iconOnly={iconOnly} data-slot="orchestrator" testID="ask-bar" className="ask-bar" hint={hints && !iconOnly ? "⌘J" : undefined} onPress={() => setPanel("orchestrator")} />
   ) : (
-    <NavButton label="Search" icon={iconOnly ? "⚲" : undefined} iconOnly={iconOnly} data-slot="search" hint={hints && !iconOnly ? "⌘K" : undefined} onPress={() => setPanel("search")} />
+    <NavButton label="Search" aria-label="Search" title="Search" icon="⚲" iconOnly={iconOnly} data-slot="search" hint={hints && !iconOnly ? "⌘K" : undefined} onPress={() => setPanel("search")} />
   )
   const newBtn = (
-    <NavButton label={phone ? "+" : "+ New"} data-slot="new" testID="new" title={write ? "New" : "Read-only"} disabled={!write} onPress={() => { if (write) setPanel("new") }} />
+    <span data-slot="new" className="ob-slot">
+      <button
+        type="button"
+        data-testid="new"
+        title={write ? "New" : "Read-only"}
+        aria-label="New"
+        disabled={!write}
+        className={["ob-btn", "ob-btn-accent", iconTools || phone ? "ob-nav-icononly" : ""].filter(Boolean).join(" ")}
+        onClick={() => { if (write) setPanel("new") }}
+      >
+        <span aria-hidden="true" className="ob-nav-icon">+</span>
+        {iconTools || phone ? null : <span>New</span>}
+      </button>
+    </span>
   )
-  const agentsPill = <AgentsPill open={rail.open} onPress={rail.toggle} dot={railData.dot} compact={phone} />
+  const agentsPill = <AgentsPill open={rail.open} onPress={rail.toggle} dot={railData.dot} count={railData.runner.busy} compact={phone || iconTools} />
   const needsSummary = `: ${stuckNow} stuck now, ${approvals} approvals, ${rejected} rejected ${rejected === 1 ? "file" : "files"}${unacked > 0 ? `, ${unacked} settled without you` : ""}${suggestions > 0 ? `: ${cards} cards, ${suggestions} suggestions` : ""}`
   const productOn = tab === null && pathname.includes("/product")
   const tabRow = (phoneBar: boolean) => {
@@ -178,13 +192,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     )
   }
   return (
-    <div {...(hydrated ? { "data-testid": "app-shell" } : {})} className="shell">
+    <div {...(hydrated ? { "data-testid": "app-shell" } : {})} className="shell" data-overlay={panel === "orchestrator" ? "ask" : undefined}>
       <title>OpenBoard</title>
       <header className="shell bar" data-phone={phone ? "true" : undefined} style={insets.top ? { paddingTop: insets.top, height: 56 + insets.top, minHeight: 56 + insets.top } : undefined} {...(rail.mode === "drawer" ? { inert: true } : {})}>
-        <button type="button" aria-label="OpenBoard" onClick={() => router.push("/home")} className="ob-brand">
+        <button type="button" aria-label="OpenBoard" title="OpenBoard" onClick={() => router.push("/home")} className="ob-brand">
           <span aria-hidden="true" className="ob-brand-mark" />
-          {phone ? null : <span>OpenBoard</span>}
+          <span className={hideWordmark ? "vh" : undefined}>OpenBoard</span>
         </button>
+        <span aria-hidden="true" className="ob-divider" />
         <InstanceSwitcher phone={phone} />
         {phone ? (
           <div className="ob-bar-end">
@@ -200,16 +215,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               <div className="ob-tools">
                 {toolBtn(iconTools, false)}
                 {toolBtn(iconTools, true)}
+                {agentsPill}
                 {newBtn}
               </div>
               <span aria-hidden="true" className="ob-divider" />
-              {agentsPill}
-              <NavButton label="Settings" icon="⚙" iconOnly aria-label="Settings" role="link" testID="util-settings" aria-current={tab === "settings" ? "page" : undefined} active={tab === "settings"} onPress={() => go("/settings")} />
+              <NavButton label="Settings" icon="⚙" iconOnly aria-label="Settings" title="Settings" role="link" testID="util-settings" aria-current={tab === "settings" ? "page" : undefined} active={tab === "settings"} onPress={() => go("/settings")} />
             </div>
           </>
         )}
       </header>
-      <div {...(rail.mode === "drawer" ? { inert: true } : {})}><InstanceBanner /></div>
       <div className="ob-body">
         <GlobalAgentsRail
           seed={railData.seed}
@@ -222,7 +236,10 @@ export function AppShell({ children }: { children: ReactNode }) {
           onHub={() => go("/agents")}
           onTogglePause={() => { void railData.togglePause() }}
         />
-        <main className="screen ob-fill" data-dim="false" {...(rail.mode === "drawer" ? { inert: true } : {})}>{hidesContent(status, pathname) ? null : <><RestartStrip /><StallBanner /><div className="ob-fill">{children}</div></>}</main>
+        <main className="screen ob-fill" data-dim="false" {...(rail.mode === "drawer" ? { inert: true } : {})}>
+          <InstanceBanner /><RestartStrip /><StallBanner />
+          {hidesContent(status, pathname) ? null : <div className="ob-fill">{children}</div>}
+        </main>
       </div>
       <HelpDialog open={panel === "help"} onClose={() => setPanel("")} />
       <SearchDialog key={generation} open={panel === "search"} onClose={() => setPanel("")} />

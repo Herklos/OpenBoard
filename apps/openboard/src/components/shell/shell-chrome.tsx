@@ -33,10 +33,10 @@ export function NavButton(props: {
     <button
       type="button"
       role={props.role}
-      aria-label={props.iconOnly ? (props["aria-label"] ?? props.label) : props.hint ? props.label + " " + props.hint : props["aria-label"]}
+      aria-label={props.iconOnly ? (props["aria-label"] ?? props.label) : props.hint ? props.label + " " + props.hint : (props["aria-label"] ?? props.label)}
       aria-current={props["aria-current"]}
       data-testid={props.testID}
-      title={props.title}
+      title={props.title ?? props["aria-label"] ?? props.label}
       disabled={props.disabled}
       className={["ob-nav", props.iconOnly ? "ob-nav-icononly" : "", props.className ?? ""].filter(Boolean).join(" ")}
       data-active={props.active ? "true" : undefined}
@@ -50,29 +50,24 @@ export function NavButton(props: {
   return props["data-slot"] ? <span data-slot={props["data-slot"]} className="ob-slot">{btn}</span> : btn
 }
 
+const HELP: [string, [string, string][]][] = [
+  ["Anywhere", [["New card", "n"], ["Agents sidebar", "a"], ["Search", "⌘ K or /"], ["Orchestrator", "⌘J"]]],
+  ["Lists", [["Next / previous", "j k"], ["Leave the list", "Esc"]]],
+  ["Dialogs and drawers", [["Submit", "Enter"], ["Next field", "Tab"]]],
+]
+
 export function HelpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <Dialog open={open} onClose={onClose} title="Keyboard shortcuts" testID="help" asSheet={false}>
-    <div className="ob-help">
-      <h3>Anywhere</h3>
-      <dl>
-        <dt>New card</dt><dd><kbd>n</kbd></dd>
-        <dt>Agents sidebar</dt><dd><kbd>a</kbd></dd>
-        <dt>Search</dt><dd><kbd>⌘ K</kbd> or <kbd>/</kbd></dd>
-        <dt>Orchestrator</dt><dd><kbd>⌘ J</kbd></dd>
-      </dl>
-      <h3>Lists</h3>
-      <dl>
-        <dt>Next / previous</dt><dd><kbd>j</kbd> <kbd>k</kbd></dd>
-        <dt>Leave the list</dt><dd><kbd>Esc</kbd></dd>
-      </dl>
-      <h3>Dialogs and drawers</h3>
-      <dl>
-        <dt>Submit</dt><dd><kbd>Enter</kbd></dd>
-        <dt>Next field</dt><dd><kbd>Tab</kbd></dd>
-      </dl>
-    </div>
-    <p>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</p>
-  </Dialog>
+      <div className="ob-help">
+        {HELP.map(([title, rows]) => (
+          <div key={title}>
+            <h3>{title}</h3>
+            <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd><kbd>{v}</kbd></dd></div>)}</dl>
+          </div>
+        ))}
+      </div>
+      <p>Shortcuts work everywhere except ⌘K, ⌘J and Esc.</p>
+    </Dialog>
   )
 }

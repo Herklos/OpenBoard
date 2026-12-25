@@ -4,17 +4,31 @@ import type { InboxItem } from "@openboard/api"
 import { useInstances } from "../../instances/context"
 import { subscribeBoardLive } from "../../instances/recovery"
 import { extractQueuedItems, extractRefusedItems, type RefusedItem } from "../../needs/model"
+import { mapDecisionFault, type DecisionFault } from "./fault"
 import { decisionOf, type DecisionAction, type DecisionKind } from "./state"
 
-export type DecisionCallout = { tone: "accent" | "danger" | "ok"; alert: boolean; title: string; body: string; command: boolean }
+export type DecisionCallout = {
+  tone: "accent" | "danger" | "ok" | "warn"
+  alert: boolean
+  title: string
+  body: string
+  command: boolean
+  undo?: boolean
+  action?: DecisionFault["action"]
+  actionLabel?: string
+  details?: string
+}
 export type DecisionHold = { action: DecisionAction; offline: boolean }
 export type DecisionView = {
   live: string
-  pill: { text: string; tone: "accent" | "neutral" } | null
+  pill: { text: string; tone: "accent" | "neutral" | "warn" | "ok" | "danger" } | null
   callout: DecisionCallout | null
   hold: DecisionHold | null
   retry: { id: string; label: string } | null
+  fault: DecisionFault | null
   mark: (action: DecisionAction) => void
+  fail: (input: { status?: number; code?: string; outcome?: string; message?: string; sentence?: string }) => void
+  clearFault: () => void
 }
 
 type Stamp = { requestId: string; age: number; at: number }
@@ -25,8 +39,8 @@ const ok = (a: DecisionAction) => a === "approve"
 const noun = (a: DecisionAction) => (ok(a) ? "Approval" : "Rejection")
 const done = (a: DecisionAction) => (ok(a) ? "Approved" : "Rejected")
 const moved = (a: DecisionAction, b: string) => (ok(a) ? `Moved to ${b}.` : `Moved back to ${b}.`)
-const call = (tone: DecisionCallout["tone"], alert: boolean, title: string, body: string, command = false): DecisionCallout =>
-  ({ tone, alert, title, body, command })
+const call = (tone: DecisionCallout["tone"], alert: boolean, title: string, body: string, extra: Partial<DecisionCallout> = {}): DecisionCallout =>
+  ({ tone, alert, title, body, command: false, ...extra })
 const grow = (id: string, items: InboxItem[], stamp: { current: Stamp | null }): InboxItem[] => items.map((row) => {
   if (row.state !== "queued" || row.targetId !== id || !isAct(row.action)) return row
   const age = row.ageMs ?? 0, now = Date.now(), prev = stamp.current
@@ -42,6 +56,7 @@ export function useDecision(id: string, badge: string): DecisionView {
   const [alive, setAlive] = useState(true)
   const [sent, setSent] = useState<{ action: DecisionAction; at: number } | null>(null)
   const [applied, setApplied] = useState<{ action: DecisionAction; badge: string } | null>(null)
+  const [fault, setFault] = useState<DecisionFault | null>(null)
   const [live, setLive] = useState("")
   const [tick, setTick] = useState(0)
   const prev = useRef<{ kind: DecisionKind; action: DecisionAction }>({ kind: "idle", action: "approve" })
@@ -53,12 +68,13 @@ export function useDecision(id: string, badge: string): DecisionView {
   const sentNow = switched ? null : sent
   const appliedNow = switched ? null : applied
   const liveNow = switched ? "" : live
+  const faultNow = switched ? null : fault
 
   useEffect(() => {
     stamp.current = null
     prev.current = { kind: "idle", action: "approve" }
     pending.current = null
-    setSent(null); setApplied(null); setLive("")
+    setSent(null); setApplied(null); setLive(""); setFault(null)
   }, [id])
 
   useEffect(() => {
@@ -147,23 +163,40 @@ export function useDecision(id: string, badge: string): DecisionView {
       if (typeof window !== "undefined") window.clearInterval(timer)
     }
   }, [appliedNow, hold])
-  const showApplied = Boolean(appliedNow) && kind === "idle"
-  const pill = kind === "queued" || kind === "slow"
-    ? { text: ok(action) ? "Approving\u2026" : "Rejecting\u2026", tone: "accent" as const }
-    : kind === "offline" ? { text: `${noun(action)} saved`, tone: "neutral" as const } : null
-  const callout = kind === "queued" || kind === "slow"
-    ? call("accent", false, `${noun(action)} sent`, kind === "slow" ? "Taking longer than usual. No need to click again." : "It applies in a few seconds.")
-    : kind === "offline"
-      ? call("accent", false, "Waiting for the board server", "Your decision is saved and applies when it starts. Run openboard up in the project folder.", true)
-      : kind === "refused"
-        ? call("danger", true, `${noun(action)} didn\u2019t apply`, raw.reason ?? "")
+  const showApplied = Boolean(appliedNow) && kind === "idle" && !faultNow
+  const pill = faultNow
+    ? { text: faultNow.code === "already_queued" ? "Rejected" : badge || "Needs me", tone: faultNow.tone === "warn" ? "warn" as const : faultNow.tone === "danger" ? "danger" as const : "neutral" as const }
+    : kind === "queued" || kind === "slow"
+      ? { text: ok(action) ? "Approving\u2026" : "Rejecting\u2026", tone: "accent" as const }
+      : kind === "offline"
+        ? { text: `${done(action)} · waiting`, tone: "warn" as const }
         : showApplied && appliedNow
-          ? call("ok", false, done(appliedNow.action), moved(appliedNow.action, appliedNow.badge))
+          ? { text: "Done", tone: "ok" as const }
           : null
+  const callout = faultNow
+    ? call(faultNow.tone, true, faultNow.title, faultNow.body, {
+      action: faultNow.action,
+      actionLabel: faultNow.actionLabel,
+      details: faultNow.details,
+    })
+    : kind === "queued" || kind === "slow"
+      ? null
+      : kind === "offline"
+        ? call("accent", false, `${noun(action)} saved · waiting for the board server`, "It applies when the server starts.", { command: true, undo: true })
+        : kind === "refused"
+          ? call("danger", true, `${noun(action)} didn\u2019t apply`, raw.reason ?? "")
+          : showApplied && appliedNow
+            ? call("ok", false, `${done(appliedNow.action)} by you`, moved(appliedNow.action, appliedNow.badge))
+            : null
   return {
-    live: liveNow, pill, callout,
-    hold: hold ? { action, offline: kind === "offline" } : null,
-    retry: kind === "refused" ? { id: action, label: `Retry ${ok(action) ? "approval" : "rejection"}` } : null,
-    mark: (next) => setSent({ action: next, at: Date.now() }),
+    live: liveNow,
+    pill,
+    callout,
+    hold: faultNow ? null : hold && kind !== "offline" ? { action, offline: false } : null,
+    retry: faultNow ? null : kind === "refused" ? { id: action, label: `Retry ${ok(action) ? "approval" : "rejection"}` } : null,
+    fault: faultNow,
+    mark: (next) => { setFault(null); setSent({ action: next, at: Date.now() }) },
+    fail: (input) => { setSent(null); pending.current = null; setFault(mapDecisionFault(input)) },
+    clearFault: () => setFault(null),
   }
 }

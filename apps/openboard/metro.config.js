@@ -5,6 +5,7 @@ const config = getDefaultConfig(__dirname)
 const sitemapStub = path.join(__dirname, "src/metro-sitemap-stub.js")
 const animatedStub = path.join(__dirname, "src/metro-animated-stub.js")
 const rnStub = path.join(__dirname, "src/metro-rn-stub.js")
+const scrollStub = path.join(__dirname, "src/metro-scroll-stub.js")
 const screensStub = path.join(__dirname, "src/metro-screens-stub.js")
 const stackClientStub = path.join(__dirname, "src/metro-stack-client-stub.js")
 
@@ -64,6 +65,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
       return { type: "sourceFile", filePath: screensStub }
     }
     return { type: "sourceFile", filePath: sitemapStub }
+  }
+  if (platform === "web" && /react-native-web\/.*\/exports\/ScrollView(\/|$)/.test(filePath)) {
+    return { type: "sourceFile", filePath: scrollStub }
   }
   if (platform === "web" && /react-native(-web)?\/.*\/(VirtualizedList|VirtualizedSectionList|FlatList|SectionList|FillRateHelper|ActivityIndicator|ProgressBar|ProgressViewIOS|RefreshControl|DrawerLayoutAndroid|TouchableNativeFeedback|CheckBox|DatePickerIOS|MaskedViewIOS|PickerIOS|ProgressView|SegmentedControlIOS|SnapshotViewIOS|SwipeableListView|ToastAndroid|ToolbarAndroid|ViewPagerAndroid|InputAccessoryView|KeyboardAvoidingView|Modal|Switch|Picker|ImageBackground|AccessibilityInfo|PanResponder|StatusBar|Share|Vibration|Clipboard|LayoutAnimation|Easing|BackHandler|LogBox|YellowBox|InteractionManager|Alert)(\/|$)/.test(filePath)) {
     return { type: "sourceFile", filePath: rnStub }

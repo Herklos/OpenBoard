@@ -55,7 +55,7 @@ test("BoardView fixes dead gaps, column widths, WS0 Input, done Pill, SkeletonBo
   const src = read("../../apps/openboard/src/board/BoardView.tsx")
   const flexZero = src.match(/flexGrow:\s*0,\s*flexShrink:\s*0/g) ?? []
   assert.ok(flexZero.length >= 3, "filter bar, desktop columns, and mobile switcher must set flexGrow: 0, flexShrink: 0")
-  assert.match(read("../../apps/openboard/src/board/card/board.css"), /width: 300px/)
+  assert.match(read("../../apps/openboard/src/board/card/board.css"), /width:\s*248px|width:\s*260px/)
   assert.doesNotMatch(src, /width:\s*290,\s*flexShrink:\s*0,\s*flex:\s*1,\s*height:\s*"100%"/)
   assert.match(src, /<Input\b/)
   assert.match(src, /dataSet:\s*\{\s*doneLine:\s*"1"\s*\}[\s\S]{0,120}<Pill\b/)
@@ -67,12 +67,12 @@ test("BoardView fixes dead gaps, column widths, WS0 Input, done Pill, SkeletonBo
 
 test("BoardCardItem resets nested bcard box so cards have a single border", () => {
   const src = read("../../apps/openboard/src/board/card/BoardCardItem.tsx")
-  assert.match(src, /<Card padding="compact">/)
-  assert.match(read("../../apps/openboard/src/board/card/board.css"), /\[data-obc~="bcard"\] { border: 0/)
-  assert.match(read("../../apps/openboard/src/board/card/board.css"), /\[data-obc~="bcard"\] {[^}]*margin: 0/)
-  assert.match(read("../../apps/openboard/src/board/card/board.css"), /\[data-obc~="bcard"\] {[^}]*padding: 0/)
+  assert.match(src, /<Card padding="compact"[\s>]/)
+  const css = read("../../apps/openboard/src/board/card/board.css")
+  assert.match(css, /\[data-obc~="bcard"\]\s*\{\s*border:\s*0/)
+  assert.match(css, /\[data-obc~="bcard"\]\s*\{[^}]*margin:\s*0/)
+  assert.match(css, /\[data-obc~="bcard"\]\s*\{[^}]*padding:\s*0/)
 })
-
 test("RoadmapView uses SkeletonList, ErrorState, EmptyState, and non-growing filter scroll", () => {
   const src = read("../../apps/openboard/src/board/RoadmapView.tsx")
   assert.match(src, /<SkeletonList\b/)
@@ -88,13 +88,13 @@ test("CardDetailSheet deduplicates title, renders markdown, moves attachments be
   assert.doesNotMatch(src, /Loading card…/)
   assert.match(src, /<ErrorState\b/)
   assert.match(src, /<MarkdownBody\b/)
-  assert.match(src, /Platform\.OS !== "web" \? <Text[^>]*>\{title\}<\/Text> : null/)
+  assert.match(src, /className="drawer-title"[^>]*>\{title\}</)
+  assert.doesNotMatch(src, /<Text[^>]*>\{title\}<\/Text>/)
   const summaryIdx = src.indexOf("<MarkdownBody")
   const attachIdx = src.indexOf("<AttachmentList")
   assert.ok(summaryIdx > 0 && attachIdx > summaryIdx, "AttachmentList must render below MarkdownBody")
   assert.match(src, /Choose an option/)
 })
-
 test("ViewsMenu and SetupCard use shared WS0 button/card styling", () => {
   const views = read("../../apps/openboard/src/board/ViewsMenu.tsx")
   assert.match(views, /className: "btn btn-secondary btn-sm"/)
@@ -111,68 +111,72 @@ test("markdown parser starts a list right after a paragraph or code fence", () =
   }
 })
 
-test("board padding follows the shared --page-pad-x and phone filter chips wrap instead of clipping", () => {
+test("board padding follows the shared --page-pad-x and phone chips scroll in one row", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
-  assert.match(css, /\.board-pad, \[data-board-cols\] > div \{ padding-inline: var\(--page-pad-x\)/)
-  assert.match(css, /\.surface > \.page-head \{[^}]*padding-inline: var\(--page-pad-x\)/)
-  assert.doesNotMatch(css, /padding-inline: (28|16)px/)
-  assert.match(css, /@media \(max-width: 599px\) \{[^@]*\[data-filter-sheet\][^@]*flex-wrap: wrap/)
+  assert.match(css, /\.board-pad,\s*\[data-board-cols\]\s*>\s*div\s*\{\s*padding-inline:\s*0/)
+  assert.match(css, /\.surface\s*>\s*\.page-head\s*\{[^}]*padding-inline:\s*0/)
+  assert.doesNotMatch(css, /padding-inline:\s*(28|16)px/)
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
+  assert.match(phone, /flex-wrap:\s*nowrap|overflow-x:\s*auto/)
 })
 
-test("phone column tabs wrap instead of clipping at the right edge", () => {
+test("phone column tabs scroll as one chip row instead of wrapping", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
-  const phone = css.slice(css.indexOf("@media (max-width: 599px) {"))
-  assert.match(phone, /:is\([^)]*\[data-col-switch\][^)]*\) \{ overflow: visible; \}/)
-  assert.match(phone, /:is\([^)]*\[data-col-switch\][^)]*\) > div \{[^}]*flex-wrap: wrap; width: 100%/)
-  assert.match(phone, /\[data-col-switch\] \[role="tablist"\] \{ flex-wrap: wrap;/)
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
+  assert.match(phone, /\[data-col-switch\]/)
+  assert.doesNotMatch(phone, /\[data-col-switch\]\s*\[role="tablist"\]\s*\{\s*flex-wrap:\s*wrap/)
+  assert.match(phone, /overflow-x:\s*auto|flex-wrap:\s*nowrap/)
 })
 
 test("phone board keeps the shared top page padding and tightens setup spacing so both column tab rows sit above the bottom bar", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
-  const phone = css.slice(css.indexOf("@media (max-width: 599px) {"))
-  assert.doesNotMatch(css, /padding-top: 0/)
-  assert.match(css, /\.ob-page-body \{ padding-block: var\(--page-pad-y\); \}/)
-  assert.match(css, /\.surface \{ gap: 12px; \}/)
-  assert.match(phone, /\.surface:has\(> \[data-board\]\) \{ gap: 8px; \}/)
-  assert.match(phone, /\[data-setup\], \[data-obc~="su-steps"\] \{ gap: 4px; \}/)
+  const shell = read("../../src/web/app/foundation/shell.css")
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
+  assert.doesNotMatch(css, /padding-top:\s*0/)
+  assert.match(shell, /\.screen \{[^}]*padding: var\(--page-pad-y\) var\(--page-pad-x\)/)
+  assert.match(css, /\.ob-page-body\s*\{\s*padding-block:\s*0/)
+  assert.match(css, /\.board-filters-row\{[^}]*flex-direction:\s*row/)
+  assert.match(css, /\.surface\s*\{\s*gap:\s*12px/)
+  assert.match(phone, /\.surface:has\(>\s*\[data-board\]\)\s*\{\s*gap:\s*8px/)
+  assert.match(phone, /\[data-setup\],\s*\[data-obc~="su-steps"\]\s*\{\s*gap:\s*4px/)
 })
 
 test("nested bcard reset outranks legacy .bcard rules loaded later in shell.css", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
-  assert.match(css, /\.bcard\[data-obc~="bcard"\] \{ border: 0/)
-  assert.match(css, /\.bcard\[data-obc~="bcard"\]:hover \{ box-shadow: none; \}/)
-  assert.doesNotMatch(css, /^\[data-obc~="bcard"\](:hover)? \{ (border|box-shadow): (0|none)/m)
+  assert.match(css, /\.bcard\[data-obc~="bcard"\]\s*\{\s*border:\s*0/)
+  assert.match(css, /\.bcard\[data-obc~="bcard"\]:hover\s*\{\s*box-shadow:\s*none/)
+  assert.doesNotMatch(css, /^\[data-obc~="bcard"\](:hover)?\s*\{\s*(border|box-shadow):\s*(0|none)/m)
 })
-
 test("board rows and native page inset keep their cross-platform styles", () => {
   const src = (f: string) => read(`../../apps/openboard/src/${f}`)
+  const css = read("../../apps/openboard/src/board/card/board.css")
   const rows: [string, string, RegExp][] = [
-    ["board/BoardView.tsx", "bv-countrow", /flexDirection: "row"/],
-    ["board/BoardView.tsx", "bv-row", /flexDirection: "row"/],
-    ["board/BoardView.tsx", "bv-wrap", /flexWrap: "wrap"/],
-    ["board/BoardView.tsx", "bv-colhead", /justifyContent: "space-between"/],
-    ["board/RoadmapView.tsx", "rm-row", /flexDirection: "row"/],
-    ["board/RoadmapView.tsx", "rm-head", /justifyContent: "space-between"/],
-    ["board/RoadmapView.tsx", "rm-wrap", /flexWrap: "wrap"/],
-    ["board/SetupCard.tsx", "su-head", /flexWrap: "wrap"/],
-    ["board/SetupCard.tsx", "su-title", /flexDirection: "row"/],
-    ["board/SetupCard.tsx", "su-step", /flexWrap: "wrap"/],
-    ["board/CardDetailSheet.tsx", "cd-wrap", /flexWrap: "wrap"/],
+    ["board/BoardView.tsx", "bv-countrow", /flex-direction:\s*row|flexDirection:\s*"row"/],
+    ["board/BoardView.tsx", "bv-row", /flex-direction:\s*row|flexDirection:\s*"row"/],
+    ["board/BoardView.tsx", "bv-wrap", /flex-wrap:\s*wrap|flexWrap:\s*"wrap"/],
+    ["board/BoardView.tsx", "bv-colhead", /justify-content:\s*space-between|justifyContent:\s*"space-between"/],
+    ["board/RoadmapView.tsx", "rm-row", /flex-direction:\s*row|flexDirection:\s*"row"/],
+    ["board/RoadmapView.tsx", "rm-head", /justify-content:\s*space-between|justifyContent:\s*"space-between"/],
+    ["board/RoadmapView.tsx", "rm-wrap", /flex-wrap:\s*wrap|flexWrap:\s*"wrap"/],
+    ["board/SetupCard.tsx", "su-head", /flex-wrap:\s*wrap|flexWrap:\s*"wrap"/],
+    ["board/SetupCard.tsx", "su-title", /flex-direction:\s*row|flexDirection:\s*"row"/],
+    ["board/SetupCard.tsx", "su-step", /flex-wrap:\s*wrap|flexWrap:\s*"wrap"/],
+    ["board/CardDetailSheet.tsx", "cd-wrap", /flex-wrap:\s*wrap|flexWrap:\s*"wrap"/],
   ]
   for (const [file, cls, want] of rows) {
     const lines = src(file).split("\n").filter((l) => l.includes(`domClass("${cls}")`) || l.includes(`domClass("${cls} `))
     assert.ok(lines.length, `${cls} in ${file}`)
+    const cssHit = css.includes(`[data-obc~="${cls}"]`) && want.test(css)
     for (const line of lines) {
       const ref = line.match(/\b(rowStyle|row|between|wrap)\b(?![-\w])\s*(?:: undefined)?\s*\}?\s*>/)?.[1]
       const decl = ref ? src(file).match(new RegExp(`\\b${ref} = \{[^}]*\}`))?.[0] ?? "" : ""
       const spread = [...`${line} ${decl}`.matchAll(/\.\.\.(rowStyle|row|between|wrap)\b/g)].map((m) => src(file).match(new RegExp(`\\b${m[1]} = \\{[^}]*\\}`))?.[0] ?? "").join(" ")
-      assert.match(`${line} ${decl} ${spread}`, want, `${cls} in ${file}`)
+      assert.ok(want.test(`${line} ${decl} ${spread}`) || cssHit, `${cls} in ${file}`)
     }
   }
   const board = src("app/board.tsx")
   for (const line of board.split("\n").filter((l) => l.includes('domClass("board-pad")'))) assert.match(line, /paddingHorizontal/)
 })
-
 test("native row styles are not shadowed by map callback parameters", () => {
   for (const file of ["BoardView.tsx", "RoadmapView.tsx", "SetupCard.tsx", "CardDetailSheet.tsx"]) {
     const text = read(`../../apps/openboard/src/board/${file}`)
@@ -182,10 +186,10 @@ test("native row styles are not shadowed by map callback parameters", () => {
   }
 })
 
-test("phone column tab list is width-bounded so its wrapped tabs stay inside the viewport", () => {
+test("phone column tab list scrolls as chips with a bounded min-width", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
-  const phone = css.slice(css.indexOf("@media (max-width: 599px) {"))
-  assert.match(phone, /\[data-col-switch\] \[role="tablist"\] \{[^}]*max-width: 100%[^}]*min-width: 0/)
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
+  assert.match(phone, /\[data-col-switch\]\s*\[role="tablist"\]\s*\{[^}]*flex-wrap:\s*nowrap[^}]*min-width:\s*0/)
 })
 
 test("Board, drawer and setup rules live outside foundation.css and load after the legacy shell rules", async () => {
@@ -196,18 +200,18 @@ test("Board, drawer and setup rules live outside foundation.css and load after t
   const reset = shell.search(/\.bcard\[data-obc~="?bcard"?\]\s*\{/)
   const legacy = shell.search(/\.bcard,\s*\.row\s*\{/)
   assert.ok(legacy >= 0 && reset > legacy, "bcard reset follows legacy .bcard rules in /shell.css")
-  assert.match(shell, /\[data-col-switch\] \[role="tablist"\] \{[^}]*max-width:\s*100%/)
+  assert.match(shell, /\[data-col-switch\]\s*\[role="tablist"\]\s*\{[^}]*min-width:\s*0/)
   assert.doesNotMatch(pageAssets["/expo.css"]!.body, /bcard|board-pad|col-switch/)
 })
 
 test("card drawer, board markdown and Done menu rules do not leak into other screens", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
   assert.doesNotMatch(css, /(^|\n)\.drawer /)
-  assert.match(css, /\[data-testid="card-detail"\] \.drawer-idrow \{/)
-  assert.match(css, /\[data-testid="card-detail"\] \.drawer-foot \{/)
+  assert.match(css, /\[data-testid="card-detail"\]\s*\.drawer-idrow\s*\{/)
+  assert.match(css, /\[data-testid="card-detail"\]\s*\.drawer-foot\s*\{/)
   assert.doesNotMatch(css, /(^|\n|, )\.md[\s,{.-]/)
-  assert.match(css, /\[data-obc~="md"\] \{ display: flex/)
-  assert.match(css, /\[data-done-menu\]\.menu \{[^}]*position: static/)
+  assert.match(css, /\[data-obc~="md"\]\s*\{\s*display:\s*flex/)
+  assert.match(css, /\[data-done-menu\]\.menu\s*\{[^}]*position:\s*static/)
 })
 
 test("Save view action row does not reuse the legacy absolute .view-actions dropdown class", () => {
@@ -215,7 +219,7 @@ test("Save view action row does not reuse the legacy absolute .view-actions drop
   const menu = read("../../apps/openboard/src/board/ViewsMenu.tsx")
   assert.doesNotMatch(css, /(^|\n|, )\.view-actions\b/)
   assert.doesNotMatch(menu, /className="view-actions"/)
-  assert.match(css, /\.view-save-actions \{ display: flex/)
+  assert.match(css, /\.view-save-actions\s*\{\s*display:\s*flex/)
   assert.match(menu, /className="view-save-actions"/)
 })
 
@@ -226,6 +230,6 @@ test("native Linked separator uses the theme border color", () => {
 
 test("phone active board column fills the padded width instead of staying 300px", () => {
   const css = read("../../apps/openboard/src/board/card/board.css")
-  const phone = css.slice(css.indexOf("@media (max-width: 599px) {"), css.indexOf("\n}\n", css.indexOf("@media (max-width: 599px) {")))
-  assert.match(phone, /\[data-board\] \.bcol\[data-stage\] \{[^}]*width: 100%;[^}]*flex: 1 1 auto/)
+  const phone = css.slice(css.search(/@media\s*\(max-width:\s*599px\)/))
+  assert.match(phone, /\[data-board\]\s*\.bcol\[data-stage\]\s*\{[^}]*width:\s*100%[^}]*flex:\s*1 1 auto/)
 })

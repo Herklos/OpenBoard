@@ -13,12 +13,11 @@ a { color: inherit; text-decoration: none; }
 #app { min-height: 100%; }
 .screen {
   padding: var(--page-pad-y) var(--page-pad-x) calc(var(--page-pad-y) + var(--bottom-space, 0px));
-  max-width: 960px;
-  margin-inline: auto;
+  margin: 0;
+  max-width: none;
 }
 h1 { margin: 0; font: 650 var(--t-page) var(--font-sans); }
 @media (max-width: 479px) {
-  :root { --page-pad-x: 16px; }
   .screen { padding-bottom: calc(24px + 64px); }
 }
 @keyframes ob-shimmer { 50% { opacity: 0.5; } }

@@ -127,7 +127,7 @@ export function stuckFace(item: NeedRow, blockers: StallBlocker[], now = new Dat
       pill: "Paused by you",
       tone: "info",
       line: n === 1 ? "1 Ready card is waiting." : `${n} Ready cards are waiting.`,
-      actions: [{ id: "resume_runner", label: "Resume runner" }],
+      actions: [{ id: "resume_runner", label: "Resume" }],
     }
   }
   if (!role || role === "daily_limit" || !suspended) return null

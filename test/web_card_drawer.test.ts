@@ -810,7 +810,7 @@ test("unmeasured acceptance, a done title and a real unblock button", async () =
   const foot = nodesNamed(root, "DIV").find((node) => (node.attributes.get("class") ?? "").includes("drawer-foot"))
   assert.ok(foot, "footer")
   const labels = nodesNamed(foot, "BUTTON").map((node) => node.textContent)
-  assert.deepEqual(labels.filter(Boolean), ["Approve", "Reject", "Send back", "Copy CLI"])
+  assert.deepEqual(labels.filter(Boolean), ["Approve", "Reject…", "Send back", "Copy CLI"])
   const approve = nodesNamed(foot, "BUTTON").find((node) => node.textContent === "Approve")
   assert.equal(approve?.attributes.get("title"), "Approve S-3 as drafted")
   const copy = nodesNamed(foot, "BUTTON").find((node) => node.attributes.get("aria-label") === "Copy CLI")

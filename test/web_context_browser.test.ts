@@ -380,6 +380,7 @@ test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome
     const padX = Math.round(parseFloat(screenStyle.paddingLeft))
     const padY = Math.round(parseFloat(screenStyle.paddingTop))
     const content = Math.round(screen.clientWidth - parseFloat(screenStyle.paddingLeft) - parseFloat(screenStyle.paddingRight))
+    const viewport = document.documentElement.clientWidth
     const head = box(document.querySelector(".page-head"))
     const heading = box(document.querySelector("[data-context] > h2"))
     const sub = box(document.querySelector("[data-context] > .sub"))
@@ -402,6 +403,7 @@ test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome
       padX,
       padY,
       content,
+      viewport,
       maxWidth: screenStyle.maxWidth,
       headerGap: Math.round(heading.top - head.bottom),
       headingGap: Math.round(calloutBox.top - sub.bottom),
@@ -427,13 +429,14 @@ test("context page uses the spacing sheet", { skip: chromeBrowserSkip(findChrome
       await show(page, `http://127.0.0.1:${web.port}/legacy#t=${web.token}&domain=general&dscreen=context`, "light", `gap-${width}`)
       await loadedContextText(page)
       const box = await page.read(measure) as {
-        padX: number; padY: number; content: number; maxWidth: string; headerGap: number; headingGap: number
+        padX: number; padY: number; content: number; viewport: number; maxWidth: string; headerGap: number; headingGap: number
         calloutGap: number; columnGap: number; sideWidth: number; formTop: number; infoTop: number; stackGap: number
         notesGap: number; cardPad: number; radius: number; border: number; titleGap: number; fieldGap: number; labelGap: number; overflow: boolean
       }
       assert.equal(box.padY, 24, `${width} pad top`)
-      assert.equal(box.padX, width === 1440 ? 32 : width === 820 ? 16 : 12, `${width} pad side`)
-      if (width === 1440) assert.equal(box.content, 1120, "content width")
+      assert.equal(box.padX, width === 1440 ? 28 : width === 820 ? 16 : 12, `${width} pad side`)
+      // html { overflow-y: scroll } reserves a scrollbar gutter, so content tracks clientWidth not the emulated device width.
+      if (width === 1440) assert.equal(box.content, box.viewport - box.padX * 2, "content width")
       assert.equal(box.headerGap, 16, `${width} header`)
       assert.equal(box.headingGap, 24, `${width} heading`)
       assert.equal(box.calloutGap, 24, `${width} callout`)

@@ -93,12 +93,16 @@ export function FallbackChain({ label, models, catalog, lead, warnOf, families, 
           {models.map((model, index) => {
             const warn = warnOf?.(model)
             const unknown = catalog && !catalog.includes(model)
+            const role = index === 0 ? "Primary" : `Fallback ${index + 1}`
             return (
               <li class="fb-row" key={model} data-model={model}>
                 <span class="fb-n" aria-hidden="true">{index + 1}</span>
-                <code class="fb-id"><span class="p">{providerOf(model)}/</span>{shortModel(model)}</code>
-                <span class="pill pill-neutral">{familyPill(model, families, "?")}</span>
-                <span class="fb-tools">
+                <div class="fb-model">
+                  <code class="fb-id">{shortModel(model)}</code>
+                  <span class="fb-meta">{providerOf(model)} · {role}</span>
+                </div>
+                <span class="pill pill-neutral fb-family">{familyPill(model, families, "?")}</span>
+                <span class="fb-tools fb-tools-inline">
                   {chainTool(`Move ${model} up`, index === 0, "M4 10 8 6l4 4", () => move(index, -1))}
                   {chainTool(`Move ${model} down`, index === models.length - 1, "M4 6l4 4 4-4", () => move(index, 1))}
                   {chainTool(`Remove ${model}`, false, "M4.5 4.5l7 7m0-7-7 7", () => remove(index))}

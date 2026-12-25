@@ -289,7 +289,7 @@ function buttons(b: StallBlocker, now: Date): { primary?: StripButton; secondary
     return b.triggerCard && !b.triggerCard.parked && inspect ? { primary: inspect, secondary: resume } : { primary: resume, secondary: inspect }
   }
   if (b.reason === "daily_limit") return { primary: raise, secondary: inspect }
-  if (b.reason === "paused") return { primary: { id: "resume_runner", label: "Resume runner" } }
+  if (b.reason === "paused") return { primary: { id: "resume_runner", label: "Resume" } }
   if (b.reason === "usage_stopped") return { primary: { id: "resume_usage", label: `Resume until ${formatReset(b.resetsAt, now)}` }, secondary: raise }
   return {}
 }

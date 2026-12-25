@@ -293,7 +293,7 @@ test("drawer footer uses short review labels and keeps the long text", () => {
   })
   assert.deepEqual(actions.map((row) => [row.id, row.label, row.filled, row.detail]), [
     ["approve", "Approve", true, "Approve S-3 as drafted"],
-    ["reject", "Reject", false, "Reject the row"],
+    ["reject", "Reject…", false, "Reject the row"],
     ["revise", "Send back", false, "Send back to planner with a note"],
   ])
   assert.equal(actions.length, 3)
@@ -304,7 +304,7 @@ test("drawer footer uses short review labels and keeps the long text", () => {
       { id: "reject", label: "Reject the row", needs_note: true },
     ],
   })
-  assert.deepEqual(two.map((row) => row.label), ["Approve", "Reject"])
+  assert.deepEqual(two.map((row) => row.label), ["Approve", "Reject…"])
 })
 
 test("tool rows name a missing command and a glob read", () => {

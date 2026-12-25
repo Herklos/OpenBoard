@@ -137,17 +137,28 @@ test("epic menu apply and escape, chips, and the phone filters sheet", { skip: c
     assert.equal(String(await page.read(`(document.querySelector("[data-board-count]")?.textContent || "").trim()`)), `${expectedTotal} cards`)
     assert.match(String(await page.read(`document.body.innerText`)), /Done 7d/)
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 900, deviceScaleFactor: 1, mobile: true })
-    await new Promise((resolve) => setTimeout(resolve, 80))
-    const phone = await page.read(`(() => ({
-      epic: document.body.innerText.includes("Epic"),
-      agent: document.body.innerText.includes("Agent"),
-      type: document.body.innerText.includes("Type"),
-      blocked: document.body.innerText.includes("Blocked only"),
-      page: document.documentElement.scrollWidth,
-      inner: window.innerWidth,
-    }))()`) as { epic: boolean; agent: boolean; type: boolean; blocked: boolean; page: number; inner: number }
+    assert.equal(await waitForMounted(page, `Boolean(document.querySelector("[data-filters-btn], .board-filters-btn"))`, { timeout: 8_000 }), true)
+    assert.match(String(await page.read(`document.querySelector("[data-filters-btn]")?.textContent || document.querySelector(".board-filters-btn")?.textContent || ""`)), /Filters/)
+    await page.read(`(() => {
+      const btn = document.querySelector("[data-filters-btn]") || document.querySelector(".board-filters-btn")
+      if (btn instanceof HTMLElement) btn.click()
+      return Boolean(btn)
+    })()`)
+    assert.equal(await waitForMounted(page, `Boolean(document.querySelector("[data-filter-sheet], [data-testid='board-filters-sheet']"))`, { timeout: 8_000 }), true)
+    const phone = await page.read(`(() => {
+      const sheet = document.querySelector("[data-filter-sheet]") || document.querySelector("[data-testid='board-filters-sheet']")
+      const text = sheet?.innerText || ""
+      return {
+        epic: text.includes("Epic"),
+        agent: text.includes("Agent"),
+        type: text.includes("Type"),
+        blocked: text.includes("Blocked only"),
+        page: document.documentElement.scrollWidth,
+        inner: window.innerWidth,
+      }
+    })()`) as { epic: boolean; agent: boolean; type: boolean; blocked: boolean; page: number; inner: number }
     assert.equal(phone.epic && phone.agent && phone.type && phone.blocked, true)
-    const sheet = String(await page.read(`document.querySelector("[data-filter-sheet]")?.innerText || ""`))
+    const sheet = String(await page.read(`(document.querySelector("[data-filter-sheet]") || document.querySelector("[data-testid='board-filters-sheet']"))?.innerText || ""`))
     assert.match(sheet, /Epic/)
     assert.match(sheet, /Agent/)
     assert.match(sheet, /Type/)

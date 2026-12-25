@@ -305,14 +305,15 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
       const failed = actionErrorMessage(result)
       if (failed) {
         setActionError(failed)
-        return { ok: false, status: result.status }
+        return { ok: false, status: result.status, code: result.code, outcome: result.outcome, sentence: result.sentence }
       }
       loadRef.current?.(false)
       return { ok: true, status: result.status }
     } catch (reason) {
       if (!current()) return { ok: false }
-      setActionError(errMsg(reason))
-      return { ok: false }
+      const message = errMsg(reason)
+      setActionError(message)
+      return { ok: false, message }
     } finally {
       actionGuard.current.finish(startedFor, activeCardRef.current)
       if (current()) setBusy(null)

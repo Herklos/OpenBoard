@@ -65,7 +65,7 @@ test("Settings > Devices localhost flow: pair dialog, QR, scope switch, exchange
     const pairBody = await exchanged.json() as { token: string; device: { id: string } }
     assert.ok(pairBody.token.startsWith("obd_"))
 
-    await page.read(`document.querySelector("[data-testid='pair-cancel']").click(); true`)
+    await page.read(`document.querySelector("[data-testid='pair-device-dialog'] [aria-label='Close']").click(); true`)
     assert.equal(await page.until(`Boolean(document.querySelector("[data-testid='device-row-${pairBody.device.id}']"))`), true)
     const rowText = String(await page.read(`document.querySelector("[data-testid='device-row-${pairBody.device.id}']").textContent`))
     assert.match(rowText, /Phone Test/)

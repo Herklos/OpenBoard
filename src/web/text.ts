@@ -313,7 +313,7 @@ export const ACTION_TEXT = {
   note: "Note",
   addNote: "Add note",
   approve: "Approve",
-  reject: "Reject",
+  reject: "Reject…",
   requeue: "Requeue",
   kind: "Kind",
   title: "Title",

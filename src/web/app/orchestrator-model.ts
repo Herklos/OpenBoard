@@ -95,13 +95,13 @@ export function tickTurn(turn: TurnPhase, now: number): TurnPhase {
   return ms >= SLOW_AFTER_MS ? { is: "slow", since: turn.since } : { is: "waiting", since: turn.since }
 }
 
-export type ComposerInput = { draft: string; turn: TurnPhase; health: AgentHealth; canWrite: boolean; mac: boolean; showKeys: boolean }
+export type ComposerInput = { draft: string; turn: TurnPhase; health: AgentHealth; canWrite: boolean; showKeys: boolean }
 
 export function composerState(c: ComposerInput): { locked: boolean; canSend: boolean; hint: string; counter: string | null } {
   const busy = c.turn.is === "sending" || c.turn.is === "waiting" || c.turn.is === "slow"
   const locked = !c.canWrite || busy || c.health === "offline" || c.health === "unavailable"
-  const n = [...c.draft].length, mod = c.mac ? "⌘" : "Ctrl+"
-  const hint = !c.canWrite || !c.showKeys ? "" : c.health === "offline" ? "Reconnecting…" : c.health === "unavailable" ? "Start the agent to send a message" : busy ? "Waiting for reply…" : `${mod}Enter to send · ${mod}J to close`
+  const n = [...c.draft].length
+  const hint = !c.canWrite || !c.showKeys ? "" : c.health === "offline" ? "Reconnecting…" : c.health === "unavailable" ? "Start the agent to send a message" : busy ? "Waiting for reply…" : "⌘↵ to send"
   return { locked, canSend: !locked && !!c.draft.trim() && n <= 2000, hint, counter: n >= 1800 ? `${n.toLocaleString("en-US")} of 2,000` : null }
 }
 

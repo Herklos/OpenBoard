@@ -34,7 +34,7 @@ export function ProductView({ screen }: { screen: ProductScreen }) {
         title="Product"
         width="wide"
         actions={
-          <div className="prod-ac">
+          <div className="acts prod-ac">
             <Button variant="secondary" size="sm" onPress={() => router.push("/files")}>Files</Button>
             <Button variant="secondary" size="sm" onPress={() => router.push("/stats")}>Stats</Button>
           </div>
