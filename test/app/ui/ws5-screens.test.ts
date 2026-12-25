@@ -95,7 +95,7 @@ test("Home, Product, Activity, Files, Stats, Pair reuse Page, Skeleton*, EmptySt
 test("Files EmptyState is skipped when error is set and there are no rows", () => {
   const files = read("files/FilesView.tsx")
   assert.match(files, /rows\.length === 0 \?\s*\(\s*error \? null/)
-  assert.match(files, /\{error \? <ErrorState/)
+  assert.match(files, /\{error && !offline \? <ErrorState/)
 })
 
 test("Product signal/decision EmptyState is suppressed while data.error is set", () => {
