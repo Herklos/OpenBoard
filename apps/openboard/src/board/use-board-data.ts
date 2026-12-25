@@ -107,7 +107,7 @@ export type CardDetailModel = {
   busy: string | null
   refresh: () => void
   loadOlder: () => void
-  runAction: (payload: Record<string, unknown>) => Promise<{ ok: boolean; status?: number }>
+  runAction: (payload: Record<string, unknown>) => Promise<{ ok: boolean; status?: number; requestId?: string; code?: string; outcome?: string; sentence?: string; message?: string }>
 }
 
 export function useCardDetail(cardId: string | null): CardDetailModel {
@@ -308,7 +308,7 @@ export function useCardDetail(cardId: string | null): CardDetailModel {
         return { ok: false, status: result.status, code: result.code, outcome: result.outcome, sentence: result.sentence }
       }
       loadRef.current?.(false)
-      return { ok: true, status: result.status }
+      return { ok: true, status: result.status, ...(result.requestId ? { requestId: result.requestId } : {}) }
     } catch (reason) {
       if (!current()) return { ok: false }
       const message = errMsg(reason)

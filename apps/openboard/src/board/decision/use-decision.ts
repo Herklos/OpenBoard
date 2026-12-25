@@ -27,6 +27,7 @@ export type DecisionView = {
   retry: { id: string; label: string } | null
   fault: DecisionFault | null
   mark: (action: DecisionAction) => void
+  noteQueued: (requestId: string) => void
   fail: (input: { status?: number; code?: string; outcome?: string; message?: string; sentence?: string }) => void
   clearFault: () => void
   undo: () => void
@@ -63,9 +64,11 @@ export function useDecision(id: string, badge: string): DecisionView {
   const prev = useRef<{ kind: DecisionKind; action: DecisionAction }>({ kind: "idle", action: "approve" })
   const pending = useRef<{ action: DecisionAction; at: number } | null>(null)
   const stamp = useRef<Stamp | null>(null)
+  const queuedId = useRef<string | null>(null)
+  const undoWanted = useRef(false)
   const card = useRef(id)
   const switched = card.current !== id
-  if (switched) { card.current = id; pending.current = null }
+  if (switched) { card.current = id; pending.current = null; queuedId.current = null; undoWanted.current = false }
   const sentNow = switched ? null : sent
   const appliedNow = switched ? null : applied
   const liveNow = switched ? "" : live
@@ -73,6 +76,8 @@ export function useDecision(id: string, badge: string): DecisionView {
 
   useEffect(() => {
     stamp.current = null
+    queuedId.current = null
+    undoWanted.current = false
     prev.current = { kind: "idle", action: "approve" }
     pending.current = null
     setSent(null); setApplied(null); setLive(""); setFault(null)
@@ -189,19 +194,46 @@ export function useDecision(id: string, badge: string): DecisionView {
           : showApplied && appliedNow
             ? call("ok", false, `${done(appliedNow.action)} by you`, moved(appliedNow.action, appliedNow.badge))
             : null
-  const undo = () => {
-    const row = items.find((item) => item.state === "queued" && item.targetId === id && isAct(item.action))
-    const requestId = row ? String(row.requestId) : stamp.current?.requestId
-    if (requestId) {
-      void client.cancelQueued(requestId).then(() => {
-        setItems((cur) => cur.filter((item) => String(item.requestId) !== requestId))
-        setLive("Decision undone.")
-      }, () => { setLive("Could not undo.") })
-    }
+  const clearLocal = () => {
     pending.current = null
     stamp.current = null
+    queuedId.current = null
+    undoWanted.current = false
     setSent(null)
     setFault(null)
+  }
+  const cancelId = (requestId: string) => {
+    void client.cancelQueued(requestId).then(() => {
+      setItems((cur) => cur.filter((item) => String(item.requestId) !== requestId))
+      clearLocal()
+      setLive("Decision undone.")
+    }, () => { setLive("Could not undo.") })
+  }
+  const queuedRequestId = () => {
+    const row = items.find((item) => item.state === "queued" && item.targetId === id && isAct(item.action))
+    return row ? String(row.requestId) : (queuedId.current ?? stamp.current?.requestId ?? null)
+  }
+  useEffect(() => {
+    if (!undoWanted.current) return
+    const requestId = queuedRequestId()
+    if (!requestId) return
+    undoWanted.current = false
+    cancelId(requestId)
+  })
+  const noteQueued = (requestId: string) => {
+    queuedId.current = requestId
+    if (undoWanted.current) {
+      undoWanted.current = false
+      cancelId(requestId)
+    }
+  }
+  const undo = () => {
+    const requestId = queuedRequestId()
+    if (requestId) {
+      cancelId(requestId)
+      return
+    }
+    undoWanted.current = true
   }
   return {
     live: liveNow,
@@ -211,6 +243,7 @@ export function useDecision(id: string, badge: string): DecisionView {
     retry: faultNow ? null : kind === "refused" ? { id: action, label: `Retry ${ok(action) ? "approval" : "rejection"}` } : null,
     fault: faultNow,
     mark: (next) => { setFault(null); setSent({ action: next, at: Date.now() }) },
+    noteQueued,
     fail: (input) => { setSent(null); pending.current = null; setFault(mapDecisionFault(input)) },
     clearFault: () => setFault(null),
     undo,

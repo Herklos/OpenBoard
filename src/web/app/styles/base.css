@@ -12,11 +12,11 @@ a { color: inherit; text-decoration: none; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #app { min-height: 100%; }
 .screen {
-  padding: var(--page-pad-y) var(--page-pad-x) calc(var(--page-pad-y) + var(--bottom-space,0));
-  margin: 0 auto;
-  max-width: 1120px;
+  padding: var(--page-pad-y) var(--page-pad-x) calc(var(--page-pad-y) + var(--bottom-space,0px));
+  margin: 0;
 }
-.screen:has([data-board]){max-width:none}
+.screen>*{max-width:1120px}
+.screen:has([data-board])>*{max-width:none}
 h1 { margin: 0; font: 650 var(--t-page) var(--font-sans); }
 @media (max-width: 479px) {
   .screen { padding-bottom: calc(24px + 64px); }

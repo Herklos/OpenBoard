@@ -194,12 +194,23 @@ test("Group 1–2 native shell: brand mark, New accent, Settings last, dividers"
   assert.match(bar, /\{brand\}[\s\S]*\{tools\}/)
   assert.match(bar, /\{tools\}[\s\S]*label="Settings"/)
   assert.doesNotMatch(native.slice(0, native.indexOf("const brand")), /<AgentsToggle/)
+  const phoneStart = native.indexOf("{phone ? <View style={endRow}>")
+  const phoneEnd = native.indexOf("</View> : (", phoneStart)
+  assert.ok(phoneStart >= 0 && phoneEnd > phoneStart, "phone endRow branch")
+  const phone = native.slice(phoneStart, phoneEnd + "</View>".length)
+  assert.match(phone, /<Divider\s*\/>\s*<GhostBtn label="Settings"/)
+  assert.match(phone, /InstanceSwitcher[\s\S]*label="Settings"/)
+  assert.doesNotMatch(phone, /label="Settings"[\s\S]*InstanceSwitcher/)
+  assert.match(phone, /<GhostBtn label="Settings"[\s\S]*?\/>\s*<\/View>\s*$/)
 })
 
-test("legacy Preact screens keep a right edge via screen max-width caps", () => {
+test("legacy Preact screens are left-aligned with an inner right edge", () => {
   const base = read("src/web/app/styles/base.css")
-  assert.match(base, /\.screen \{[^}]*max-width: 1120px/)
-  assert.match(base, /\.screen:has\(\[data-board\]\)\{max-width:none\}/)
+  assert.match(base, /\.screen \{[^}]*margin: 0(?:;|\s)/)
+  assert.doesNotMatch(base, /\.screen \{[^}]*margin:\s*0\s+auto/)
+  assert.doesNotMatch(base, /\.screen \{[^}]*max-width:/)
+  assert.match(base, /\.screen\s*>\s*\*\s*\{[^}]*max-width:\s*1120px/)
+  assert.match(base, /\.screen:has\(\[data-board\]\)\s*>\s*\*\s*\{[^}]*max-width:\s*none/)
   assert.doesNotMatch(base, /margin-inline:\s*auto/)
 })
 

@@ -87,6 +87,7 @@ export function CardDetailSheet({ cardId, onClose, onOpen }: { cardId: string | 
       }
       if (rejectKey) failedReject.delete(rejectKey)
       setNoteFor(""); setNote("")
+      if (result.requestId) gate.noteQueued(result.requestId)
     }, (reason: unknown) => {
       gate.fail({ message: reason instanceof Error ? reason.message : "Failed to fetch" })
     })
